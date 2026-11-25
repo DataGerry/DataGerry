@@ -51,12 +51,13 @@ describe('GroupSyncStore', () => {
 
     beforeEach(() => {
         personSync = jasmine.createSpyObj<PersonSyncService>(
-            'PersonSyncService', ['getGroupSync', 'mapUserGroup', 'unmapUserGroup']);
+            'PersonSyncService', ['getGroupSync', 'mapUserGroup']);
         toast = jasmine.createSpyObj<ToastService>('ToastService', ['success', 'error']);
         loader = jasmine.createSpyObj<LoaderService>('LoaderService', ['show', 'hide']);
 
         personSync.getGroupSync.and.returnValue(of({
             active: true,
+            default_type_id: 9803,
             mappings: [{ user_group_id: 9811, person_group_id: 3 }]
         }));
     });
@@ -99,28 +100,29 @@ describe('GroupSyncStore', () => {
     });
 
 
-    it('removes an unmapped user group', () => {
-        personSync.unmapUserGroup.and.returnValue(of({ user_group_id: 9811, person_group_id: 3 }));
+    it('re-maps a mapped user group to another person group', () => {
+        personSync.mapUserGroup.and.returnValue(of({ left: [], result: { user_group_id: 9811, person_group_id: 9822 } }));
         const store = createStore(true);
         store.load();
 
-        store.unmap(9811, 'Field Service');
+        store.map(9811, { person_group_id: 9822 }, 'Field Service');
 
-        expect(store.mappingsByUserGroup().has(9811)).toBeFalse();
+        expect(store.mappingsByUserGroup().get(9811)?.person_group_id).toBe(9822);
+        expect(store.groupSync()?.mappings.length).toBe(1);
     });
 
 
     it('shows a refusal and keeps the mappings as they were', () => {
         personSync.mapUserGroup.and.returnValue(throwError(() => ({
             status: 400,
-            error: { message: 'User group 9811 is mapped to person group 3 already - unmap it first!' }
+            error: { message: 'User group 9811 was mapped by a concurrent request - try again!' }
         })));
         const store = createStore(true);
         store.load();
 
-        store.map(9811, { type_id: 9803 }, 'Field Service');
+        store.map(9811, { person_group_id: 9822 }, 'Field Service');
 
-        expect(toast.error).toHaveBeenCalledWith('User group 9811 is mapped to person group 3 already - unmap it first!');
+        expect(toast.error).toHaveBeenCalledWith('User group 9811 was mapped by a concurrent request - try again!');
         expect(store.mappingsByUserGroup().get(9811)?.person_group_id).toBe(3);
         expect(store.isBusy()).toBeFalse();
     });

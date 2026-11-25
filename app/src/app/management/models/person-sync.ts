@@ -81,13 +81,18 @@ export interface GroupMapping {
     person_group_id: number;
 }
 
-export interface GroupSyncSettings {
+export interface GroupSyncRequest {
     active: boolean;
+    default_type_id: number | null;
+}
+
+export interface GroupSyncSettings extends GroupSyncRequest {
     mappings: GroupMapping[];
 }
 
-/** Exactly one key: an existing person group, or the Type a new one is created in. */
-export type GroupMappingRequest = { person_group_id: number } | { type_id: number };
+export interface GroupMappingRequest {
+    person_group_id: number;
+}
 
 export interface GroupMappingResult {
     left: LeftMembers[];
@@ -132,8 +137,6 @@ export interface SyncSourceLink {
     text: string;
     link: string[] | null;
 }
-
-export type GroupMapTarget = 'existing' | 'new';
 
 export interface SyncSelectOption {
     public_id: number;

@@ -74,14 +74,6 @@ export class GroupSyncStore {
         })));
     }
 
-
-    public unmap(userGroupId: number, groupName: string): void {
-        this.run(this.personSyncService.unmapUserGroup(userGroupId).pipe(tap(() => {
-            this.replaceMapping(userGroupId, null);
-            this.toastService.success(`User group ${ groupName } was unmapped!`);
-        })));
-    }
-
 /* ------------------------------------------------ PRIVATE FUNCTIONS ----------------------------------------------- */
 
     /** Runs one request behind the loader; a refusal is shown as the backend words it. */
@@ -103,7 +95,7 @@ export class GroupSyncStore {
     }
 
 
-    private replaceMapping(userGroupId: number, mapping: GroupMapping | null): void {
+    private replaceMapping(userGroupId: number, mapping: GroupMapping): void {
         const current = this.groupSync();
 
         if (!current) {
@@ -112,6 +104,6 @@ export class GroupSyncStore {
 
         const mappings = current.mappings.filter(entry => entry.user_group_id !== userGroupId);
 
-        this.groupSync.set({ ...current, mappings: mapping ? [...mappings, mapping] : mappings });
+        this.groupSync.set({ ...current, mappings: [...mappings, mapping] });
     }
 }

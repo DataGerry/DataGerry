@@ -36,6 +36,8 @@ export class GroupAddComponent implements OnDestroy {
 
   public rights: Array<Right> = [];
   public valid: boolean = false;
+  /** A second submit while one is pending would create the group twice. */
+  private isSaving = false;
   private subscriber: ReplaySubject<void> = new ReplaySubject<void>();
   public isLoading$ = this.loaderService.isLoading$;
 
@@ -51,16 +53,24 @@ export class GroupAddComponent implements OnDestroy {
    * @param group data
    */
   public save(group: Group) {
-    if (this.valid) {
+    if (this.valid && !this.isSaving) {
+      this.isSaving = true;
       this.loaderService.show();
-      this.groupService.postGroup(group).pipe(takeUntil(this.subscriber), finalize(() => this.loaderService.hide()))
+      this.groupService.postGroup(group)
+        .pipe(
+          takeUntil(this.subscriber),
+          finalize(() => {
+            this.isSaving = false;
+            this.loaderService.hide();
+          })
+        )
         .subscribe({
           next: (g: Group) => {
             this.toastService.success(`Group ${g.label} was added!`);
             this.router.navigate(['/', 'management', 'groups']);
           },
           error: (error) => {
-            this.toastService.error(error?.error?.message);
+            this.toastService.error(error?.error?.message || 'The group could not be added.');
           }
         }
         );

@@ -1,24 +1,13 @@
-<dg-modal icon="fas fa-link" title="Map user group" titleId="group-map-title" [subtitle]="groupLabel()"
-    (dismiss)="activeModal.dismiss()">
+<dg-modal icon="fas fa-link" [title]="isMapped() ? 'Use another person group' : 'Map user group'"
+    titleId="group-map-title" [subtitle]="groupLabel()" (dismiss)="activeModal.dismiss()">
 
-    <div class="dg-button-group mb-3" role="group" aria-label="Map to">
-        <app-button label="Existing person group" size="sm"
-            [variant]="target() === 'existing' ? 'soft' : 'outline'"
-            [tone]="target() === 'existing' ? 'brand' : 'neutral'"
-            [ariaPressed]="target() === 'existing'" (clicked)="target.set('existing')"></app-button>
-        <app-button label="New person group" size="sm"
-            [variant]="target() === 'new' ? 'soft' : 'outline'"
-            [tone]="target() === 'new' ? 'brand' : 'neutral'"
-            [ariaPressed]="target() === 'new'" (clicked)="onChooseNew()"></app-button>
-    </div>
+    <span class="form-label d-block">Person group</span>
+    <app-person-picker ariaLabel="Person group" appendTo="body" [kinds]="personGroupKinds" [formControl]="personGroupControl"></app-person-picker>
 
-    @if (target() === 'existing') {
-        <span class="form-label d-block">Person group</span>
-        <app-person-picker ariaLabel="Person group" appendTo="body" [kinds]="personGroupKinds" [formControl]="personGroupControl"></app-person-picker>
-    } @else {
-        <app-form-select label="Type of the new person group" bindValue="public_id" bindLabel="label"
-            placeholder="Select a Type..." appendTo="body" [items]="typeOptions()" [formControl]="typeControl">
-        </app-form-select>
+    @if (isMapped()) {
+        <app-warning-alert class="d-block mt-3" title="Note:"
+            [message]="'Person group #' + currentPersonGroupId() + ' stays, unlinked and unlocked.'">
+        </app-warning-alert>
     }
 
     <app-button dgModalFooter variant="outline" tone="neutral" label="Cancel"

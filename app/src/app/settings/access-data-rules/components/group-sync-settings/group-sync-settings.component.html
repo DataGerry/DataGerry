@@ -1,5 +1,9 @@
 <form [formGroup]="form" class="card">
   <div class="card-body">
+    <app-form-select class="d-block mb-3" label="Default person group Type" formControlName="default_type_id"
+      bindValue="public_id" bindLabel="label" placeholder="Select a Type..." [items]="typeOptions()">
+    </app-form-select>
+
     <app-toggle controlName="active" [id]="'group-sync-active'"
       label="Group sync (mapped user groups → person groups, synced members read-only)"></app-toggle>
 
