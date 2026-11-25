@@ -16,6 +16,7 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 import { AccessControlList } from "src/app/modules/acl/acl.types";
+import { AccessOperation } from "src/app/core/models/access-operation.model";
 import { SpecialType } from "./special-type";
 import { SystemRef } from "src/app/management/models/person-sync";
 /* ------------------------------------------------------------------------------------------------------------------ */
@@ -58,6 +59,7 @@ export class RenderResult {
         version: string;
         icon: string;
         acl: AccessControlList;
+        allowed_operations?: AccessOperation[];
         uses_ports?: boolean;
         port_section_index?: number;
     };
