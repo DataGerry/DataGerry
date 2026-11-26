@@ -5,7 +5,7 @@
       <div class="object-view-navbar">
         <div class="row align-items-center">
           <div class="col-xl-3 col-md-5 col-6 pt-1">
-            <cmdb-object-actions [acl]="renderResult.type_information.acl" [renderResult]="renderResult">
+            <cmdb-object-actions [allowedOperations]="renderResult.type_information.allowed_operations" [renderResult]="renderResult">
             </cmdb-object-actions>
           </div>
           <div class="col-xl-2 col-md-6 col-6 border-start pt-1">

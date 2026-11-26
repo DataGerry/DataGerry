@@ -202,7 +202,7 @@
 
                                     @for (type of filteredUnassignedTypes; track type.public_id) {
                                         <li
-                                            *permissionLink="'base.framework.type.view',acl:type?.acl;requirements:'READ'"
+                                            *permissionLink="'base.framework.type.view',allowed:type?.allowed_operations;requirements:'view'"
                                             class="cf-type"
                                             [dndDraggable]="type"
                                             [dndEffectAllowed]="effect"
@@ -267,7 +267,7 @@
 
                                     @for (type of assignedTypes; track type.public_id) {
                                         <li
-                                            *permissionLink="'base.framework.type.view',acl:type?.acl;requirements:'READ'"
+                                            *permissionLink="'base.framework.type.view',allowed:type?.allowed_operations;requirements:'view'"
                                             class="cf-type"
                                             [dndDraggable]="type"
                                             [dndEffectAllowed]="effect"

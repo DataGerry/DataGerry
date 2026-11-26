@@ -51,7 +51,7 @@
   <cmdb-object-table-actions
     [publicID]="data"
     [result]="item"
-    [acl]="item.type_information.acl"
+    [allowedOperations]="item.type_information.allowed_operations"
     (deleteEmitter)="onObjectDelete(data)"
   ></cmdb-object-table-actions>
 </ng-template>

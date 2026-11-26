@@ -15,12 +15,12 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
-import { Directive, Input, TemplateRef, ViewContainerRef } from '@angular/core';
+import { Directive, Input, OnChanges, TemplateRef, ViewContainerRef } from '@angular/core';
 
 import { PermissionService } from '../services/permission.service';
-import { AclPermissionService } from '../services/acl-permission.service';
+import { isOperationAllowed } from '../utils/allowed-operations.utils';
 
-import { AccessControlList } from 'src/app/modules/acl/acl.types';
+import { AccessOperation } from 'src/app/core/models/access-operation.model';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Directive({
@@ -28,33 +28,26 @@ import { AccessControlList } from 'src/app/modules/acl/acl.types';
     exportAs: 'permissionLink',
     standalone: false
 })
-export class PermissionLinkDirective {
+export class PermissionLinkDirective implements OnChanges {
 
     private rightNames: string[] = [];
-    private requirements: string | string[];
-    private acl: AccessControlList;
+    private requirements: AccessOperation | AccessOperation[];
+    private allowedOperations: AccessOperation[];
 
-    @Input('permissionLinkRequirements') set permissionLinkRequirements(requirements: string | string[]) {
+    @Input('permissionLinkRequirements') set permissionLinkRequirements(requirements: AccessOperation | AccessOperation[]) {
         this.requirements = requirements;
     }
 
     @Input('permissionLink') set permissionLink(rightNames: string | string[]) {
         if (rightNames !== undefined) {
-            if (Array.isArray(rightNames)) {
-                this.rightNames = rightNames;
-            } else {
-                this.rightNames = [];
-                this.rightNames.push(rightNames);
-            }
+            this.rightNames = Array.isArray(rightNames) ? rightNames : [rightNames];
         }
-
-        this.updateView();
     }
 
 
-    @Input('permissionLinkAcl') set permissionLinkType(acl: AccessControlList) {
-        this.acl = acl;
-        this.updateView();
+    /** What the caller may do with objects of the Type, as the backend answered it. */
+    @Input('permissionLinkAllowed') set permissionLinkAllowed(allowedOperations: AccessOperation[]) {
+        this.allowedOperations = allowedOperations;
     }
 
 
@@ -65,40 +58,32 @@ export class PermissionLinkDirective {
     constructor(
         private templateRef: TemplateRef<any>,
         private viewContainer: ViewContainerRef,
-        private permissionService: PermissionService,
-        private aclPermissionService: AclPermissionService
+        private permissionService: PermissionService
     ) {
 
     }
 
-/* ------------------------------------------------- HELPER METHODS ------------------------------------------------- */
 
-    private checkPermission() {
-        let hasPermission = false;
+    public ngOnChanges(): void {
+        this.updateView();
+    }
 
-        for (const right of this.rightNames) {
-            if (this.permissionService.hasRight(right) || this.permissionService.hasExtendedRight(right)) {
-                hasPermission = true;
-            } else {
-                hasPermission = false;
-                break;
-            }
+/* ------------------------------------------------ PRIVATE FUNCTIONS ----------------------------------------------- */
+
+    private checkPermission(): boolean {
+        const hasPermission = this.rightNames.length > 0 && this.rightNames.every(right =>
+            this.permissionService.hasRight(right) || this.permissionService.hasExtendedRight(right)
+        );
+
+        if (!hasPermission || !this.requirements) {
+            return hasPermission;
         }
 
-
-        if (this.requirements && this.acl && hasPermission) {
-            const aclperms = this.aclPermissionService.checkRights(this.acl, this.requirements);
-
-            if (aclperms !== null) {
-                hasPermission = aclperms;
-            }
-        }
-
-        return hasPermission;
+        return isOperationAllowed(this.allowedOperations, this.requirements) ?? true;
     }
 
 
-    private updateView() {
+    private updateView(): void {
         this.viewContainer.clear();
 
         if (this.checkPermission()) {

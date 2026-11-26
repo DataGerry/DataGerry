@@ -23,7 +23,7 @@ import { ReplaySubject, takeUntil } from 'rxjs';
 
 import { ObjectDeleteModalComponent } from '../../modals/object-delete-modal/object-delete-modal.component';
 import { RenderResult } from '../../../models/cmdb-render';
-import { AccessControlList } from 'src/app/modules/acl/acl.types';
+import { AccessOperation } from 'src/app/core/models/access-operation.model';
 import { LicenseFeature } from 'src/app/settings/license-management/models/license.model';
 import { PremiumFeatureService } from 'src/app/settings/license-management/premium-feature/premium-feature.service';
 import { CableDeleteGuardService } from '../../object-view/ports-overview/services/cable-delete-guard.service';
@@ -47,7 +47,7 @@ export class ObjectTableActionsComponent implements OnDestroy {
     // Rendered object
     @Input() public result: RenderResult;
 
-    @Input() public acl: AccessControlList;
+    @Input() public allowedOperations: AccessOperation[];
 
     // Emitter when element was deleted.
     @Output() public deleteEmitter: EventEmitter<number> = new EventEmitter<number>();

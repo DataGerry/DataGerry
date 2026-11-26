@@ -27,7 +27,6 @@ import { ObjectCopyComponent } from './object-copy.component';
 import { CheckboxComponent } from 'src/app/core/components/base/checkbox/checkbox.component';
 import { PermissionLinkDirective } from 'src/app/modules/auth/directives/permission-link.directive';
 import { PermissionService } from 'src/app/modules/auth/services/permission.service';
-import { AclPermissionService } from 'src/app/modules/auth/services/acl-permission.service';
 import { ObjectService } from '../../services/object.service';
 import { TypeService } from '../../services/type.service';
 import { LocationService } from '../../services/location.service';
@@ -103,7 +102,6 @@ describe('ObjectCopyComponent', () => {
                     provide: PermissionService,
                     useValue: { hasRight: (right: string) => rights.includes(right), hasExtendedRight: () => false }
                 },
-                { provide: AclPermissionService, useValue: {} }
             ]
         });
     });

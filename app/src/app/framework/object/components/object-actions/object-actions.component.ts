@@ -27,7 +27,7 @@ import { SidebarService } from 'src/app/layout/services/sidebar.service';
 import { ToastService } from 'src/app/layout/toast/toast.service';
 
 import { RenderResult } from '../../../models/cmdb-render';
-import { AccessControlList } from 'src/app/modules/acl/acl.types';
+import { AccessOperation } from 'src/app/core/models/access-operation.model';
 import { LoaderService } from 'src/app/core/services/loader.service';
 import { CableDeleteGuardService } from '../../object-view/ports-overview/services/cable-delete-guard.service';
 import { isSyncDeleteBlocked } from '../../../utils/synced-object.util';
@@ -42,7 +42,7 @@ import { isSyncDeleteBlocked } from '../../../utils/synced-object.util';
 export class ObjectActionsComponent implements OnDestroy {
 
     @Input() renderResult: RenderResult;
-    @Input() acl: AccessControlList;
+    @Input() allowedOperations: AccessOperation[];
 
     public subscriber: ReplaySubject<void>;
     public isLoading$ = this.loaderService.isLoading$;

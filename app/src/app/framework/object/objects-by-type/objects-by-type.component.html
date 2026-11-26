@@ -68,7 +68,7 @@
        
         [publicID]="item.object_information.object_id"
         [result]="item"
-        [acl]="type?.acl"
+        [allowedOperations]="type?.allowed_operations"
         (deleteEmitter)="onObjectDelete($event)"
     ></cmdb-object-table-actions>
 }

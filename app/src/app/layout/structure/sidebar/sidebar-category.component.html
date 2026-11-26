@@ -19,7 +19,7 @@
 
   @for (type of categoryNode.types; track type.public_id) {
 
-  <cmdb-sidebar-type *permissionLink="'base.framework.object.view'; acl:type.acl;requirements:'READ'"
+  <cmdb-sidebar-type *permissionLink="'base.framework.object.view'; allowed:type.allowed_operations;requirements:'view'"
     [type]="type"></cmdb-sidebar-type>
 
   }

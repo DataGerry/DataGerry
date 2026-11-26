@@ -1,6 +1,6 @@
 @if (publicID) {
 <div class="object-actions">
-    <a *permissionLink="'base.framework.object.view';requirements:'READ';acl:acl"
+    <a *permissionLink="'base.framework.object.view';requirements:'view';allowed:allowedOperations"
         [routerLink]="['/', 'framework', 'object', 'view', publicID]"
         title="View object"
         aria-label="View object">
@@ -10,7 +10,7 @@
     </a>
     @if (result.type_information?.active) {
 
-        <a *permissionLink="'base.framework.object.edit';requirements:'UPDATE';acl:acl"
+        <a *permissionLink="'base.framework.object.edit';requirements:'edit';allowed:allowedOperations"
             [routerLink]="['/', 'framework', 'object', 'edit', publicID]"
             title="Edit object"
             aria-label="Edit object">
@@ -32,7 +32,7 @@
 
         <div ngbDropdownMenu class="object-actions__menu" attr.aria-label="Actions for object {{ publicID }}">
             @if (result.type_information?.active) {
-                <a *permissionLink="['base.framework.object.view', 'base.framework.object.add'];requirements:['CREATE', 'READ'];acl:acl"
+                <a *permissionLink="['base.framework.object.view', 'base.framework.object.add'];requirements:['create', 'view'];allowed:allowedOperations"
                     ngbDropdownItem
                     class="object-actions__item"
                     [routerLink]="['/', 'framework', 'object', 'copy', publicID]">
@@ -41,7 +41,7 @@
                 </a>
             }
             @if (result.type_information?.active && deletable) {
-                <button *permissionLink="'base.framework.object.delete';requirements:'DELETE';acl:acl"
+                <button *permissionLink="'base.framework.object.delete';requirements:'delete';allowed:allowedOperations"
                     type="button"
                     ngbDropdownItem
                     class="object-actions__item object-actions__item--danger"
