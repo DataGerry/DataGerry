@@ -1,0 +1,63 @@
+/*
+* DATAGERRY - OpenSource Enterprise CMDB
+* Copyright (C) 2026 becon GmbH
+*
+* This program is free software: you can redistribute it and/or modify
+* it under the terms of the GNU Affero General Public License as
+* published by the Free Software Foundation, either version 3 of the
+* License, or (at your option) any later version.
+*
+* This program is distributed in the hope that it will be useful,
+* but WITHOUT ANY WARRANTY; without even the implied warranty of
+* MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+* GNU Affero General Public License for more details.
+*
+* You should have received a copy of the GNU Affero General Public License
+* along with this program. If not, see <https://www.gnu.org/licenses/>.
+*/
+import { inject } from '@angular/core';
+import { Routes } from '@angular/router';
+
+import { PermissionGuard } from 'src/app/modules/auth/guards/permission.guard';
+import { PERSON_SYNC_EDIT_RIGHT } from 'src/app/management/models/person-sync';
+import { ACCESS_VIEW_RIGHT } from './models/access-rights.model';
+import { AccessDataRulesTabsService } from './services/access-data-rules-tabs.service';
+/* ------------------------------------------------------------------------------------------------------------------ */
+
+export const ACCESS_DATA_RULES_ROUTES: Routes = [
+    {
+        path: '',
+        canActivateChild: [PermissionGuard],
+        loadComponent: () => import('./access-data-rules-shell.component').then(m => m.AccessDataRulesShellComponent),
+        children: [
+            {
+                path: '',
+                pathMatch: 'full',
+                redirectTo: () => inject(AccessDataRulesTabsService).firstTabUrl()
+            },
+            {
+                path: 'person-sync',
+                data: { breadcrumb: 'Person Sync', right: PERSON_SYNC_EDIT_RIGHT },
+                loadComponent: () => import('./access-data-rules.component').then(m => m.AccessDataRulesComponent)
+            },
+            {
+                path: 'field-classes',
+                data: { breadcrumb: 'Field Classes', right: ACCESS_VIEW_RIGHT },
+                loadComponent: () => import('./components/field-classes/field-classes.component')
+                    .then(m => m.FieldClassesComponent)
+            },
+            {
+                path: 'scope-roles',
+                data: { breadcrumb: 'Scope Roles', right: ACCESS_VIEW_RIGHT },
+                loadComponent: () => import('./components/scope-roles/scope-roles.component')
+                    .then(m => m.ScopeRolesComponent)
+            },
+            {
+                path: 'assignments',
+                data: { breadcrumb: 'Assignments', right: ACCESS_VIEW_RIGHT },
+                loadComponent: () => import('./components/assignments/assignments.component')
+                    .then(m => m.AssignmentsComponent)
+            }
+        ]
+    }
+];

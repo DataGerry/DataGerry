@@ -1,0 +1,11 @@
+<h1>Access &amp; Data Rules</h1>
+
+<nav class="nav nav-tabs access-rules-tabs" aria-label="Access and Data Rules sections">
+  @for (tab of tabs; track tab.path) {
+    <a class="nav-link" [routerLink]="tab.path" routerLinkActive="active" ariaCurrentWhenActive="page">
+      {{ tab.label }}
+    </a>
+  }
+</nav>
+
+<router-outlet />

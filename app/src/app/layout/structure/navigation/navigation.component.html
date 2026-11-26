@@ -258,10 +258,11 @@
                     [routerLink]="['/settings/regional-settings']">
                     <i class="fas fa-calendar-alt"></i> Regional Settings
                   </a>
-                  <a class="dropdown-item" *permissionLink="'base.user-management.sync.edit'"
-                    [routerLink]="['/settings/access-data-rules']">
+                  @if (canOpenAccessDataRules) {
+                  <a class="dropdown-item" [routerLink]="['/settings/access-data-rules']">
                     <i class="fas fa-user-shield"></i> Access &amp; Data Rules
                   </a>
+                  }
 
                   <!-- Other System Items: Shown only when !isCloudMode -->
                   @if (!isCloudMode) {
