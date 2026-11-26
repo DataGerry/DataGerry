@@ -37,7 +37,7 @@ export const ACCESS_DATA_RULES_ROUTES: Routes = [
             },
             {
                 path: 'person-sync',
-                data: { breadcrumb: 'Person Sync', right: PERSON_SYNC_EDIT_RIGHT },
+                data: { breadcrumb: 'Sync settings', right: PERSON_SYNC_EDIT_RIGHT },
                 loadComponent: () => import('./access-data-rules.component').then(m => m.AccessDataRulesComponent)
             },
             {

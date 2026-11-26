@@ -41,6 +41,7 @@ import { PermissionService } from 'src/app/modules/auth/services/permission.serv
 import { FIELD_CLASS_EDIT_RIGHT } from '../../models/access-rights.model';
 import { FieldClass } from '../../models/field-class.model';
 import { ScopeRole } from '../../models/scope-role.model';
+import { AccessCountsService } from '../../services/access-counts.service';
 import { FieldClassService } from '../../services/field-class.service';
 import { DeleteBlockedModalComponent } from '../delete-blocked-modal/delete-blocked-modal.component';
 import { FieldClassModalComponent } from '../field-class-modal/field-class-modal.component';
@@ -60,6 +61,7 @@ export class FieldClassesComponent implements OnInit {
 
     private readonly fieldClassService = inject(FieldClassService);
     private readonly loaderService = inject(LoaderService);
+    private readonly accessCountsService = inject(AccessCountsService);
     private readonly toastService = inject(ToastService);
     private readonly permissionService = inject(PermissionService);
     private readonly deleteModalService = inject(DeleteModalService);
@@ -192,6 +194,7 @@ export class FieldClassesComponent implements OnInit {
         modalRef.result.then(result => {
             if (result === 'saved') {
                 this.loadFieldClasses();
+                this.accessCountsService.refresh();
             }
         }, () => undefined);
     }
@@ -238,6 +241,7 @@ export class FieldClassesComponent implements OnInit {
                 }
 
                 this.loadFieldClasses();
+                this.accessCountsService.refresh();
             },
             error: error => this.toastService.error(error?.error?.message || 'The field class could not be deleted.')
         });
