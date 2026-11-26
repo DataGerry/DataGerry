@@ -21,3 +21,10 @@
 export type AccessOperation = 'view' | 'create' | 'edit' | 'delete';
 
 export const ACCESS_OPERATIONS: readonly AccessOperation[] = ['view', 'create', 'edit', 'delete'];
+
+export const ACCESS_OPERATION_LABELS: Readonly<Record<AccessOperation, string>> = {
+    view: 'View',
+    create: 'Create',
+    edit: 'Edit',
+    delete: 'Delete'
+};

@@ -79,7 +79,8 @@ export class AccessSafeguardService {
             CoreConfirmationModalComponent,
             this.fullscreenModalService.withFullscreenContainer({
                 windowClass: 'dg-modal-window',
-                backdropClass: 'dg-modal-window-backdrop'
+                backdropClass: 'dg-modal-window-backdrop',
+                ariaLabelledBy: 'confirmation-title'
             })
         );
 

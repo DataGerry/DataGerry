@@ -1,4 +1,53 @@
 <section aria-labelledby="scope-roles-title">
   <h2 id="scope-roles-title" class="h5">Scope Roles</h2>
   <p class="text-muted">What a role may do: which Types, which operations and which field classes it may write.</p>
+
+  <cmdb-table [items]="scopeRoles()" [columns]="columns" [totalItems]="totalScopeRoles()" [page]="page()"
+    [pageSize]="limit()" [sort]="sort()" [loading]="loading()" [customButtons]="canEdit ? [addTemplate] : []"
+    emptyMessage="No scope roles were found."
+    (pageChange)="onPageChange($event)" (pageSizeChange)="onPageSizeChange($event)"
+    (sortChange)="onSortChange($event)" (searchChange)="onSearchChange($event)">
+  </cmdb-table>
 </section>
+
+<ng-template #addTemplate>
+  <app-button variant="solid" tone="brand" size="sm" icon="fas fa-plus" label="Add scope role" (clicked)="onAdd()">
+  </app-button>
+</ng-template>
+
+<ng-template #typesTemplate let-data="data">
+  @if (isAllTypes(data)) {
+    <span class="badge bg-secondary">Every Type</span>
+  } @else if (data.length) {
+    {{ describeTypes(data) }}
+  } @else {
+    <span class="text-muted">None</span>
+  }
+</ng-template>
+
+<ng-template #operationsTemplate let-data="data">
+  @if (data.length) {
+    {{ describeOperations(data) }}
+  } @else {
+    <span class="text-muted">None</span>
+  }
+</ng-template>
+
+<ng-template #fieldClassesTemplate let-data="data">
+  @if (data.length) {
+    {{ describeFieldClasses(data) }}
+  } @else {
+    <span class="text-muted">None</span>
+  }
+</ng-template>
+
+<ng-template #actionsTemplate let-item="item">
+  <app-button variant="link" size="xs" icon="far fa-edit icon-edit" [title]="'Edit ' + item.name"
+    [ariaLabel]="'Edit ' + item.name" (clicked)="onEdit(item)">
+  </app-button>
+  <app-button variant="link" tone="danger" size="xs" icon="far fa-trash-alt icon-delete"
+    [title]="'Delete ' + item.name" [ariaLabel]="'Delete ' + item.name" (clicked)="onDelete(item)">
+  </app-button>
+</ng-template>
+
+<app-loading-popup [isVisible]="isLoading$ | async" message="We're Processing the Data..."></app-loading-popup>

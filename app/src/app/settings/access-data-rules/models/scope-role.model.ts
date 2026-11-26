@@ -15,14 +15,19 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
+import { FormControl, FormGroup } from '@angular/forms';
+
 import { AccessOperation } from 'src/app/core/models/access-operation.model';
 import { Assignment } from './assignment.model';
+import { FieldClass } from './field-class.model';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 /** Covers every Type, including Types created later. */
 export const ALL_TYPES = '*';
 
 export type AllTypes = typeof ALL_TYPES;
+
+export const SCOPE_ROLE_NAME_MAX_LENGTH = 255;
 
 export interface ScopeRole {
     public_id: number;
@@ -41,3 +46,41 @@ export type ScopeRolePayload = Omit<ScopeRole, 'public_id'>;
 export interface ScopeRoleUsage {
     assignments: Assignment[];
 }
+
+/** A Type the role dialog can offer. */
+export interface ScopeRoleTypeOption {
+    public_id: number;
+    label: string;
+}
+
+export interface ScopeRoleTypeCoverageOption {
+    label: string;
+    allTypes: boolean;
+}
+
+export const SCOPE_ROLE_TYPE_COVERAGE_OPTIONS: readonly ScopeRoleTypeCoverageOption[] = [
+    { label: 'Selected Types', allTypes: false },
+    { label: 'Every Type', allTypes: true }
+];
+
+export const SCOPE_ROLE_OPERATION_HINTS: Readonly<Record<AccessOperation, string>> = {
+    view: 'Open and list the objects.',
+    create: 'Add new objects.',
+    edit: 'Change existing objects.',
+    delete: 'Remove objects.'
+};
+
+export interface ScopeRoleDialogOptions {
+    typeOptions: ScopeRoleTypeOption[];
+    fieldClasses: FieldClass[];
+}
+
+export type ScopeRoleForm = FormGroup<{
+    name: FormControl<string>;
+    description: FormControl<string>;
+    allTypes: FormControl<boolean>;
+    types: FormControl<number[]>;
+    operations: FormControl<AccessOperation[]>;
+    write_regular_fields: FormControl<boolean>;
+    field_classes: FormControl<string[]>;
+}>;

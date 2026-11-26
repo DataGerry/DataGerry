@@ -40,6 +40,7 @@ import { notBlankValidator, reservedValueValidator } from '../../utils/access-va
     selector: 'app-field-class-modal',
     imports: [CoreModule, ReactiveFormsModule],
     templateUrl: './field-class-modal.component.html',
+    styleUrls: ['./field-class-modal.component.scss'],
     changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class FieldClassModalComponent implements OnInit {
