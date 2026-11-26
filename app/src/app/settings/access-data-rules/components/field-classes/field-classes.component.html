@@ -1,4 +1,28 @@
 <section aria-labelledby="field-classes-title">
   <h2 id="field-classes-title" class="h5">Field Classes</h2>
   <p class="text-muted">Named groups of Type fields. A scope role can be allowed to write them.</p>
+
+  <cmdb-table [items]="fieldClasses()" [columns]="columns" [totalItems]="totalFieldClasses()" [page]="page()"
+    [pageSize]="limit()" [sort]="sort()" [loading]="loading()" [customButtons]="canEdit ? [addTemplate] : []"
+    emptyMessage="No field classes were found."
+    (pageChange)="onPageChange($event)" (pageSizeChange)="onPageSizeChange($event)"
+    (sortChange)="onSortChange($event)" (searchChange)="onSearchChange($event)">
+  </cmdb-table>
 </section>
+
+<ng-template #addTemplate>
+  <app-button variant="solid" tone="brand" size="sm" icon="fas fa-plus" label="Add field class"
+    (clicked)="onAdd()">
+  </app-button>
+</ng-template>
+
+<ng-template #actionsTemplate let-item="item">
+  <app-button variant="link" size="xs" icon="far fa-edit icon-edit" [title]="'Edit ' + item.label"
+    [ariaLabel]="'Edit ' + item.label" (clicked)="onEdit(item)">
+  </app-button>
+  <app-button variant="link" tone="danger" size="xs" icon="far fa-trash-alt icon-delete"
+    [title]="'Delete ' + item.label" [ariaLabel]="'Delete ' + item.label" (clicked)="onDelete(item)">
+  </app-button>
+</ng-template>
+
+<app-loading-popup [isVisible]="isLoading$ | async" message="We're Processing the Data..."></app-loading-popup>

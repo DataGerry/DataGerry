@@ -15,8 +15,14 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
+import { FormControl, FormGroup } from '@angular/forms';
+
 import { ScopeRole } from './scope-role.model';
 /* ------------------------------------------------------------------------------------------------------------------ */
+
+export const FIELD_CLASS_NAME_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/;
+export const RESERVED_FIELD_CLASS_NAME = 'system';
+export const FIELD_CLASS_LABEL_MAX_LENGTH = 255;
 
 export interface FieldClass {
     public_id: number;
@@ -31,3 +37,9 @@ export type FieldClassPayload = Omit<FieldClass, 'public_id'>;
 export interface FieldClassUsage {
     scope_roles: ScopeRole[];
 }
+
+export type FieldClassForm = FormGroup<{
+    name: FormControl<string>;
+    label: FormControl<string>;
+    description: FormControl<string>;
+}>;

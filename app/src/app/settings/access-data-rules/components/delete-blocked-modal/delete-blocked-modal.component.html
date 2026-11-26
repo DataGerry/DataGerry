@@ -1,0 +1,15 @@
+<dg-modal icon="fas fa-lock" [eyebrow]="eyebrow" [title]="title" titleId="delete-blocked-title"
+  (dismiss)="activeModal.dismiss()">
+
+  <p>{{ message }}</p>
+
+  <ul class="mb-0">
+    @for (item of items; track $index) {
+      <li>{{ item }}</li>
+    }
+  </ul>
+
+  <app-button dgModalFooter variant="outline" tone="neutral" label="Close" type="button"
+    (clicked)="activeModal.dismiss()">
+  </app-button>
+</dg-modal>

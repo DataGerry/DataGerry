@@ -1,0 +1,26 @@
+<form [formGroup]="form" novalidate (ngSubmit)="onSubmit()">
+  <dg-modal icon="fas fa-layer-group" eyebrow="Field class" titleId="field-class-modal-title"
+    [title]="isEditMode ? 'Edit field class' : 'New field class'" [dismissDisabled]="isSaving()"
+    (dismiss)="activeModal.dismiss()">
+
+    <app-form-input label="Name" formControlName="name" [required]="!isEditMode" [readonly]="isEditMode"
+      placeholder="e.g. compliance" [errorMessage]="nameError()">
+    </app-form-input>
+
+    <app-form-input label="Label" formControlName="label" [required]="true" placeholder="e.g. Compliance"
+      [errorMessage]="labelError()">
+    </app-form-input>
+
+    <app-form-textarea label="Description" formControlName="description" [rows]="3"
+      [errorMessage]="descriptionError()">
+    </app-form-textarea>
+
+    <app-button dgModalFooter variant="outline" tone="neutral" label="Cancel" type="button" [disabled]="isSaving()"
+      (clicked)="activeModal.dismiss()">
+    </app-button>
+    <app-button dgModalFooter variant="solid" tone="brand" type="submit"
+      [label]="isEditMode ? 'Save' : 'Create'">
+    </app-button>
+  </dg-modal>
+</form>
+<!-- The opening page's loading popup sits above this dialog. -->
