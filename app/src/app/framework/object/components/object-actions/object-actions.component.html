@@ -30,7 +30,19 @@
           <i class="fas fa-clone" aria-hidden="true"></i>
         </a>
 
-        @if (deletable) {
+        @if (deleteBlockedReason; as reason) {
+          <app-button *permissionLink="'base.framework.object.delete';requirements:'delete';allowed:allowedOperations"
+              class="object-actions__locked"
+              icon="fas fa-trash-alt"
+              variant="ghost"
+              tone="neutral"
+              size="sm"
+              [disabled]="true"
+              [ngbTooltip]="reason"
+              container="body"
+              [ariaLabel]="'Delete object. ' + reason">
+          </app-button>
+        } @else {
           <app-button *permissionLink="'base.framework.object.delete';requirements:'delete';allowed:allowedOperations"
               icon="fas fa-trash-alt"
               variant="ghost"

@@ -30,7 +30,7 @@ import { RenderResult } from '../../../models/cmdb-render';
 import { AccessOperation } from 'src/app/core/models/access-operation.model';
 import { LoaderService } from 'src/app/core/services/loader.service';
 import { CableDeleteGuardService } from '../../object-view/ports-overview/services/cable-delete-guard.service';
-import { isSyncDeleteBlocked } from '../../../utils/synced-object.util';
+import { syncDeleteReason } from '../../../utils/synced-object.util';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Component({
@@ -51,8 +51,8 @@ export class ObjectActionsComponent implements OnDestroy {
 
     private readonly cableDeleteGuard = inject(CableDeleteGuardService);
 
-    public get deletable(): boolean {
-        return !isSyncDeleteBlocked(this.renderResult);
+    public get deleteBlockedReason(): string | null {
+        return syncDeleteReason(this.renderResult);
     }
 
 /* --------------------------------------------------- LIFE CYCLE --------------------------------------------------- */

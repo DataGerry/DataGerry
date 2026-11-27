@@ -34,7 +34,7 @@ import { LoaderService } from 'src/app/core/services/loader.service';
 import { PORT_VIEW_RIGHT } from '../object-view/ports-overview/models/ports-overview.types';
 import { finalize } from 'rxjs';
 import { buildObjectPatchPayload } from './object-patch.util';
-import { applySyncLocks, isSyncedPerson } from '../../utils/synced-object.util';
+import { applySyncLocks, isSyncedPerson, syncLockNote } from '../../utils/synced-object.util';
 import { PERSON_INACTIVE_ERROR, inactiveSelectorField } from '../../models/person-selector';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
@@ -55,6 +55,7 @@ export class ObjectEditComponent implements OnInit {
     public activeState: boolean;
     /** A synced person is active exactly while its user is. */
     public activeLocked = false;
+    public syncLockNote: string | null = null;
 
     // Object state as loaded from the backend, used to diff the PATCH payload
     private originalSnapshot: CmdbObject;
@@ -105,6 +106,7 @@ export class ObjectEditComponent implements OnInit {
                 this.renderResult = rr;
                 this.activeState = this.renderResult.object_information.active;
                 this.activeLocked = isSyncedPerson(rr);
+                this.syncLockNote = syncLockNote(rr);
             },
             error: e => {
                 this.toastService.error(e?.error?.message)

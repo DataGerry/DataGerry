@@ -56,6 +56,28 @@ export function isSyncDeleteBlocked(result: RenderResult | null | undefined): bo
 }
 
 
+/** Why a synced object cannot be deleted, or null when it can. */
+export function syncDeleteReason(result: RenderResult | null | undefined): string | null {
+    if (isSyncedPerson(result)) {
+        return 'Linked to a user account, so it cannot be deleted.';
+    }
+
+    return isLockedPersonGroup(result) ? 'Linked to a user group, so it cannot be deleted.' : null;
+}
+
+
+/** Why some fields of a synced object are locked in the edit form, or null when none are. */
+export function syncLockNote(result: RenderResult | null | undefined): string | null {
+    if (isSyncedPerson(result)) {
+        return 'Name, email and active status come from the linked user account, so they can only be changed there.';
+    }
+
+    return isLockedPersonGroup(result)
+        ? 'The name and the members from the linked user group can only be changed there.'
+        : null;
+}
+
+
 /** The field names a sync write lock covers on this object; empty for an unsynced one. */
 export function syncLockedFieldNames(result: RenderResult | null | undefined): ReadonlyArray<string> {
     if (isSyncedPerson(result)) {

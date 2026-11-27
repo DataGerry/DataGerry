@@ -32,6 +32,10 @@
 
 <div id="object-edit" class="card">
     <div class="card-body">
+        @if (syncLockNote) {
+            <app-warning-alert iconClass="fas fa-lock" title="Some fields are locked:" [message]="syncLockNote">
+            </app-warning-alert>
+        }
         <form
             [formGroup]="renderForm"
             class="renderForm needs-validation"
