@@ -1,0 +1,47 @@
+<app-button
+    variant="soft"
+    size="sm"
+    [pill]="true"
+    [tone]="summary().tone"
+    [icon]="summary().icon"
+    [label]="summary().label"
+    [ariaExpanded]="open()"
+    [ariaControls]="cardId"
+    [ariaLabel]="'Your access to the objects of this Type: ' + summary().label"
+    (clicked)="onTriggerClick()"
+></app-button>
+
+<section
+    class="type-access-card"
+    [id]="cardId"
+    [hidden]="!open()"
+    [attr.aria-labelledby]="cardId + '-title'"
+>
+    <h2 class="type-access-card__header" [id]="cardId + '-title'">Objects of this Type</h2>
+    <p class="type-access-card__text">For the objects made from this Type.</p>
+
+    <ul class="type-access-card__list">
+        @for (operation of operations; track operation) {
+            <li class="type-access-card__operation">
+                <span>{{ operationLabels[operation] }}</span>
+                @if (allowed().has(operation)) {
+                    <span class="type-access-card__allowed">
+                        <i class="fas fa-check-circle" aria-hidden="true"></i>
+                        <span class="visually-hidden">: allowed</span>
+                    </span>
+                } @else {
+                    <span class="type-access-card__denied">
+                        <i class="fas fa-times-circle" aria-hidden="true"></i>
+                        <span class="visually-hidden">: not allowed</span>
+                    </span>
+                }
+            </li>
+        }
+    </ul>
+
+    @if (canManageAssignments()) {
+        <div class="type-access-card__footer">
+            Who else has access? <a [routerLink]="assignmentsUrl">Manage assignments</a>
+        </div>
+    }
+</section>

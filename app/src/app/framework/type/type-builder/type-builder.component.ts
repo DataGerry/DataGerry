@@ -23,17 +23,14 @@ import { finalize, ReplaySubject, takeUntil } from 'rxjs';
 import { TypeService } from '../../services/type.service';
 import { UserService } from '../../../management/services/user.service';
 import { ToastService } from '../../../layout/toast/toast.service';
-import { GroupService } from '../../../management/services/group.service';
 import { SidebarService } from '../../../layout/services/sidebar.service';
 import { ValidationService } from 'src/app/framework/builder/services/validation.service';
 
 import { CmdbType, CmdbTypeSection } from '../../models/cmdb-type';
 import { CmdbMode } from '../../modes.enum';
-import { Group } from '../../../management/models/group';
 import { User } from '../../../management/models/user';
 import { CollectionParameters } from '../../../services/models/api-parameter';
 import { APIGetMultiResponse } from '../../../services/models/api-response';
-import { AccessControlList } from 'src/app/modules/acl/acl.types';
 import { LoaderService } from 'src/app/core/services/loader.service';
 import { BuilderWizardBlockingState } from 'src/app/framework/builder/wizard/builder-wizard-blocking.state';
 import { withPortsFlagOnly } from './utils/ports-type-payload.util';
@@ -50,7 +47,6 @@ export class TypeBuilderComponent implements OnInit, OnDestroy {
     private readonly typeService = inject(TypeService);
     private readonly toast = inject(ToastService);
     private readonly userService = inject(UserService);
-    private readonly groupService = inject(GroupService);
     private readonly sidebarService = inject(SidebarService);
     private readonly validationService = inject(ValidationService);
     private readonly changeDetector = inject(ChangeDetectorRef);
@@ -72,8 +68,6 @@ export class TypeBuilderComponent implements OnInit, OnDestroy {
     // Possible render modes
     public modes = CmdbMode;
 
-    // List of possible groups
-    public groups: Array<Group> = [];
     // List of possible users
     public users: Array<User> = [];
     // List of possible types
@@ -85,8 +79,6 @@ export class TypeBuilderComponent implements OnInit, OnDestroy {
     public contentValid: boolean = true;
     // Meta step valid
     public metaValid: boolean = true;
-    // ACL step valid
-    public accessValid: boolean = true;
 
     // 1-based failing step positions; a signal since the content step reports from ngDoCheck
     public readonly invalidSteps = signal<Array<number>>([], {
@@ -117,30 +109,7 @@ export class TypeBuilderComponent implements OnInit, OnDestroy {
                 }
             };
             this.typeInstance.ci_explorer_label = null;
-
-            this.typeInstance.acl = new AccessControlList(false);
         }
-
-        const groupsCallParameters: CollectionParameters = {
-            filter: undefined,
-            limit: 0,
-            sort: 'public_id',
-            order: 1,
-            page: 1
-        };
-
-        this.groupService?.getGroups(groupsCallParameters).pipe(takeUntil(this.subscriber))
-            .subscribe({
-                next: (response: APIGetMultiResponse) => {
-                    this.groups = [...response?.results as Array<Group>];
-                },
-                error: (e) => {
-                    this.toast.error(e?.error?.message)
-                },
-                complete: () => {
-                    this.checkAclGroupExist();
-                }
-            });
 
         const typesCallParameters: CollectionParameters = {
             filter: undefined,
@@ -180,17 +149,11 @@ export class TypeBuilderComponent implements OnInit, OnDestroy {
     }
 
 
-    public onAccessValidityChange(valid: boolean): void {
-        this.accessValid = valid;
-        this.refreshInvalidSteps();
-    }
-
-
     /* ----------------------------------------------- CSS CLASS HANDLERS ------------------------------------------------ */
 
 
     get isSaveButtonDisabled(): boolean {
-        return !this.basicValid || !this.contentValid || !this.metaValid || !this.accessValid
+        return !this.basicValid || !this.contentValid || !this.metaValid
             || !this.isLabelValid || !this.isNameValid || this.blocking.blocked;
     }
 
@@ -199,7 +162,7 @@ export class TypeBuilderComponent implements OnInit, OnDestroy {
 
     /**
      * Collects the failing steps for the stepper, by the position the wizard renders them in:
-     * basic information, content, meta, access.
+     * basic information, content, meta.
      */
     private refreshInvalidSteps(): void {
         const failing: Array<number> = [];
@@ -216,29 +179,7 @@ export class TypeBuilderComponent implements OnInit, OnDestroy {
             failing.push(3);
         }
 
-        if (!this.accessValid) {
-            failing.push(4);
-        }
-
         this.invalidSteps.set(failing);
-    }
-
-
-    /**
-     * Check ACL group assignment.
-     * Check if assigned groups still exist. Error message if group cannot be found.
-     * @private
-     */
-    private checkAclGroupExist(): void {
-        if (this.typeInstance.acl && this.typeInstance?.acl?.groups && this.typeInstance?.acl?.groups?.includes && this.groups) {
-            Object.keys(this.typeInstance?.acl?.groups?.includes).forEach((key) => {
-                const found = this.groups.find(g => g?.public_id === Number(key));
-
-                if (!found) {
-                    this.toast.error(`The group for the ACL setting does not exist: GroupID: ${key}`);
-                }
-            });
-        }
     }
 
 
@@ -271,6 +212,8 @@ export class TypeBuilderComponent implements OnInit, OnDestroy {
 
         // The ports section is not part of the stored type.
         const payload: CmdbType = withPortsFlagOnly(saveTypeInstance);
+        // Access is managed under Access & Data Rules; the backend refuses a changed acl.
+        delete payload.acl;
 
         if (this.mode === CmdbMode.Create) {
             this.loaderService.show();

@@ -6,7 +6,6 @@ import { TypeBuilderComponent } from './type-builder.component';
 import { TypeService } from '../../services/type.service';
 import { UserService } from '../../../management/services/user.service';
 import { ToastService } from '../../../layout/toast/toast.service';
-import { GroupService } from '../../../management/services/group.service';
 import { SidebarService } from '../../../layout/services/sidebar.service';
 import { ValidationService } from 'src/app/framework/builder/services/validation.service';
 import { LoaderService } from 'src/app/core/services/loader.service';
@@ -40,7 +39,6 @@ function enableSave(component: TypeBuilderComponent): void {
     component.basicValid = true;
     component.contentValid = true;
     component.metaValid = true;
-    component.accessValid = true;
     component.isLabelValid = true;
     component.isNameValid = true;
     component.blocking.isSectionHighlighted = false;
@@ -57,7 +55,6 @@ describe('TypeBuilderComponent (type creation wizard)', () => {
     let typeService: jasmine.SpyObj<TypeService>;
     let toast: jasmine.SpyObj<ToastService>;
     let userService: jasmine.SpyObj<UserService>;
-    let groupService: jasmine.SpyObj<GroupService>;
     let sidebarService: jasmine.SpyObj<SidebarService>;
     let loaderService: jasmine.SpyObj<LoaderService>;
 
@@ -66,12 +63,10 @@ describe('TypeBuilderComponent (type creation wizard)', () => {
         typeService = jasmine.createSpyObj<TypeService>('TypeService', ['getTypes', 'postType', 'putType']);
         toast = jasmine.createSpyObj<ToastService>('ToastService', ['success', 'error']);
         userService = jasmine.createSpyObj<UserService>('UserService', ['getCurrentUser']);
-        groupService = jasmine.createSpyObj<GroupService>('GroupService', ['getGroups']);
         sidebarService = jasmine.createSpyObj<SidebarService>('SidebarService', ['loadCategoryTree']);
         loaderService = jasmine.createSpyObj<LoaderService>('LoaderService', ['show', 'hide'], { isLoading$: of(false) });
 
         userService.getCurrentUser.and.returnValue({ public_id: 7 } as any);
-        groupService.getGroups.and.returnValue(of({ results: [{ public_id: 1 }], total: 1, count: 1 } as any));
         typeService.getTypes.and.returnValue(of({ results: [{ public_id: 10, name: 'x' }], total: 1, count: 1 } as any));
 
         await TestBed.configureTestingModule({
@@ -82,7 +77,6 @@ describe('TypeBuilderComponent (type creation wizard)', () => {
                 { provide: TypeService, useValue: typeService },
                 { provide: ToastService, useValue: toast },
                 { provide: UserService, useValue: userService },
-                { provide: GroupService, useValue: groupService },
                 { provide: SidebarService, useValue: sidebarService },
                 { provide: LoaderService, useValue: loaderService }
             ]
@@ -95,7 +89,7 @@ describe('TypeBuilderComponent (type creation wizard)', () => {
     });
 
     describe('create mode initialization', () => {
-        it('bootstraps a fresh, inactive-ACL type owned by the current user', () => {
+        it('bootstraps a fresh type owned by the current user', () => {
             component.mode = CmdbMode.Create;
 
             component.ngOnInit();
@@ -106,14 +100,13 @@ describe('TypeBuilderComponent (type creation wizard)', () => {
             expect(component.typeInstance.render_meta.sections).toEqual([]);
             expect(component.typeInstance.render_meta.summary.fields).toEqual([]);
             expect(component.typeInstance.ci_explorer_label).toBeNull();
-            expect(component.typeInstance.acl.activated).toBeFalse();
+            expect(component.typeInstance.acl).toBeUndefined();
         });
 
-        it('loads the available groups and types', () => {
+        it('loads the available types', () => {
             component.mode = CmdbMode.Create;
             component.ngOnInit();
 
-            expect(component.groups.length).toBe(1);
             expect(component.types.length).toBe(1);
         });
     });
@@ -231,16 +224,19 @@ describe('TypeBuilderComponent (type creation wizard)', () => {
         });
     });
 
-    describe('ACL group existence check', () => {
-        it('warns when an ACL references a group that no longer exists', () => {
+    describe('acl in the payload', () => {
+        it('leaves the acl out of an update without changing the loaded type', () => {
             component.mode = CmdbMode.Edit;
-            component.typeInstance = buildType({
-                acl: { activated: true, groups: { includes: { 99: [] } } } as any
-            });
-
+            component.typeInstance = buildType({ public_id: 5 });
             component.ngOnInit();
+            enableSave(component);
+            typeService.putType.and.returnValue(of({ public_id: 5 } as any));
 
-            expect(toast.error).toHaveBeenCalledWith('The group for the ACL setting does not exist: GroupID: 99');
+            component.saveType();
+
+            const updated = typeService.putType.calls.mostRecent().args[0];
+            expect('acl' in updated).toBeFalse();
+            expect(component.typeInstance.acl).toBeDefined();
         });
     });
 });

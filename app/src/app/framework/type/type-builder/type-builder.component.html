@@ -47,22 +47,6 @@
                 <hr/>
                 <cmdb-type-meta-step [mode]="mode" [typeInstance]="typeInstance"></cmdb-type-meta-step>
                 <hr/>
-                <div class="dg-button-row dg-button-row--between">
-                    <app-button awPreviousStep variant="outline" tone="neutral" label="Previous Step"
-                        icon="fas fa-angle-double-left"></app-button>
-                    <app-button awNextStep variant="soft" tone="brand" label="Next Step"
-                        icon="fas fa-angle-double-right" iconPosition="end"></app-button>
-                </div>
-            </aw-wizard-step>
-            <aw-wizard-step [stepId]="'4'" stepTitle="ACL">
-                <ng-template awWizardStepSymbol><i class="fas fa-users"></i></ng-template>
-                <hr/>
-                <cmdb-type-acl-step
-                    [typeInstance]="typeInstance"
-                    [groups]="groups"
-                    (validateChange)="onAccessValidityChange($event)"
-                ></cmdb-type-acl-step>
-                <hr/>
                 <div class="dg-button-row">
                     <app-button awPreviousStep variant="outline" tone="neutral" label="Previous Step"
                         icon="fas fa-angle-double-left"></app-button>
@@ -92,12 +76,6 @@
                     <dg-builder-step-status
                         [step]="'Meta data'"
                         [status]="metaValid"
-                    ></dg-builder-step-status>
-                </li>
-                <li class="list-group-item">
-                    <dg-builder-step-status
-                        [step]="'Access'"
-                        [status]="accessValid"
                     ></dg-builder-step-status>
                 </li>
             </ul>

@@ -25,6 +25,7 @@ import { CmdbMode } from '../../modes.enum';
 import { TypeService } from '../../services/type.service';
 import { NO_ERRORS_SCHEMA } from '@angular/core';
 import { By } from '@angular/platform-browser';
+import { PermissionService } from 'src/app/modules/auth/services/permission.service';
 
 describe('TypeEditComponent', () => {
     let component: TypeEditComponent;
@@ -62,6 +63,7 @@ describe('TypeEditComponent', () => {
             providers: [
                 { provide: TypeService, useValue: {} },
                 { provide: ActivatedRoute, useValue: mockActivatedRoute },
+                { provide: PermissionService, useValue: { hasRight: () => true, hasExtendedRight: () => false } },
             ],
             schemas: [NO_ERRORS_SCHEMA],
         }).compileComponents();
@@ -99,5 +101,16 @@ describe('TypeEditComponent', () => {
         expect(typeBuilderDebugElement.componentInstance.stepIndex).toBe(2);
         expect(typeBuilderDebugElement.componentInstance.typeInstance).toEqual(mockTypeInstance);
         expect(typeBuilderDebugElement.componentInstance.mode).toBe(CmdbMode.Edit);
+    });
+
+    it('hides the access chip when the backend sends no allowed operations', () => {
+        expect(fixture.nativeElement.querySelector('cmdb-type-access-status')).toBeNull();
+    });
+
+    it('shows the access chip when the Type carries the allowed operations', () => {
+        component.allowedOperations = ['view'];
+        fixture.detectChanges();
+
+        expect(fixture.nativeElement.querySelector('cmdb-type-access-status')).not.toBeNull();
     });
 });
