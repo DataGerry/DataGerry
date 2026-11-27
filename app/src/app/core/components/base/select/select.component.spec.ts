@@ -31,6 +31,7 @@ import { SelectComponent } from './select.component';
 })
 class NgSelectStubComponent implements ControlValueAccessor {
     @Input() public labelForId?: string;
+    @Input() public inputAttrs: Record<string, string> = {};
 
     public writeValue(): void { /* nothing to write in a stub */ }
     public registerOnChange(): void { /* nothing to notify in a stub */ }
@@ -96,6 +97,22 @@ describe('SelectComponent (app-form-select)', () => {
             const second = TestBed.createComponent(SelectComponent).componentInstance;
 
             expect(second.controlId).not.toBe(labelFixture.componentInstance.controlId);
+        });
+
+        it('describes its input with the hint and the error', () => {
+            const select = labelFixture.componentInstance;
+            select.hint = 'Shown under the field.';
+            select.errorMessage = 'Pick one.';
+            labelFixture.detectChanges();
+
+            const hint = labelFixture.nativeElement.querySelector('.form-text');
+            const error = labelFixture.nativeElement.querySelector('.invalid-feedback');
+
+            expect(stub.inputAttrs).toEqual({ 'aria-describedby': `${hint.id} ${error.id}`, 'aria-invalid': 'true' });
+        });
+
+        it('clears the description once hint and error are gone', () => {
+            expect(stub.inputAttrs).toEqual({ 'aria-describedby': '', 'aria-invalid': 'false' });
         });
     });
 

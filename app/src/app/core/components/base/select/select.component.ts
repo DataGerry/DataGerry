@@ -96,6 +96,9 @@ import {
      * string keeps the message row out of the layout entirely.
      */
     @Input() errorMessage = '';
+
+    /** Short guidance shown under the control. */
+    @Input() hint = '';
   
     /** The internal data model */
     value: any = null;
@@ -137,6 +140,24 @@ import {
      */
     @Output() scrolledToEnd = new EventEmitter<void>();
 
+
+    /** Kept between checks so ng-select only re-applies the attributes when they change. */
+    private searchInputAttrs: Record<string, string> = {};
+
+    /** ARIA state for the input inside ng-select; it sets these attributes but never removes them. */
+    public get inputAttrs(): Record<string, string> {
+        const describedBy = [
+            this.hint ? `${ this.controlId }-hint` : '',
+            this.errorMessage ? `${ this.controlId }-error` : ''
+        ].filter(Boolean).join(' ');
+        const invalid = this.errorMessage ? 'true' : 'false';
+
+        if (this.searchInputAttrs['aria-describedby'] !== describedBy || this.searchInputAttrs['aria-invalid'] !== invalid) {
+            this.searchInputAttrs = { 'aria-describedby': describedBy, 'aria-invalid': invalid };
+        }
+
+        return this.searchInputAttrs;
+    }
   
     /**
      * These are callbacks for ControlValueAccessor
