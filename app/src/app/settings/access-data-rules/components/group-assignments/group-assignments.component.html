@@ -1,0 +1,7 @@
+<cmdb-table [items]="assignments()" [columns]="columns" [totalItems]="totalAssignments()" [page]="page()"
+  [pageSize]="limit()" [sort]="sort()" [loading]="loading()" [searchEnabled]="false"
+  emptyMessage="This user group holds no scope role."
+  (pageChange)="onPageChange($event)" (pageSizeChange)="onPageSizeChange($event)" (sortChange)="onSortChange($event)">
+</cmdb-table>
+
+<ng-template #roleTemplate let-data="data">{{ roleName(data) }}</ng-template>

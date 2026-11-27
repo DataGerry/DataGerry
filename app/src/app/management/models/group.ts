@@ -18,6 +18,7 @@
 
 import { CmdbDao } from '../../framework/models/cmdb-dao';
 import { Right } from './right';
+import { APIDeleteSingleResponse } from '../../services/models/api-response';
 
 export class Group implements CmdbDao {
 
@@ -33,8 +34,17 @@ export interface GroupUsage {
   /** Members for whom this is their only group; a delete action applies only to them. */
   sole_members: number;
   ldap_default_group: boolean;
-  ldap_group_mappings: Array<unknown>;
-  sole_grantee_type_ids: Array<number>;
-  acl_type_ids: Array<number>;
+  /** Directory group DNs whose LDAP mapping names the group. */
+  ldap_group_mappings: Array<string>;
+  /** Types no group could view after the delete; the delete is refused. */
+  locked_type_ids: Array<number>;
+  /** Types no assigned role restricts after the delete; the delete needs unrestrict. */
+  opened_type_ids: Array<number>;
+  /** Assignments granting to the group; they are deleted with it. */
+  assignment_ids: Array<number>;
   blocks_delete: boolean;
+}
+
+export interface GroupDeleteResponse extends APIDeleteSingleResponse<Group> {
+  assignments_deleted?: number;
 }

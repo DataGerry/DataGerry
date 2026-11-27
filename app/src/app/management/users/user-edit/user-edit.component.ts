@@ -28,6 +28,7 @@ import { UserFormComponent } from '../components/user-form/user-form.component';
 import { Group } from '../../models/group';
 import { User } from '../../models/user';
 import { LoaderService } from 'src/app/core/services/loader.service';
+import { ACCESS_VIEW_RIGHT } from 'src/app/settings/access-data-rules/models/access-rights.model';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Component({
@@ -54,9 +55,8 @@ export class UserEditComponent implements OnInit, OnDestroy {
     // List of possible auth providers
     public providers: Array<any> = [];
 
-    private typeEditRightName = 'base.framework.type.edit';
-    public typeEditRight = this.permissionService.hasRight(this.typeEditRightName) ||
-                           this.permissionService.hasExtendedRight(this.typeEditRightName);
+    public canViewAssignments = this.permissionService.hasRight(ACCESS_VIEW_RIGHT) ||
+                                this.permissionService.hasExtendedRight(ACCESS_VIEW_RIGHT);
 
     public isLoading$ = inject(LoaderService).isLoading$;
 

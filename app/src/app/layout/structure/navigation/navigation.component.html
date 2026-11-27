@@ -292,14 +292,14 @@
                     ]">
                     User Management
                   </div>
-                  <!-- Always show Groups + ACL -->
+                  <!-- Always show Groups + Group Assignments -->
                   <a class="dropdown-item" *permissionLink="'base.user-management.group.view'"
                     [routerLink]="['/management/groups']">
                     <i class="fas fa-users"></i> Groups
                   </a>
-                  <a class="dropdown-item" *permissionLink="'base.framework.type.view'"
+                  <a class="dropdown-item" *permissionLink="'base.access.view'"
                     [routerLink]="['/', 'management', 'groups', 'acl']">
-                    <i class="fas fa-list"></i> ACL
+                    <i class="fas fa-list"></i> Group Assignments
                   </a>
 
                   <!-- Show Users + Rights ONLY when !isCloudMode -->

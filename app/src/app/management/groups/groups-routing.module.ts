@@ -28,6 +28,7 @@ import { GroupAddComponent } from './group-add/group-add.component';
 import { GroupEditComponent } from './group-edit/group-edit.component';
 import { GroupDeleteComponent } from './group-delete/group-delete.component';
 import { GroupAclComponent } from './group-acl/group-acl.component';
+import { ACCESS_VIEW_RIGHT } from 'src/app/settings/access-data-rules/models/access-rights.model';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 const routes: Routes = [
@@ -82,8 +83,8 @@ const routes: Routes = [
         path: 'acl',
         canActivateChild: [PermissionGuard],
         data: {
-            breadcrumb: 'Access Control List',
-            right: 'base.framework.type.view'
+            breadcrumb: 'Group Assignments',
+            right: ACCESS_VIEW_RIGHT
         },
         component: GroupAclComponent
     }
