@@ -85,9 +85,8 @@ describe('PersonGroupsPanelComponent', () => {
         render(person());
 
         expect(service.getPersonGroups).toHaveBeenCalledWith(2);
-        expect(panel().rows().map((row: { label: string }) => row.label)).toEqual(['Field Service', 'None']);
+        expect(panel().rows().map((row: { label: string }) => row.label)).toEqual(['Field Service', 'None (inactive)']);
         expect(panel().memberIds()).toEqual([3, 9821]);
-        expect(panel().rows()[1].inactive).toBeTrue();
     });
 
 

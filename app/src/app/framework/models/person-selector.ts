@@ -56,7 +56,6 @@ export interface PersonGroupRow {
     object_id: number;
     label: string;
     type_label: string;
-    inactive: boolean;
     managed: boolean;
 }
 

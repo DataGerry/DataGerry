@@ -29,6 +29,9 @@ export const PERSON_GROUP_MEMBERS_FIELD = 'members';
 
 export const SYNCED_DELETE_REASON = 'Objects synced from user management cannot be deleted.';
 
+export const MANAGED_GROUP_REMOVE_REASON =
+    'Linked to this person\'s user account, so it can only be changed there.';
+
 
 /** A person mirroring a user. */
 export function isSyncedPerson(result: RenderResult | null | undefined): boolean {

@@ -37,17 +37,12 @@
   <a [routerLink]="['/framework/object/view', item.object_id]">{{ item.label }}</a>
 </ng-template>
 
-<ng-template #statusTemplate let-item="item">
-  @if (item.managed) {
-    <span class="badge text-bg-light border"><i class="fas fa-lock" aria-hidden="true"></i> Managed by user management</span>
-  }
-  @if (item.inactive) {
-    <span class="badge text-bg-secondary">Inactive</span>
-  }
-</ng-template>
-
 <ng-template #actionsTemplate let-item="item">
-  @if (!item.managed) {
+  @if (item.managed) {
+    <app-button class="person-groups__locked-remove" icon="fas fa-trash-alt" variant="link" tone="neutral"
+      size="xs" [disabled]="true" [ngbTooltip]="managedRemoveReason" container="body"
+      [ariaLabel]="'Cannot remove from ' + item.label + '. ' + managedRemoveReason"></app-button>
+  } @else {
     <app-button icon="fas fa-trash-alt icon-delete" variant="link" tone="danger" size="xs"
       title="Remove from group" [ariaLabel]="'Remove from ' + item.label" [disabled]="isSaving()"
       (clicked)="onRemove(item)"></app-button>
