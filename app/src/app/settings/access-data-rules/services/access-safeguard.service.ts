@@ -24,10 +24,13 @@ import { catchError, switchMap } from 'rxjs/operators';
 import { CoreConfirmationModalComponent } from 'src/app/core/components/dialog/confirmation/core-confirmation-modal.component';
 import { FullscreenModalService } from 'src/app/core/services/fullscreen-modal.service';
 import { LoaderService } from 'src/app/core/services/loader.service';
+import { opensTypesMessage } from '../utils/access-types.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 /** The backend asks for this flag when a write would open restricted Types to every group. */
 const UNRESTRICT_HINT = 'unrestrict=true';
+/** Reads the ids out of "...would open Types [7, 8] to every user group...". */
+const OPENED_TYPES_PATTERN = /open Types \[([\d,\s]*)\]/;
 
 @Injectable({ providedIn: 'root' })
 export class AccessSafeguardService {
@@ -41,7 +44,10 @@ export class AccessSafeguardService {
      * Sends the write and, when it would open Types, repeats it with unrestrict after the user confirms.
      * Emits null on cancel. Expects the caller to hold the loader around the call.
      */
-    public withUnrestrictConfirm<T>(send: (unrestrict: boolean) => Observable<T>): Observable<T | null> {
+    public withUnrestrictConfirm<T>(
+        send: (unrestrict: boolean) => Observable<T>,
+        typeLabels: ReadonlyMap<number, string> = new Map()
+    ): Observable<T | null> {
         return send(false).pipe(
             catchError((error: unknown) => {
                 if (!this.asksToUnrestrict(error)) {
@@ -50,7 +56,9 @@ export class AccessSafeguardService {
 
                 this.loaderService.hide();
 
-                return from(this.confirmUnrestrict(error.error.message)).pipe(
+                const message = `${opensTypesMessage(this.openedTypeIds(error.error.message), typeLabels)} Continue?`;
+
+                return from(this.confirm('Open Types to every user group', message, 'Continue')).pipe(
                     switchMap(confirmed => {
                         if (!confirmed) {
                             return of(null);
@@ -64,6 +72,25 @@ export class AccessSafeguardService {
         );
     }
 
+
+    /** Asks in the core confirm dialog; resolves false on cancel or dismiss. */
+    public confirm(title: string, message: string, confirmButtonText: string): Promise<boolean> {
+        const modalRef = this.modalService.open(
+            CoreConfirmationModalComponent,
+            this.fullscreenModalService.withFullscreenContainer({
+                windowClass: 'dg-modal-window',
+                backdropClass: 'dg-modal-window-backdrop',
+                ariaLabelledBy: 'confirmation-title'
+            })
+        );
+
+        modalRef.componentInstance.title = title;
+        modalRef.componentInstance.message = message;
+        modalRef.componentInstance.confirmButtonText = confirmButtonText;
+
+        return modalRef.result.then(result => result === 'confirmed', () => false);
+    }
+
 /* ------------------------------------------------ PRIVATE FUNCTIONS ----------------------------------------------- */
 
     private asksToUnrestrict(error: unknown): error is HttpErrorResponse {
@@ -74,20 +101,11 @@ export class AccessSafeguardService {
     }
 
 
-    private confirmUnrestrict(message: string): Promise<boolean> {
-        const modalRef = this.modalService.open(
-            CoreConfirmationModalComponent,
-            this.fullscreenModalService.withFullscreenContainer({
-                windowClass: 'dg-modal-window',
-                backdropClass: 'dg-modal-window-backdrop',
-                ariaLabelledBy: 'confirmation-title'
-            })
-        );
+    private openedTypeIds(message: string): number[] {
+        const match = OPENED_TYPES_PATTERN.exec(message);
 
-        modalRef.componentInstance.title = 'Open Types to every user group';
-        modalRef.componentInstance.message = `${message} Continue?`;
-        modalRef.componentInstance.confirmButtonText = 'Continue';
-
-        return modalRef.result.then(result => result === 'confirmed', () => false);
+        return match
+            ? match[1].split(',').map(id => Number(id.trim())).filter(id => Number.isInteger(id) && id > 0)
+            : [];
     }
 }

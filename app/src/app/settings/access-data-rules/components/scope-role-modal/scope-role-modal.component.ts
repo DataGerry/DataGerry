@@ -239,7 +239,8 @@ export class ScopeRoleModalComponent implements OnInit {
         }
 
         return this.safeguardService.withUnrestrictConfirm(
-            unrestrict => this.scopeRoleService.putScopeRole(publicId, changes, unrestrict)
+            unrestrict => this.scopeRoleService.putScopeRole(publicId, changes, unrestrict),
+            new Map(this.selectableTypes.map(option => [option.public_id, option.label]))
         );
     }
 }

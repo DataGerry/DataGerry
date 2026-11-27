@@ -22,13 +22,10 @@
   @if (ruleTabs.length) {
     <nav class="rules-tabs" aria-label="Access rules">
       @for (tab of ruleTabs; track tab.path) {
-        @let count = counts()[tab.countKey!];
         <a class="rules-tabs__link" [routerLink]="tab.path" routerLinkActive="rules-tabs__link--active"
           ariaCurrentWhenActive="page">
+          <span class="rules-tabs__step"><span class="visually-hidden">Step </span>{{ tab.step }}</span>
           {{ tab.label }}
-          @if (count !== undefined) {
-            <span class="rules-tabs__count">{{ count }}</span>
-          }
         </a>
       }
     </nav>

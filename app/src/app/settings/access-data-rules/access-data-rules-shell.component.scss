@@ -71,18 +71,21 @@
         }
     }
 
-    &__count {
-        min-width: 1.5rem;
-        padding: 0.05rem 0.5rem;
-        border-radius: 999px;
+    &__step {
+        flex: none;
+        width: 1.5rem;
+        height: 1.5rem;
+        border-radius: 50%;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
         background: #f1f3f5;
         color: var(--dg-label);
         font-size: 0.75rem;
-        font-weight: 600;
-        text-align: center;
+        font-weight: 700;
     }
 
-    &__link--active &__count {
+    &__link--active &__step {
         background: rgba(var(--dg-brand-rgb), 0.1);
         color: var(--dg-brand-ink);
     }

@@ -1,0 +1,25 @@
+<form [formGroup]="form" novalidate (ngSubmit)="onSubmit()">
+  <dg-modal icon="fas fa-user-shield" eyebrow="Assignment" titleId="assignment-modal-title"
+    [title]="isEditMode ? 'Edit assignment' : 'New assignment'" [dismissDisabled]="isSaving()"
+    (dismiss)="activeModal.dismiss()">
+
+    <app-form-select label="User group" formControlName="group_id" [items]="selectableGroups" bindLabel="label"
+      bindValue="public_id" [required]="true" placeholder="Select a user group..." [errorMessage]="groupError()">
+    </app-form-select>
+
+    <app-form-select label="Scope role" formControlName="role_id" [items]="selectableRoles" bindLabel="name"
+      bindValue="public_id" [required]="true" placeholder="Select a scope role..." [errorMessage]="roleError()">
+    </app-form-select>
+
+    <app-form-textarea label="Description" formControlName="description" [rows]="3"
+      [errorMessage]="descriptionError()">
+    </app-form-textarea>
+
+    <app-button dgModalFooter variant="outline" tone="neutral" label="Cancel" type="button" [disabled]="isSaving()"
+      (clicked)="activeModal.dismiss()">
+    </app-button>
+    <app-button dgModalFooter variant="solid" tone="brand" type="submit" [label]="isEditMode ? 'Save' : 'Create'">
+    </app-button>
+  </dg-modal>
+</form>
+<!-- The opening page's loading popup sits above this dialog. -->

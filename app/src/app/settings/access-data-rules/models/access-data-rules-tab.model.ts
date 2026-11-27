@@ -19,22 +19,18 @@ import { PERSON_SYNC_EDIT_RIGHT } from 'src/app/management/models/person-sync';
 import { ACCESS_VIEW_RIGHT } from './access-rights.model';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
-export type AccessCountKey = 'field-classes' | 'scope-roles' | 'assignments';
-
-export type AccessCounts = Partial<Record<AccessCountKey, number>>;
-
 export interface AccessDataRulesTab {
     path: string;
     label: string;
     right: string;
-    /** Set on the access rule tabs; their item count shows beside the label. */
-    countKey?: AccessCountKey;
+    /** Set on the access rule tabs: their order of setup, shown beside the label. */
+    step?: number;
 }
 
 /** Ordered so the first page a user may open is the first access rule tab. */
 export const ACCESS_DATA_RULES_TABS: readonly AccessDataRulesTab[] = [
-    { path: 'field-classes', label: 'Field Classes', right: ACCESS_VIEW_RIGHT, countKey: 'field-classes' },
-    { path: 'scope-roles', label: 'Scope Roles', right: ACCESS_VIEW_RIGHT, countKey: 'scope-roles' },
-    { path: 'assignments', label: 'Assignments', right: ACCESS_VIEW_RIGHT, countKey: 'assignments' },
+    { path: 'field-classes', label: 'Field Classes', right: ACCESS_VIEW_RIGHT, step: 1 },
+    { path: 'scope-roles', label: 'Scope Roles', right: ACCESS_VIEW_RIGHT, step: 2 },
+    { path: 'assignments', label: 'Assignments', right: ACCESS_VIEW_RIGHT, step: 3 },
     { path: 'person-sync', label: 'Sync settings', right: PERSON_SYNC_EDIT_RIGHT }
 ];

@@ -15,6 +15,9 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
+import { FormControl, FormGroup } from '@angular/forms';
+
+import { ScopeRole, ScopeRoleTypeOption } from './scope-role.model';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 /** Every object of the role's Types; the only scope the backend accepts for now. */
@@ -36,4 +39,43 @@ export type AssignmentPayload = Omit<Assignment, 'public_id'>;
 export interface AssignmentUsage {
     locked_type_ids: number[];
     opened_type_ids: number[];
+}
+
+/** A user group the assignment dialog and the group filter can offer. */
+export interface AssignmentGroupOption {
+    public_id: number;
+    label: string;
+}
+
+export interface AssignmentDialogOptions {
+    groups: AssignmentGroupOption[];
+    scopeRoles: ScopeRole[];
+    /** Types the caller may read. */
+    typeOptions: ScopeRoleTypeOption[];
+}
+
+export type AssignmentForm = FormGroup<{
+    group_id: FormControl<number | null>;
+    role_id: FormControl<number | null>;
+    description: FormControl<string>;
+}>;
+
+/** What an assignment write does to the Types of the roles involved. */
+export interface TypeAccessChange {
+    /** Types no assigned role named before; they become visible only through assignments. */
+    restricted: number[];
+    /** Types no assigned role names afterwards; every group may then do everything with them. */
+    opened: number[];
+}
+
+/** The Types a set of assigned roles names. */
+export interface NamedTypes {
+    everyType: boolean;
+    ids: Set<number>;
+}
+
+export interface AccessChangeReview {
+    confirmed: boolean;
+    /** The user agreed to open Types, so the write may send unrestrict. */
+    opensTypes: boolean;
 }

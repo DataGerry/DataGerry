@@ -44,7 +44,6 @@ import { SCOPE_ROLE_EDIT_RIGHT } from '../../models/access-rights.model';
 import { Assignment } from '../../models/assignment.model';
 import { AllTypes, ScopeRole, ScopeRoleDialogOptions } from '../../models/scope-role.model';
 import { FieldClassService } from '../../services/field-class.service';
-import { AccessCountsService } from '../../services/access-counts.service';
 import { ScopeRoleService } from '../../services/scope-role.service';
 import { isAllTypes } from '../../utils/scope-role.utils';
 import { DeleteBlockedModalComponent } from '../delete-blocked-modal/delete-blocked-modal.component';
@@ -70,7 +69,6 @@ export class ScopeRolesComponent implements OnInit {
     private readonly fieldClassService = inject(FieldClassService);
     private readonly typeService = inject(TypeService);
     private readonly loaderService = inject(LoaderService);
-    private readonly accessCountsService = inject(AccessCountsService);
     private readonly toastService = inject(ToastService);
     private readonly permissionService = inject(PermissionService);
     private readonly deleteModalService = inject(DeleteModalService);
@@ -284,7 +282,6 @@ export class ScopeRolesComponent implements OnInit {
         modalRef.result.then(result => {
             if (result === 'saved') {
                 this.loadScopeRoles();
-                this.accessCountsService.refresh();
             }
         }, () => undefined);
     }
@@ -333,7 +330,6 @@ export class ScopeRolesComponent implements OnInit {
                 }
 
                 this.loadScopeRoles();
-                this.accessCountsService.refresh();
             },
             error: error => this.toastService.error(error?.error?.message || 'The scope role could not be deleted.')
         });

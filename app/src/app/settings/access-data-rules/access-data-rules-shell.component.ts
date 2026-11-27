@@ -15,12 +15,11 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { ChangeDetectionStrategy, Component, computed, effect, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
 
-import { AccessCountsService } from './services/access-counts.service';
 import { AccessDataRulesTabsService } from './services/access-data-rules-tabs.service';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
@@ -33,12 +32,10 @@ import { AccessDataRulesTabsService } from './services/access-data-rules-tabs.se
 })
 export class AccessDataRulesShellComponent {
     private readonly router = inject(Router);
-    private readonly accessCountsService = inject(AccessCountsService);
     private readonly allowedTabs = inject(AccessDataRulesTabsService).allowedTabs();
 
-    public readonly ruleTabs = this.allowedTabs.filter(tab => tab.countKey !== undefined);
-    public readonly settingsTab = this.allowedTabs.find(tab => tab.countKey === undefined) ?? null;
-    public readonly counts = this.accessCountsService.counts;
+    public readonly ruleTabs = this.allowedTabs.filter(tab => tab.step !== undefined);
+    public readonly settingsTab = this.allowedTabs.find(tab => tab.step === undefined) ?? null;
 
     private readonly url = toSignal(
         this.router.events.pipe(
@@ -51,18 +48,4 @@ export class AccessDataRulesShellComponent {
     public readonly isSettingsPage = computed(() =>
         this.settingsTab !== null && this.url().split(/[?#]/)[0].endsWith(`/${this.settingsTab.path}`)
     );
-
-/* --------------------------------------------------- LIFE CYCLE --------------------------------------------------- */
-
-    constructor() {
-        let countsRequested = false;
-
-        // Counts load once the tabs are first shown; the Sync settings page has none.
-        effect(() => {
-            if (!countsRequested && this.ruleTabs.length && !this.isSettingsPage()) {
-                countsRequested = true;
-                this.accessCountsService.refresh();
-            }
-        });
-    }
 }
