@@ -17,7 +17,7 @@
 Unit tests for cmdb.interface.rest_api.routes.webhook_routes.webhook_delivery_scope
 
 A webhook receives the write of an object only when its owner exists, is active, reaches the object's Type and may
-READ every state of the object the event carries (phase 9, R25).
+READ every state of the object the event carries.
 Each refusal is checked against a twin that passes, so a test cannot pass because everything is refused. The access
 engine answers from the Types' ACLs these tests build (``decide_by_type_acls``)
 """

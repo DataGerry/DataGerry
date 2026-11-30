@@ -21,7 +21,7 @@ assignments or scope roles and decides afterwards would decide on the grants rea
 writing them calls ``forget_grants`` too:
 
 * anywhere in ``cmdb/``, a function calling a write of the access collections that is no generic manager write
-  (``pull_type_from_roles``, ``pull_missing_types``, ``delete_assignments``)
+  (``pull_type_from_roles``, ``pull_missing_types``, ``pull_class_from_roles``, ``delete_assignments``)
 * in the access routes, a function calling a generic write (``insert_item``, ``update_item_from_payload``,
   ``delete_item``)
 
@@ -38,7 +38,8 @@ CMDB_ROOT: Path = Path(__file__).resolve().parents[2] / 'cmdb'
 ACCESS_ROUTES_DIR: Path = CMDB_ROOT / 'interface' / 'rest_api' / 'routes' / 'access_routes'
 EXCLUDED_DIRS: tuple[Path, ...] = (CMDB_ROOT / 'manager', CMDB_ROOT / 'database')
 FORGET_CALL: str = 'forget_grants'
-ACCESS_WRITES: frozenset[str] = frozenset({'pull_type_from_roles', 'pull_missing_types', 'delete_assignments'})
+ACCESS_WRITES: frozenset[str] = frozenset({'pull_type_from_roles', 'pull_missing_types', 'pull_class_from_roles',
+                                           'delete_assignments'})
 GENERIC_WRITES: frozenset[str] = frozenset({'insert_item', 'update_item_from_payload', 'delete_item'})
 
 # The fewest writers each scan must find, so a moved package cannot make it pass vacuously

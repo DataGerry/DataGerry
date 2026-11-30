@@ -14,10 +14,11 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Integration tests: a boot builds the three collections of the permission data model with their indexes
+Integration tests: a boot builds the collections of the permission data model with their indexes
 
 On a scratch database (the session database never runs the collection validator): the user-management pass creates
-the field class, scope role and assignment collections, each index the models declare exists, the unique ones refuse
+the field class, scope role, assignment and scope filter collections, each index the models declare exists, the
+unique ones refuse
 a second document, and a second boot changes nothing
 """
 from typing import Any, Iterator
@@ -32,19 +33,23 @@ from cmdb.models.access_model import (
     AccessAssignmentKey,
     CmdbAccessAssignment,
     CmdbFieldClass,
+    CmdbScopeFilter,
     CmdbScopeRole,
     FieldClassKey,
+    ScopeFilterKey,
     ScopeRoleKey,
 )
 # -------------------------------------------------------------------------------------------------------------------- #
 
 SCRATCH_SUFFIX: str = '-access-collections'
-MODELS: list[Any] = [CmdbFieldClass, CmdbScopeRole, CmdbAccessAssignment]
-MODEL_IDS: list[str] = ['field-class', 'scope-role', 'assignment']
+MODELS: list[Any] = [CmdbFieldClass, CmdbScopeRole, CmdbAccessAssignment, CmdbScopeFilter]
+MODEL_IDS: list[str] = ['field-class', 'scope-role', 'assignment', 'scope-filter']
 CLASS: dict[str, Any] = {FieldClassKey.PUBLIC_ID.value: 1, FieldClassKey.NAME.value: 'compliance'}
 ROLE: dict[str, Any] = {ScopeRoleKey.PUBLIC_ID.value: 1, ScopeRoleKey.NAME.value: 'Operator'}
 ASSIGNMENT: dict[str, Any] = {AccessAssignmentKey.PUBLIC_ID.value: 1, AccessAssignmentKey.GROUP_ID.value: 4,
                               AccessAssignmentKey.ROLE_ID.value: 9, AccessAssignmentKey.SCOPE.value: '*'}
+SCOPE_FILTER: dict[str, Any] = {ScopeFilterKey.PUBLIC_ID.value: 1, ScopeFilterKey.NAME.value: 'Fulda servers',
+                                ScopeFilterKey.SCOPE.value: [{'field': 'host', 'op': 'exists'}]}
 SECOND_ID: int = 2
 
 
@@ -87,7 +92,8 @@ def test_a_second_boot_changes_nothing(database_manager: MongoDatabaseManager, s
     (CmdbFieldClass, CLASS),
     (CmdbScopeRole, ROLE),
     (CmdbAccessAssignment, ASSIGNMENT),
-], ids=['class-name', 'role-name', ASSIGNMENT_UNIQUE_INDEX_NAME])
+    (CmdbScopeFilter, SCOPE_FILTER),
+], ids=['class-name', 'role-name', ASSIGNMENT_UNIQUE_INDEX_NAME, 'filter-name'])
 def test_the_unique_index_refuses_a_second_document(database_manager: MongoDatabaseManager, scratch: str, model: Any,
                                                     document: dict[str, Any]) -> None:
     """Same name / same group, role and scope under another public_id"""

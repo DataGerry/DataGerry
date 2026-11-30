@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Integration tests: the access engine on conditional assignments against real documents in MongoDB (phase 9, R21)
+Integration tests: the access engine on conditional assignments against real documents in MongoDB
 
 Stored: a Type with a text, a number, a date and a checkbox field; objects spread over them; a user group holding
 the role through three conditional assignments (they add up), the administrators through ``"*"``. The engine reads
@@ -29,10 +29,12 @@ import pytest
 
 from cmdb.database import MongoDatabaseManager
 from cmdb.framework.access_engine import ScopeOperation, can, scope_filter
+from cmdb.manager import ObjectsManager
 from cmdb.models.access_model import CmdbAccessAssignment, CmdbScopeRole
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
+from cmdb.security.acl.permission import AccessControlPermission
 # -------------------------------------------------------------------------------------------------------------------- #
 
 GROUP_ID: int = 97701
@@ -163,6 +165,15 @@ class TestTheFilterAndCanAgree:
         """Delete: nothing"""
         assert _filtered(objects, scope_filter(USER, ScopeOperation.DELETE)) == set() == \
             _judged(USER, ScopeOperation.DELETE)
+
+    def test_the_count_of_a_type_is_what_can_allows(self, database_manager: MongoDatabaseManager,
+                                                      database_name: str) -> None:
+        """ObjectsManager.count_objects with the caller and READ - what the per-Type count route answers"""
+        counted: int = ObjectsManager(database_manager, database_name).count_objects(
+            {'type_id': TYPE_ID}, USER, AccessControlPermission.READ)
+
+        assert counted == len(_judged(USER, ScopeOperation.VIEW) - {OTHER_OBJECT['public_id']})
+        assert counted < len(OBJECTS)
 
     def test_the_administrators_see_everything(self, objects: Any) -> None:
         """Their '*' assignment"""

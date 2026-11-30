@@ -15,9 +15,8 @@
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
 Matches one document against a compiled scope filter in Python - the twin of MongoDB for exactly the filter shapes the
-compiler emits (phase 9 step 8, ruled R21), so ``can()`` judges an object state no query can reach (a create's or an
-edit's new state) the way a list query judges the stored objects. ``tests/integration/framework/
-test_integration_scope_matcher_equivalence.py`` pins the two against each other
+compiler emits, so ``can()`` judges an object state no query can reach (a create's or an edit's new state) the way a
+list query judges the stored objects
 
 Supported: ``$and``, ``$or``; a dotted path through documents and arrays; per path ``$elemMatch`` (a document of
 conditions, or operators on a scalar element), ``$eq``, ``$in``, ``$nin``, ``$type``, ``$lt`` / ``$lte`` / ``$gt`` /

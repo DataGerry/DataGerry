@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Unit tests for scope_compiler.scope_grammar - the shape of a scope (phase 9 step 1) and its canonical form
+Unit tests for scope_compiler.scope_grammar - the shape of a scope and its canonical form
 
 Pinned: '*' and well-formed lists pass; every shape problem is named (not a list, empty, over the cap, not a block,
 unknown keys, no field, unknown operator, a value where none is taken / missing, list and pair arity, a document or

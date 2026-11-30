@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Unit tests for the object-level and "some objects" helpers of ``security.acl.helpers`` (phase 9, R23, R25) - the
+Unit tests for the object-level and "some objects" helpers of ``security.acl.helpers`` - the
 engine stood in
 
 Pinned: ``object_access_allowed`` asks ``can`` with the states per permission (READ / DELETE the stored object, UPDATE

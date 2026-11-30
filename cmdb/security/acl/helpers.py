@@ -22,10 +22,10 @@ scope role names it, and a restricted Type allows a permission only through the 
 UPDATE edit, CREATE create, DELETE delete). The three functions here differ only in what they are handed - a CmdbType
 model, a raw CmdbType document, or nothing to check against at all.
 
-**Conditional assignments** (phase 9): ``type_allowed`` / ``verify_access`` / ``has_type_document_access`` answer the
-full grants - a Type held only conditionally is refused (fail closed, the gates of R25). ``type_reachable_for`` /
-``has_type_document_reach`` / ``verify_type_reach`` answer "on some objects" (R23: a Type definition, a write before
-``can()`` judges the object), and ``verify_object_access`` judges one object (the single-object checks of R25)
+**Conditional assignments**: ``type_allowed`` / ``verify_access`` / ``has_type_document_access`` answer the
+full grants - a Type held only conditionally is refused (fail closed). ``type_reachable_for`` /
+``has_type_document_reach`` / ``verify_type_reach`` answer "on some objects" (a Type definition, a write before
+``can()`` judges the object), and ``verify_object_access`` judges one object (the single-object checks)
 
 ``acl_grants_access`` is the **type ACL's own reading**, frozen: the database migrations that run before the access
 rules exist read stored ACLs with it, and the equivalence tests compare the engine against it. No access decision
@@ -167,7 +167,7 @@ def verify_access(
 def type_reachable_for(type_id: Any, user: CmdbUser, permission: AccessControlPermission) -> bool:
     """
     Whether the access engine allows a user a permission on at least some objects of a Type - a conditional assignment
-    counts (R23); a Type without an id is refused
+    counts; a Type without an id is refused
 
     Args:
         type_id (Any): The Type's public_id

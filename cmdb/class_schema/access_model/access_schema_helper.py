@@ -132,7 +132,7 @@ def check_role_types(field: str, value: Any, error: Callable[[str, str], None]) 
 def check_scope_type(field: str, value: Any, error: Callable[[str, str], None]) -> None:
     """
     Accepts the unconditional scope or a list - what the conditions in it say is the assignment payload's to judge
-    against the role's Types (phase 9, R29)
+    against the role's Types
 
     Args:
         field (str): The field being validated

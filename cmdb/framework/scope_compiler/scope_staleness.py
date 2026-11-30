@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Keeps stored scopes valid (phase 9 step 3, ruled R11): a write that would leave a stored condition comparing a field its
+Keeps stored scopes valid: a write that would leave a stored condition comparing a field its
 Types no longer carry - or carry with another kind - is refused, naming the assignments
 
 * **A Type update** may not remove, retype, or move into a multi-data section a field the scope of an assignment

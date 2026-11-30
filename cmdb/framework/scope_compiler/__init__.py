@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-The access scope compiler (ACL feature, phase 9): an assignment's scope as a list of conditions on the object, checked
+The access scope compiler: an assignment's scope as a list of conditions on the object, checked
 and cast against the scope role's Types, compiled into a MongoDB filter
 """
 from .scope_compiler_constants import (

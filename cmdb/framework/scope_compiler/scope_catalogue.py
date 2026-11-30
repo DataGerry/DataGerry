@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-The scope builder's catalogue (phase 9, ruled R30): what a scope may say, read from the code so the frontend cannot
+The scope builder's catalogue: what a scope may say, read from the code so the frontend cannot
 drift from it - the operators per field kind, which operators take no value / a list / a pair, the one-key blocks, the
 user tokens and where they stand, the relative date key, the caps
 """

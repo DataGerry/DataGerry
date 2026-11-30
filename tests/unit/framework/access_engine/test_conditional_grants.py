@@ -14,14 +14,14 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Unit tests for conditional assignments in the access engine (phase 9 step 8, R21-R28) - pure: grants built from
+Unit tests for conditional assignments in the access engine - pure: grants built from
 documents, the evaluation built by ``build_scope_evaluation``
 
 Pinned: a conditional assignment restricts its Types, never counts in ``granted`` (Type-level answers stay fail
 closed), but counts in ``reachable`` / ``may``; a malformed scope grants nothing; ``decide`` allows a Type held only
 conditionally on a state the condition matches - judging every state (an edit may neither leave nor enter the scope),
 field writing per matching assignment, the trace naming it; an entry whose fields no longer resolve grants nothing; a
-location or network condition judges each state by the scope block computed for it, never by one it carries (phase 10)
+location or network condition judges each state by the scope block computed for it, never by one it carries
 """
 from datetime import datetime, timezone
 from typing import Any
@@ -143,7 +143,7 @@ class TestDecide:
                                                               after: Any, allowed: bool) -> None:
         """
         The block is computed for the judged state - a stored block it carries is ignored: the create of a new
-        object inside passes, an edit moving one out does not (phase 10, B1 + B2)
+        object inside passes, an edit moving one out does not
         """
         grants = _grants(scope=[{'within': SITE}])
         entries = tuple(entry for entry in grants.entries if entry.conditional)

@@ -18,13 +18,13 @@ The access decision for one object: may a user perform an operation on it, judge
 and may the user write every field the write changes
 
 View and delete judge the stored object, create the object as it would be stored, edit both - so nobody moves an
-object out of their reach or into someone else's. A create or an edit must also be allowed to write each changed field
-(phase 12): a field without a class through a role granting the operation with ``write_regular_fields``, a classed
-field through a role listing its class - on a restricted Type only, an open Type stays open (D1) - and a ``system``
-field never, by no user (D2). With a trace the decision also names the user's assignments granting the operation on
+object out of their reach or into someone else's. A create or an edit must also be allowed to write each changed field:
+a field without a class through a role granting the operation with ``write_regular_fields``, a classed field
+through a role listing its class - on a restricted Type only, an open Type stays open - and a ``system``
+field never, by no user. With a trace the decision also names the user's assignments granting the operation on
 the judged Types
 
-A Type held only through **conditional assignments** (phase 9, R21) allows the operation on a state its condition
+A Type held only through **conditional assignments** allows the operation on a state its condition
 matches - judged in memory (``scope_matcher``) on each judged state, so an edit may neither move an object out of the
 user's scope nor into it from outside; the changed fields are judged against the assignments matching the state the
 object is stored as
@@ -367,7 +367,7 @@ def _granting_assignment_ids(grants: AccessGrants, operation: ScopeOperation, ty
 def object_field_access(user: CmdbUser, document: Mapping[str, Any],
                         type_fields: list[dict[str, Any]]) -> dict[str, str]:
     """
-    What the user may do with each field of one object in an edit - the render's ``field_access`` (phase 12, D8)
+    What the user may do with each field of one object in an edit - the render's ``field_access``
 
     Args:
         user (CmdbUser): The user the request is made for

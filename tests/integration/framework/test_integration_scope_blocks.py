@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Integration tests: the scope building blocks matched against real data in MongoDB (phase 9 steps 4-6, phase 10)
+Integration tests: the scope building blocks matched against real data in MongoDB
 
 Seeded: a location tree (site > room > rack > mounted device, and a device elsewhere), a supernet with two subnets and
 devices with interface rows in them, a person linked to a user and a person group linked to a user group, objects

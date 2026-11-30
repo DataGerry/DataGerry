@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Functional tests: delegated assignments (phase 8 step 8) through the real REST app
+Functional tests: delegated assignments through the real REST app
 
 A delegate (``base.access.view`` + ``base.access.assignment.delegate``, no edit right) views servers. They create,
 change and delete assignments only whose scope role stays within that - before and after the write; a role editing
@@ -27,6 +27,7 @@ from typing import Any, Iterator
 
 import pytest
 
+from cmdb.interface.rest_api.routes.access_routes.access_route_constants import ASSIGNMENT_CONFIRM_WORD, CONFIRM_PARAM
 from cmdb.database import MongoDatabaseManager
 from cmdb.models.access_model import CmdbAccessAssignment, CmdbScopeRole
 from cmdb.models.group_model import CmdbUserGroup
@@ -34,6 +35,8 @@ from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
 from cmdb.framework.access_rules import AccessRuleMessage
 # -------------------------------------------------------------------------------------------------------------------- #
+
+CONFIRM: dict[str, str] = {CONFIRM_PARAM: ASSIGNMENT_CONFIRM_WORD}
 
 DELEGATE_GROUP_ID: int = 9921
 OTHER_GROUP_ID: int = 9922
@@ -131,7 +134,8 @@ class TestDelegateWrites:
         """Neither changed to a role within nor deleted"""
         changed = rest_api.put(f'{ASSIGNMENTS_URL}/{OTHER_ROUTERS_ASSIGNMENT}', json={'role_id': VIEW_SERVERS_ROLE},
                                **_delegate())
-        deleted = rest_api.delete(f'{ASSIGNMENTS_URL}/{OTHER_ROUTERS_ASSIGNMENT}', **_delegate())
+        deleted = rest_api.delete(f'{ASSIGNMENTS_URL}/{OTHER_ROUTERS_ASSIGNMENT}', query_string=CONFIRM,
+                                  **_delegate())
 
         assert (changed.status_code, deleted.status_code) == (HTTPStatus.FORBIDDEN, HTTPStatus.FORBIDDEN)
         assert database[CmdbAccessAssignment.COLLECTION].find_one(
@@ -149,7 +153,8 @@ class TestDelegateWrites:
         """Its own creation, gone again"""
         created: int = _assign(rest_api, VIEW_SERVERS_ROLE, **_delegate()).get_json()['result_id']
 
-        assert rest_api.delete(f'{ASSIGNMENTS_URL}/{created}', **_delegate()).status_code == HTTPStatus.ACCEPTED
+        assert rest_api.delete(f'{ASSIGNMENTS_URL}/{created}', query_string=CONFIRM,
+                               **_delegate()).status_code == HTTPStatus.ACCEPTED
 
 
 def test_an_administrator_is_not_judged(rest_api) -> None:

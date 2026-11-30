@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Evaluates a user's conditional assignments (phase 9 step 8, ruled R21, R22) - once per request
+Evaluates a user's conditional assignments - once per request
 
 For the user's conditional grant entries: the Types their roles name are read (fields and sections only - every Type
 for a role on every Type), each entry's comparison fields resolved across its role's Types (``resolve_scope_fields``),
@@ -23,7 +23,7 @@ fields no longer resolve grants nothing (fail closed - the stale-scope guards ke
 answers the list filter's clauses (``filter_for``) and, through the in-memory matcher, which entries grant an
 operation on one object state (``matching``). A location or network condition reads the object's scope block: a list
 query the stored one, ``matching`` the block computed for the state it judges - a create's or an edit's new placement
-counts, not the stored one (phase 10, B1 + B2)
+counts, not the stored one
 """
 from collections.abc import Mapping
 from dataclasses import dataclass

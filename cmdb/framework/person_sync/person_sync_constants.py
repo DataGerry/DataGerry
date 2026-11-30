@@ -26,6 +26,7 @@ __all__: list[str] = [
     'PERSON_SYNC_SETTINGS_SECTION',
     'PersonSyncKey',
     'TypeOverrideKey',
+    'MAX_USERS_PER_TYPE_OVERRIDE',
     'SYNC_FILLED_PERSON_FIELDS',
     'SYNCED_PERSON_FIELDS',
     'OPTIONAL_SYNCED_PERSON_FIELDS',
@@ -65,13 +66,18 @@ class PersonSyncKey(BaseStrEnum):
 
 class TypeOverrideKey(BaseStrEnum):
     """
-    The keys of one entry of ``type_overrides``: the user and the PERSON Type its person lives in
+    The keys of one entry of ``type_overrides``: a PERSON Type and the users whose persons live in it - one entry per
+    Type, each user in at most one entry
 
-    A list of entries rather than a map keyed by the user id: a stored key is a string, and a list lets one query
+    A list of entries rather than a map keyed by the Type id: a stored key is a string, and a list lets one query
     ask whether a Type is any user's target
     """
-    USER_ID = 'user_id'
     TYPE_ID = 'type_id'
+    USER_IDS = 'user_ids'
+
+
+# The most users one type override entry names
+MAX_USERS_PER_TYPE_OVERRIDE: int = 1000
 
 
 # The person fields the sync fills for every user: a user may carry no first name, last name or email, but always has

@@ -43,14 +43,19 @@ def group_entries(assignments: Iterable[Mapping[str, Any]], assigned_roles: Iter
         assignments (Iterable[Mapping[str, Any]]): Every stored assignment
         assigned_roles (Iterable[Mapping[str, Any]]): The roles those assignments grant
 
+    Each group is handed only its own assignments, in their stored order - every assignment is walked once, not once
+    per group
+
     Returns:
         dict[int, tuple[GrantEntry, ...]]: Per group id, ascending, its grant entries
     """
-    listed: list[Mapping[str, Any]] = list(assignments)
     roles_by_id: dict[int, Mapping[str, Any]] = {role[ScopeRoleKey.PUBLIC_ID.value]: role for role in assigned_roles}
-    group_ids: list[int] = sorted({assignment[AccessAssignmentKey.GROUP_ID.value] for assignment in listed})
+    by_group: dict[int, list[Mapping[str, Any]]] = {}
 
-    return {group_id: grant_entries(listed, roles_by_id, [group_id]) for group_id in group_ids}
+    for assignment in assignments:
+        by_group.setdefault(assignment[AccessAssignmentKey.GROUP_ID.value], []).append(assignment)
+
+    return {group_id: grant_entries(by_group[group_id], roles_by_id, [group_id]) for group_id in sorted(by_group)}
 
 
 def held_permission_values(entries: Iterable[GrantEntry], type_id: int) -> list[str]:

@@ -43,12 +43,12 @@ from cmdb.interface.rest_api.routes.access_routes.access_route_constants import 
 AccessState = tuple[list[dict[str, Any]], dict[int, dict[str, Any]]]
 
 
-class GroupDeleteEffect(NamedTuple):
+class AssignmentRemovalEffect(NamedTuple):
     """
-    What deleting a user group does to the access rules
+    What deleting a user group or a scope role does to the access rules - its assignments go with it
 
     Attributes:
-        assignment_ids (list[int]): The group's assignments - deleted with it, in stored order
+        assignment_ids (list[int]): The group's or the role's assignments - deleted with it, in stored order
         locked (list[int]): The Types the delete would lock, ascending
         opened (list[int]): The Types the delete would open, ascending
     """
@@ -241,7 +241,7 @@ def guard_role_update(request_user: CmdbUser, role_id: int, written: dict[str, A
     abort_if_change_refused(request_user, before, (before[0], {**before[1], role_id: written}), [role_id])
 
 
-def group_delete_effect(request_user: CmdbUser, group_id: int) -> GroupDeleteEffect:
+def group_delete_effect(request_user: CmdbUser, group_id: int) -> AssignmentRemovalEffect:
     """
     What deleting a user group - with its assignments - would do: its assignments, the Types locked and opened
 
@@ -253,17 +253,51 @@ def group_delete_effect(request_user: CmdbUser, group_id: int) -> GroupDeleteEff
         AccessAssignmentsManagerGetError | ScopeRolesManagerGetError | TypesManagerGetError: When a read fails
 
     Returns:
-        GroupDeleteEffect: The group's assignment ids and the newly locked and opened Types
+        AssignmentRemovalEffect: The group's assignment ids and the newly locked and opened Types
+    """
+    return _removal_effect(request_user, AccessAssignmentKey.GROUP_ID.value, group_id)
+
+
+def role_delete_effect(request_user: CmdbUser, role_id: int) -> AssignmentRemovalEffect:
+    """
+    What deleting a scope role - with its assignments - would do: its assignments, the Types locked and opened
+
+    Args:
+        request_user (CmdbUser): The caller
+        role_id (int): The role's public_id
+
+    Raises:
+        AccessAssignmentsManagerGetError | ScopeRolesManagerGetError | TypesManagerGetError: When a read fails
+
+    Returns:
+        AssignmentRemovalEffect: The role's assignment ids and the newly locked and opened Types
+    """
+    return _removal_effect(request_user, AccessAssignmentKey.ROLE_ID.value, role_id)
+
+
+def _removal_effect(request_user: CmdbUser, key: str, value: int) -> AssignmentRemovalEffect:
+    """
+    What removing every assignment naming one group or one role would do
+
+    Args:
+        request_user (CmdbUser): The caller
+        key (str): ``group_id`` or ``role_id``
+        value (int): The group's or the role's public_id
+
+    Raises:
+        AccessAssignmentsManagerGetError | ScopeRolesManagerGetError | TypesManagerGetError: When a read fails
+
+    Returns:
+        AssignmentRemovalEffect: The removed assignment ids and the newly locked and opened Types
     """
     before: AccessState = read_access_state(request_user)
-    removed: list[dict[str, Any]] = [assignment for assignment in before[0]
-                                     if assignment[AccessAssignmentKey.GROUP_ID.value] == group_id]
+    removed: list[dict[str, Any]] = [assignment for assignment in before[0] if assignment[key] == value]
     removed_ids: list[int] = [assignment[AccessAssignmentKey.PUBLIC_ID.value] for assignment in removed]
     after: AccessState = without_assignments(before, removed_ids)
     locked, opened = change_effect(request_user, before, after,
                                    {assignment[AccessAssignmentKey.ROLE_ID.value] for assignment in removed})
 
-    return GroupDeleteEffect(removed_ids, locked, opened)
+    return AssignmentRemovalEffect(removed_ids, locked, opened)
 
 
 def guard_group_delete(request_user: CmdbUser, group_id: int) -> None:
@@ -277,7 +311,7 @@ def guard_group_delete(request_user: CmdbUser, group_id: int) -> None:
     Raises:
         HTTPException: 400 naming the Types locked or opened
     """
-    effect: GroupDeleteEffect = group_delete_effect(request_user, group_id)
+    effect: AssignmentRemovalEffect = group_delete_effect(request_user, group_id)
     abort_if_effect_refused(effect.locked, effect.opened)
 
 

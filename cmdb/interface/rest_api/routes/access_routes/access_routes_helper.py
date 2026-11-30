@@ -18,6 +18,7 @@ What the access rule routes share: reading a document through its model or answe
 create / update / delete that turn a lost uniqueness race into the same 400 as the pre-check - each writing its access
 history entry under the same write ledger as the change
 """
+from collections.abc import Callable
 from typing import Any
 
 from flask import abort, request
@@ -28,6 +29,7 @@ from cmdb.manager.query_builder import BuilderParameters
 from cmdb.models.cmdb_dao import CmdbDAO
 from cmdb.framework.results import IterationResult
 from cmdb.framework.access_engine import forget_grants
+from cmdb.framework.write_ledger import WriteLedger
 from cmdb.interface.rest_api.responses import (
     DeleteSingleResponse,
     GetMultiResponse,
@@ -206,7 +208,8 @@ def update_response(manager: GenericManager, model: type[CmdbDAO], public_id: in
     return UpdateSingleResponse(stored).make_response()
 
 
-def delete_response(manager: GenericManager, stored: dict[str, Any], change: ChangeContext) -> Response:
+def delete_response(manager: GenericManager, stored: dict[str, Any], change: ChangeContext,
+                    cascade: Callable[[WriteLedger], dict[str, Any]] | None = None) -> Response:
     """
     Deletes a document the caller read and judged, with its history entry, and answers it as it was stored
 
@@ -214,19 +217,26 @@ def delete_response(manager: GenericManager, stored: dict[str, Any], change: Cha
         manager (GenericManager): The manager of the collection
         stored (dict[str, Any]): The document as stored (``load_or_404``)
         change (ChangeContext): The writer, the kind and the comment - recorded in the history
+        cascade (Callable[[WriteLedger], dict[str, Any]] | None): What goes with the document - run first, in the
+            delete's ledger, answering what the response adds beside it; None when nothing goes with it
 
     Raises:
         Exception: The manager's 'delete' error when the delete fails; the history's when its entry could not be
-            written (the document is put back)
+            written; the cascade's own - every write of the cascade and the delete is undone then
 
     Returns:
-        Response: 202 with the deleted document
+        Response: 202 with the deleted document, and what the cascade answered
     """
     public_id: int = stored[CmdbDAO.PUBLIC_ID_KEY]
     group_ids: set[int] = concerned_groups(change, stored, None)
     prior: dict[str, Any] | None = manager.get_item(public_id, as_dict=True)
 
+    extra: dict[str, Any] | None = None
+
     with undone_on_failure(HISTORY_UNDO_INCOMPLETE_MESSAGE) as ledger:
+        if cascade is not None:
+            extra = cascade(ledger)
+
         manager.delete_item(public_id)
 
         if prior is not None:
@@ -236,4 +246,4 @@ def delete_response(manager: GenericManager, stored: dict[str, Any], change: Cha
 
     forget_grants()
 
-    return DeleteSingleResponse(stored).make_response()
+    return DeleteSingleResponse(stored, extra=extra).make_response()

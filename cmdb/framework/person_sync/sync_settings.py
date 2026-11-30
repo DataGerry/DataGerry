@@ -40,6 +40,7 @@ __all__: list[str] = [
     'PersonSyncSettings',
     'settings_from_document',
     'settings_to_document',
+    'overrides_to_entries',
     'read_sync_settings',
     'write_sync_settings',
     'switch_user_sync_off',
@@ -110,7 +111,7 @@ def _overrides_from_entries(entries: Any) -> dict[int, int]:
     Reads the stored ``type_overrides`` entries into user id -> Type id
 
     Args:
-        entries (Any): The stored list of ``{user_id, type_id}`` entries; anything else reads as no override
+        entries (Any): The stored list of ``{type_id, user_ids}`` entries; anything else reads as no override
 
     Returns:
         dict[int, int]: The overrides
@@ -119,10 +120,31 @@ def _overrides_from_entries(entries: Any) -> dict[int, int]:
         return {}
 
     return {
-        entry[TypeOverrideKey.USER_ID.value]: entry[TypeOverrideKey.TYPE_ID.value]
+        user_id: entry[TypeOverrideKey.TYPE_ID.value]
         for entry in entries
-        if isinstance(entry, dict) and TypeOverrideKey.USER_ID.value in entry and TypeOverrideKey.TYPE_ID.value in entry
+        if isinstance(entry, dict) and TypeOverrideKey.TYPE_ID.value in entry
+        and isinstance(entry.get(TypeOverrideKey.USER_IDS.value), list)
+        for user_id in entry[TypeOverrideKey.USER_IDS.value]
     }
+
+
+def overrides_to_entries(overrides: dict[int, int]) -> list[dict[str, Any]]:
+    """
+    Groups user id -> Type id into one ``{type_id, user_ids}`` entry per Type - Types and users ascending
+
+    Args:
+        overrides (dict[int, int]): The overrides
+
+    Returns:
+        list[dict[str, Any]]: The entries as stored and answered
+    """
+    users_by_type: dict[int, list[int]] = {}
+
+    for user_id, type_id in sorted(overrides.items()):
+        users_by_type.setdefault(type_id, []).append(user_id)
+
+    return [{TypeOverrideKey.TYPE_ID.value: type_id, TypeOverrideKey.USER_IDS.value: users_by_type[type_id]}
+            for type_id in sorted(users_by_type)]
 
 
 def settings_from_document(document: dict[str, Any] | None) -> PersonSyncSettings:
@@ -152,7 +174,7 @@ def settings_from_document(document: dict[str, Any] | None) -> PersonSyncSetting
 
 def settings_to_document(settings: PersonSyncSettings) -> dict[str, Any]:
     """
-    Builds the section's values from the settings - both halves, the overrides in user id order
+    Builds the section's values from the settings - both halves, the overrides one entry per Type
 
     Args:
         settings (PersonSyncSettings): The settings
@@ -164,10 +186,7 @@ def settings_to_document(settings: PersonSyncSettings) -> dict[str, Any]:
         PersonSyncKey.USERS.value: {
             PersonSyncKey.ACTIVE.value: settings.users.active,
             PersonSyncKey.DEFAULT_TYPE_ID.value: settings.users.default_type_id,
-            PersonSyncKey.TYPE_OVERRIDES.value: [
-                {TypeOverrideKey.USER_ID.value: user_id, TypeOverrideKey.TYPE_ID.value: type_id}
-                for user_id, type_id in sorted(settings.users.type_overrides.items())
-            ],
+            PersonSyncKey.TYPE_OVERRIDES.value: overrides_to_entries(settings.users.type_overrides),
         },
         PersonSyncKey.GROUPS.value: {
             PersonSyncKey.ACTIVE.value: settings.groups.active,

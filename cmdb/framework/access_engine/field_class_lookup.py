@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-The field classes of a Type's fields, read once per request (phase 12, P1)
+The field classes of a Type's fields, read once per request
 
 A field's class is stored on its definition (``FieldKey.PROTECTION``) - on the Type, a global template's copy
 included. The access decision needs it for the fields a write changes: one projected read per Type and request

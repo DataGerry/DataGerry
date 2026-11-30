@@ -188,3 +188,20 @@ class TestTheRulesOnStoredData:
         _store_group_type(database_manager, database_name)
 
         assert _problems(settings, database_manager, database_name) == []
+
+
+def test_the_overrides_are_stored_one_entry_per_type(settings_manager: SettingsManager,
+                                                     database_manager: MongoDatabaseManager,
+                                                     database_name: str) -> None:
+    """Users of one Type share an entry, Types and users ascending; read back to every user's Type"""
+    overrides: dict[int, int] = {9: GROUP_TYPE_ID, 2: PERSON_TYPE_ID, 5: PERSON_TYPE_ID}
+    settings = PersonSyncSettings(users=UserSyncSettings(active=False, default_type_id=PERSON_TYPE_ID,
+                                                         type_overrides=overrides))
+
+    write_sync_settings(settings_manager, settings)
+    stored: dict[str, Any] = database_manager.get_collection('settings.conf', database_name).find_one(
+        {'_id': PERSON_SYNC_SETTINGS_SECTION})
+
+    assert stored['users']['type_overrides'] == [{'type_id': PERSON_TYPE_ID, 'user_ids': [2, 5]},
+                                                 {'type_id': GROUP_TYPE_ID, 'user_ids': [9]}]
+    assert read_sync_settings(settings_manager).users.type_overrides == overrides

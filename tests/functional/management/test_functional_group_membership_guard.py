@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Functional tests: nobody puts a user into a user group holding more than they do (phase 8 step 7, T579)
+Functional tests: nobody puts a user into a user group holding more than they do
 
 A user manager (not an administrator) creates and edits users and deletes groups. A group holding a right the manager
 lacks (STRONG), or an assignment reaching a Type the manager may not view (REACHING), is refused (403) on a user

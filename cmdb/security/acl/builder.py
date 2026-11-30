@@ -255,7 +255,7 @@ def build_scope_criteria(user: 'CmdbUser', permission: AccessControlPermission) 
 
     Unlike an exclusion by ``resolve_denied_type_ids``, it keeps an object of a gone Type out when every Type is
     restricted (it then admits the granted Types instead of excluding the denied ones), and it lets in the objects a
-    conditional assignment's condition matches (phase 9) - for CmdbObject queries only; a record's query takes
+    conditional assignment's condition matches - for CmdbObject queries only; a record's query takes
     ``build_record_scope_criteria``
 
     Args:
@@ -279,7 +279,7 @@ def build_record_scope_criteria(user: 'CmdbUser', permission: AccessControlPermi
     """
     Builds the Type-only filter on a record's ``type_id`` - for what is no CmdbObject (history, other collections): a
     Type the user holds only through conditional assignments is denied, since a record carries no object state to
-    judge a condition on (phase 9, R26)
+    judge a condition on
 
     Args:
         user (CmdbUser): The CmdbUser the request is made for

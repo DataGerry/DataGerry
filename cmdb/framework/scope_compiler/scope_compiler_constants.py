@@ -21,7 +21,7 @@ from cmdb.models.type_model import FieldType
 from cmdb.utils import BaseStrEnum
 # -------------------------------------------------------------------------------------------------------------------- #
 
-# The caps of one scope (ruled R2): blocks, values of an in / not_in list, characters of one text value
+# The caps of one scope: blocks, values of an in / not_in list, characters of one text value
 MAX_SCOPE_BLOCKS: int = 50
 MAX_LIST_VALUES: int = 1000
 MAX_TEXT_LENGTH: int = 1000
@@ -43,7 +43,7 @@ class ScopeBlockKey(BaseStrEnum):
 
 class ScopeBlockKind(BaseStrEnum):
     """
-    The blocks beside the field comparisons (ruled R16, phase 11 D9): ``{within: <location object id>}`` - the
+    The blocks beside the field comparisons: ``{within: <location object id>}`` - the
     location's subtree, the location included; ``{in_network: <subnet / supernet id or CIDR>}`` - objects with an
     interface row in the network; ``{related_to: <object id>, relation?: <relation id>}`` - the objects an object
     relation links to that object, either direction, optionally of one relation only
@@ -59,7 +59,7 @@ RELATION_FILTER_KEY: str = 'relation'
 
 class UserTokenKey(BaseStrEnum):
     """
-    The one key of a user token value - ``{user: person}`` / ``{user: groups}`` (ruled R13)
+    The one key of a user token value - ``{user: person}`` / ``{user: groups}``
     """
     USER = 'user'
 
@@ -67,7 +67,7 @@ class UserTokenKey(BaseStrEnum):
 class UserToken(BaseStrEnum):
     """
     What a user token stands for: the signed-in user's synced person, or the person groups the group sync links to the
-    user's user groups (R14); unresolvable, it matches nothing (R15)
+    user's user groups; unresolvable, it matches nothing
     """
     PERSON = 'person'
     GROUPS = 'groups'
@@ -99,7 +99,7 @@ class ScopeOperator(BaseStrEnum):
     IS_EMPTY = 'is_empty'
 
 
-# The operators a user token may stand in (R13): one person / group of a single selector, the list of a single selector,
+# The operators a user token may stand in: one person / group of a single selector, the list of a single selector,
 # the members of a multi-value one
 TOKEN_OPERATORS: frozenset[ScopeOperator] = frozenset({ScopeOperator.EQUALS, ScopeOperator.IN, ScopeOperator.CONTAINS})
 
@@ -117,7 +117,7 @@ _ORDER: frozenset[ScopeOperator] = frozenset({ScopeOperator.LT, ScopeOperator.LT
 # A multi-value person selector: its value is a list of ids
 MULTIPLE_PERSON_KIND: str = 'person-multiple'
 
-# Which operators each comparable field kind takes (ruled R7, R8) - a kind not listed cannot be compared: password (an
+# Which operators each comparable field kind takes - a kind not listed cannot be compared: password (an
 # oracle), location (through 'within'), ref-section
 KIND_OPERATORS: dict[str, frozenset[ScopeOperator]] = {
     FieldType.TEXT.value: _PRESENCE | _EQUALITY | {ScopeOperator.CONTAINS, ScopeOperator.STARTS_WITH},
@@ -141,7 +141,7 @@ TEXT_KINDS: frozenset[str] = frozenset({FieldType.TEXT.value, FieldType.TEXTAREA
 OPTION_KINDS: frozenset[str] = frozenset({FieldType.SELECT.value, FieldType.RADIO.value})
 
 # The BSON type each comparable kind stores its values as: a negation only matches a value of that type - a value
-# stored with another type (T583) never satisfies it (fail closed, ruled R9)
+# stored with another type never satisfies it (fail closed)
 KIND_BSON_TYPES: dict[str, str] = {
     FieldType.TEXT.value: 'string',
     FieldType.TEXTAREA.value: 'string',

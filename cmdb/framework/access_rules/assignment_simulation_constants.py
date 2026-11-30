@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-The constants of the assignment simulation (phase 11): the answer's keys, the warnings, the caps
+The constants of the assignment simulation: the answer's keys, the warnings, the caps
 """
 from cmdb.utils import BaseStrEnum
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -30,11 +30,11 @@ __all__: list[str] = [
     'TEXT_KINDS',
 ]
 
-# Sample objects per list (D4: also per gained / lost)
+# Sample objects per list (also per gained / lost)
 SAMPLE_LIMIT: int = 10
-# The members a scope with user tokens is counted for one by one (D3)
+# The members a scope with user tokens is counted for one by one
 MAX_SIMULATED_MEMBERS: int = 20
-# The members named, for a caller who may view users (D5)
+# The members named, for a caller who may view users
 MAX_LISTED_MEMBERS: int = 10
 # The field kinds a 'contains' searches as a substring - no index serves it
 TEXT_KINDS: frozenset[str] = frozenset({'text', 'textarea'})
@@ -79,7 +79,7 @@ class SimulationFacet(BaseStrEnum):
 
 
 class SimulationWarning(BaseStrEnum):
-    """What a simulation warns about (D6) - the frontend asks for confirmation on any (D7)"""
+    """What a simulation warns about - the frontend asks for confirmation on any"""
     UNINDEXED_CONTAINS = 'unindexed_contains'
     POORLY_INDEXED = 'poorly_indexed'
     EMPTY = 'empty'

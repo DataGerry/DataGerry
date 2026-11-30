@@ -67,6 +67,7 @@ from cmdb.models.access_model import (
     CmdbAccessHistory,
     CmdbFieldClass,
     CmdbFieldRule,
+    CmdbScopeFilter,
     CmdbScopeRole,
 )
 from cmdb.models.group_model.cmdb_user_group import CmdbUserGroup
@@ -98,6 +99,7 @@ KEPT_COLLECTIONS: set[str] = {
     CmdbFieldRule.COLLECTION,
     CmdbAccessHistory.COLLECTION,
     CmdbAccessAssignment.COLLECTION,
+    CmdbScopeFilter.COLLECTION,
     CmdbExtendableOption.COLLECTION,
     IsmsRisk.COLLECTION,
     IsmsThreat.COLLECTION,

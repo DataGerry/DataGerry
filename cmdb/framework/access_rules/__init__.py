@@ -14,12 +14,14 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-The write rules of the access rules: what a field class, a scope role and an assignment must satisfy before they are
-stored, beyond their schemas. Each rule answers its problem (or problems) as text; the route answers them as one 400
+The write rules of the access rules: what a field class, a scope role, a scope filter and an assignment must satisfy
+before they are stored, beyond their schemas. Each rule answers its problem (or problems) as text; the route answers
+them as one 400
 """
 from .access_rule_constants import AccessRuleMessage, ReachPart
 from .access_rule_reads import clashes
 from .field_class_rules import field_class_name_change, field_class_name_taken
+from .scope_filter_rules import scope_filter_name_taken, scope_filter_problems, canonical_scope_filter
 from .scope_role_rules import (
     unknown_type_ids,
     unknown_field_classes,
@@ -38,7 +40,7 @@ from .type_access_states import (
     access_change_problems,
     involved_types,
 )
-from .access_reference_rules import field_class_in_use, scope_role_in_use, delete_group_assignments
+from .access_reference_rules import delete_group_assignments
 # -------------------------------------------------------------------------------------------------------------------- #
 
 __all__: list[str] = [
@@ -63,10 +65,11 @@ __all__: list[str] = [
     'unknown_field_classes',
     'scope_role_reference_problems',
     'scope_role_name_taken',
+    'scope_filter_name_taken',
+    'scope_filter_problems',
+    'canonical_scope_filter',
     'canonical_scope',
     'assignment_reference_problems',
     'assignment_taken',
-    'field_class_in_use',
-    'scope_role_in_use',
     'delete_group_assignments',
 ]

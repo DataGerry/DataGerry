@@ -47,7 +47,7 @@ def canonical_scope(scope: Any) -> Any:
     if isinstance(scope, dict):
         return {key: canonical_scope(scope[key]) for key in sorted(scope)}
 
-    # A well-formed condition list: its conditions and the values of in / not_in sorted too (phase 9, R5)
+    # A well-formed condition list: its conditions and the values of in / not_in sorted too
     if isinstance(scope, list) and scope and not scope_shape_problems(scope):
         return canonical_blocks(scope)
 

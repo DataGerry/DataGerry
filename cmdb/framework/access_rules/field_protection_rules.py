@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-A field's class and audit flag on a type or template write (phase 12, D4) - pure, no reads
+A field's class and audit flag on a type or template write - pure, no reads
 
 Both are set through the Field Protection routes only. A type or template write may send them back only as they are
 stored: a new field (and every field of a new type or template) carries none, an existing field keeps the stored ones.

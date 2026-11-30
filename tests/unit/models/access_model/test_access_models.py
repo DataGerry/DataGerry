@@ -14,7 +14,8 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Unit tests for the models of cmdb.models.access_model: CmdbFieldClass, CmdbScopeRole, CmdbAccessAssignment
+Unit tests for the models of cmdb.models.access_model: CmdbFieldClass, CmdbScopeRole, CmdbAccessAssignment,
+CmdbScopeFilter
 
 Pure tests. Each round trip hands the model a document in which every key holds a different value, so a key read
 from or written to the wrong place cannot pass; the defaults of an absent key; the lists a document is built from
@@ -30,8 +31,10 @@ from cmdb.models.access_model import (
     AccessAssignmentKey,
     CmdbAccessAssignment,
     CmdbFieldClass,
+    CmdbScopeFilter,
     CmdbScopeRole,
     FieldClassKey,
+    ScopeFilterKey,
     ScopeRoleKey,
 )
 from cmdb.errors.models.cmdb_access_assignment import (
@@ -39,6 +42,7 @@ from cmdb.errors.models.cmdb_access_assignment import (
     CmdbAccessAssignmentToJsonError,
 )
 from cmdb.errors.models.cmdb_field_class import CmdbFieldClassInitFromDataError, CmdbFieldClassToJsonError
+from cmdb.errors.models.cmdb_scope_filter import CmdbScopeFilterInitFromDataError, CmdbScopeFilterToJsonError
 from cmdb.errors.models.cmdb_scope_role import (
     CmdbScopeRoleInitError,
     CmdbScopeRoleInitFromDataError,
@@ -68,6 +72,12 @@ ASSIGNMENT: dict[str, Any] = {
     AccessAssignmentKey.SCOPE.value: '*',
     AccessAssignmentKey.DESCRIPTION.value: 'Security team',
 }
+SCOPE_FILTER: dict[str, Any] = {
+    ScopeFilterKey.PUBLIC_ID.value: 41,
+    ScopeFilterKey.NAME.value: 'Fulda servers',
+    ScopeFilterKey.DESCRIPTION.value: 'Racks in Fulda',
+    ScopeFilterKey.SCOPE.value: [{'field': 'host', 'op': 'starts_with', 'value': 'srv'}],
+}
 UNREADABLE: list[Any] = [None, 'no document', 5]
 
 
@@ -75,7 +85,8 @@ UNREADABLE: list[Any] = [None, 'no document', 5]
     (CmdbFieldClass, FIELD_CLASS, FieldClassKey),
     (CmdbScopeRole, SCOPE_ROLE, ScopeRoleKey),
     (CmdbAccessAssignment, ASSIGNMENT, AccessAssignmentKey),
-], ids=['field-class', 'scope-role', 'assignment'])
+    (CmdbScopeFilter, SCOPE_FILTER, ScopeFilterKey),
+], ids=['field-class', 'scope-role', 'assignment', 'scope-filter'])
 def test_the_round_trip_keeps_every_key(model: Any, document: dict[str, Any], keys: Any) -> None:
     """from_data then to_json gives back the document, every key the enum names"""
     written: dict[str, Any] = model.to_json(model.from_data(document))
@@ -100,6 +111,13 @@ class TestDefaults:
                                         ScopeRoleKey.TYPES.value: '*', ScopeRoleKey.OPERATIONS.value: []})
 
         assert (role.description, role.write_regular_fields, role.field_classes, role.types) == ('', False, [], '*')
+
+    def test_a_scope_filter_without_description(self) -> None:
+        """''"""
+        document: dict[str, Any] = {key: value for key, value in SCOPE_FILTER.items()
+                                    if key != ScopeFilterKey.DESCRIPTION.value}
+
+        assert CmdbScopeFilter.from_data(document).description == ''
 
     def test_an_assignment_without_scope_or_description(self) -> None:
         """The unconditional scope, ''"""
@@ -128,7 +146,8 @@ class TestErrors:
         (CmdbFieldClass, CmdbFieldClassInitFromDataError),
         (CmdbScopeRole, CmdbScopeRoleInitFromDataError),
         (CmdbAccessAssignment, CmdbAccessAssignmentInitFromDataError),
-    ], ids=['field-class', 'scope-role', 'assignment'])
+        (CmdbScopeFilter, CmdbScopeFilterInitFromDataError),
+    ], ids=['field-class', 'scope-role', 'assignment', 'scope-filter'])
     @pytest.mark.parametrize('data', UNREADABLE, ids=['null', 'string', 'number'])
     def test_from_data_of_no_document(self, model: Any, error: type[Exception], data: Any) -> None:
         """Something that is no dict"""
@@ -141,7 +160,8 @@ class TestErrors:
         (CmdbFieldClass, CmdbFieldClassToJsonError),
         (CmdbScopeRole, CmdbScopeRoleToJsonError),
         (CmdbAccessAssignment, CmdbAccessAssignmentToJsonError),
-    ], ids=['field-class', 'scope-role', 'assignment'])
+        (CmdbScopeFilter, CmdbScopeFilterToJsonError),
+    ], ids=['field-class', 'scope-role', 'assignment', 'scope-filter'])
     def test_to_json_of_no_instance(self, model: Any, error: type[Exception]) -> None:
         """Something that is no model"""
         with pytest.raises(error):
@@ -158,7 +178,8 @@ class TestErrors:
     (CmdbScopeRole, {'name': True, 'types': False, 'field_classes': False, 'public_id': True}),
     (CmdbAccessAssignment, {'group_id_public_id': False, 'role_id_public_id': False, ASSIGNMENT_UNIQUE_INDEX_NAME: True,
                             'public_id': True}),
-], ids=['field-class', 'scope-role', 'assignment'])
+    (CmdbScopeFilter, {'name': True, 'public_id': True}),
+], ids=['field-class', 'scope-role', 'assignment', 'scope-filter'])
 def test_the_declared_indexes(model: Any, expected: dict[str, bool]) -> None:
     """Each index by name, and whether it is unique"""
     indexes: dict[str, bool] = {index.document['name']: bool(index.document.get('unique'))

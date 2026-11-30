@@ -128,14 +128,47 @@ class TestReadBulkUpdateTargets:
         assert len(read_bulk_update_targets(raw, PATH_ID)) == MAX_BULK_UPDATE_OBJECTS
 
 
+@pytest.mark.usefixtures('no_scope_refresh')
 class TestApplyObjectUpdates:
     """All targets or none."""
+
+    @pytest.fixture(name='no_scope_refresh')
+    def fixture_no_scope_refresh(self, monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+        """The selection's scope refresh is recorded, not run - the managers here are mocks"""
+        refresh = MagicMock()
+        monkeypatch.setattr(f'{HELPER_PATH}.refresh_written_blocks', refresh)
+        return refresh
+
+    def test_the_scope_blocks_are_refreshed_once_after_every_write(self, no_scope_refresh: MagicMock) -> None:
+        """The manager collects what the writes update; the bulk refreshes it once, then stops collecting"""
+        context = MagicMock()
+
+        def _write(object_id: int, *_args: Any, **_kwargs: Any) -> MagicMock:
+            context.objects_manager.deferred_scope_ids.append(object_id)
+            return MagicMock(obj_id=object_id)
+
+        with patch(f'{HELPER_PATH}.write_object_update', _write), patch(f'{HELPER_PATH}.finish_object_update'):
+            apply_object_updates([FIRST_ID, SECOND_ID], PAYLOAD, True, context)
+
+        no_scope_refresh.assert_called_once_with(context.objects_manager, [FIRST_ID, SECOND_ID])
+        assert context.objects_manager.deferred_scope_ids is None
+
+    def test_a_failed_bulk_stops_collecting_and_refreshes_nothing(self, no_scope_refresh: MagicMock) -> None:
+        """The undo restores the stored documents, blocks included"""
+        context = MagicMock()
+
+        with patch(f'{HELPER_PATH}.write_object_update', side_effect=NotFound('gone')), \
+                patch(f'{HELPER_PATH}.finish_object_update'), pytest.raises(NotFound):
+            apply_object_updates([FIRST_ID], PAYLOAD, True, context)
+
+        no_scope_refresh.assert_not_called()
+        assert context.objects_manager.deferred_scope_ids is None
 
     def test_every_target_is_written_before_any_is_finished(self) -> None:
         """The writes in target order, then the finishes in target order, answering one document per target"""
         recorder = MagicMock()
         written = {FIRST_ID: MagicMock(name='first'), SECOND_ID: MagicMock(name='second')}
-        recorder.write.side_effect = lambda object_id, *_args: written[object_id]
+        recorder.write.side_effect = lambda object_id, *_args, **_kwargs: written[object_id]
         recorder.finish.side_effect = lambda entry, _context: {'written': entry}
         context = MagicMock()
 
@@ -166,7 +199,8 @@ class TestApplyObjectUpdates:
         manager.get_one_by.return_value = PRIOR_DOCUMENT
         finish = MagicMock()
 
-        def _write(object_id: int, _payload: Any, _active: Any, _context: Any, ledger: Any) -> MagicMock:
+        def _write(object_id: int, _payload: Any, _active: Any, _context: Any, ledger: Any,
+                   **_kwargs: Any) -> MagicMock:
             if object_id == SECOND_ID:
                 raise NotFound(f'Object with ID:{object_id} not found!')
             ledger.updated(manager, object_id, PRIOR_DOCUMENT)
@@ -186,7 +220,8 @@ class TestApplyObjectUpdates:
         manager.collection = 'framework.objects'
         manager.get_one_by.return_value = {'public_id': FIRST_ID, 'fields': 'still the new values'}
 
-        def _write(object_id: int, _payload: Any, _active: Any, _context: Any, ledger: Any) -> MagicMock:
+        def _write(object_id: int, _payload: Any, _active: Any, _context: Any, ledger: Any,
+                   **_kwargs: Any) -> MagicMock:
             if object_id == SECOND_ID:
                 raise NotFound('gone')
             ledger.updated(manager, object_id, PRIOR_DOCUMENT)
@@ -204,7 +239,8 @@ class TestApplyObjectUpdates:
         """Once every target is written the ledger is closed: a consequence failing later leaves the writes"""
         manager = MagicMock()
 
-        def _write(object_id: int, _payload: Any, _active: Any, _context: Any, ledger: Any) -> MagicMock:
+        def _write(object_id: int, _payload: Any, _active: Any, _context: Any, ledger: Any,
+                   **_kwargs: Any) -> MagicMock:
             ledger.updated(manager, object_id, PRIOR_DOCUMENT)
             return MagicMock()
 

@@ -265,7 +265,7 @@ class TestTheImportRightsAreDistinct:
 
 
 class TestAnImportRightIsEnoughOnItsOwn:
-    """The ruling: no framework right is needed beside an import right."""
+    """No framework right is needed beside an import right."""
 
     def test_the_object_import_right_alone_imports_objects(
         self, rest_api, users: dict[str, CmdbUser], database_manager: MongoDatabaseManager, database_name: str,

@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Judges an assignment's scope against its role's Types (phase 9, ruled R29): the shape (``scope_shape_problems``), each
+Judges an assignment's scope against its role's Types: the shape (``scope_shape_problems``), each
 compared field resolved across the role's Types (``resolve_scope_fields``) and each value cast (``cast_scope``) - every
 problem into the one 400 of the write. The scope stored is the cast one, in canonical form. ``"*"`` needs nothing
 """

@@ -40,6 +40,7 @@ from cmdb.framework.access_engine import (
     AccessGrants,
     access_decision,
     access_filters,
+    access_grants_reads,
     build_grants,
     operation_list,
 )
@@ -118,7 +119,7 @@ def decide_without_assignments(monkeypatch: pytest.MonkeyPatch) -> None:
     # No Type read for field classes either - the stubbed Types carry none
     monkeypatch.setattr(access_decision, 'type_field_classes', lambda _user, _type_id: {})
     monkeypatch.setattr(access_filters, 'load_grants', lambda _user: no_assignments)
-    monkeypatch.setattr(access_filters, 'load_access_rules', lambda _user: ([], []))
+    monkeypatch.setattr(access_grants_reads, 'load_access_rules', lambda _user: ([], []))
     # No Field Rule either - the write funnels and the importer run none
     monkeypatch.setattr(rule_reads, 'load_active_rules', lambda _user: [])
     no_conditional_assignments(monkeypatch)

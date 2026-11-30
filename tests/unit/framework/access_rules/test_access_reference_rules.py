@@ -16,9 +16,8 @@
 """
 Unit tests for cmdb.framework.access_rules.access_reference_rules
 
-Past MagicMock managers: a class a role grants and a role an assignment grants are refused with who holds them, a free
-one is not; a group's assignments are recorded in the ledger before the one delete, then the request's grants are
-dropped; nothing is recorded, deleted or dropped for a group without any
+Past MagicMock managers: a group's assignments are recorded in the ledger before the one delete, then the request's
+grants are dropped; nothing is recorded, deleted or dropped for a group without any
 """
 from typing import Any
 from unittest.mock import MagicMock, call
@@ -29,44 +28,11 @@ from cmdb.framework.access_rules import access_reference_rules
 from cmdb.framework.access_rules import (
     AccessRuleMessage,
     delete_group_assignments,
-    field_class_in_use,
-    scope_role_in_use,
 )
 # -------------------------------------------------------------------------------------------------------------------- #
 
 GROUP_ID: int = 4
-ROLE_ID: int = 21
-FIELD_CLASS: dict[str, Any] = {'public_id': 11, 'name': 'compliance'}
 HOLDERS: list[dict[str, Any]] = [{'public_id': 2}, {'public_id': 5}]
-
-
-class TestInUse:
-    """The refusals name the holders."""
-
-    def test_a_granted_class(self) -> None:
-        """The roles' ids"""
-        roles = MagicMock()
-        roles.roles_granting_class.return_value = HOLDERS
-
-        assert field_class_in_use(roles, FIELD_CLASS) == AccessRuleMessage.FIELD_CLASS_IN_USE.value.format(
-            name='compliance', role_ids=[2, 5])
-        roles.roles_granting_class.assert_called_once_with('compliance')
-
-    def test_an_assigned_role(self) -> None:
-        """The assignments' ids"""
-        assignments = MagicMock()
-        assignments.assignments_of_role.return_value = HOLDERS
-
-        assert scope_role_in_use(assignments, ROLE_ID) == AccessRuleMessage.SCOPE_ROLE_IN_USE.value.format(
-            role_id=ROLE_ID, assignment_ids=[2, 5])
-
-    def test_free_documents(self) -> None:
-        """No holder, no problem"""
-        roles, assignments = MagicMock(), MagicMock()
-        roles.roles_granting_class.return_value = []
-        assignments.assignments_of_role.return_value = []
-
-        assert (field_class_in_use(roles, FIELD_CLASS), scope_role_in_use(assignments, ROLE_ID)) == (None, None)
 
 
 class TestDeleteGroupAssignments:

@@ -204,7 +204,7 @@ class TestAssignment:
     @pytest.mark.parametrize('scope', [[], [{'field': 'size', 'op': 'exists'}], [{'unknown': 1}]],
                              ids=['empty-list', 'condition', 'malformed-condition'])
     def test_a_list_passes_the_schema(self, scope: Any) -> None:
-        """Its conditions are the write rules' to judge against the role's Types (R29)"""
+        """Its conditions are the write rules' to judge against the role's Types"""
         assert _validator(get_cmdb_access_assignment_schema(),
                           {**ASSIGNMENT, AccessAssignmentKey.SCOPE.value: scope}).errors == {}
 

@@ -14,18 +14,13 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-What the access rules keep from being deleted, and what goes with a deleted user group
-
-A field class a scope role grants, and a scope role an assignment grants, are not deleted - the refusal names who
-holds them. A user group's assignments go with it, inside the group delete's ledger
+What goes with a deleted user group: its assignments, inside the group delete's ledger
 """
 from typing import Any
 
 from cmdb.framework.write_ledger import WriteLedger
 from cmdb.framework.access_engine import forget_grants
 from cmdb.manager.access_assignments_manager import AccessAssignmentsManager
-from cmdb.manager.scope_roles_manager import ScopeRolesManager
-from cmdb.models.access_model import FieldClassKey
 from cmdb.models.cmdb_dao import CmdbDAO
 from cmdb.framework.access_rules.access_rule_constants import AccessRuleMessage
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -42,51 +37,6 @@ def _public_ids(documents: list[dict[str, Any]]) -> list[int]:
         list[int]: Their public_ids
     """
     return [document[CmdbDAO.PUBLIC_ID_KEY] for document in documents]
-
-
-def field_class_in_use(roles: ScopeRolesManager, field_class: dict[str, Any]) -> str | None:
-    """
-    Refuses deleting a field class a scope role grants - one read
-
-    Args:
-        roles (ScopeRolesManager): The scope roles of the request's database
-        field_class (dict[str, Any]): The class as stored
-
-    Raises:
-        ScopeRolesManagerGetError: When the read fails
-
-    Returns:
-        str | None: The problem naming the roles, or None when no role grants it
-    """
-    name: str = field_class[FieldClassKey.NAME.value]
-    granting: list[int] = _public_ids(roles.roles_granting_class(name))
-
-    if granting:
-        return AccessRuleMessage.FIELD_CLASS_IN_USE.value.format(name=name, role_ids=granting)
-
-    return None
-
-
-def scope_role_in_use(assignments: AccessAssignmentsManager, role_id: int) -> str | None:
-    """
-    Refuses deleting a scope role an assignment grants - one read
-
-    Args:
-        assignments (AccessAssignmentsManager): The assignments of the request's database
-        role_id (int): The role's public_id
-
-    Raises:
-        AccessAssignmentsManagerGetError: When the read fails
-
-    Returns:
-        str | None: The problem naming the assignments, or None when none grants it
-    """
-    granting: list[int] = _public_ids(assignments.assignments_of_role(role_id))
-
-    if granting:
-        return AccessRuleMessage.SCOPE_ROLE_IN_USE.value.format(role_id=role_id, assignment_ids=granting)
-
-    return None
 
 
 def delete_group_assignments(ledger: WriteLedger, assignments: AccessAssignmentsManager, group_id: int) -> int:

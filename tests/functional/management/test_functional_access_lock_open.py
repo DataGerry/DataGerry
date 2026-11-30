@@ -26,6 +26,7 @@ from typing import Any, Iterator
 
 import pytest
 
+from cmdb.interface.rest_api.routes.access_routes.access_route_constants import ASSIGNMENT_CONFIRM_WORD, CONFIRM_PARAM
 from cmdb.database import MongoDatabaseManager
 from cmdb.models.access_model import CmdbAccessAssignment, CmdbScopeRole
 from cmdb.models.group_model import CmdbUserGroup
@@ -42,6 +43,7 @@ EVERY_TYPE_ROLE_ID: int = 9886
 ASSIGNMENTS_URL: str = '/access/assignments'
 ROLES_URL: str = '/access/scope_roles'
 UNRESTRICT: dict[str, str] = {'unrestrict': 'true'}
+CONFIRM: dict[str, str] = {CONFIRM_PARAM: ASSIGNMENT_CONFIRM_WORD}
 LOCKED: str = AccessRuleMessage.TYPES_LOCKED.value.format(ids=[TYPE_ID])
 OPENED: str = AccessRuleMessage.TYPES_OPENED.value.format(ids=[TYPE_ID])
 
@@ -104,15 +106,17 @@ class TestAssignmentWrites:
         """400 naming the Type, then 202 with unrestrict=true"""
         _assign(database, 9891, GROUP_ID, VIEW_ROLE_ID)
 
-        assert _refusal(rest_api.delete(f'{ASSIGNMENTS_URL}/9891')) == (HTTPStatus.BAD_REQUEST, OPENED)
-        assert rest_api.delete(f'{ASSIGNMENTS_URL}/9891', query_string=UNRESTRICT).status_code == HTTPStatus.ACCEPTED
+        assert _refusal(rest_api.delete(f'{ASSIGNMENTS_URL}/9891', query_string=CONFIRM)) == (
+            HTTPStatus.BAD_REQUEST, OPENED)
+        assert rest_api.delete(f'{ASSIGNMENTS_URL}/9891',
+                               query_string={**UNRESTRICT, **CONFIRM}).status_code == HTTPStatus.ACCEPTED
 
     def test_deleting_the_only_view_locks_whatever_the_confirmation(self, rest_api, database: Any) -> None:
         """The edit-only assignment keeps the Type restricted - nobody would view it"""
         _assign(database, 9891, GROUP_ID, VIEW_ROLE_ID)
         _assign(database, 9892, OTHER_GROUP_ID, EDIT_ROLE_ID)
 
-        response = rest_api.delete(f'{ASSIGNMENTS_URL}/9891', query_string=UNRESTRICT)
+        response = rest_api.delete(f'{ASSIGNMENTS_URL}/9891', query_string={**UNRESTRICT, **CONFIRM})
 
         assert _refusal(response) == (HTTPStatus.BAD_REQUEST, LOCKED)
 
@@ -128,13 +132,13 @@ class TestAssignmentWrites:
         _assign(database, 9891, GROUP_ID, VIEW_ROLE_ID)
         _assign(database, 9892, OTHER_GROUP_ID, VIEW_ROLE_ID)
 
-        assert rest_api.delete(f'{ASSIGNMENTS_URL}/9891').status_code == HTTPStatus.ACCEPTED
+        assert rest_api.delete(f'{ASSIGNMENTS_URL}/9891', query_string=CONFIRM).status_code == HTTPStatus.ACCEPTED
 
     def test_an_unreadable_confirmation_is_refused(self, rest_api, database: Any) -> None:
         """The API's one rule for flags"""
         _assign(database, 9891, GROUP_ID, VIEW_ROLE_ID)
 
-        response = rest_api.delete(f'{ASSIGNMENTS_URL}/9891', query_string={'unrestrict': 'yes'})
+        response = rest_api.delete(f'{ASSIGNMENTS_URL}/9891', query_string={'unrestrict': 'yes', **CONFIRM})
 
         assert response.status_code == HTTPStatus.BAD_REQUEST
         assert 'unrestrict' in response.get_json()['message']
@@ -146,7 +150,7 @@ class TestAssignmentWrites:
         usage = rest_api.get(f'{ASSIGNMENTS_URL}/9891/usage').get_json()['result']
 
         assert TYPE_ID in usage['opened_type_ids'] and not usage['locked_type_ids']
-        assert rest_api.delete(f'{ASSIGNMENTS_URL}/9891').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.delete(f'{ASSIGNMENTS_URL}/9891', query_string=CONFIRM).status_code == HTTPStatus.BAD_REQUEST
 
 
 class TestUsage:

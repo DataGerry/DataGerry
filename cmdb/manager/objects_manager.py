@@ -160,9 +160,11 @@ class ObjectsManager(BaseManager):
             dbm (MongoDatabaseManager): Database interaction manager
             database (str | None): Name of the database to which the 'dbm' should connect. Only used in CLOUD_MODE
 
-        Building the manager touches no database, so nothing it can raise is a database failure
+        Building the manager touches no database, so nothing it can raise is a database failure. A bulk update collects
+        its ids in ``deferred_scope_ids`` (else None) and refreshes their scope blocks once after its writes
         """
         super().__init__(CmdbObject.COLLECTION, dbm, database)
+        self.deferred_scope_ids: list[int] | None = None
 
 # --------------------------------------------------- CRUD - CREATE -------------------------------------------------- #
 
@@ -173,14 +175,16 @@ class ObjectsManager(BaseManager):
             permission: AccessControlPermission | None,
             missing_type_error: type[Exception],
             action: str,
-            object_type: CmdbType | None = None) -> CmdbType:
+            object_type: CmdbType | None = None,
+            document: dict[str, Any] | None = None) -> CmdbType:
         """
         Resolves an object's CmdbType and refuses the write when it may not be performed
 
         The three checks every write shares, in one place: the type has to exist, it has to be
         active, and the user's ACL has to grant the permission. Every write method calls it; a caller
         that has side effects of its own before the write calls it first as well, so a refused write
-        changes nothing
+        changes nothing. With the stored ``document`` the object itself is judged too - its scope conditions
+        (``verify_object_access``): a delete passes the object it removes, which no later ``can()`` judges
 
         Args:
             type_id (int): public_id of the object's CmdbType
@@ -191,9 +195,11 @@ class ObjectsManager(BaseManager):
             action (str): The verb for the deactivated-type message (an `ObjectWriteVerb`)
             object_type (CmdbType | None): An already-resolved type, which a bulk caller holding a
                                            type map passes to skip one lookup per object
+            document (dict[str, Any] | None): The stored object, judged with its conditions; None judges the Type only
 
         Raises:
-            AccessDeniedError: If the type is deactivated or the ACL denies the permission
+            AccessDeniedError: If the type is deactivated, the ACL denies the permission, or the object is outside the
+                               user's scope for it
             Exception: 'missing_type_error' when no CmdbType carries the type_id
 
         Returns:
@@ -210,8 +216,11 @@ class ObjectsManager(BaseManager):
                 f'Objects cannot be {action} because type `{object_type.name}` is deactivated.'
             )
 
-        # Type level: the user may write some objects of the Type - can() judges the object itself (phase 9, R25)
+        # Type level: the user may write some objects of the Type - can() judges the object itself
         verify_type_reach(object_type, user, permission)
+
+        if document is not None:
+            verify_object_access(document, user, permission)
 
         return object_type
 
@@ -338,7 +347,7 @@ class ObjectsManager(BaseManager):
             if stored_document:
                 requested_object = CmdbObject.from_data(stored_document)
 
-                # The object itself is judged - its scope conditions included (phase 9, R25)
+                # The object itself is judged - its scope conditions included
                 verify_object_access(stored_document, user, permission)
 
                 return CmdbObject.to_json(requested_object) if as_dict else requested_object
@@ -1106,7 +1115,9 @@ class ObjectsManager(BaseManager):
             instance.pop(CmdbObjectScopeKey.BLOCK.value, None)
             matched: bool = self.update(write_filter, instance).matched_count > 0
 
-            if matched:
+            if matched and self.deferred_scope_ids is not None:
+                self.deferred_scope_ids.append(public_id)
+            elif matched:
                 # The object's own block, and the blocks naming it as their network (a subnet's supernet may have
                 # changed); a compare-and-swap that missed wrote nothing, so nothing is recomputed
                 ObjectScopeBlocks(self).refresh_naming([public_id], (CmdbObjectScopeKey.NETWORKS,))
@@ -1159,6 +1170,7 @@ class ObjectsManager(BaseManager):
             # A caller-supplied type skips the lookup (bulk-delete N+1 avoidance)
             self.guard_writable_type(
                 type_id, user, permission, ObjectsManagerDeleteError, ObjectWriteVerb.REMOVED.value, object_type,
+                to_delete_object,
             )
 
             return self.delete({CmdbObjectKey.PUBLIC_ID.value: public_id})
@@ -1224,6 +1236,7 @@ class ObjectsManager(BaseManager):
             ObjectsManagerDeleteError,
             ObjectWriteVerb.REMOVED.value,
             object_type,
+            to_delete_object,
         )
 
         self.delete_objects_from_risk_assessment_cascade([public_id])

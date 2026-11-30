@@ -14,18 +14,17 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-The shape of an access scope (phase 9 step 1, ruled R1, R2, R5): ``"*"`` or a flat list of 1 to 50 conditions that
+The shape of an access scope: ``"*"`` or a flat list of 1 to 50 conditions that
 must all match - alternatives are separate assignments, which add up. A condition is ``{field, op, value}``: a field
 name, a ``ScopeOperator``, and the value the operator takes - none (``exists``, ``is_empty``), a list of 1 to 1000
 (``in``, ``not_in``), a pair (``between``) or one. A value is a typed scalar - a text of at most 1000 characters, a
 number, true / false - or a relative date ``{days_ago: n}``; never any other document, so nothing a client sends can
 become a database operator. Whether the field exists and the value fits it is the Types' question (``scope_casting``)
 
-Beside the comparisons stand the blocks (phase 9 steps 5 + 6, ruled R16): ``{within: <location object id>}``,
-``{in_network: <subnet / supernet object id, or a CIDR>}`` and ``{related_to: <object id>, relation?: <relation id>}``
-(phase 11, D9 + D11). A person selector comparison may take a user token as
-its value - ``{user: person}`` / ``{user: groups}`` (step 4, R13) - in ``equals``, ``in`` (instead of the list) and
-``contains``; never inside a list
+Beside the comparisons stand the blocks: ``{within: <location object id>}``,
+``{in_network: <subnet / supernet object id, or a CIDR>}`` and ``{related_to: <object id>, relation?: <relation id>}``.
+A person selector comparison may take a user token as its value - ``{user: person}`` / ``{user: groups}`` - in
+``equals``, ``in`` (instead of the list) and ``contains``; never inside a list
 
 The canonical form sorts the conditions and the values of ``in`` / ``not_in`` (each once) and writes a CIDR in its
 network form - two spellings of one scope are stored once under the assignments' unique index; a ``between`` pair keeps

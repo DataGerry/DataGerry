@@ -184,6 +184,9 @@ class CmdbMultiRender:
         self.objects_cache: dict[int, CmdbObject] = {}
         self.types_cache: dict[int, CmdbType] = shared_lookups.types if shared_lookups is not None else {}
         self.users_cache: dict[int, CmdbUser] = shared_lookups.users if shared_lookups is not None else {}
+        # The person selections only where the request shares them (``RenderLookups.selections``)
+        self.selections_cache: dict[int, dict[str, Any] | None] | None = (
+            shared_lookups.selections if shared_lookups is not None else None)
 
         # What each object's render lost. The constructor already reports into it - the referenced
         # objects are loaded here
@@ -240,11 +243,11 @@ class CmdbMultiRender:
                 # during merge (copy-on-write off the cache), so none of these need an extra deep copy
                 result.object_information = self._generate_object_information(obj)
                 result.type_information = self._generate_type_information(obj_type)
-                # For the object itself: its scope conditions decide view / edit / delete (phase 9, R23)
+                # For the object itself: its scope conditions decide view / edit / delete
                 document: dict[str, Any] = CmdbObject.to_json(obj)
                 result.type_information[RenderTypeInfoKey.ALLOWED_OPERATIONS.value] = object_operation_values(
                     self.render_user, document)
-                # Per field of the object: write / read / system (phase 12, D8)
+                # Per field of the object: write / read / system
                 result.type_information[RenderTypeInfoKey.FIELD_ACCESS.value] = object_field_access(
                     self.render_user, document, obj_type.get_fields())
                 result.fields = self._set_fields(obj, obj_type, level)
@@ -259,7 +262,7 @@ class CmdbMultiRender:
             rendered_types.append(obj_type)
 
         apply_person_selector_render(list(zip(render_results, rendered_types)), self.objects_manager,
-                                     self.types_manager, hidden_types_of(self.render_user))
+                                     self.types_manager, hidden_types_of(self.render_user), self.selections_cache)
 
         if single_object:
             return render_results[0] if render_results else None

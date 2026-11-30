@@ -20,7 +20,7 @@ roles
 A scope role assigned to one of the caller's own groups - by an assignment write, or by changing a role already
 assigned to one - may grant only what the caller's own grants already allow: each operation on each of its Types,
 and writing fields wherever it grants a writing operation with ``write_regular_fields``, and each field class it
-grants wherever it grants a writing operation (phase 12, D9). A role on every Type needs the operation on every
+grants wherever it grants a writing operation. A role on every Type needs the operation on every
 restricted Type. Judged against the caller's grants before the write
 """
 from collections.abc import Collection, Mapping

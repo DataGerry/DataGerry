@@ -94,6 +94,7 @@ FILE_LEVELS: dict[str, str] = {
     # The access rules are the tenant's setup like the sync: the writes need the account's own level
     'access_routes/field_class_routes.py': SUPER_ADMIN,
     'access_routes/scope_role_routes.py': SUPER_ADMIN,
+    'access_routes/scope_filter_routes.py': SUPER_ADMIN,
     'access_routes/assignment_routes.py': SUPER_ADMIN,
     # Its one route reads, like every read of the access rules: ADMIN
     'access_routes/migration_report_routes.py': ADMIN,
@@ -187,6 +188,7 @@ ROUTE_EXCEPTIONS: dict[str, dict[str, str]] = {
                                             'get_field_class_usage': ADMIN},
     'access_routes/scope_role_routes.py': {'get_scope_roles': ADMIN, 'get_scope_role': ADMIN,
                                            'get_scope_role_usage': ADMIN},
+    'access_routes/scope_filter_routes.py': {'get_scope_filters': ADMIN, 'get_scope_filter': ADMIN},
     'access_routes/assignment_routes.py': {'get_assignments': ADMIN, 'get_assignment': ADMIN,
                                            'get_assignment_usage': ADMIN,
                                            # Judges a scope, writes nothing - a read of the access rules

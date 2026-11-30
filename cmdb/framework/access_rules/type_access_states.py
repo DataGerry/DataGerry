@@ -134,7 +134,7 @@ def changed_types(before: Mapping[int, TypeAccessState], after: Mapping[int, Typ
 
 def newly_restricted(before: Mapping[int, TypeAccessState], after: Mapping[int, TypeAccessState]) -> list[int]:
     """
-    The Types a change restricts that were open - every group without an assignment on them loses them (phase 11)
+    The Types a change restricts that were open - every group without an assignment on them loses them
 
     Args:
         before (Mapping[int, TypeAccessState]): The states before the change

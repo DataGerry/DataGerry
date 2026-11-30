@@ -21,7 +21,7 @@ above the node the object is placed under, read from the CmdbLocation tree in on
 each subnet its interface rows name, and the object relations naming the object (its ``related`` list). All three
 are memoised per instance, so one instance serves a request or a batch.
 
-The stored blocks are kept current synchronously (ruled D1): the object writes compute the block (``stamp`` before an
+The stored blocks are kept current synchronously: the object writes compute the block (``stamp`` before an
 insert or a replace, ``refresh`` after an update), and the writes that change what other objects' blocks are built from
 refresh those - a location node moved, added or removed (every object naming that location), a subnet's supernet
 changed or a network object deleted (every object naming the network), an object relation written or deleted (both

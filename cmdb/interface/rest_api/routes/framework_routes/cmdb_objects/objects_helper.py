@@ -161,11 +161,11 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_rea
 from cmdb.framework.rendering.render_lookups import RenderLookups
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_update_read import (
     UpdateTarget,
-    read_stored_object,
     read_update_target,
+    stored_after_update,
 )
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_helper import (
-    extract_object_location_parent, validate_object_location_change, sync_object_location,
+    extract_object_location_parent, placement_unchanged, validate_object_location_change, sync_object_location,
 )
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_write_context import (
     LocationChange,
@@ -433,7 +433,7 @@ def delete_one_cascade(
     **The object is gone by now, so every step is best-effort.** Groups, relations, attachments, Rack and ports run
     through `run_delete_cleanup_step` (a failure is logged under `DELETE_CLEANUP_INCOMPLETE_MARKER` and the next step
     still runs); the webhook and the log catch their own failures. A programming error is not caught. The cloud count
-    can still fail the request (backend backlog T359)
+    can still fail the request
 
     Args:
         request_user (CmdbUser): The CmdbUser that performed the deletion
@@ -775,7 +775,7 @@ def validate_required_object_fields(object_data: dict[str, Any], object_type: Cm
 
     A required field of a multi-data section is checked in every row the object carries for that
     section; a section without rows requires nothing. A ``system`` field is required of no user, and a classed field
-    only of a writer who may write its class - the others save without it and the answer warns (phase 12, D7)
+    only of a writer who may write its class - the others save without it and the answer warns
 
     Args:
         object_data (dict[str, Any]): The about-to-be-saved CmdbObject document
@@ -1194,7 +1194,7 @@ def write_object_update(
     guard_active_state_change(obj_id, target.current_object.active, new_data[CmdbObjectKey.ACTIVE.value], context)
     previous_object: dict[str, Any] = CmdbObject.to_json(target.current_object)
     location_change, rule_changes = _validate_update_candidate(
-        obj_id, new_data, target.current_type, previous_object, context,
+        obj_id, new_data, target.current_type, previous_object, context, location_name,
     )
 
     update_object_instance: CmdbObject = to_normalized_cmdb_object(new_data)
@@ -1220,8 +1220,8 @@ def finish_object_update(written: WrittenObjectUpdate, context: ObjectWriteConte
     """
     Step 5 of an update (see ``apply_object_update``): the consequences, the re-read, the select sync, the events
 
-    The re-read is raw (``read_stored_object``): the consequences change the document further, so it is read once
-    more, but its read permission and type were settled before the write. The Rack consequence gets the type the
+    The re-read is raw (``stored_after_update``) and only made when a consequence may have changed the document; its
+    read permission and type were settled before the write. The Rack consequence gets the type the
     write used
 
     Args:
@@ -1239,8 +1239,8 @@ def finish_object_update(written: WrittenObjectUpdate, context: ObjectWriteConte
         written.location_name, context,
     )
 
-    # Raw: the read permission and the type were settled before the write, and the type cannot have changed
-    object_after: dict[str, Any] | None = read_stored_object(context.objects_manager, written.obj_id)
+    # Raw and only when a consequence may have changed it: the read permission and the type were settled before
+    object_after: dict[str, Any] | None = stored_after_update(written, context.objects_manager)
 
     if not object_after:
         abort(404, f"Updated Object with ID:{written.obj_id} not found in database!")
@@ -1314,6 +1314,7 @@ def _validate_update_candidate(
         current_type: CmdbType,
         previous_object: dict[str, Any],
         context: ObjectWriteContext,
+        location_name: str | None = None,
     ) -> tuple[LocationChange | None, list[dict[str, Any]]]:
     """
     Runs every check an update must pass before anything is written
@@ -1323,7 +1324,7 @@ def _validate_update_candidate(
     with every changed field (``abort_unless_write_allowed``), the Field Rules write their values as the server
     (``apply_object_field_rules``), then on that final state: no required field is empty, no
     CHANGED value breaks its field's length or pattern, every person selector holds what it may
-    (``validate_person_selector_values``), the location placement is allowed (``_prepare_location_change``),
+    (``validate_person_selector_values``), a changed placement is allowed (``_prepare_location_change``),
     the IPAM licence covers an IPAM object or interface change, every feature's write invariants hold (which
     also canonicalises values on the candidate), and no unknown select value extends a predefined section
     template's field
@@ -1334,6 +1335,7 @@ def _validate_update_candidate(
         current_type (CmdbType): The object's type
         previous_object (dict[str, Any]): The stored object as a document
         context (ObjectWriteContext): The caller and the managers
+        location_name (str | None): The node name the write carries; an unchanged placement without one is not judged
 
     Raises:
         HTTPException: 400 when a check refuses the candidate, 403 when the IPAM licence is missing or the access
@@ -1358,9 +1360,9 @@ def _validate_update_candidate(
         context.request_user, context.objects_manager, context.types_manager, new_data, current_type, previous_object,
     )
 
-    location_change: LocationChange | None = _prepare_location_change(
-        obj_id, new_data, context.request_user, context.read_scope_cache,
-    )
+    location_change: LocationChange | None = None if placement_unchanged(
+        previous_object, new_data, location_name) else _prepare_location_change(
+        obj_id, new_data, context.request_user, context.read_scope_cache)
 
     guard_object_write_license(
         context.types_manager, context.request_user, new_data, previous_object, object_type=current_type,

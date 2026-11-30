@@ -145,7 +145,7 @@ def guard_template_fields(fields: list[dict[str, Any]], stored_fields: list[dict
     """
     seen: set[str] = set()
 
-    # A field's class and audit flag are set under Field Protection only - sent back as stored, kept (phase 12)
+    # A field's class and audit flag are set under Field Protection only - sent back as stored, kept
     protection: list[str] = protection_problems(fields, stored_fields or [])
 
     if protection:

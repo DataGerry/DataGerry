@@ -20,9 +20,9 @@ With a role on every Type assigned to another group, every Type is restricted: t
 role grants. Through ``BaseManager.iterate_query`` (rows and total) and ``ObjectsManager.apply_acl_to_criteria`` an
 object of a gone Type is kept out too - the engine admits the granted Types instead of excluding the denied ones. The
 paths handing a denied-Type id list along (``resolve_denied_type_ids``: an exclusion by it, a mask testing ``type_id
-in`` it) keep it out as well: the list names the gone Type's id the object carries (T580). History - an object log,
+in`` it) keep it out as well: the list names the gone Type's id the object carries. History - an object log,
 a relation log, a webhook event - judges its stamped Type by the engine's denial (``resolve_denied_types``): a gone
-Type no object carries, or none, is denied too (T581)
+Type no object carries, or none, is denied too
 """
 from typing import Any, Iterator
 
@@ -115,7 +115,7 @@ def test_without_a_user_nothing_is_narrowed() -> None:
 
 
 class TestTheIdListPaths:
-    """resolve_denied_type_ids names the gone Type too - an exclusion and a mask by it keep its object out (T580)"""
+    """resolve_denied_type_ids names the gone Type too - an exclusion and a mask by it keep its object out"""
 
     @staticmethod
     def _denied() -> list[int]:
@@ -144,7 +144,7 @@ class TestTheIdListPaths:
 
 
 class TestTheHistoryDenial:
-    """resolve_denied_types judges a stamp of a gone Type no object carries, or of none - the history paths (T581)"""
+    """resolve_denied_types judges a stamp of a gone Type no object carries, or of none - the history paths"""
 
     def test_the_granted_type_alone_is_readable(self) -> None:
         """The other, a gone one never seen, and none are denied"""

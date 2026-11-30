@@ -98,6 +98,8 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_side_e
     build_object_write_emitter,
 )
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_constants import ObjectLogComment
+
+from cmdb.errors.security import AccessDeniedError
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LOGGER: Logger = getLogger(__name__)
@@ -493,14 +495,18 @@ def unassign_ips_route(public_id: int, request_user: CmdbUser) -> Response:
 
     objects_manager, types_manager = read_ipam_managers(request_user)
 
-    result: dict[str, Any] = unassign_ips_from_subnet(
-        objects_manager,
-        types_manager,
-        public_id,
-        payload.get(IpamUnassignKey.IPS),
-        request_user,
-        raw_mode=payload.get(IpamUnassignKey.MODE),
-        on_write=build_object_write_emitter(request_user, ObjectLogComment.IPS_UNASSIGNED_FROM_SUBNET.value),
-    )
+    try:
+        result: dict[str, Any] = unassign_ips_from_subnet(
+            objects_manager,
+            types_manager,
+            public_id,
+            payload.get(IpamUnassignKey.IPS),
+            request_user,
+            raw_mode=payload.get(IpamUnassignKey.MODE),
+            on_write=build_object_write_emitter(request_user, ObjectLogComment.IPS_UNASSIGNED_FROM_SUBNET.value),
+        )
+    except AccessDeniedError as err:
+        # An owner's Type the caller may not UPDATE - the 403 this route promises, not the catch-all's 500
+        abort(403, str(err))
 
     return DefaultResponse(result).make_response()

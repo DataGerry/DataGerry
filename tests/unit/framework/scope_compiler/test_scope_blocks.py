@@ -14,15 +14,15 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Unit tests for the scope building blocks (phase 9 steps 4-6, phase 10): user tokens, ``within`` and ``in_network`` -
+Unit tests for the scope building blocks: user tokens, ``within`` and ``in_network`` -
 their shape, canonical form, casting, compiled fragments, the tokens a scope needs, the resolver (manager stood in) and
 the stale-selector rule
 
-Pinned: blocks with an object id (``related_to`` with an optional relation id, phase 11) (a CIDR too for networks, written in its network form); a token only as the
-whole value of equals / in / contains and only on a person selector selecting its kind; tokens compiled from the
-resolved context - an unresolved one matches nothing; ``within`` and ``in_network`` compiled onto the materialised
-scope block (L itself or a chain naming it, a network id named, a CIDR as one address range); the resolver's reads
-(linked persons / person groups); a person selector dropping a token's kind is stale
+Pinned: blocks with an object id (``related_to`` with an optional relation id) (a CIDR too for networks, written in its
+network form); a token only as the whole value of equals / in / contains and only on a person selector selecting its
+kind; tokens compiled from the resolved context - an unresolved one matches nothing; ``within`` and ``in_network``
+compiled onto the materialised scope block (L itself or a chain naming it, a network id named, a CIDR as one address
+range); the resolver's reads (linked persons / person groups); a person selector dropping a token's kind is stale
 """
 from datetime import datetime, timezone
 from typing import Any
@@ -57,7 +57,7 @@ TEAM: ScopeField = ScopeField(MULTIPLE_PERSON_KIND, selectable=frozenset({'PERSO
 
 
 class TestShape:
-    """9.1 extended"""
+    """The shape of the blocks"""
 
     @pytest.mark.parametrize('block', [
         {'within': 7}, {'in_network': 3}, {'in_network': '10.1.2.3/16'}, {'in_network': 'fd00::/8'},
@@ -103,7 +103,7 @@ class TestShape:
 
 
 class TestCasting:
-    """9.3 extended"""
+    """The casting of the blocks"""
 
     @pytest.mark.parametrize('field, op, token', [(OWNER, 'equals', PERSON), (TEAM, 'contains', GROUPS)],
                              ids=['own-person', 'my-groups'])
@@ -137,7 +137,7 @@ class TestCasting:
 
 
 class TestCompile:
-    """9.2 extended, the location and network blocks on the scope block (phase 10)"""
+    """The compiled blocks, the location and network blocks on the scope block"""
 
     CONTEXT: ScopeContext = ScopeContext(person_ids=(5,), group_ids=(6, 7))
 

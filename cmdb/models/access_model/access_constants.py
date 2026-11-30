@@ -59,6 +59,23 @@ class ScopeRoleKey(BaseStrEnum):
     FIELD_CLASSES = 'field_classes'
 
 
+class ScopeFilterKey(BaseStrEnum):
+    """
+    Keys of a stored scope filter - a named list of scope conditions, shared, which an assignment dialog copies into an
+    assignment's scope
+
+    Attributes:
+        PUBLIC_ID: The scope filter's public_id
+        NAME: The unique name it is listed under
+        DESCRIPTION: What the filter selects
+        SCOPE: The conditions - a list, as an assignment's scope holds them
+    """
+    PUBLIC_ID = 'public_id'
+    NAME = 'name'
+    DESCRIPTION = 'description'
+    SCOPE = 'scope'
+
+
 class AccessAssignmentKey(BaseStrEnum):
     """
     Keys of a stored assignment - a user group granted a scope role within a scope

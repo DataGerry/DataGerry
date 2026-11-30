@@ -145,7 +145,7 @@ def denied_for(grants: AccessGrants, operation: ScopeOperation, reachable: bool 
         grants (AccessGrants): The user's grants
         operation (ScopeOperation): The operation
         reachable (bool): Whether a Type granted only conditionally counts as granted - the Type-level "on some
-            objects" answer (R23); by default it is denied (fail closed, R25)
+            objects" answer; by default it is denied (fail closed)
 
     Returns:
         DeniedTypes: The denial
@@ -247,7 +247,7 @@ def no_object_criteria() -> dict[str, dict[str, list[int]]]:
 
 def operations_allowed(grants: AccessGrants, type_ids: Iterable[int]) -> dict[int, list[ScopeOperation]]:
     """
-    The operations the grants allow on each Type - on at least some of its objects (R23): a conditional grant counts
+    The operations the grants allow on each Type - on at least some of its objects: a conditional grant counts
 
     Args:
         grants (AccessGrants): The user's grants

@@ -38,6 +38,7 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_routes
     get_cmdb_object,
     get_cmdb_object_mds_reference,
     get_cmdb_object_state,
+    get_cmdb_object_for_type_count,
     get_cmdb_object_references,
     group_cmdb_objects_by_type_id,
     insert_cmdb_object,
@@ -158,6 +159,27 @@ class TestGroupObjectsByTypeId:
 
         result_arg = response_ctor.call_args.args[0]
         assert result_arg == [{'_id': 2, 'count': 1, 'label': 'Server', 'type_color': '#fff'}]
+
+
+class TestTheCountOfAType:
+    """GET /objects/count/<type_id> counts what the caller may read"""
+
+    def test_the_count_is_scoped_to_the_caller_and_read(
+        self, flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any,
+    ) -> None:
+        """count_objects gets the caller and READ - the conditional filter of the object list applies"""
+        del patched_manager_provider
+        mgr.get_type.return_value = None
+        mgr.count_objects.return_value = 1
+        caller = SimpleNamespace(public_id=1)
+
+        with patch(f'{ROUTE_PATH}.fetch_only_active_objects', return_value=False), \
+             patch(f'{ROUTE_PATH}.DefaultResponse') as response_ctor:
+            with flask_app.test_request_context('/count/7'):
+                _unwrap(get_cmdb_object_for_type_count)(type_id=7, request_user=caller)
+
+        assert mgr.count_objects.call_args.args[1:] == (caller, AccessControlPermission.READ)
+        assert response_ctor.call_args.args[0] == 1
 
 
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -478,9 +500,12 @@ class TestDeleteAuthorizesFirst:
         mgr.get_object_type.return_value = SimpleNamespace()
         mgr.guard_writable_type.side_effect = AccessDeniedError('denied')
 
+        stored: dict[str, Any] = {'public_id': 1, 'type_id': 1}
+
         with flask_app.test_request_context('/', method='DELETE'):
             with patch(f'{SINGLE_DELETE_PATH}.guard_object_delete') as delete_guard, \
-                 patch(f'{SINGLE_DELETE_PATH}.handle_delete_object_location') as location_step:
+                 patch(f'{SINGLE_DELETE_PATH}.handle_delete_object_location') as location_step, \
+                 patch(f'{SINGLE_DELETE_PATH}.CmdbObject.to_json', return_value=stored):
                 with pytest.raises(HTTPException) as exc_info:
                     _unwrap(delete_cmdb_object)(public_id=1, request_user=SimpleNamespace(public_id=1))
 
@@ -488,9 +513,11 @@ class TestDeleteAuthorizesFirst:
         delete_guard.assert_not_called()
         location_step.assert_not_called()
         mgr.delete_with_follow_up.assert_not_called()
-        type_id, _user, permission, error_class, verb, _type = mgr.guard_writable_type.call_args.args
+        type_id, _user, permission, error_class, verb, _type, document = mgr.guard_writable_type.call_args.args
         assert (type_id, permission, error_class, verb) == \
             (1, AccessControlPermission.DELETE, ObjectsManagerDeleteError, ObjectWriteVerb.REMOVED.value)
+        # The object itself is judged, not only its Type
+        assert document is stored
 
     def test_the_bulk_delete_asks_the_guard_for_every_target_before_the_cascade(
         self, flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any,

@@ -35,6 +35,7 @@ from cmdb.interface.rest_api.routes.access_routes.access_change_guard import (
     guard_assignment_write,
 )
 from cmdb.interface.rest_api.routes.access_routes.access_delegation import abort_unless_delegable
+from cmdb.interface.rest_api.routes.access_routes.access_delete_cascade import abort_unless_assignment_confirmed
 from cmdb.interface.rest_api.routes.access_routes.assignment_simulation_helper import simulate_assignment
 from cmdb.interface.rest_api.routes.access_routes.field_rule_guard import guard_scope_rule_fields
 from cmdb.interface.rest_api.routes.access_routes.access_payloads import (
@@ -182,7 +183,7 @@ def create_assignment(data: dict[str, Any], request_user: CmdbUser) -> Response:
 def check_assignment_scope(data: dict[str, Any], request_user: CmdbUser) -> Response:
     """
     HTTP `POST` route judging a scope against a scope role's Types without writing anything - what the scope builder
-    flags in the dialog (phase 9, R30)
+    flags in the dialog
 
     Args:
         data (dict[str, Any]): ``{role_id, scope}``
@@ -213,7 +214,7 @@ def check_assignment_scope(data: dict[str, Any], request_user: CmdbUser) -> Resp
 def simulate_assignment_route(data: dict[str, Any], request_user: CmdbUser) -> Response:
     """
     HTTP `POST` route simulating an assignment before it is saved - what it would reach, per Type, with samples, who it
-    affects, what a change gains and loses, and the warnings; nothing written (phase 11)
+    affects, what a change gains and loses, and the warnings; nothing written
 
     Args:
         data (dict[str, Any]): ``{group_id, role_id, scope, assignment_id?}``
@@ -317,15 +318,16 @@ def update_assignment(public_id: int, data: dict[str, Any], request_user: CmdbUs
 @handle_route_errors("while deleting the assignment with ID: {public_id}")
 def delete_assignment(public_id: int, request_user: CmdbUser) -> Response:
     """
-    HTTP `DELETE` route deleting an assignment - refused when it would lock a Type, or open one without
-    ``unrestrict=true`` (``GET .../usage`` tells which beforehand)
+    HTTP `DELETE` route deleting an assignment - confirmed by ``?confirm=DELETE``; refused when it would lock a Type,
+    or open one without ``unrestrict=true`` (``GET .../usage`` tells which beforehand)
 
     Args:
         public_id (int): The assignment's public_id
         request_user (CmdbUser): The caller
 
     Raises:
-        HTTPException: 404 when it does not exist; 400 naming the Types it would lock or open
+        HTTPException: 404 when it does not exist; 400 without the confirmation, or naming the Types it would lock
+            or open
 
     Returns:
         DeleteSingleResponse: 202 with the assignment as it was stored
@@ -333,6 +335,7 @@ def delete_assignment(public_id: int, request_user: CmdbUser) -> Response:
     change: ChangeContext = ChangeContext(request_user, HistoryKind.ASSIGNMENT, query_comment())
     manager: AccessAssignmentsManager = _manager(request_user)
     stored: dict[str, Any] = load_or_404(manager, public_id, LABEL)
+    abort_unless_assignment_confirmed(LABEL, public_id)
     abort_unless_delegable(request_user, [stored[AccessAssignmentKey.ROLE_ID.value]])
     guard_assignment_write(request_user, stored, None)
 

@@ -1,0 +1,71 @@
+name: Load Tests
+# The load tests of the access checks (tests/load) - never part of the push CI, which skips them.
+# Started by hand only: any tier and MongoDB version - smoke (10,000 objects, about 2 min) is the quick check,
+# standard and large measure at the full volumes.
+# The report (timings, counts, query plan summaries - no data) is kept as an artifact, also when a scenario fails.
+on:
+  workflow_dispatch:
+    inputs:
+      tier:
+        description: 'Size of the generated database (smoke 10k / standard 100k / large 1M objects)'
+        required: true
+        default: 'standard'
+        type: choice
+        options:
+          - smoke
+          - standard
+          - large
+      mongodb-version:
+        description: 'MongoDB version'
+        required: true
+        default: '7.0'
+        type: choice
+        options:
+          - '7.0'
+          - '8.0'
+
+jobs:
+  load:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+    services:
+      mongo:
+        image: mongo:${{ inputs.mongodb-version }}
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd="mongosh --eval 'db.runCommand({ ping: 1 })'"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      LOAD_TIER: ${{ inputs.tier }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libcairo2-dev pkg-config libjpeg-dev zlib1g-dev libfreetype6-dev libffi-dev
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Load tests (${{ env.LOAD_TIER }})
+        run: pytest tests/load --run-load --load-tier "$LOAD_TIER"
+
+      - name: Archive the load report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: load-report-${{ env.LOAD_TIER }}
+          path: target/load/
+        continue-on-error: true

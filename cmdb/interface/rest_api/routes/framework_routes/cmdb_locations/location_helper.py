@@ -34,7 +34,9 @@ from cmdb.models.location_model.location_node import LocationNode
 from cmdb.framework.rendering.render_list import RenderList
 from cmdb.framework.rendering.render_result import RenderResult
 from cmdb.framework.write_ledger import WriteLedger
-from cmdb.security.acl.helpers import verify_access
+from cmdb.framework.access_engine import AccessDecision, can, classes_of_fields
+from cmdb.models.access_model import ScopeOperation
+from cmdb.security.acl.helpers import verify_access, verify_object_access
 from cmdb.security.acl.permission import AccessControlPermission
 from cmdb.models.object_model.object_constants import ObjectWriteVerb
 from cmdb.models.location_model.location_constants import RootLocationDefault, LocationKey
@@ -207,6 +209,40 @@ def authorize_object_placement(
 
     if blocker:
         abort(403, blocker)
+
+
+def abort_unless_move_allowed(cmdb_object: CmdbObject, object_type: CmdbType, parent: int | None,
+                              request_user: CmdbUser) -> None:
+    """
+    Judges a placement write as the edit of the object it is - on the object, not only its Type
+
+    The caller has to READ the stored object and may EDIT it from the stored state into the state placed at
+    ``parent`` (``can()``, both states with their scope blocks): a conditional edit grant moves only the objects its
+    conditions match, and never one out of them - a ``within`` condition judges the new placement. The location field
+    is the one changed field, so the granting roles have to write it
+
+    Args:
+        cmdb_object (CmdbObject): The object as stored
+        object_type (CmdbType): Its resolved CmdbType - the fields' classes are read from it
+        parent (int | None): The new parent CmdbLocation id, or None to remove the placement
+        request_user (CmdbUser): The caller
+
+    Raises:
+        HTTPException: 403 when the caller may not read the object, or may not change it into the moved state
+    """
+    before: dict[str, Any] = CmdbObject.to_json(cmdb_object)
+
+    try:
+        verify_object_access(before, request_user, AccessControlPermission.READ)
+    except AccessDeniedError:
+        abort(403, LINKED_OBJECT_DENIED_MSG.format(object_id=cmdb_object.get_public_id()))
+
+    after: dict[str, Any] = CmdbObject.to_json(with_location_parent(cmdb_object, parent))
+    decision: AccessDecision = can(request_user, ScopeOperation.EDIT, before, after,
+                                   field_classes=classes_of_fields(object_type.get_fields()))
+
+    if not decision.allowed:
+        abort(403, LINKED_OBJECT_UPDATE_DENIED_MSG.format(object_id=cmdb_object.get_public_id()))
 
 
 def read_placeable_object(
@@ -409,6 +445,28 @@ def build_location_level(
 
 
 # ------------------------------------------ OBJECT-DRIVEN LOCATION SYNC --------------------------------------------- #
+
+def placement_unchanged(previous_object: dict[str, Any], new_data: dict[str, Any], location_name: str | None) -> bool:
+    """
+    Whether an update leaves the object's placement as it is - the same location value and no explicit node name
+
+    Such an update neither moves the object nor renames its node, so nothing about the placement is judged or mirrored
+    again: an update judges only what it changes - also a stored placement that became invalid since
+    no longer blocks an unrelated edit
+
+    Args:
+        previous_object (dict[str, Any]): The stored object
+        new_data (dict[str, Any]): The candidate document
+        location_name (str | None): The transient node name the write carries; None when it carries none
+
+    Returns:
+        bool: True when both carry a location field with the same value and no name is given
+    """
+    had_field, previous_parent = extract_object_location_parent(previous_object.get(CmdbObjectKey.FIELDS.value) or [])
+    has_field, parent = extract_object_location_parent(new_data.get(CmdbObjectKey.FIELDS.value) or [])
+
+    return had_field and has_field and parent == previous_parent and location_name is None
+
 
 def extract_object_location_parent(fields: list[dict[str, Any]]) -> tuple[bool, int | None]:
     """
@@ -767,12 +825,11 @@ def validate_object_location_move(
     """
     Read-only validation of a placement move; returns the object and its type for the caller to reuse
 
-    Reads the object and refuses a caller who may not move it (``read_placeable_object``), then confirms the
-    object declares a location field and the target placement is legal (parent exists, is readable by the caller,
-    is selectable-as-parent, no cycle - via validate_object_location_change). The type is the one the read resolved,
-    read once. Writes
-    nothing. The bulk move (``validate_object_location_moves``) runs the same checks with the batch's shared
-    reads hoisted
+    Reads the object and refuses a caller who may not move it (``read_placeable_object``, then the move judged as an
+    edit of the object - ``abort_unless_move_allowed``), then confirms the object declares a location field and the
+    target placement is legal (parent exists, is readable by the caller, is selectable-as-parent, no cycle - via
+    validate_object_location_change). The type is the one the read resolved, read once. Writes nothing. The bulk move
+    (``validate_object_location_moves``) runs the same checks with the batch's shared reads hoisted
 
     Args:
         object_id (int): public_id of the CmdbObject to move
@@ -790,6 +847,7 @@ def validate_object_location_move(
         PlacementTarget: The moved object and its resolved CmdbType (reused by move_object_location)
     """
     target: PlacementTarget = read_placeable_object(object_id, objects_manager, request_user)
+    abort_unless_move_allowed(target.cmdb_object, target.object_type, parent, request_user)
 
     abort_if_not_placeable(target.cmdb_object)
     validate_object_location_change(object_id, parent, locations_manager, read_denied_type_ids(request_user))
@@ -811,7 +869,8 @@ def validate_object_location_moves(
 
     - the objects are fetched in ONE ``$in`` query instead of one read per object
     - each distinct type is resolved ONCE, and the caller's READ + UPDATE on it is decided once
-      (``authorize_object_placement``), however many objects of it are in the batch
+      (``authorize_object_placement``), however many objects of it are in the batch; each object is then judged
+      itself - READ, and the move as an edit (``abort_unless_move_allowed``)
     - the target parent is the same for the entire batch, so its existence, readability (the caller's denied
       Types are resolved once) and selectable-as-parent checks run once rather than per object; the per-object
       cycle check still runs individually, because it depends on where each object currently sits
@@ -857,6 +916,9 @@ def validate_object_location_moves(
             object_type: CmdbType = resolve_placed_object_type(current_object, objects_manager)
             authorize_object_placement(current_object, object_type, objects_manager, request_user)
             types_by_id[type_id] = object_type
+
+        # The Type allows moving some of its objects; this one has to be among them
+        abort_unless_move_allowed(current_object, types_by_id[type_id], parent, request_user)
 
     # The caller's denied Types, once for the batch: the parent is shared, and so is the question whether it may be seen
     denied_type_ids: list[int] = read_denied_type_ids(request_user)

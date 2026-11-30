@@ -14,10 +14,10 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Integration tests: the scope compiler's filters against real documents in MongoDB (phase 9 step 2)
+Integration tests: the scope compiler's filters against real documents in MongoDB
 
 A scratch collection holds objects shaped like CmdbObjects - a field entry with a value, an empty one (null, '', []),
-none at all, a number stored as text (T583) - and each operator is asked which it matches. Pinned: equality, lists,
+none at all, a number stored as text - and each operator is asked which it matches. Pinned: equality, lists,
 negations never matching an empty or missing field, exists / is_empty (a missing entry is empty), contains on text
 (escaped) and on a multi-value person field, starts_with, number order, day-granular dates and a relative date, and a
 scope as the AND of its conditions

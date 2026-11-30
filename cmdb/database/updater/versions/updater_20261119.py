@@ -16,7 +16,7 @@
 """
 Database update 20261119: the person and person group records become objects of the default person Types
 
-Step 6 of the persons plan. Every ``management.person`` document becomes an object of the default PERSON Type, every
+Every ``management.person`` document becomes an object of the default PERSON Type, every
 ``management.personGroup`` document one of the default PERSON_GROUP Type, its ``members`` taken from the group's
 ``group_members`` (a person's own ``groups`` list is dropped - membership lives on the group side). Each old id is
 recorded with its new object id in ``management.personIdMap`` (``kind``, ``old_id``, ``new_object_id``; unique per

@@ -14,13 +14,13 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-The reads of the assignment simulation (phase 11) - ``POST /access/assignments/simulate``
+The reads of the assignment simulation - ``POST /access/assignments/simulate``
 
 The assignment is judged like a save (the same 400), its reach compiled - per member for up to 20 members when its
-scope names a user token (D3) - and counted in ONE aggregation on the query time budget (P1), within the caller's own
-view (D2). With ``assignment_id`` the stored assignment's reach is compiled too, for what the change gains and loses
-(D4). Beside the counts: the group's members (named only for a caller who may view users, D5), the Types the
-assignment newly restricts (the lock guard's states), and the warnings (D6). Nothing is written
+scope names a user token - and counted in ONE aggregation on the query time budget, within the caller's own view.
+With ``assignment_id`` the stored assignment's reach is compiled too, for what the change gains and loses. Beside the
+counts: the group's members (named only for a caller who may view users), the Types the assignment newly restricts
+(the lock guard's states), and the warnings. Nothing is written
 """
 from datetime import datetime, timezone
 from typing import Any
@@ -466,7 +466,7 @@ def _summarised(objects: ObjectsManager, samples: dict[str, list[dict[str, Any]]
 def _members_answer(request_user: CmdbUser, members: list[dict[str, Any]], reach: _Reach,
                     result: dict[str, Any]) -> dict[str, Any]:
     """
-    The affected users: how many; named only for a caller who may view users (D5); counted one by one with tokens (D3)
+    The affected users: how many; named only for a caller who may view users; counted one by one with tokens
 
     Args:
         request_user (CmdbUser): The caller

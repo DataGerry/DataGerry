@@ -21,11 +21,11 @@ Each answers one shape a caller needs - the denied Type ids, a CmdbObject filter
 one Type, the allowed operations per Type, the ``acl`` block per Type. Several operations asked at once must all be
 held.
 
-**Conditional assignments** (phase 9, R21-R26): ``scope_filter`` - the filter of the object lists - adds one clause per
+**Conditional assignments**: ``scope_filter`` - the filter of the object lists - adds one clause per
 conditional assignment (its Types AND its compiled scope) beside the Types granted in full. Everything Type-level stays
 on the full grants - ``denied_types`` / ``denied_type_ids`` / ``type_allows`` / ``record_scope_filter`` treat a Type
-held only conditionally as denied (fail closed: the id-list paths, history and the other collections, R25, R26) -
-except the "on some objects" answers of R23: ``permitted_types_criteria`` (the Type lists), ``type_reachable`` and
+held only conditionally as denied (fail closed: the id-list paths, history and the other collections) -
+except the "on some objects" answers: ``permitted_types_criteria`` (the Type lists), ``type_reachable`` and
 ``operations_on_types`` (``allowed_operations``)
 """
 from collections.abc import Iterable
@@ -44,8 +44,7 @@ from cmdb.framework.access_engine.access_denial import (
     operations_allowed,
     type_criteria,
 )
-from cmdb.framework.access_engine.access_grants_reads import load_access_rules, load_grants
-from cmdb.framework.access_engine.acl_synthesis import synthesised_acls
+from cmdb.framework.access_engine.access_grants_reads import load_grants, load_synthesised_acls
 from cmdb.framework.access_engine.access_decision import can
 from cmdb.framework.access_engine.access_denial import denied_for, operation_list
 from cmdb.framework.access_engine.access_grants import AccessGrants
@@ -187,7 +186,7 @@ def record_scope_filter(user: CmdbUser, operations: ScopeOperation | Iterable[Sc
                         type_id: int | None = None) -> dict[str, Any]:
     """
     The Type-only filter on a record's ``type_id`` - for what is no object (history, other collections): a Type held
-    only conditionally is denied (fail closed, R26), since a record carries no object state to judge a condition on
+    only conditionally is denied (fail closed), since a record carries no object state to judge a condition on
 
     Args:
         user (CmdbUser): The user the request is made for
@@ -214,7 +213,7 @@ def permitted_types_criteria(user: CmdbUser, operations: ScopeOperation | Iterab
                              ) -> dict[str, Any]:
     """
     The CmdbType filter for the Types the user may perform the operations on - on at least some of their objects
-    (R23) - for a query of ``framework.types``
+    - for a query of ``framework.types``
 
     Args:
         user (CmdbUser): The user the request is made for
@@ -251,7 +250,7 @@ def type_allows(user: CmdbUser, operations: ScopeOperation | Iterable[ScopeOpera
 
 def type_reachable(user: CmdbUser, operations: ScopeOperation | Iterable[ScopeOperation], type_id: int) -> bool:
     """
-    Whether the user may perform the operations on at least some objects of a Type - and read its definition (R23)
+    Whether the user may perform the operations on at least some objects of a Type - and read its definition
 
     Args:
         user (CmdbUser): The user the request is made for
@@ -317,14 +316,12 @@ def synthesised_acl_values(user: CmdbUser, type_ids: Iterable[int]) -> dict[int,
     Returns:
         dict[int, dict[str, Any]]: Per Type its block (``acl_synthesis.synthesised_acls``)
     """
-    assignments, roles = load_access_rules(user)
-
-    return synthesised_acls(type_ids, assignments, roles)
+    return load_synthesised_acls(user, type_ids)
 
 
 def object_operation_values(user: CmdbUser, document: dict[str, Any]) -> list[str]:
     """
-    The operations the user may perform on one object - the render's ``allowed_operations`` (phase 9, R23): view, edit
+    The operations the user may perform on one object - the render's ``allowed_operations``: view, edit
     and delete judged on the object (its scope conditions included, an edit as keeping the object as it is), create on
     its Type ("on some objects")
 

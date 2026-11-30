@@ -59,6 +59,7 @@ from .access_grants_reads import (
     grants_cache_key,
     load_grants,
     load_access_rules,
+    load_synthesised_acls,
     forget_grants,
 )
 from .acl_synthesis import group_entries, held_permission_values, synthesised_acls
@@ -192,6 +193,7 @@ __all__: list[str] = [
     'synthesised_acl_values',
     'EVERY_ASSIGNMENT_KEY',
     'load_access_rules',
+    'load_synthesised_acls',
     'group_entries',
     'held_permission_values',
     'synthesised_acls',

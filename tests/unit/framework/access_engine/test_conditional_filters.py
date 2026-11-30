@@ -14,14 +14,14 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Unit tests for the object-level filters with conditional assignments (phase 9 step 8, R21, R23, R25, R26) - the grants
+Unit tests for the object-level filters with conditional assignments - the grants
 and the evaluation stood in
 
 Pinned: ``scope_filter`` adds one clause per conditional assignment (its Types AND its compiled scope) beside the full
 grants, an ``$and`` for several operations, the clause alone for one Type; nothing conditional is the Type-only filter
 as before; ``record_scope_filter`` never adds a condition (history and other collections, fail closed); the Type list
-(``permitted_types_criteria``), ``type_reachable`` and ``operations_on_types`` count a conditional grant (R23), the
-Type-level ``type_allows`` / ``denied_type_ids`` do not (R25); ``object_operation_values`` judges the object
+(``permitted_types_criteria``), ``type_reachable`` and ``operations_on_types`` count a conditional grant, the
+Type-level ``type_allows`` / ``denied_type_ids`` do not; ``object_operation_values`` judges the object
 """
 from datetime import datetime, timezone
 from typing import Any
@@ -102,7 +102,7 @@ class TestScopeFilter:
 
 
 class TestTypeAnswers:
-    """Some objects (R23) versus every object (R25)"""
+    """Some objects versus every object"""
 
     def test_the_reachable_answers_count_the_condition(self) -> None:
         """Type list, single Type, operations"""

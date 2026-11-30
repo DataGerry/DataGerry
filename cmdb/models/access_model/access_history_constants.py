@@ -98,6 +98,8 @@ class HistorySource(BaseStrEnum):
     GROUP_DELETE = 'group_delete'
     TYPE_DELETE = 'type_delete'
     CONFIGURATION_RESET = 'configuration_reset'
+    SCOPE_ROLE_DELETE = 'scope_role_delete'
+    FIELD_CLASS_DELETE = 'field_class_delete'
 
 
 class HistorySettingsKey(BaseStrEnum):

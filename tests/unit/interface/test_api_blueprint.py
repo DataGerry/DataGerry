@@ -200,7 +200,7 @@ class TestProtectExcepted:
 
 
 class TestUserMatchesExcepted:
-    """The extracted (D1) carve-out matcher, tested in isolation."""
+    """The extracted carve-out matcher, tested in isolation."""
 
     def test_match_returns_true(self) -> None:
         """A user attribute equal to the route parameter matches."""

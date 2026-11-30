@@ -89,7 +89,8 @@ def pytest_addoption(parser):
 pytest_plugins = [
     'tests.fixtures.fixture_database',
     'tests.fixtures.fixture_management',
-    'tests.fixtures.fixture_rest_api'
+    'tests.fixtures.fixture_rest_api',
+    'tests.load.load_options',
 ]
 
 

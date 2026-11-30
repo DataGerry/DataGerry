@@ -14,15 +14,16 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-The release check of field classes (phase 12): the concept's operator / auditor example through the real routes
+The end-to-end check of field classes: an operator / auditor example through the real routes
 
 A server Type with a regular field (``host``), a field of the class ``compliance`` (``iso``, required) and a ``system``
 field (``iso_at``); a global template ``iso-audit`` carried by a second Type. The operators write regular fields, the
 auditors only the compliance class, the administrators both. Pinned: each writes only its fields (403 naming the
 others), nobody writes a system field, the operator saves without the required compliance field and is warned; the
 render answers each user's ``field_access``; the Field Protection list (with a group's view), its update (a template
-field reaching every Type carrying it), its refusals and the pattern test; a type write may not change a class; a class
-carried by a field cannot be deleted and its usage lists the field
+field reaching every Type carrying it), its refusals and the pattern test; a type write may not change a class; the
+usage of a class lists the fields carrying it, and its confirmed delete makes them regular fields - a global template's
+copies on its Types included - takes it out of the roles, and lets the operators write those fields
 """
 import json
 from datetime import datetime, timezone
@@ -32,7 +33,8 @@ from typing import Any, Iterator
 import pytest
 
 from cmdb.database import MongoDatabaseManager
-from cmdb.models.access_model import CmdbAccessAssignment, CmdbFieldClass, CmdbScopeRole
+from cmdb.models.access_model import CmdbAccessAssignment, CmdbAccessHistory, CmdbFieldClass, CmdbScopeRole
+from cmdb.interface.rest_api.routes.access_routes.access_route_constants import CONFIRM_PARAM
 from cmdb.models.group_model import CmdbUserGroup
 from cmdb.models.log_model.cmdb_meta_log import CmdbMetaLog
 from cmdb.models.object_model import CmdbObject
@@ -127,6 +129,7 @@ def fixture_db(database_manager: MongoDatabaseManager, database_name: str) -> It
     database[CmdbAccessAssignment.COLLECTION].delete_many({})
     database[CmdbObject.COLLECTION].delete_many({'type_id': {'$in': [SERVER, AUDITED]}})
     database[CmdbMetaLog.COLLECTION].delete_many({'object_id': {'$in': [OBJECT_ID, CREATED]}})
+    database[CmdbAccessHistory.COLLECTION].delete_many({})
 
 
 def _as(user_id: int, group_id: int) -> dict[str, Any]:
@@ -262,9 +265,53 @@ def test_a_type_write_may_not_change_a_class(rest_api) -> None:
     assert 'Field Protection' in refused.get_json()['message']
 
 
-def test_a_class_carried_by_a_field_cannot_be_deleted(rest_api) -> None:
-    """The usage lists the field"""
-    usage = rest_api.get(f'/access/field_classes/{CLASS_ID}/usage').get_json()['result']
+class TestTheConfirmedDelete:
+    """A class carried by fields: listed by its usage, refused unconfirmed, cascading once confirmed"""
 
-    assert {'source': 'type', 'source_id': SERVER, 'name': 'iso'} in usage['fields']
-    assert rest_api.delete(f'/access/field_classes/{CLASS_ID}').status_code == HTTPStatus.BAD_REQUEST
+    def test_the_usage_lists_the_field_and_an_unconfirmed_delete_changes_nothing(self, rest_api, db) -> None:
+        """No confirmation, or another text: 400, the class and the field as they were"""
+        usage = rest_api.get(f'/access/field_classes/{CLASS_ID}/usage').get_json()['result']
+
+        assert {'source': 'type', 'source_id': SERVER, 'name': 'iso'} in usage['fields']
+
+        for query in ({}, {CONFIRM_PARAM: 'Compliance'}):
+            assert rest_api.delete(f'/access/field_classes/{CLASS_ID}',
+                                   query_string=query).status_code == HTTPStatus.BAD_REQUEST
+
+        assert db[CmdbFieldClass.COLLECTION].count_documents({'public_id': CLASS_ID}) == 1
+        assert _field(db, SERVER, 'iso')['protection'] == COMPLIANCE
+
+    def test_the_fields_become_regular_and_the_roles_lose_the_class(self, rest_api, db) -> None:
+        """The Type's field, the template's field and its copy; both roles; one history entry per change"""
+        rest_api.put(FIELD_PROTECTION, json={'source': 'template', 'source_id': TEMPLATE_ID, 'name': 'audit_note',
+                                             'protection': COMPLIANCE})
+
+        response = rest_api.delete(f'/access/field_classes/{CLASS_ID}', query_string={CONFIRM_PARAM: COMPLIANCE})
+        answer: dict[str, Any] = response.get_json()
+
+        assert response.status_code == HTTPStatus.ACCEPTED, answer
+        assert answer['changed_role_ids'] == [AUDITOR_ROLE, ADMIN_ROLE]
+        assert sorted((row['source'], row['source_id'], row['name']) for row in answer['changed_fields']) == [
+            ('template', TEMPLATE_ID, 'audit_note'), ('type', SERVER, 'iso')]
+        assert 'protection' not in _field(db, SERVER, 'iso')
+        assert 'protection' not in _field(db, AUDITED, 'audit_note')
+        assert 'protection' not in next(field for field in db[CmdbSectionTemplate.COLLECTION].find_one(
+            {'public_id': TEMPLATE_ID})['fields'] if field['name'] == 'audit_note')
+        assert [role['field_classes'] for role in db[CmdbScopeRole.COLLECTION].find(
+            {'public_id': {'$in': [AUDITOR_ROLE, ADMIN_ROLE]}}, sort=[('public_id', 1)])] == [[], []]
+        assert sorted((entry['kind'], entry['source']) for entry in db[CmdbAccessHistory.COLLECTION].find(
+            {'source': 'field_class_delete'})) == [('field_protection', 'field_class_delete')] * 2 + [
+            ('scope_role', 'field_class_delete')] * 2
+
+    def test_the_operator_now_writes_the_former_compliance_field(self, rest_api) -> None:
+        """A regular field: the operators write regular fields"""
+        operator = _as(OPERATOR, OPERATORS)
+        rest_api.delete(f'/access/field_classes/{CLASS_ID}', query_string={CONFIRM_PARAM: COMPLIANCE})
+
+        assert _put(rest_api, _body(OBJECT_ID, iso=True), **operator).status_code == HTTPStatus.ACCEPTED
+
+
+def _field(db: Any, type_id: int, name: str) -> dict[str, Any]:
+    """A stored field of a Type"""
+    return next(field for field in db[CmdbType.COLLECTION].find_one({'public_id': type_id})['fields']
+                if field['name'] == name)

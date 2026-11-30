@@ -14,13 +14,13 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Functional tests of ``POST /access/assignments/simulate`` (phase 11)
+Functional tests of ``POST /access/assignments/simulate``
 
 Seeded: a server Type (size, host) and a router Type; eight servers and two routers; a person linked to one user of the
 simulated group. Pinned: the count per Type, the total and ten samples with their summary; the caller's own view
-limiting it (a delegate seeing only some servers - D2); a token scope counted per member, a member without a linked
-person warned (D3); a change answering gained / lost (D4); the members named only for a caller who may view users
-(D5); each warning (D6); the Types a first assignment newly restricts; the 400s of a save, the 404 of a gone
+limiting it (a delegate seeing only some servers); a token scope counted per member, a member without a linked
+person warned; a change answering gained / lost; the members named only for a caller who may view users; each
+warning; the Types a first assignment newly restricts; the 400s of a save, the 404 of a gone
 assignment, the 403 without ``base.access.view``, and the 503 past the time budget. Nothing is written
 """
 from datetime import datetime, timezone
@@ -173,7 +173,7 @@ def test_counts_per_type_samples_and_members(rest_api, db: Any) -> None:
 
 
 def test_a_delegate_counts_only_what_it_sees_and_no_names(rest_api) -> None:
-    """D2 + D5: the delegate views the servers of size 20 or less, and may not view users"""
+    """The delegate views the servers of size 20 or less, and may not view users"""
     delegate = CmdbUser(public_id=DELEGATE_ID, user_name='simulate-delegate', active=True,
                         group_ids=[DELEGATE_GROUP_ID])
 
@@ -185,7 +185,7 @@ def test_a_delegate_counts_only_what_it_sees_and_no_names(rest_api) -> None:
 
 
 def test_a_change_answers_gained_and_lost(rest_api) -> None:
-    """D4: from size >= 24 to size >= 16 gains 16 and 20, loses nothing"""
+    """From size >= 24 to size >= 16 gains 16 and 20, loses nothing"""
     answer: dict[str, Any] = _simulate(rest_api, BIG, assignment_id=STORED_ID).get_json()['result']
 
     assert answer['gained']['count'] == 2
@@ -195,7 +195,7 @@ def test_a_change_answers_gained_and_lost(rest_api) -> None:
 
 
 def test_a_token_scope_is_counted_per_member(rest_api) -> None:
-    """D3: the member with a linked person reaches its server; the other is warned"""
+    """The member with a linked person reaches its server; the other is warned"""
     answer: dict[str, Any] = _simulate(rest_api, [{'field': 'owner', 'op': 'equals', 'value': {'user': 'person'}}])
     answer = answer.get_json()['result']
 
@@ -245,7 +245,7 @@ def test_without_the_view_right_it_is_a_403(rest_api) -> None:
 
 
 def test_past_the_time_budget_it_is_the_shared_503(rest_api, monkeypatch: pytest.MonkeyPatch) -> None:
-    """P1"""
+    """Past the query time budget the simulation answers the shared 503"""
     def _too_slow(*_args: Any, **_kwargs: Any) -> Any:
         timeout = DocumentQueryTimeLimitError('stopped', QUERY_TIME_LIMIT_MS)
         raise BaseManagerIterationError(timeout) from timeout

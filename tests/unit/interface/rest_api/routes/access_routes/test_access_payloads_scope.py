@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Unit tests for the scope half of ``access_payloads`` (phase 9, R29, R30) - the managers stood in
+Unit tests for the scope half of ``access_payloads`` - the managers stood in
 
 Pinned: a create judges its scope against the role's Types; an update only when it sends ``scope`` or ``role_id``
 (a description change never re-judges a stored scope); the stored scope is the cast one; a problem is part of the one

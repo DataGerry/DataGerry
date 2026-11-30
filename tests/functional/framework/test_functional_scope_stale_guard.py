@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Functional tests: the stored scope conditions stay valid (phase 9 step 3, ruled R11), through the real REST app
+Functional tests: the stored scope conditions stay valid, through the real REST app
 
 A conditional assignment is seeded directly; the administrators hold every operation on the Types through an
 unconditional one. Its role covers a
@@ -78,7 +78,7 @@ def fixture_db(database_manager: MongoDatabaseManager, database_name: str) -> It
                                                    'types': [TYPE_ID], 'operations': ['view'],
                                                    'write_regular_fields': False, 'field_classes': []})
     # The administrators keep every operation on the three Types: a conditional assignment restricts its Types, and
-    # only an unconditional view keeps a Type readable (R27)
+    # only an unconditional view keeps a Type readable
     database[CmdbScopeRole.COLLECTION].insert_one({'public_id': ADMIN_ROLE_ID, 'name': 'fn-scope-admin',
                                                    'description': '', 'types': [TYPE_ID, OTHER_TYPE_ID, PLAIN_TYPE_ID],
                                                    'operations': ['view', 'create', 'edit', 'delete'],
@@ -160,7 +160,7 @@ def test_a_role_update_adding_a_type_without_a_field_passes(rest_api) -> None:
 
 
 def test_a_condition_on_a_field_the_role_does_not_carry_is_refused_on_save(rest_api) -> None:
-    """The save judges the conditions against the role's Types (phase 9, R29) - the guard's own resolution"""
+    """The save judges the conditions against the role's Types - the guard's own resolution"""
     response = rest_api.post('/access/assignments', json={'group_id': 1, 'role_id': ROLE_ID,
                                                           'scope': [{'field': 'gone', 'op': 'exists'}]})
 

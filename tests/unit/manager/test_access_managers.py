@@ -15,7 +15,7 @@
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
 Unit tests for the managers of the permission data model: FieldClassesManager, ScopeRolesManager,
-AccessAssignmentsManager
+AccessAssignmentsManager, ScopeFiltersManager
 
 Driven past a MagicMock standing in for the manager (no database): each read asks for the right criteria, without
 ``_id``, ascending by public_id; each bulk write hands one filter to one call and answers its count; a database
@@ -30,6 +30,7 @@ import pytest
 from cmdb.manager.access_assignments_manager import BY_PUBLIC_ID, AccessAssignmentsManager
 from cmdb.manager.field_classes_manager import FieldClassesManager
 from cmdb.manager.scope_roles_manager import ScopeRolesManager
+from cmdb.manager.scope_filters_manager import ScopeFiltersManager
 from cmdb.errors.manager import BaseManagerDeleteError, BaseManagerGetError, BaseManagerUpdateError
 from cmdb.errors.manager.access_assignments_manager import (
     AccessAssignmentsManagerDeleteError,
@@ -172,6 +173,46 @@ class TestPullTypeFromRoles:
             ScopeRolesManager.pull_type_from_roles(mock, TYPE_ID)
 
 
+class TestPullClassFromRoles:
+    """ScopeRolesManager.pull_class_from_roles - one $pull over exactly the roles read"""
+
+    def test_one_pull_over_the_given_roles_and_its_count(self) -> None:
+        """Only the listed roles still granting the class"""
+        mock = MagicMock(spec=ScopeRolesManager)
+        mock.update_many_pull.return_value = MagicMock(modified_count=CHANGED)
+
+        assert ScopeRolesManager.pull_class_from_roles(mock, CLASS_NAME, [ROLE_ID, 8]) == CHANGED
+        mock.update_many_pull.assert_called_once_with(
+            {'public_id': {'$in': [ROLE_ID, 8]}, 'field_classes': CLASS_NAME}, {'field_classes': CLASS_NAME})
+
+    def test_no_role_writes_nothing(self) -> None:
+        """0, no write"""
+        mock = MagicMock(spec=ScopeRolesManager)
+
+        assert ScopeRolesManager.pull_class_from_roles(mock, CLASS_NAME, []) == 0
+        mock.update_many_pull.assert_not_called()
+
+    def test_a_failed_write_is_the_managers_error(self) -> None:
+        """Carrying the cause"""
+        mock = MagicMock(spec=ScopeRolesManager)
+        cause = BaseManagerUpdateError('down')
+        mock.update_many_pull.side_effect = cause
+
+        with pytest.raises(ScopeRolesManagerUpdateError) as raised:
+            ScopeRolesManager.pull_class_from_roles(mock, CLASS_NAME, [ROLE_ID])
+
+        assert raised.value.args[0] is cause
+
+
+def test_a_role_read_for_a_ledger_keeps_the_mongo_id() -> None:
+    """assignments_of_role(with_mongo_id=True) reads the whole documents"""
+    mock = _mock(AccessAssignmentsManager)
+
+    AccessAssignmentsManager.assignments_of_role(mock, ROLE_ID, with_mongo_id=True)
+
+    mock.find.assert_called_once_with(criteria={'role_id': ROLE_ID}, projection=None, sort=BY_PUBLIC_ID)
+
+
 class TestDeleteAssignments:
     """AccessAssignmentsManager.delete_assignments - one delete_many of exactly the given ids."""
 
@@ -285,3 +326,35 @@ def test_no_roles_read_no_assignments() -> None:
 
     assert AccessAssignmentsManager.assignments_of_roles(mock, []) == []
     mock.find.assert_not_called()
+
+
+class TestScopeFilterWrites:
+    """ScopeFiltersManager - each write is the generic write of the one filter, its answer passed back"""
+
+    def test_store_filter_inserts_the_payload(self) -> None:
+        """The new public_id"""
+        mock = MagicMock(spec=ScopeFiltersManager)
+        mock.insert_item.return_value = ROLE_ID
+        payload: dict[str, Any] = {'name': CLASS_NAME}
+
+        assert ScopeFiltersManager.store_filter(mock, payload) == ROLE_ID
+        mock.insert_item.assert_called_once_with(payload)
+
+    @pytest.mark.parametrize('answer', [True, False])
+    def test_replace_filter_updates_the_one_id(self, answer: bool) -> None:
+        """Whether a stored filter carried it"""
+        mock = MagicMock(spec=ScopeFiltersManager)
+        mock.update_item.return_value = answer
+        document: dict[str, Any] = {'public_id': ROLE_ID}
+
+        assert ScopeFiltersManager.replace_filter(mock, ROLE_ID, document) is answer
+        mock.update_item.assert_called_once_with(ROLE_ID, document)
+
+    @pytest.mark.parametrize('answer', [True, False])
+    def test_remove_filter_deletes_the_one_id(self, answer: bool) -> None:
+        """Whether one was deleted"""
+        mock = MagicMock(spec=ScopeFiltersManager)
+        mock.delete_item.return_value = answer
+
+        assert ScopeFiltersManager.remove_filter(mock, GROUP_ID) is answer
+        mock.delete_item.assert_called_once_with(GROUP_ID)

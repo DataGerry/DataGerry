@@ -16,7 +16,7 @@
 """
 Integration tests for cmdb.database.updater.versions.updater_20261129 against a real MongoDB
 
-A block stored before phase 11 gains its related list - the other end of each object relation, with its relation; a
+A block stored without a related list gains one - the other end of each object relation, with its relation; a
 second run writes nothing
 """
 from typing import Any, Iterator
@@ -39,7 +39,7 @@ OLD_BLOCK: dict[str, list[Any]] = {'locations': [], 'networks': [], 'ips': []}
 
 @pytest.fixture(name='scratch')
 def fixture_scratch(database_manager: MongoDatabaseManager, database_name: str) -> Iterator[tuple[str, Any]]:
-    """A database with a block from before phase 11 and one relation, dropped before and after"""
+    """A database with a block lacking its related list and one relation, dropped before and after"""
     name: str = f'{database_name}{SCRATCH_SUFFIX}'
     client = database_manager.connector.client
     client.drop_database(name)

@@ -16,7 +16,7 @@
 """
 Database update 20261120: the person and person group rights leave every user group
 
-Step 8 of the persons plan. The persons and person groups are objects since ``updater_20261119``, which turned the old
+The persons and person groups are objects since ``updater_20261119``, which turned the old
 ``base.user-management.person.*`` / ``personGroup.*`` rights of every user group into ACL entries of the default
 person Types; the routes ask the object rights since. The rights left the catalogue, so a group still listing one
 would carry a right nothing knows - this update pulls the ten names (the two wildcards and the four actions of each)

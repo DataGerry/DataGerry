@@ -15,7 +15,7 @@
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
 Unit tests for scope_compiler.scope_fields and scope_casting - a field resolved across the role's Types and each value
-cast to it (phase 9 step 3)
+cast to it
 
 Pinned: the views of a Type (kind, a multi-value person selector, select options, multi-data-section fields; from a
 CmdbType's lists and from a stored document); the carriers rule (none, disagreeing kinds, options united); the casting

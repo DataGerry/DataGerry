@@ -19,8 +19,9 @@ Functional tests: `GET /objects/count/<type_id>`, `GET /objects/count` and the d
 
 The per-type count is a route on one Type, so it follows the Type's READ rule like `GET /types/count_objects/<id>`: a
 caller whose group the Type's ACL denies READ is refused (403) and learns no number; a missing Type has no objects
-(0); a readable Type's count is its total, narrowed to active objects when the active-only cookie asks for it. Both
-count routes answer a failed read 400 and an unexpected error 500 through `handle_route_errors`.
+(0); a readable Type's count is what the caller may read of it (a conditional grant counts the matching objects),
+narrowed to active objects when the active-only cookie asks for it. Both count routes answer a failed read 400 and an
+unexpected error 500 through `handle_route_errors`.
 
 The chart counts per type in one aggregation: a viewer gets no group for a type it may not READ, an object whose
 type is gone no longer fails the chart (its group is left out), and every group is `{_id, count, label, type_color}`
@@ -37,6 +38,7 @@ from cmdb.manager import ObjectsManager, TypesManager
 from cmdb.errors.manager import BaseManagerGetError
 from cmdb.errors.manager.objects_manager import ObjectsManagerGetError
 from cmdb.errors.manager.types_manager import TypesManagerGetError
+from cmdb.models.access_model import CmdbAccessAssignment, CmdbScopeRole
 from cmdb.models.group_model import CmdbUserGroup
 from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
 from cmdb.models.object_model import CmdbObject
@@ -175,6 +177,38 @@ class TestTheTypesReadRule:
 
         assert response.status_code == HTTPStatus.OK
         assert response.get_json() == 0
+
+
+CONDITIONAL_ROLE_ID: int = 86131
+CONDITIONAL_ASSIGNMENT_ID: int = 86132
+
+
+class TestAConditionalGrant:
+    """A Type granted on some objects counts those objects - the number the object list shows the caller"""
+
+    @pytest.fixture(autouse=True)
+    def _conditional(self, database_manager: MongoDatabaseManager, database_name: str):
+        """The viewer views the open Type's objects named 'object-8611...' only - the active one (86111)"""
+        database = database_manager.connector.client[database_name]
+        database[CmdbScopeRole.COLLECTION].insert_one({
+            'public_id': CONDITIONAL_ROLE_ID, 'name': 'object-count-conditional', 'description': '',
+            'types': [OPEN_TYPE_ID], 'operations': ['view'], 'write_regular_fields': False, 'field_classes': []})
+        database[CmdbAccessAssignment.COLLECTION].insert_one({
+            'public_id': CONDITIONAL_ASSIGNMENT_ID, 'group_id': VIEWER_GROUP_ID, 'role_id': CONDITIONAL_ROLE_ID,
+            'description': '', 'scope': [{'field': NAME_FIELD, 'op': 'equals', 'value': f'object-{OPEN_ACTIVE_ID}'}]})
+
+        yield
+
+        database[CmdbAccessAssignment.COLLECTION].delete_many({'public_id': CONDITIONAL_ASSIGNMENT_ID})
+        database[CmdbScopeRole.COLLECTION].delete_many({'public_id': CONDITIONAL_ROLE_ID})
+
+    def test_the_count_is_what_the_caller_reads(self, rest_api) -> None:
+        """One of the Type's two objects matches - 1, not the total 2; the list agrees"""
+        listed = rest_api.get(f'{ROUTE_URL}/', query_string={'filter': f'{{"type_id": {OPEN_TYPE_ID}}}'},
+                              user=_viewer())
+
+        assert _count(rest_api, OPEN_TYPE_ID, user=_viewer()).get_json() == 1
+        assert int(listed.headers['X-Total-Count']) == 1
 
 
 class TestTheActiveOnlyCookie:

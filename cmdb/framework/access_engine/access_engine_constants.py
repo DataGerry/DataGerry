@@ -105,7 +105,7 @@ ALLOWED_OPERATIONS_KEY: str = 'allowed_operations'
 
 
 class FieldAccess(BaseStrEnum):
-    """What a user may do with one field of an object in an edit (phase 12, D8)"""
+    """What a user may do with one field of an object in an edit"""
     WRITE = 'write'
     READ = 'read'
     SYSTEM = 'system'

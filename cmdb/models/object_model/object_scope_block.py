@@ -23,7 +23,7 @@ caller (``cmdb.manager.object_scope_blocks``) and handed in, so the block is com
 and for a state about to be written. The ``related`` list is no fact of the document at all: it is read from the object
 relations naming the object's id (the caller hands it in, empty for an object without an id).
 
-Every interface row counts, active or not (R19). An address is encoded as fixed-width lowercase hex behind its
+Every interface row counts, active or not. An address is encoded as fixed-width lowercase hex behind its
 version, ``4:`` + 8 and ``6:`` + 32 digits, so text order is numeric order and a CIDR is one range per version
 """
 import ipaddress

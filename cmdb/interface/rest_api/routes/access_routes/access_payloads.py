@@ -124,7 +124,7 @@ def assignment_payload(assignments: AccessAssignmentsManager, groups: GroupsMana
     """
     Judges an assignment as it would be stored: its scope canonical, its group and role stored ones, no other
     assignment the same - and a scope condition list judged against the role's Types whenever the role or the scope
-    changes (phase 9, R29: shape, field resolution, casting; the cast scope is stored)
+    changes (shape, field resolution, casting; the cast scope is stored)
 
     Args:
         assignments (AccessAssignmentsManager): The assignments of the request's database
@@ -193,7 +193,7 @@ def abort_if_beyond_own_reach(request_user: CmdbUser, role_id: int, role: dict[s
 
 def checked_scope(roles: ScopeRolesManager, types: TypesManager, role_id: int, scope: Any) -> Any:
     """
-    The dry run of a scope against a role's Types - nothing written (phase 9, R30)
+    The dry run of a scope against a role's Types - nothing written
 
     Args:
         roles (ScopeRolesManager): The scope roles of the request's database

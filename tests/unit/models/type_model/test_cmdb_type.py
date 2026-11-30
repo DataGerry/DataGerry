@@ -503,7 +503,7 @@ def test_the_schema_defaults_uses_ports_to_false() -> None:
 
     `@types_blueprint.validate(CmdbType.SCHEMA)` hands the route `validator.document`, the NORMALISED
     payload, so this default is what puts the key into a type document that omitted it. Together with
-    from_data's default it is the reason step 1 needs no updater.
+    from_data's default it is the reason no updater is needed.
     """
     entry = CmdbType.SCHEMA[TypeSchemaKey.USES_PORTS.value]
 

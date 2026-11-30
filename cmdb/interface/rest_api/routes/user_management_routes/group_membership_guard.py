@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Nobody puts a user into a user group that holds more than they do (T579)
+Nobody puts a user into a user group that holds more than they do
 
 Three writes add groups to users: a user create, a user update and a group delete moving its members (``MOVE``). Each
 judges only the groups it ADDS - a group a user keeps, and every removal, is never escalation. A group is beyond the

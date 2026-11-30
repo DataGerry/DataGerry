@@ -18,7 +18,7 @@ Validation schema for CmdbAccessAssignment
 
 A CmdbAccessAssignment grants a user group a scope role within a scope (collection ``access.assignments``). The
 scope is the unconditional ``*`` - every object of the role's Types - or a list of conditions the assignment payload
-judges against the role's Types (phase 9); the same group, role and scope are stored once.
+judges against the role's Types; the same group, role and scope are stored once.
 
 This module is the single source of the document's Cerberus validation schema,
 consumed as CmdbAccessAssignment.SCHEMA.

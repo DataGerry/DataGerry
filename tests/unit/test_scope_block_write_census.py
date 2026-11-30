@@ -14,10 +14,10 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Census: every write that can change what an object's scope block is built from keeps the block current (phase 10, S1)
+Census: every write that can change what an object's scope block is built from keeps the block current
 
 A block is built from an object's location field (or its node), its interface rows, the location chain above it, its
-subnets' supernets and the object relations naming it (phase 11). The object writes through
+subnets' supernets and the object relations naming it. The object writes through
 ``ObjectsManager.insert_object`` / ``update_object`` / the bulk location write / the reference scrub /
 ``apply_raw_updates`` keep it themselves; every other raw write of ``framework.objects`` (``insert``, ``update``,
 ``bulk_write``, ``replace``, ...) on an objects manager, every write of the location tree and every write of an object
