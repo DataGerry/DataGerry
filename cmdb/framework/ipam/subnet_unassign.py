@@ -70,6 +70,8 @@ from cmdb.models.special_type_model.ipam_constants import (
 from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
 from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.framework.access_engine import AccessDecision, can, refusal_message
+from cmdb.models.access_model import ScopeOperation
 from cmdb.framework.ipam.cidr import Network, parse_cidr, parse_ip, ip_in_network
 from cmdb.framework.ipam.references import resolve_special_type_id
 from cmdb.framework.ipam.references_constants import IPAM_OBJECT_CHECK_PROJECTION
@@ -644,6 +646,30 @@ def resolve_owner_type(
     return type_cache[type_id]
 
 
+def abort_unless_owner_edit_allowed(request_user: CmdbUser | None, current: dict[str, Any],
+                                    new_doc: dict[str, Any]) -> None:
+    """
+    Refuses an owner the caller may not edit from its stored state into the unassigned one - its scope conditions
+    judged on both states (an ``in_network`` scope sees the owner leave the subnet)
+
+    Args:
+        request_user (CmdbUser | None): The caller; None is an internal caller, judged by nothing (as by the write's
+            own guard)
+        current (dict[str, Any]): The owner as stored
+        new_doc (dict[str, Any]): The owner as the unassign leaves it
+
+    Raises:
+        HTTPException: 403 with the access engine's refusal
+    """
+    if request_user is None:
+        return
+
+    decision: AccessDecision = can(request_user, ScopeOperation.EDIT, current, new_doc)
+
+    if not decision.allowed:
+        abort(403, refusal_message(decision))
+
+
 def write_owner_unassign(
     objects_manager: ObjectsManager,
     owner: dict[str, Any],
@@ -675,6 +701,8 @@ def write_owner_unassign(
     Raises:
         HTTPException: 400 when the owner changed under every attempt (``OWNER_KEPT_CHANGING_MSG``)
         ObjectsManagerUpdateError: If the write failed
+        HTTPException: 403 when the caller may not edit this owner into the unassigned state (its scope conditions,
+            both states)
         AccessDeniedError: If the caller may not UPDATE the owner's type
 
     Returns:
@@ -692,6 +720,9 @@ def write_owner_unassign(
 
         if not affected:
             return None, set()
+
+        # The owner itself, both states: the Type's UPDATE (the write's own guard) answers only "some owners"
+        abort_unless_owner_edit_allowed(request_user, current, new_doc)
 
         plan: PlannedEdit = plan_object_edit(current, new_doc)
         type_id: int = current[CmdbObjectKey.TYPE_ID]

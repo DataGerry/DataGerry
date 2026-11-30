@@ -17,7 +17,7 @@
 Database update 20261129: every object's scope block gains its ``related`` list
 
 A scope's ``related_to`` condition reads it - the objects its object relations link it to, either direction, with the
-relation of each link (phase 11, 9.7). The object relation writes keep it current from now on; this update computes
+relation of each link. The object relation writes keep it current from now on; this update computes
 every block again, so the objects stored before get the list. It runs the live computation
 (``ObjectScopeBlocks.refresh``) on purpose: the block is derived data that must equal what the writes compute, and a
 later change of its shape ships its own update running it again.

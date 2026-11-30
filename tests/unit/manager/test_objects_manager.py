@@ -661,6 +661,25 @@ def test_update_object_ignores_a_held_type_of_another_id() -> None:
     assert mock_self.guard_writable_type.call_args.kwargs['object_type'] is None
 
 
+@pytest.mark.parametrize('deferred', [None, []], ids=['refreshed', 'collected'])
+def test_update_object_refreshes_the_scope_blocks_unless_a_bulk_collects_them(deferred: list[int] | None) -> None:
+    """A bulk update collects its ids in deferred_scope_ids and refreshes them once afterwards"""
+    mock_self = MagicMock()
+    mock_self.update.return_value.matched_count = 1
+    mock_self.deferred_scope_ids = deferred
+
+    with patch(f'{PATH}.ObjectScopeBlocks') as blocks:
+        ObjectsManager.update_object(mock_self, OWNER_OBJECT_ID, {'type_id': OWNER_TYPE_ID, 'fields': []})
+
+    assert blocks.return_value.refresh_naming.called is (deferred is None)
+    assert deferred in (None, [OWNER_OBJECT_ID])
+
+
+def test_a_new_manager_refreshes_per_update() -> None:
+    """Nothing collected until a bulk asks"""
+    assert ObjectsManager(MagicMock(), 'tenant').deferred_scope_ids is None
+
+
 def test_update_object_partial_writes_only_the_given_keys() -> None:
     """A partial update reads the type from the STORED object and $sets just the payload keys"""
     mock_self = MagicMock()
@@ -842,7 +861,7 @@ def test_get_object_without_a_user_reads_no_type() -> None:
 
 
 def test_get_object_with_a_user_and_permission_judges_the_stored_object() -> None:
-    """The object itself - its scope conditions included (phase 9, R25); no Type read for it"""
+    """The object itself - its scope conditions included; no Type read for it"""
     mock_self = MagicMock()
     stored: dict[str, Any] = {'public_id': OWNER_OBJECT_ID, 'type_id': OWNER_TYPE_ID, 'author_id': 1,
                               'version': '1.0.0', 'fields': []}
@@ -1317,6 +1336,61 @@ class TestGuardWritableType:
 
         verify.assert_called_once_with(object_type, user, AccessControlPermission.DELETE)
 
+    def test_a_stored_document_is_judged_with_its_conditions(self) -> None:
+        """A delete hands the object it removes: the object is judged too, after the Type"""
+        mock_self = MagicMock()
+        object_type = MagicMock(active=True)
+        user = MagicMock()
+        document: dict[str, Any] = {'public_id': OWNER_OBJECT_ID, 'type_id': OWNER_TYPE_ID, 'fields': []}
+
+        with patch(f'{PATH}.verify_type_reach'), patch(f'{PATH}.verify_object_access') as judged:
+            ObjectsManager.guard_writable_type(
+                mock_self, OWNER_TYPE_ID, user, AccessControlPermission.DELETE,
+                ObjectsManagerDeleteError, 'removed', object_type, document,
+            )
+
+        judged.assert_called_once_with(document, user, AccessControlPermission.DELETE)
+
+    def test_an_object_outside_the_scope_is_refused(self) -> None:
+        """The object judge's refusal is the guard's"""
+        mock_self = MagicMock()
+
+        with patch(f'{PATH}.verify_type_reach'), \
+                patch(f'{PATH}.verify_object_access', side_effect=AccessDeniedError('outside')), \
+                pytest.raises(AccessDeniedError):
+            ObjectsManager.guard_writable_type(
+                mock_self, OWNER_TYPE_ID, MagicMock(), AccessControlPermission.DELETE,
+                ObjectsManagerDeleteError, 'removed', MagicMock(active=True), {'type_id': OWNER_TYPE_ID},
+            )
+
+    def test_without_a_document_only_the_type_is_judged(self) -> None:
+        """A create or an update judges its states with can() - the guard judges no object for them"""
+        mock_self = MagicMock()
+
+        with patch(f'{PATH}.verify_type_reach'), patch(f'{PATH}.verify_object_access') as judged:
+            ObjectsManager.guard_writable_type(
+                mock_self, OWNER_TYPE_ID, MagicMock(), AccessControlPermission.UPDATE,
+                ObjectsManagerUpdateError, 'updated', MagicMock(active=True),
+            )
+
+        judged.assert_not_called()
+
+    @pytest.mark.parametrize('follow_up', [False, True], ids=['delete_object', 'delete_with_follow_up'])
+    def test_both_manager_deletes_hand_the_stored_object(self, follow_up: bool) -> None:
+        """A direct manager caller is judged on the object too, not only the route"""
+        mock_self = MagicMock()
+        stored: dict[str, Any] = {'public_id': OWNER_OBJECT_ID, 'type_id': OWNER_TYPE_ID, 'active': True,
+                                  'author_id': 1, 'version': '1.0.0', 'fields': [],
+                                  'creation_time': datetime.now(timezone.utc)}
+        mock_self.get_one.return_value = stored
+
+        if follow_up:
+            ObjectsManager.delete_with_follow_up(mock_self, OWNER_OBJECT_ID)
+        else:
+            ObjectsManager.delete_object(mock_self, OWNER_OBJECT_ID)
+
+        assert mock_self.guard_writable_type.call_args.args[-1] is stored
+
 
 class TestDeleteWithFollowUpChecksAccessFirst:
     """
@@ -1721,7 +1795,8 @@ def test_delete_with_follow_up_with_the_stored_object_reads_nothing() -> None:
                                              stored_object=stored)
 
     mock_self.get_one.assert_not_called()
-    assert mock_self.guard_writable_type.call_args.args[-1] is object_type
+    assert mock_self.guard_writable_type.call_args.args[-2] is object_type
+    assert mock_self.guard_writable_type.call_args.args[-1] is stored
     assert mock_self.delete_object.call_args.args[-1] is stored
 
 
@@ -1861,7 +1936,7 @@ def test_iterate_documents_narrows_the_criteria_by_the_denied_types() -> None:
 
 
 def test_iterate_documents_without_denied_types_narrows_nothing() -> None:
-    """The cable picker reads without the candidates' ACL (its ruled exception)"""
+    """The cable picker reads without the candidates' ACL (its deliberate exception)"""
     mock_self = MagicMock()
     mock_self.iterate_query.return_value = ([], 0)
     builder_params = MagicMock()

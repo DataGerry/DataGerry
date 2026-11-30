@@ -43,7 +43,11 @@ from cmdb.models.access_model import (
     CmdbScopeRole,
 )
 from cmdb.models.group_model import CmdbUserGroup
-from cmdb.interface.rest_api.routes.access_routes.access_route_constants import AccessRouteMessage
+from cmdb.interface.rest_api.routes.access_routes.access_route_constants import (
+    ASSIGNMENT_CONFIRM_WORD,
+    CONFIRM_PARAM,
+    AccessRouteMessage,
+)
 from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -63,6 +67,7 @@ CLASS: dict[str, Any] = {'name': 'compliance', 'label': 'Compliance'}
 ROLE: dict[str, Any] = {'name': 'Operator', 'types': [TYPE_ID], 'operations': ['view', 'create']}
 # Confirms a change opening a Type to every group (the Types these tests restrict are restricted by one assignment)
 UNRESTRICT: dict[str, str] = {'unrestrict': 'true'}
+CONFIRM_ASSIGNMENT: dict[str, str] = {CONFIRM_PARAM: ASSIGNMENT_CONFIRM_WORD}
 ACCESS_COLLECTIONS: list[str] = [
     CmdbFieldClass.COLLECTION, CmdbScopeRole.COLLECTION, CmdbAccessAssignment.COLLECTION, MIGRATION_REPORT_COLLECTION,
 ]
@@ -132,7 +137,7 @@ class TestFieldClasses:
         assert updated.status_code == HTTPStatus.ACCEPTED
         assert updated.get_json()['result'] == {**created, 'label': 'ISO'}
 
-        deleted = rest_api.delete(f'{CLASSES_URL}/{public_id}')
+        deleted = rest_api.delete(f'{CLASSES_URL}/{public_id}', query_string={CONFIRM_PARAM: CLASS['name']})
         assert (deleted.status_code, deleted.get_json()['raw']['label']) == (HTTPStatus.ACCEPTED, 'ISO')
         assert rest_api.get(f'{CLASSES_URL}/{public_id}').status_code == HTTPStatus.NOT_FOUND
 
@@ -229,7 +234,7 @@ class TestAssignments:
         assert updated.get_json()['result'] == {**created, 'description': 'Fulda'}
         # The only assignment restricting the Type - its delete opens the Type and is confirmed
         assert rest_api.delete(f"{ASSIGNMENTS_URL}/{created['public_id']}",
-                               query_string=UNRESTRICT).status_code == HTTPStatus.ACCEPTED
+                               query_string={**UNRESTRICT, **CONFIRM_ASSIGNMENT}).status_code == HTTPStatus.ACCEPTED
 
     def test_one_group_role_and_scope_once(self, rest_api) -> None:
         """The second is refused; the same group with another role is fine"""
@@ -252,7 +257,7 @@ class TestAssignments:
         assert AccessRuleMessage.UNKNOWN_ROLE.value.format(role_id=MISSING_ID) in _message(response)
 
     def test_a_scope_neither_every_object_nor_a_list_is_refused(self, rest_api) -> None:
-        """The schema judges the type; the conditions of a list are the write rules' (phase 9, R29)"""
+        """The schema judges the type; the conditions of a list are the write rules'"""
         role_id: int = _created(rest_api, ROLES_URL, ROLE)['public_id']
         response = rest_api.post(ASSIGNMENTS_URL, json={'group_id': NO_RIGHTS_GROUP_ID, 'role_id': role_id,
                                                         'scope': {'location': {'within': 1}}})
@@ -340,37 +345,31 @@ class TestMigrationReport:
 class TestReferenceRules:
     """What keeps a document from being deleted, and what goes with a group or a Type."""
 
-    def test_a_granted_class_stays_and_its_usage_names_the_role(self, rest_api) -> None:
-        """400 naming the role; free again once the role no longer grants it"""
+    def test_a_granted_class_goes_and_leaves_the_role(self, rest_api) -> None:
+        """The usage names the role; the confirmed delete takes the class out of it"""
         class_id: int = _created(rest_api, CLASSES_URL, CLASS)['public_id']
         role: dict[str, Any] = _created(rest_api, ROLES_URL, {**ROLE, 'field_classes': [CLASS['name']]})
 
         usage = rest_api.get(f'{CLASSES_URL}/{class_id}/usage')
         assert usage.get_json()['result'] == {'scope_roles': [role], 'fields': []}
 
-        refused = rest_api.delete(f'{CLASSES_URL}/{class_id}')
-        assert (refused.status_code, _message(refused)) == (HTTPStatus.BAD_REQUEST, AccessRuleMessage.FIELD_CLASS_IN_USE
-                                                            .value.format(name=CLASS['name'],
-                                                                          role_ids=[role['public_id']]))
+        deleted = rest_api.delete(f'{CLASSES_URL}/{class_id}', query_string={CONFIRM_PARAM: CLASS['name']})
+        assert (deleted.status_code, deleted.get_json()['changed_role_ids']) == (HTTPStatus.ACCEPTED,
+                                                                                  [role['public_id']])
+        assert rest_api.get(f"{ROLES_URL}/{role['public_id']}").get_json()['result']['field_classes'] == []
 
-        rest_api.put(f"{ROLES_URL}/{role['public_id']}", json={'field_classes': []})
-        assert rest_api.get(f'{CLASSES_URL}/{class_id}/usage').get_json()['result'] == {'scope_roles': [], 'fields': []}
-        assert rest_api.delete(f'{CLASSES_URL}/{class_id}').status_code == HTTPStatus.ACCEPTED
-
-    def test_an_assigned_role_stays_and_its_usage_names_the_assignment(self, rest_api) -> None:
-        """400 naming the assignment; free again once it is deleted"""
+    def test_an_assigned_role_goes_with_its_assignment(self, rest_api) -> None:
+        """The usage names the assignment and the Type its removal opens; the confirmed delete takes it along"""
         role_id: int = _created(rest_api, ROLES_URL, ROLE)['public_id']
         assignment: dict[str, Any] = _created(rest_api, ASSIGNMENTS_URL, {'group_id': NO_RIGHTS_GROUP_ID,
                                                                           'role_id': role_id, 'scope': '*'})
 
-        assert rest_api.get(f'{ROLES_URL}/{role_id}/usage').get_json()['result'] == {'assignments': [assignment]}
-        refused = rest_api.delete(f'{ROLES_URL}/{role_id}')
-        assert (refused.status_code, _message(refused)) == (HTTPStatus.BAD_REQUEST, AccessRuleMessage.SCOPE_ROLE_IN_USE
-                                                            .value.format(role_id=role_id,
-                                                                          assignment_ids=[assignment['public_id']]))
-
-        rest_api.delete(f"{ASSIGNMENTS_URL}/{assignment['public_id']}", query_string=UNRESTRICT)
-        assert rest_api.delete(f'{ROLES_URL}/{role_id}').status_code == HTTPStatus.ACCEPTED
+        assert rest_api.get(f'{ROLES_URL}/{role_id}/usage').get_json()['result'] == {
+            'assignments': [assignment], 'locked_type_ids': [], 'opened_type_ids': [TYPE_ID]}
+        deleted = rest_api.delete(f'{ROLES_URL}/{role_id}', query_string={CONFIRM_PARAM: ROLE['name'], **UNRESTRICT})
+        assert (deleted.status_code, deleted.get_json()['deleted_assignment_ids']) == (
+            HTTPStatus.ACCEPTED, [assignment['public_id']])
+        assert rest_api.get(f"{ASSIGNMENTS_URL}/{assignment['public_id']}").status_code == HTTPStatus.NOT_FOUND
 
     @pytest.mark.parametrize('url', [CLASSES_URL, ROLES_URL])
     def test_the_usage_of_a_missing_document_is_a_404(self, rest_api, url: str) -> None:

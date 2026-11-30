@@ -124,7 +124,7 @@ def prepare_type_update_payload(data: dict[str, Any], old_type: CmdbType, reques
        the update adds or changes, a stored one passes
     5. the ``acl`` may only be sent as the Type answers it, and the stored block is kept (``guard_updated_acl``)
     6. the fields' class and audit flag may only be sent as stored, and the stored ones are kept
-       (``guard_field_protection``, phase 12)
+       (``guard_field_protection``)
 
     Args:
         data (dict[str, Any]): The validated update payload, changed in place

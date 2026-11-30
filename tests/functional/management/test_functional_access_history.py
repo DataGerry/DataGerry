@@ -30,6 +30,7 @@ from typing import Any, Iterator
 
 import pytest
 
+from cmdb.interface.rest_api.routes.access_routes.access_route_constants import ASSIGNMENT_CONFIRM_WORD, CONFIRM_PARAM
 from cmdb.database import MongoDatabaseManager
 from cmdb.manager.access_history_manager import AccessHistoryManager
 from cmdb.models.access_model import (
@@ -149,7 +150,8 @@ class TestRecording:
         """The document before, none after"""
         assignment_id: int = _assign(rest_api, _role(rest_api))
         response = rest_api.delete(f'{ASSIGNMENTS}/{assignment_id}',
-                                   query_string={'comment': COMMENT, **UNRESTRICT})
+                                   query_string={'comment': COMMENT, **UNRESTRICT,
+                                                 CONFIRM_PARAM: ASSIGNMENT_CONFIRM_WORD})
 
         assert response.status_code == HTTPStatus.ACCEPTED, response.get_json()
         entry: dict[str, Any] = _entries(db, kind='assignment', action='delete')[0]

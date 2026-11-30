@@ -1139,7 +1139,7 @@ def reconcile_object_relations(relation_id: int,
 def relation_scope_blocks(request_user: CmdbUser) -> ObjectScopeBlocks:
     """
     The scope blocks of the request's database - both ends of an object relation written or deleted are refreshed
-    through it (their ``related`` lists, phase 11 D13)
+    through it (their ``related`` lists)
 
     Args:
         request_user (CmdbUser): The user the request is made for

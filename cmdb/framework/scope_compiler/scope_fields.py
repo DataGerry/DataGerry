@@ -14,12 +14,12 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-What a scope condition's field is, read from the scope role's Types (phase 9 step 3, ruled R10)
+What a scope condition's field is, read from the scope role's Types
 
 A role names several Types, or every Type. A field name is resolved across the Types carrying it - its carriers: none
 is refused, carriers disagreeing on the field's kind are refused (one kind casts a value once), and the objects of a
 Type without the field never match the condition. A person selector holding several persons is its own kind
-(``MULTIPLE_PERSON_KIND``); a field in a multi-data section is marked, the condition is refused for it (R7); the
+(``MULTIPLE_PERSON_KIND``); a field in a multi-data section is marked, the condition is refused for it; the
 options of a select / radio field, and the kinds a person selector selects, are the union over the carriers
 """
 from dataclasses import dataclass

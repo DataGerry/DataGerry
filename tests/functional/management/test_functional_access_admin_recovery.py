@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Functional tests: administrators can always re-grant themselves a Type hidden from them (phase 8 step 6, T582)
+Functional tests: administrators can always re-grant themselves a Type hidden from them
 
 An access rule editor (not an administrator) restricts a Type to another group - the administrators lose view. They
 name the hidden Type in a new role and assign it to their own group, and read the Type again - without ever opening

@@ -172,30 +172,55 @@ def pass_counts(result: SyncResult) -> dict[str, Any]:
             PersonSyncAnswerKey.LEFT.value: left_members_view(result)}
 
 
+def override_entry_problems(entries: list[dict[str, Any]]) -> list[str]:
+    """
+    The problems of the type override entries' shape across entries: a Type with more than one entry, a user named
+    more than once - inside one entry or in two
+
+    Args:
+        entries (list[dict[str, Any]]): The validated ``type_overrides`` entries (``USER_SYNC_SCHEMA``)
+
+    Returns:
+        list[str]: One message per kind of problem, empty when there is none
+    """
+    type_ids: list[int] = [entry[TypeOverrideKey.TYPE_ID.value] for entry in entries]
+    user_ids: list[int] = [user_id for entry in entries for user_id in entry[TypeOverrideKey.USER_IDS.value]]
+    problems: list[str] = []
+
+    if duplicate_types := sorted({type_id for type_id in type_ids if type_ids.count(type_id) > 1}):
+        problems.append(PersonSyncMessage.DUPLICATE_OVERRIDE_TYPE.value.format(type_ids=duplicate_types))
+
+    if duplicate_users := sorted({user_id for user_id in user_ids if user_ids.count(user_id) > 1}):
+        problems.append(PersonSyncMessage.DUPLICATE_OVERRIDE.value.format(user_ids=duplicate_users))
+
+    return problems
+
+
 def user_sync_from_body(body: dict[str, Any]) -> UserSyncSettings:
     """
-    Reads the user sync's settings from a validated body, refusing a user with two overrides
+    Reads the user sync's settings from a validated body - one override entry per Type, each user in one entry
 
     Args:
         body (dict[str, Any]): The body (``USER_SYNC_SCHEMA``)
 
     Raises:
-        HTTPException: 400 when a user carries more than one override
+        HTTPException: 400 naming every Type with two entries and every user named twice
 
     Returns:
-        UserSyncSettings: The settings
+        UserSyncSettings: The settings, the overrides as user id -> Type id
     """
-    user_ids: list[int] = [entry[TypeOverrideKey.USER_ID.value] for entry in body[PersonSyncKey.TYPE_OVERRIDES.value]]
+    entries: list[dict[str, Any]] = body[PersonSyncKey.TYPE_OVERRIDES.value]
 
-    if duplicates := sorted({user_id for user_id in user_ids if user_ids.count(user_id) > 1}):
-        abort(400, PersonSyncMessage.DUPLICATE_OVERRIDE.value.format(user_ids=duplicates))
+    if problems := override_entry_problems(entries):
+        abort(400, ' '.join(problems))
 
     return UserSyncSettings(
         active=body[PersonSyncKey.ACTIVE.value],
         default_type_id=body[PersonSyncKey.DEFAULT_TYPE_ID.value],
         type_overrides={
-            entry[TypeOverrideKey.USER_ID.value]: entry[TypeOverrideKey.TYPE_ID.value]
-            for entry in body[PersonSyncKey.TYPE_OVERRIDES.value]
+            user_id: entry[TypeOverrideKey.TYPE_ID.value]
+            for entry in entries
+            for user_id in entry[TypeOverrideKey.USER_IDS.value]
         },
     )
 

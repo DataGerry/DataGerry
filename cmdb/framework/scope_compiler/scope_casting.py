@@ -14,14 +14,14 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Casts a shape-checked scope against its resolved fields (phase 9 step 3, ruled R7, R8, R12)
+Casts a shape-checked scope against its resolved fields
 
 Each condition must name a comparable field (``KIND_OPERATORS``: not password, location, ref-section, nor a field in a
 multi-data section) with an operator its kind takes. Each value is cast to the field's stored type: a text stays a text
 (a select / radio value must be one of the options), a number a number (a numeric text is read as one), an id a whole
 number, a checkbox true / false, a date a ``YYYY-MM-DD`` text - or a relative date ``{days_ago: n}``, kept as it is and
 resolved at every evaluation. A ``between`` needs its lower bound first. A user token (``{user: person}`` /
-``{user: groups}``, R13) stands only on a person selector selecting that kind (PERSON / PERSON_GROUP) and is kept as it
+``{user: groups}``) stands only on a person selector selecting that kind (PERSON / PERSON_GROUP) and is kept as it
 is - resolved per user when evaluated. The one-key blocks (``within``, ``in_network``) name no field and pass unchanged.
 Every problem is reported, none stops the rest
 """

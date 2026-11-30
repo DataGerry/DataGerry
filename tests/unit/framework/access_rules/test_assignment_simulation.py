@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Unit tests for the pure half of the assignment simulation (phase 11): the filter combinators, the role clause, the one
+Unit tests for the pure half of the assignment simulation: the filter combinators, the role clause, the one
 aggregation's shape, reading its facets, and every warning; ``newly_restricted`` of the Type states
 """
 from typing import Any

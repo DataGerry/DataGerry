@@ -33,7 +33,7 @@ from cmdb.manager import SettingsManager, UsersManager
 from cmdb.models.security_models.auth_settings_constants import AUTH_SETTINGS_ID
 from cmdb.models.user_model import CmdbUserKey
 from cmdb.security.auth.providers.ldap_group_references import as_group_id, ldap_group_references
-from cmdb.interface.rest_api.routes.access_routes.access_change_guard import GroupDeleteEffect
+from cmdb.interface.rest_api.routes.access_routes.access_change_guard import AssignmentRemovalEffect
 from cmdb.interface.rest_api.routes.user_management_routes.cmdb_groups.groups_constants import (
     GROUP_IN_USE_MSG,
     GROUP_USE_LDAP_DEFAULT,
@@ -161,13 +161,13 @@ def read_group_usage(group_id: int, managers: tuple[UsersManager, SettingsManage
     return usage
 
 
-def add_access_usage(usage: GroupUsage, effect: GroupDeleteEffect) -> None:
+def add_access_usage(usage: GroupUsage, effect: AssignmentRemovalEffect) -> None:
     """
     Adds what the delete would do to the access rules to the group's census
 
     Args:
         usage (GroupUsage): The census, extended in place
-        effect (GroupDeleteEffect): The group's assignments and the Types their removal locks and opens
+        effect (AssignmentRemovalEffect): The group's assignments and the Types their removal locks and opens
     """
     usage.assignment_ids = list(effect.assignment_ids)
     usage.locked_type_ids = list(effect.locked)

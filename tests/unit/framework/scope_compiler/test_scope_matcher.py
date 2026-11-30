@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Unit tests for the in-memory matcher's ``$elemMatch`` - on documents as before, on scalar elements since phase 10 (an
+Unit tests for the in-memory matcher's ``$elemMatch`` - on documents and on scalar elements (an
 address range on ``_scope.ips``); the equivalence with MongoDB is pinned by the integration suite
 """
 from typing import Any

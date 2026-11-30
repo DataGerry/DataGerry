@@ -15,7 +15,6 @@
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
 Functional tests: a ``related_to`` condition through the real routes, kept current by the object relation writes
-(phase 11, 9.7)
 
 A user group holds every operation on the server Type through one assignment with ``{related_to: SERVICE}``; the
 administrators hold both Types unconditionally. The administrator links servers to the service through

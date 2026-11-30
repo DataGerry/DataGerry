@@ -55,6 +55,8 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_hel
     PlacementTarget,
     abort_if_location_cycle,
     is_new_parent,
+    abort_unless_move_allowed,
+    placement_unchanged,
 )
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_constants import (
     LINKED_OBJECT_DENIED_MSG,
@@ -74,6 +76,12 @@ HELPER_PATH: str = 'cmdb.interface.rest_api.routes.framework_routes.cmdb_locatio
 
 # The caller of a validation whose ACL decision is patched out
 REQUEST_USER: MagicMock = MagicMock(name='request_user')
+
+@pytest.fixture(name='no_move_judgement')
+def fixture_no_move_judgement(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The object's own move judgement passes - tested on its own in ``TestTheMoveIsJudgedOnTheObject``"""
+    monkeypatch.setattr(f'{HELPER_PATH}.abort_unless_move_allowed', lambda *_args: None)
+
 
 OBJECT_ID: int = 4242
 ROOT_PUBLIC_ID: int = 1
@@ -500,6 +508,7 @@ class TestNormalizeParentId:
 # -------------------------------------------------------------------------------------------------------------------- #
 #                                          validate_object_location_move                                              #
 # -------------------------------------------------------------------------------------------------------------------- #
+@pytest.mark.usefixtures('no_move_judgement')
 class TestValidateObjectLocationMove:
     """validate_object_location_move checks object/type/location-field, then runs placement validation."""
 
@@ -975,6 +984,7 @@ def _bulk_objects_manager(objects: list[MagicMock]) -> MagicMock:
     return manager
 
 
+@pytest.mark.usefixtures('no_move_judgement')
 class TestValidateObjectLocationMoves:
     """The batched pre-flight validates the same things without re-reading what the batch shares."""
 
@@ -1188,6 +1198,7 @@ class TestValidateSharedMoveParent:
         assert raised.value.code == HTTP_BAD_REQUEST
 
 
+@pytest.mark.usefixtures('no_move_judgement')
 class TestAPlacementOnlyUnderAVisibleNode:
     """validate_shared_move_parent applies the reads' branch rule: a hidden node, or a node under one, is a 403."""
 
@@ -1557,3 +1568,84 @@ class TestObjectWriteBlocker:
         with patch(f'{HELPER_PATH}.verify_access'):
             assert object_write_blocker(OBJECT_ID, TYPE_ID, object_type, objects_manager, REQUEST_USER) == \
                 'The type is deactivated!'
+
+
+
+class TestTheMoveIsJudgedOnTheObject:
+    """abort_unless_move_allowed - a placement write is the edit of its object, judged on it"""
+
+    MOVED_ID: int = 501
+    OLD_PARENT, NEW_PARENT = 11, 12
+
+    def _object(self) -> CmdbObject:
+        """A placed object"""
+        return CmdbObject.from_data({
+            'public_id': self.MOVED_ID, 'type_id': 5, 'active': True, 'author_id': 1, 'version': '1.0.0',
+            'creation_time': None, 'multi_data_sections': [],
+            'fields': [{'name': 'host', 'value': 'db-1', 'type': 'text'},
+                       {'name': 'loc', 'value': self.OLD_PARENT, 'type': FieldType.LOCATION.value}]})
+
+    def _judge(self, read_refused: bool = False, allowed: bool = True) -> MagicMock:
+        """Runs the judgement with the READ verdict and can() stubbed; answers the can() stub"""
+        judged = MagicMock(return_value=MagicMock(allowed=allowed))
+        object_type = MagicMock()
+        object_type.get_fields.return_value = []
+
+        with patch(f'{HELPER_PATH}.verify_object_access',
+                   side_effect=AccessDeniedError('no') if read_refused else None), \
+                patch(f'{HELPER_PATH}.can', judged):
+            abort_unless_move_allowed(self._object(), object_type, self.NEW_PARENT, MagicMock())
+
+        return judged
+
+    def test_an_allowed_move_judges_both_states_as_an_edit(self) -> None:
+        """EDIT, the stored state before, the state placed at the new parent after"""
+        judged = self._judge()
+        _user, operation, before, after = judged.call_args.args
+
+        assert operation.value == 'edit'
+        assert {field['name']: field['value'] for field in before['fields']}['loc'] == self.OLD_PARENT
+        assert {field['name']: field['value'] for field in after['fields']}['loc'] == self.NEW_PARENT
+
+    def test_an_object_the_caller_may_not_read_is_a_403(self) -> None:
+        """The location routes' own message; can() is never asked"""
+        with pytest.raises(HTTPException) as refused:
+            judged = self._judge(read_refused=True)
+            judged.assert_not_called()
+
+        assert refused.value.code == 403
+        assert refused.value.description == LINKED_OBJECT_DENIED_MSG.format(object_id=self.MOVED_ID)
+
+    def test_a_move_the_edit_grant_does_not_cover_is_a_403(self) -> None:
+        """Outside the caller's edit scope, before or after"""
+        with pytest.raises(HTTPException) as refused:
+            self._judge(allowed=False)
+
+        assert refused.value.code == 403
+        assert refused.value.description == LINKED_OBJECT_UPDATE_DENIED_MSG.format(object_id=self.MOVED_ID)
+
+
+
+class TestPlacementUnchanged:
+    """placement_unchanged - an update leaving the placement as it is judges and mirrors nothing about it"""
+
+    @staticmethod
+    def _object(parent: Any) -> dict[str, Any]:
+        """A document with a location field"""
+        return {'fields': [{'name': 'host', 'value': 'a', 'type': 'text'},
+                           {'name': 'loc', 'value': parent, 'type': FieldType.LOCATION.value}]}
+
+    @pytest.mark.parametrize('previous, candidate, name, expected', [
+        (5, 5, None, True),
+        (5, 6, None, False),
+        (5, 5, 'renamed', False),
+        (None, None, None, True),
+        (5, None, None, False),
+    ], ids=['same', 'moved', 'explicit-name', 'both-unplaced', 'unplaced-now'])
+    def test_the_rule(self, previous: Any, candidate: Any, name: str | None, expected: bool) -> None:
+        """Same value and no explicit node name"""
+        assert placement_unchanged(self._object(previous), self._object(candidate), name) is expected
+
+    def test_an_object_without_a_location_field_has_no_placement(self) -> None:
+        """Left to the placement step, which answers None for it"""
+        assert placement_unchanged({'fields': []}, {'fields': []}, None) is False

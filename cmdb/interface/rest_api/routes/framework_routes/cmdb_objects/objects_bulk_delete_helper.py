@@ -135,7 +135,8 @@ def guard_delete_target_types(
         type_map: dict[int, CmdbType],
     ) -> None:
     """
-    Refuses the whole selection when any target's type is missing or may not be deleted from
+    Refuses the whole selection when any target's type is missing or may not be deleted from, or a target lies
+    outside the caller's scope for a delete
 
     Evaluated for EVERY target before anything is deleted: checking inside the delete loop would abort mid-way,
     after the risk-assessment cascade and the earlier targets' deletes
@@ -148,7 +149,8 @@ def guard_delete_target_types(
 
     Raises:
         HTTPException: 404 when a target's type is missing
-        ObjectsManagerDeleteError / AccessDeniedError: When a type is deactivated or its ACL denies DELETE
+        ObjectsManagerDeleteError / AccessDeniedError: When a type is deactivated, its ACL denies DELETE or a target's
+            scope conditions do not match it
     """
     for target in targets:
         type_id: int | None = target.get(CmdbObjectKey.TYPE_ID.value)
@@ -159,7 +161,7 @@ def guard_delete_target_types(
 
         objects_manager.guard_writable_type(
             type_id, request_user, AccessControlPermission.DELETE,
-            ObjectsManagerDeleteError, ObjectWriteVerb.REMOVED.value, target_type,
+            ObjectsManagerDeleteError, ObjectWriteVerb.REMOVED.value, target_type, target,
         )
 
 

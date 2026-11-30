@@ -28,6 +28,7 @@ from cmdb.models.access_model import (
     CmdbAccessHistory,
     CmdbFieldClass,
     CmdbFieldRule,
+    CmdbScopeFilter,
     CmdbScopeRole,
 )
 from cmdb.models.right_model.base_right import BaseRight
@@ -42,6 +43,7 @@ __COLLECTIONS__: list[Any] = [
     CmdbUserGroup,
     CmdbFieldClass,
     CmdbScopeRole,
+    CmdbScopeFilter,
     CmdbAccessAssignment,
     CmdbFieldRule,
     CmdbAccessHistory,

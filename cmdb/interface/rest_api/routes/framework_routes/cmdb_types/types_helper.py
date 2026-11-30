@@ -400,7 +400,7 @@ def is_type_readable(target_type: CmdbType | dict[str, Any], request_user: CmdbU
     Returns:
         bool: True when the caller may read the type
     """
-    # A Type is readable to whoever may view some of its objects - a conditional assignment counts (phase 9, R23)
+    # A Type is readable to whoever may view some of its objects - a conditional assignment counts
     if isinstance(target_type, CmdbType):
         return type_reachable_for(target_type.public_id, request_user, AccessControlPermission.READ)
 

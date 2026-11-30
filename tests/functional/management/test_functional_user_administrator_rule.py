@@ -217,7 +217,7 @@ class TestTheDelegateStillManagesOrdinaryUsers:
         assert users.count_documents({'user_name': f'{CREATED_NAME_PREFIX}ordinary'}) == 1
 
     def test_not_into_a_group_holding_more(self, rest_api, users, delegate: CmdbUser) -> None:
-        """The default user group holds object rights the delegate lacks (T579) - refused, nothing stored"""
+        """The default user group holds object rights the delegate lacks - refused, nothing stored"""
         response = rest_api.post(f'{USERS_URL}/', json=_new_user(USER_GROUP_ID, 'stronger'), user=delegate)
 
         assert response.status_code == HTTPStatus.FORBIDDEN

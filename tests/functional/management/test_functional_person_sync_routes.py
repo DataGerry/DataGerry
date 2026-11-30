@@ -30,6 +30,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from cmdb.database import MongoDatabaseManager
+from cmdb.framework.person_sync.person_sync_constants import MAX_USERS_PER_TYPE_OVERRIDE
 from cmdb.manager import SettingsManager
 from cmdb.models.group_model import CmdbUserGroup
 from cmdb.models.log_model.cmdb_meta_log import CmdbMetaLog
@@ -176,8 +177,8 @@ class TestUserSync:
 
     def test_a_user_overridden_twice_is_refused(self, rest_api) -> None:
         """One override per user"""
-        overrides: list[dict[str, int]] = [{'user_id': ADMIN_ID, 'type_id': PERSON_TYPE_ID},
-                                           {'user_id': ADMIN_ID, 'type_id': OTHER_PERSON_TYPE_ID}]
+        overrides: list[dict[str, Any]] = [{'type_id': PERSON_TYPE_ID, 'user_ids': [ADMIN_ID]},
+                                           {'type_id': OTHER_PERSON_TYPE_ID, 'user_ids': [ADMIN_ID]}]
 
         response = rest_api.put(f'{SYNC_URL}/users', json={**ON, 'type_overrides': overrides})
 
@@ -186,13 +187,43 @@ class TestUserSync:
 
     def test_an_override_places_its_user_in_its_type(self, rest_api, db: Any) -> None:
         """The rightless user's person goes into the other Type"""
-        overrides: list[dict[str, int]] = [{'user_id': RIGHTLESS_USER_ID, 'type_id': OTHER_PERSON_TYPE_ID}]
+        overrides: list[dict[str, Any]] = [{'type_id': OTHER_PERSON_TYPE_ID, 'user_ids': [RIGHTLESS_USER_ID]}]
 
         response = rest_api.put(f'{SYNC_URL}/users', json={**ON, 'type_overrides': overrides})
 
         assert response.status_code == HTTPStatus.ACCEPTED
+        assert response.get_json()['result']['type_overrides'] == overrides
         assert _person(db, RIGHTLESS_USER_ID)['type_id'] == OTHER_PERSON_TYPE_ID
         assert _person(db, ADMIN_ID)['type_id'] == PERSON_TYPE_ID
+
+    def test_one_entry_places_several_users_in_its_type(self, rest_api, db: Any) -> None:
+        """Both users of the entry go into the other Type; the answer and a GET show the entry as saved"""
+        overrides: list[dict[str, Any]] = [{'type_id': OTHER_PERSON_TYPE_ID,
+                                            'user_ids': [ADMIN_ID, RIGHTLESS_USER_ID]}]
+
+        response = rest_api.put(f'{SYNC_URL}/users', json={**ON, 'type_overrides': overrides})
+
+        assert response.status_code == HTTPStatus.ACCEPTED, response.get_json()
+        assert _person(db, ADMIN_ID)['type_id'] == _person(db, RIGHTLESS_USER_ID)['type_id'] == OTHER_PERSON_TYPE_ID
+        assert rest_api.get(f'{SYNC_URL}/users').get_json()['result']['type_overrides'] == overrides
+
+    @pytest.mark.parametrize('overrides, expected', [
+        ([{'user_id': ADMIN_ID, 'type_id': OTHER_PERSON_TYPE_ID}], 'user_ids'),
+        ([{'type_id': OTHER_PERSON_TYPE_ID, 'user_ids': []}], 'user_ids'),
+        ([{'type_id': OTHER_PERSON_TYPE_ID, 'user_ids': list(range(1, MAX_USERS_PER_TYPE_OVERRIDE + 2))}],
+         'user_ids'),
+        ([{'type_id': OTHER_PERSON_TYPE_ID, 'user_ids': [ADMIN_ID]},
+          {'type_id': OTHER_PERSON_TYPE_ID, 'user_ids': [RIGHTLESS_USER_ID]}],
+         f'Types [{OTHER_PERSON_TYPE_ID}] have more than one override entry'),
+    ], ids=['the-per-user-shape', 'no-user', 'too-many-users', 'one-type-twice'])
+    def test_an_unusable_override_entry_is_refused(self, rest_api, db: Any, overrides: list[dict[str, Any]],
+                                                   expected: str) -> None:
+        """400 naming the problem; nothing stored"""
+        response = rest_api.put(f'{SYNC_URL}/users', json={**ON, 'type_overrides': overrides})
+
+        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert expected in response.get_json()['message']
+        assert rest_api.get(f'{SYNC_URL}/users').get_json()['result']['type_overrides'] == []
 
     def test_a_new_default_moves_the_persons_keeping_their_ids(self, rest_api, db: Any) -> None:
         """Nothing blocks: every person moves, its id kept, nothing created"""

@@ -21,6 +21,7 @@ switched on for a group that holds nothing. Each answer - ``GET /types/<id>``, `
 the category tree, an object's render - shows the rules: the restricted Type on, the caller's group with READ; the
 free Type off. The stored blocks stay as they were
 """
+import json
 from datetime import datetime, timezone
 from http import HTTPStatus
 from typing import Any, Iterator
@@ -28,6 +29,7 @@ from typing import Any, Iterator
 import pytest
 
 from cmdb.database import MongoDatabaseManager
+from cmdb.framework.access_engine import access_grants_reads
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_categories.categories_constants import CategoryRight
 from cmdb.models.access_model import CmdbAccessAssignment, CmdbScopeRole
 from cmdb.models.category_model import CmdbCategory
@@ -148,3 +150,34 @@ def test_an_object_render_and_the_stored_blocks_stay(rest_api, database: Any) ->
     assert response.get_json()['type_information']['acl'] == ANSWERED[RESTRICTED_TYPE_ID]
     assert {document['public_id']: document['acl']
             for document in database[CmdbType.COLLECTION].find({'public_id': {'$in': TYPE_IDS}})} == STORED_ACLS
+
+
+EXTRA_OBJECT_IDS: list[int] = [97581, 97582, 97583]
+
+
+def test_a_rendered_list_works_the_block_out_once(rest_api, database: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """GET /objects/?view=render - every object answers the Type's block, worked out once for the page"""
+    database[CmdbObject.COLLECTION].insert_many([{
+        'public_id': object_id, 'type_id': RESTRICTED_TYPE_ID, 'active': True, 'author_id': 1, 'version': '1.0.0',
+        'creation_time': datetime.now(timezone.utc), 'fields': [{'name': 'host', 'value': 'h', 'type': 'text'}]}
+        for object_id in EXTRA_OBJECT_IDS])
+    asked: list[list[int]] = []
+    original = access_grants_reads.synthesised_acls
+
+    def _counting(type_ids: Any, assignments: Any, roles: Any) -> dict[int, dict[str, Any]]:
+        asked.append(list(type_ids))
+        return original(type_ids, assignments, roles)
+
+    monkeypatch.setattr(access_grants_reads, 'synthesised_acls', _counting)
+
+    try:
+        response = rest_api.get('/objects/', user=CALLER, query_string={
+            'view': 'render', 'limit': 10, 'filter': json.dumps({'type_id': RESTRICTED_TYPE_ID})})
+    finally:
+        database[CmdbObject.COLLECTION].delete_many({'public_id': {'$in': EXTRA_OBJECT_IDS}})
+
+    results: list[dict[str, Any]] = response.get_json()['results']
+
+    assert len(results) == len(EXTRA_OBJECT_IDS) + 1
+    assert all(result['type_information']['acl'] == ANSWERED[RESTRICTED_TYPE_ID] for result in results)
+    assert asked == [[RESTRICTED_TYPE_ID]]

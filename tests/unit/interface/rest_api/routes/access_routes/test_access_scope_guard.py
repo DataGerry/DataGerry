@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Unit tests for access_routes.access_scope_guard - the route side of the stale-scope rules (phase 9 step 3, R11)
+Unit tests for access_routes.access_scope_guard - the route side of the stale-scope rules
 
 Pure: the managers are stand-ins. Pinned: with no conditional assignment nothing more is read and nothing refused;
 only assignments whose role covers the Type are judged (a role on every Type covers it); the Type blocker joins the

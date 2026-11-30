@@ -390,7 +390,7 @@ def _enforce_interface_rows(
 ) -> list[dict[str, Any]]:
     """
     Validates each dg-ipam-interface row on the candidate object via the shared batch
-    validator (cross-row duplicate detection plus per-row DB checks)
+    validator (cross-row duplicate detection plus per-row DB checks) - on an update only when the rows changed
 
     Args:
         objects_manager (ObjectsManager): db interface for CmdbObjects
@@ -404,7 +404,9 @@ def _enforce_interface_rows(
     """
     rows: list[tuple[int, int | None, str | None, str | None]] = _extract_interface_rows(candidate_object)
 
-    if not rows:
+    # An update that leaves every row as stored is not judged again - it judges only what it changes:
+    # unchanged rows cost no subnet and no uniqueness read per object of a bulk edit
+    if not rows or (previous_object is not None and rows == _extract_interface_rows(previous_object)):
         return []
 
     exclude_object_id: int | None = (

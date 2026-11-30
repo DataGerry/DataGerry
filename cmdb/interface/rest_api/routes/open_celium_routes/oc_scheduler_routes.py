@@ -27,7 +27,7 @@ rights the frontend's automation screens are guarded by:
 
 The blueprint is gated behind the AUTOMATIONS licence (``init_rest_api``). In cloud mode every route that addresses
 one scheduler checks that it belongs to the caller's subscription (``assert_scheduler_access``). Running an
-Automation is a GET, which a safe method should not be - backend backlog **T328**
+Automation is a GET, which a safe method should not be
 """
 from logging import Logger, getLogger
 from typing import Any

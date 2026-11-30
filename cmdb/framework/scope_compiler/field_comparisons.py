@@ -14,22 +14,22 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Compiles a cast scope into a MongoDB filter on the object's field entries (phase 9 step 2, ruled R1, R4, R6, R8, R9)
+Compiles a cast scope into a MongoDB filter on the object's field entries
 
 The conditions must all match: the filter is an ``$and`` of one fragment per condition, each an ``$elemMatch`` on the
 named field entry (the shared ``database.field_query_fragments``). What "empty" is: no entry, ``null``, ``''`` or
 ``[]`` - ``exists`` the opposite, ``is_empty`` also matching an object without the entry; ``not_equals`` and
 ``not_in`` never match an empty or missing field (a missing field grants no access), nor a value of another type than
-the field's (a number stored as text, T583 - a negation would otherwise grant access by a mistyped value). Dates
+the field's (a number stored as text - a negation would otherwise grant access by a mistyped value). Dates
 compare day-granularly; a relative date ``{days_ago: n}`` is resolved against the evaluation day (UTC). ``contains``
 is a substring on a text, the membership of an id on a multi-value person field. Values are compared on the field's
-stored type only - a value stored with another type never matches (fail closed, T583)
+stored type only - a value stored with another type never matches (fail closed)
 
 A user token becomes the person / person group ids it stands for, resolved per user (``ScopeContext``); an unresolved
-token matches nothing. The location and network conditions read the object's materialised scope block (``_scope``,
-phase 10): ``{within: L}`` is L itself or an object whose location chain names L, ``{in_network: N}`` an object whose
+token matches nothing. The location and network conditions read the object's materialised scope block (``_scope``):
+``{within: L}`` is L itself or an object whose location chain names L, ``{in_network: N}`` an object whose
 networks name the subnet or supernet N, ``{in_network: <CIDR>}`` an object with an interface address inside the
-range - also one in no stored subnet (D4), ``{related_to: A, relation?: R}`` an object whose related list names A
+range - also one in no stored subnet, ``{related_to: A, relation?: R}`` an object whose related list names A
 (through a relation R)
 """
 from datetime import datetime, timedelta, timezone
@@ -73,7 +73,7 @@ __all__: list[str] = [
     'resolve_date',
 ]
 
-# What counts as empty in a field entry (ruled R6) - a missing entry too, matched separately
+# What counts as empty in a field entry - a missing entry too, matched separately
 EMPTY_VALUES: list[Any] = [None, '', []]
 
 # The comparisons that map to one MongoDB operator
@@ -140,7 +140,7 @@ def compile_block(block: dict[str, Any], fields: dict[str, ScopeField], now: dat
 
 def within_fragment(location_id: int) -> dict[str, Any]:
     """
-    The objects in a location's subtree: the location itself and every object whose location chain names it (R17)
+    The objects in a location's subtree: the location itself and every object whose location chain names it
 
     Args:
         location_id (int): The location's object id

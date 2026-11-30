@@ -19,7 +19,12 @@ Constants of the person sync routes: the right, the request schemas, the answer 
 from typing import Any
 
 from cmdb.utils import BaseStrEnum
-from cmdb.framework.person_sync.person_sync_constants import OnBlocked, PersonSyncKey, TypeOverrideKey
+from cmdb.framework.person_sync.person_sync_constants import (
+    MAX_USERS_PER_TYPE_OVERRIDE,
+    OnBlocked,
+    PersonSyncKey,
+    TypeOverrideKey,
+)
 # -------------------------------------------------------------------------------------------------------------------- #
 
 __all__: list[str] = [
@@ -52,7 +57,11 @@ USER_SYNC_SCHEMA: dict[str, Any] = {
     PersonSyncKey.TYPE_OVERRIDES.value: {
         'type': 'list',
         'required': True,
-        'schema': {'type': 'dict', 'schema': {TypeOverrideKey.USER_ID.value: _ID, TypeOverrideKey.TYPE_ID.value: _ID}},
+        'schema': {'type': 'dict', 'schema': {
+            TypeOverrideKey.TYPE_ID.value: _ID,
+            TypeOverrideKey.USER_IDS.value: {'type': 'list', 'required': True, 'minlength': 1,
+                                             'maxlength': MAX_USERS_PER_TYPE_OVERRIDE, 'schema': {'type': 'integer'}},
+        }},
     },
 }
 
@@ -113,6 +122,7 @@ class PersonSyncMessage(BaseStrEnum):
     The person sync routes' messages - format strings where they carry a placeholder
     """
     DUPLICATE_OVERRIDE = "Users {user_ids} carry more than one type override!"
+    DUPLICATE_OVERRIDE_TYPE = "Types {type_ids} have more than one override entry - name all their users in one!"
     USER_SYNC_OFF = "The user sync is switched off - switch it on to sync!"
     USER_GROUP_NOT_FOUND = "User group {user_group_id} does not exist!"
     USER_NOT_FOUND = "User {user_id} does not exist!"

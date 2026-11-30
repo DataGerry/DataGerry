@@ -64,7 +64,7 @@ def owner_may_receive(owner: CmdbUser | None, type_document: dict[str, Any] | No
     Whether one webhook owner may receive an event about an object
 
     The event carries the object's states before and after the change: the owner must be allowed to view every one of
-    them - its scope conditions judged per state (phase 9, R25), so a change moving the object into or out of the
+    them - its scope conditions judged per state, so a change moving the object into or out of the
     owner's scope delivers nothing
 
     Args:

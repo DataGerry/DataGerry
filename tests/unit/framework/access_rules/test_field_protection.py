@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Unit tests for the pure half of field protection (phase 12): the type / template write guard, the Field Protection list
+Unit tests for the pure half of field protection: the type / template write guard, the Field Protection list
 and a group's view of it, and the escalation rule over field classes
 
 Pinned: a write sends class and flag only as stored - a new field none, a changed one refused, an omitted one kept, a

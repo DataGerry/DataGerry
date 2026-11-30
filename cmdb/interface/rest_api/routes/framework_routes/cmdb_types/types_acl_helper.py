@@ -15,7 +15,7 @@
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
 A type write may carry its ``acl`` only unchanged - access is managed through the access rules; and its fields' class
-and audit flag only as stored - the Field Protection routes set them (phase 12, ``guard_field_protection``)
+and audit flag only as stored - the Field Protection routes set them (``guard_field_protection``)
 
 The stored ``acl`` decides nothing since the access engine does, and every answer shows the block the access rules
 decide (``types_operations_helper.with_synthesised_acl``). A client sending a Type back (the type builder sends the
@@ -118,7 +118,7 @@ def guard_updated_acl(data: dict[str, Any], old_type: CmdbType, request_user: Cm
 
 def guard_field_protection(data: dict[str, Any], old_type: CmdbType | None = None) -> None:
     """
-    Accepts the field classes and audit flags of a type write only as stored, then keeps the stored ones (phase 12)
+    Accepts the field classes and audit flags of a type write only as stored, then keeps the stored ones
 
     Args:
         data (dict[str, Any]): The type payload after the template reconciliation, changed in place

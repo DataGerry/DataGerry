@@ -14,13 +14,13 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Resolves the user tokens of a scope's conditions to object ids, for one user and one request (phase 9 step 4, R13-R15)
+Resolves the user tokens of a scope's conditions to object ids, for one user and one request
 
 * ``{user: person}``: the person the user sync links to the user (``system_ref {kind: user}``),
-* ``{user: groups}``: the person groups the group sync links to the user's user groups (``kind: user_group``, R14) -
+* ``{user: groups}``: the person groups the group sync links to the user's user groups (``kind: user_group``) -
 
-none when unresolvable, so the condition matches nothing (R15). ``{within: L}`` and ``{in_network: N}`` need nothing
-resolved: they are answered by the objects' materialised scope block (``_scope``, phase 10)
+none when unresolvable, so the condition matches nothing. ``{within: L}`` and ``{in_network: N}`` need nothing
+resolved: they are answered by the objects' materialised scope block (``_scope``)
 """
 from collections.abc import Iterable
 from dataclasses import dataclass

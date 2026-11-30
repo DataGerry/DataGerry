@@ -29,8 +29,16 @@ from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
 from cmdb.models.user_model import CmdbUser
 from cmdb.models.access_model import AccessAssignmentKey, CmdbAccessAssignment, CmdbScopeRole, ScopeRoleKey
 from cmdb.utils import keep_omitted_keys
-from cmdb.framework.access_rules import AccessRuleMessage, scope_role_in_use
-from cmdb.interface.rest_api.routes.access_routes.access_change_guard import guard_role_update
+from cmdb.framework.access_rules import AccessRuleMessage
+from cmdb.interface.rest_api.routes.access_routes.access_change_guard import (
+    AssignmentRemovalEffect,
+    guard_role_update,
+    role_delete_effect,
+)
+from cmdb.interface.rest_api.routes.access_routes.access_delete_cascade import (
+    abort_unless_confirmed,
+    scope_role_cascade,
+)
 from cmdb.interface.rest_api.routes.access_routes.access_delegation import delegable_role_ids
 from cmdb.interface.rest_api.routes.access_routes.access_scope_guard import guard_role_scope_change
 from cmdb.interface.rest_api.routes.access_routes.field_rule_guard import guard_role_rule_change
@@ -47,7 +55,6 @@ from cmdb.interface.rest_api.api_level_enum import ApiLevel
 from cmdb.interface.rest_api.responses import GetSingleResponse
 from cmdb.interface.rest_api.responses.response_parameters import CollectionParameters
 from cmdb.interface.rest_api.routes.routes_helper import (
-    abort_on_problems,
     read_boolean_query_param,
     request_wants_body,
 )
@@ -216,8 +223,9 @@ def get_scope_role(public_id: int, request_user: CmdbUser) -> Response:
 @handle_route_errors("while retrieving the usage of the scope role with ID: {public_id}")
 def get_scope_role_usage(public_id: int, request_user: CmdbUser) -> Response:
     """
-    HTTP `GET`/`HEAD` route for what holds a scope role - the assignments granting it - so a screen can tell before
-    a delete
+    HTTP `GET`/`HEAD` route for what a scope role's delete takes along - the assignments granting it - and the Types
+    their removal locks (the delete is refused) or opens (the delete needs ``unrestrict=true``), so a screen can tell
+    before a delete
 
     Args:
         public_id (int): The scope role's public_id
@@ -227,13 +235,18 @@ def get_scope_role_usage(public_id: int, request_user: CmdbUser) -> Response:
         HTTPException: 404 when it does not exist
 
     Returns:
-        GetSingleResponse: ``{assignments: [documents as stored]}``, ascending by public_id; empty when nothing holds it
+        GetSingleResponse: ``{assignments: [documents as stored], locked_type_ids: [...], opened_type_ids: [...]}``,
+            ascending; empty lists when nothing holds it
     """
     load_or_404(_manager(request_user), public_id, LABEL)
     assignments: AccessAssignmentsManager = ManagerProvider.get_manager(ManagerType.ACCESS_ASSIGNMENTS, request_user)
     holders: list[dict[str, Any]] = as_model_json(CmdbAccessAssignment, assignments.assignments_of_role(public_id))
+    effect: AssignmentRemovalEffect | None = role_delete_effect(request_user, public_id) if holders else None
 
-    return GetSingleResponse({AccessUsageKey.ASSIGNMENTS.value: holders}, body=request_wants_body()).make_response()
+    return GetSingleResponse({AccessUsageKey.ASSIGNMENTS.value: holders,
+                              AccessUsageKey.LOCKED_TYPE_IDS.value: effect.locked if effect else [],
+                              AccessUsageKey.OPENED_TYPE_IDS.value: effect.opened if effect else []},
+                             body=request_wants_body()).make_response()
 
 # --------------------------------------------------- CRUD - UPDATE -------------------------------------------------- #
 
@@ -283,22 +296,24 @@ def update_scope_role(public_id: int, data: dict[str, Any], request_user: CmdbUs
 @handle_route_errors("while deleting the scope role with ID: {public_id}")
 def delete_scope_role(public_id: int, request_user: CmdbUser) -> Response:
     """
-    HTTP `DELETE` route deleting a scope role
+    HTTP `DELETE` route deleting a scope role with the assignments granting it - confirmed by ``?confirm=<its name>``
 
     Args:
         public_id (int): The scope role's public_id
         request_user (CmdbUser): The caller
 
     Raises:
-        HTTPException: 404 when it does not exist; 400 while an assignment grants it (``/usage`` names who)
+        HTTPException: 404 when it does not exist; 400 without the confirmation, or naming the Types the removal of
+            its assignments locks or opens (``unrestrict=true`` confirms an opening); 403 when assignments go along and
+            the caller lacks ``base.access.assignment.edit``
 
     Returns:
-        DeleteSingleResponse: 202 with the scope role as it was stored
+        DeleteSingleResponse: 202 with the scope role as it was stored, and ``deleted_assignment_ids`` when
+            assignments went along
     """
     change: ChangeContext = ChangeContext(request_user, HistoryKind.SCOPE_ROLE, query_comment())
     manager: ScopeRolesManager = _manager(request_user)
     stored: dict[str, Any] = load_or_404(manager, public_id, LABEL)
-    assignments: AccessAssignmentsManager = ManagerProvider.get_manager(ManagerType.ACCESS_ASSIGNMENTS, request_user)
-    abort_on_problems([scope_role_in_use(assignments, public_id)])
+    abort_unless_confirmed(LABEL, public_id, stored[ScopeRoleKey.NAME.value])
 
-    return delete_response(manager, stored, change)
+    return delete_response(manager, stored, change, scope_role_cascade(request_user, public_id, change.comment))

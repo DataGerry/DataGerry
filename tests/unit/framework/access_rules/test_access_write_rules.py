@@ -203,7 +203,7 @@ class TestCanonicalScope:
         assert scope == {'b': [{'d': 1, 'c': 2}], 'a': 0}
 
     def test_a_condition_list_has_one_spelling(self) -> None:
-        """Conditions and in values sorted - two spellings meet the unique index as one (phase 9, R5)"""
+        """Conditions and in values sorted - two spellings meet the unique index as one"""
         one = canonical_scope([{'op': 'in', 'field': 'n', 'value': [2, 1]}, {'field': 'a', 'op': 'exists'}])
         other = canonical_scope([{'field': 'a', 'op': 'exists'}, {'field': 'n', 'op': 'in', 'value': [1, 2]}])
 

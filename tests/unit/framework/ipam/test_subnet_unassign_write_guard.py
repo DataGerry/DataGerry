@@ -27,6 +27,8 @@ from http import HTTPStatus
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+from types import SimpleNamespace
+
 import pytest
 from werkzeug.exceptions import HTTPException
 
@@ -64,6 +66,13 @@ CONCURRENT_IP: str = '10.0.0.9'
 READ_VERSION: str = '1.0.0'
 CONCURRENT_VERSION: str = '1.0.4'
 EDIT_STAMP: dict[str, Any] = {'last_edit_time': None, 'editor_id': 5}
+
+
+@pytest.fixture(autouse=True)
+def _the_object_judgement_passes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every owner / SUBNET is within the caller's edit scope - the judgement is tested on its own"""
+    monkeypatch.setattr(f'{PATH}.can', lambda *_args, **_kwargs: SimpleNamespace(allowed=True))
+
 
 
 def _row(ip: str, subnet_ref: int | None = SUBNET_ID) -> dict[str, Any]:

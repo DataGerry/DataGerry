@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Unit tests for scope_compiler.field_comparisons - the MongoDB filter of a cast scope (phase 9 step 2)
+Unit tests for scope_compiler.field_comparisons - the MongoDB filter of a cast scope
 
 The shapes per operator; whether MongoDB matches them as intended is pinned against real objects by
 ``tests/integration/framework/test_integration_scope_compiler.py``. Pinned here: an $and of one $elemMatch per

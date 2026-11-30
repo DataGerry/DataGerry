@@ -264,7 +264,7 @@ class BaseManager(OtherCollectionAccessMixin, PublicIdCounterAccessMixin):
 
         The criteria is the access engine's object filter (``build_scope_criteria``) for CmdbObjects - their scope
         conditions judged - and the Type-only filter on ``type_id`` (``build_record_scope_criteria``) for every other
-        collection (logs, ...), which carries no object state to judge a condition on (phase 9, R26). It is skipped
+        collection (logs, ...), which carries no object state to judge a condition on. It is skipped
         entirely when no user or no permission was given, which is how every internal caller reads. Nothing is added
         when the user is denied nothing, which is the common case
 

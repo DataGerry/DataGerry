@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Unit tests for scope_compiler.scope_staleness - the stale-scope rules (phase 9 step 3, ruled R11)
+Unit tests for scope_compiler.scope_staleness - the stale-scope rules
 
 Pinned: which assignments are conditional and the fields they compare; a Type update removing, retyping or moving into
 a multi-data section a compared field is named with the assignments, keeping it (or a field the Type never carried) is

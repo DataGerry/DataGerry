@@ -100,13 +100,15 @@ def update_user_sync(data: dict[str, Any], request_user: CmdbUser) -> Response:
     kept linked and locked
 
     Args:
-        data (dict[str, Any]): ``active``, ``default_type_id``, ``type_overrides``; ``on_blocked`` (``cancel`` or
+        data (dict[str, Any]): ``active``, ``default_type_id``, ``type_overrides`` (one ``{type_id, user_ids}`` entry
+            per Type, 1 to 1000 users each); ``on_blocked`` (``cancel`` or
             ``copy``, not stored)
         request_user (CmdbUser): The caller, credited with the sync's writes
 
     Raises:
         HTTPException: 400 naming every problem of the settings - a target Type missing, without PERSON, deactivated
-            or requiring a field the sync cannot fill, an override for a missing user or a user overridden twice -
+            or requiring a field the sync cannot fill, an override for a missing user, a user overridden twice or a
+            Type with two override entries -
             the persons that cannot move (with ``cancel``), or a Type the pass cannot write into; 500 when the
             relocation failed (undone) or the pass failed midway (the settings stay as they were - storing them
             again finishes it)

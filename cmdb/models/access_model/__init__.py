@@ -15,7 +15,7 @@
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
 The permission data model: field classes, scope roles and assignments - which user group may perform which
-operation and write which field class on which objects - and the history of their changes
+operation and write which field class on which objects - the history of their changes, and the saved scope filters
 """
 from .scope_operation_enum import ScopeOperation
 from .access_constants import (
@@ -23,6 +23,7 @@ from .access_constants import (
     FieldRuleKey,
     MAX_RULE_SET_FIELDS,
     ScopeRoleKey,
+    ScopeFilterKey,
     AccessAssignmentKey,
     SYSTEM_FIELD_CLASS,
     FIELD_CLASS_NAME_PATTERN,
@@ -54,6 +55,7 @@ from .migration_report_constants import (
 )
 from .cmdb_field_class import CmdbFieldClass
 from .cmdb_scope_role import CmdbScopeRole
+from .cmdb_scope_filter import CmdbScopeFilter
 from .cmdb_access_assignment import CmdbAccessAssignment
 from .cmdb_field_rule import CmdbFieldRule
 from .access_history_constants import (
@@ -89,9 +91,11 @@ __all__: list[str] = [
     'FieldRuleKey',
     'MAX_RULE_SET_FIELDS',
     'CmdbScopeRole',
+    'CmdbScopeFilter',
     'CmdbAccessAssignment',
     'FieldClassKey',
     'ScopeRoleKey',
+    'ScopeFilterKey',
     'AccessAssignmentKey',
     'SYSTEM_FIELD_CLASS',
     'FIELD_CLASS_NAME_PATTERN',

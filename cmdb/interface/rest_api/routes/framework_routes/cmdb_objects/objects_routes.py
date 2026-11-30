@@ -451,8 +451,9 @@ def get_cmdb_object_for_type_count(type_id: int, request_user: CmdbUser) -> Resp
 
     A Type the caller's groups may not READ is refused (403), like every route on one Type - the same rule and order as
     ``GET /types/count_objects/<id>``. A missing Type is not an error: it has no objects, so the count is 0. The count
-    of a readable Type is its total - an ACL lives on the Type, so its CmdbObjects are readable all or none. Honours
-    the active-only cookie (``fetch_only_active_objects``)
+    is what the caller may read of the Type: a Type granted only conditionally counts the objects its conditions match
+    (``count_objects`` with the caller and READ - the filter of the object list). Honours the active-only cookie
+    (``fetch_only_active_objects``)
 
     Args:
         type_id (int): public_id of the CmdbType whose CmdbObjects should be counted
@@ -480,6 +481,7 @@ def get_cmdb_object_for_type_count(type_id: int, request_user: CmdbUser) -> Resp
     try:
         count_of_objects: int = objects_manager.count_objects(
             build_count_criteria(fetch_only_active_objects(), {CmdbObjectKey.TYPE_ID.value: type_id}),
+            request_user, AccessControlPermission.READ,
         )
     except ObjectsManagerGetError as err:
         LOGGER.error("[get_cmdb_object_for_type_count] ObjectsManagerGetError: %s", err, exc_info=True)
@@ -1065,10 +1067,10 @@ def delete_cmdb_object(public_id: int, request_user: CmdbUser) -> Response:
         request_user (CmdbUser): The CmdbUser making the request
 
     Raises:
-        HTTPException: 403 when the type is deactivated or its ACL denies DELETE (nothing is changed);
-            404 when the object does not exist; 400 when an IPAM or cable guard refuses; 500 when the
-            object's type is missing, the location or the object delete fails, or a cleanup step hits a
-            programming error
+        HTTPException: 403 when the type is deactivated, its ACL denies DELETE or the object is outside the
+            caller's scope for a delete (nothing is changed); 404 when the object does not exist; 400 when an IPAM
+            or cable guard refuses; 500 when the object's type is missing, the location or the object delete fails,
+            or a cleanup step hits a programming error
 
     Returns:
         DefaultResponse: True after a successful delete
@@ -1116,9 +1118,9 @@ def delete_many_cmdb_objects(public_ids: str, request_user: CmdbUser) -> Respons
         request_user (CmdbUser): The CmdbUser making the request
 
     Raises:
-        HTTPException: 403 when any target's type is deactivated or its ACL denies DELETE (nothing is
-            changed); 404 when a target's type is missing; 400 when an id is malformed or an IPAM or cable
-            guard refuses; 500 when a write fails
+        HTTPException: 403 when any target's type is deactivated, its ACL denies DELETE or the target is outside
+            the caller's scope for a delete (nothing is changed); 404 when a target's type is missing; 400 when an
+            id is malformed or an IPAM or cable guard refuses; 500 when a write fails
 
     Returns:
         DefaultResponse: {'successfully': [public_id, ...]} for every CmdbObject that was deleted

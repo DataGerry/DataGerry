@@ -14,10 +14,10 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Integration tests: the in-memory matcher answers exactly as MongoDB (phase 9 step 8, ruled R21)
+Integration tests: the in-memory matcher answers exactly as MongoDB
 
-A scratch collection holds objects covering the shapes that matter - typed, mistyped (a number as text, T583), empty
-(null, '', []), missing entries, lists, dates, scope blocks (phase 10) - and every condition the compiler can emit (each
+A scratch collection holds objects covering the shapes that matter - typed, mistyped (a number as text), empty
+(null, '', []), missing entries, lists, dates, scope blocks - and every condition the compiler can emit (each
 operator per kind, negations, dates absolute and relative, tokens, within, in_network) is compiled and asked of both
 MongoDB and ``document_matches``. They must pick the same objects, object by object
 """

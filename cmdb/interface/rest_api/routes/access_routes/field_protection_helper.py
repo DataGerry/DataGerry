@@ -14,13 +14,14 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-The reads and writes of the Field Protection routes (phase 12, D5, D6, D10)
+The reads and writes of the Field Protection routes
 
 The list reads every Type and every global section template once and answers each field where it is defined
 (``field_protection_view``). An update changes one field's class, audit flag, required and pattern at its source: a
 Type's own field on the Type, a global template's field on the template and on every Type carrying it - all or nothing
 by compensation. The regex test runs a pattern against sample values on the write's time budget
 """
+from collections.abc import Callable
 from typing import Any
 
 from flask import abort
@@ -36,7 +37,7 @@ from cmdb.manager import (
     TypesManager,
 )
 from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
-from cmdb.models.access_model import SYSTEM_FIELD_CLASS, HistoryAction, HistoryKind
+from cmdb.models.access_model import SYSTEM_FIELD_CLASS, HistoryAction, HistoryKind, HistorySource
 from cmdb.models.section_template_model.section_template_constants import SectionTemplateKey
 from cmdb.models.type_model.field_key_enum import FieldKey
 from cmdb.models.type_model.field_type_enum import FieldType
@@ -58,11 +59,13 @@ from cmdb.framework.object_field_value_rules import (
     find_default_value_errors,
     match_field_pattern,
 )
+from cmdb.framework.write_ledger import WriteLedger
 from cmdb.interface.rest_api.routes.routes_helper import abort_on_problems, undone_on_failure
 from cmdb.interface.rest_api.routes.access_routes.access_history_helper import (
     ChangeContext,
     field_concerned_groups,
     record_change,
+    record_changes,
     take_comment,
 )
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -72,6 +75,7 @@ __all__: list[str] = [
     'field_protection_rows',
     'update_field_protection',
     'fields_carrying_class',
+    'strip_field_class',
     'group_grants',
     'test_pattern',
 ]
@@ -330,15 +334,122 @@ def _write_template_copies(types: TypesManager, ledger: Any, template_name: str,
         template_name (str): The template's name
         changed (dict[str, Any]): The field's new definition
     """
+    _rewrite_template_copies(types, ledger, template_name, lambda fields: _replaced(fields, changed))
+
+
+def _rewrite_template_copies(types: TypesManager, ledger: Any, template_name: str,
+                             rewrite: Callable[[list[dict[str, Any]]], list[dict[str, Any]]]) -> None:
+    """
+    Rewrites the field list of every Type carrying a template - each recorded first
+
+    Args:
+        types (TypesManager): The Types of the request's database
+        ledger (Any): The write ledger of the change
+        template_name (str): The template's name
+        rewrite (Callable[[list[dict[str, Any]]], list[dict[str, Any]]]): The new field list from the stored one
+    """
     for document in types.find(criteria={TypeSchemaKey.GLOBAL_TEMPLATE_IDS.value: template_name}):
         ledger.updated(types, document[TypeSchemaKey.PUBLIC_ID.value], document)
         types.update({TypeSchemaKey.PUBLIC_ID.value: document[TypeSchemaKey.PUBLIC_ID.value]},
-                     {TypeSchemaKey.FIELDS.value: _replaced(document.get(TypeSchemaKey.FIELDS.value) or [], changed)})
+                     {TypeSchemaKey.FIELDS.value: rewrite(document.get(TypeSchemaKey.FIELDS.value) or [])})
+
+
+def strip_field_class(request_user: CmdbUser, ledger: WriteLedger, class_name: str, rows: list[dict[str, Any]],
+                      comment: str | None) -> list[dict[str, Any]]:
+    """
+    Takes a field class off every field carrying it - the cascade of the class's delete: the fields become regular
+    fields. One write per source (a Type, or a global template and every Type carrying it), each recorded in the
+    delete's ledger first, and one history entry per field
+
+    Args:
+        request_user (CmdbUser): The caller
+        ledger (WriteLedger): The class delete's ledger
+        class_name (str): The class being deleted
+        rows (list[dict[str, Any]]): The fields carrying it (``fields_carrying_class``)
+        comment (str | None): The delete's comment, for the history entries
+
+    Raises:
+        BaseManagerGetError | BaseManagerUpdateError: When a read or a write fails - the ledger undoes the cascade
+        AccessHistoryManagerInsertError: When the entries could not be written
+
+    Returns:
+        list[dict[str, Any]]: ``{source, source_id, name}`` per field changed - the rows given
+    """
+    types: TypesManager = ManagerProvider.get_manager(ManagerType.TYPES, request_user)
+    templates: SectionTemplatesManager = ManagerProvider.get_manager(ManagerType.SECTION_TEMPLATES, request_user)
+    by_source: dict[tuple[str, int], list[str]] = {}
+
+    for row in rows:
+        by_source.setdefault((row[FieldProtectionKey.SOURCE.value], row[FieldProtectionKey.SOURCE_ID.value]),
+                             []).append(row[FieldProtectionKey.NAME.value])
+
+    changes: list[tuple[Any, ...]] = [
+        change for (source, source_id), names in by_source.items()
+        for change in _strip_source(request_user, ledger, (types, templates), (source, source_id, names), class_name)]
+    record_changes(ChangeContext(request_user, HistoryKind.FIELD_PROTECTION, comment,
+                                 HistorySource.FIELD_CLASS_DELETE), changes, ledger)
+
+    return rows
+
+
+def _strip_source(request_user: CmdbUser, ledger: WriteLedger, managers: tuple[TypesManager, SectionTemplatesManager],
+                  target: tuple[str, int, list[str]], class_name: str) -> list[tuple[Any, ...]]:
+    """
+    Takes a field class off some fields of one source in one write - a global template's copies on its Types too
+
+    Args:
+        request_user (CmdbUser): The caller
+        ledger (WriteLedger): The class delete's ledger
+        managers (tuple[TypesManager, SectionTemplatesManager]): The Types and the section templates
+        target (tuple[str, int, list[str]]): The source kind, its id and the names of its fields carrying the class
+        class_name (str): The class being deleted
+
+    Raises:
+        BaseManagerGetError | BaseManagerUpdateError: When a read or a write fails
+
+    Returns:
+        list[tuple[Any, ...]]: The history changes of the fields - the entries are written by the caller
+    """
+    types, templates = managers
+    source, source_id, names = target
+    manager: Any = types if source == FieldSource.TYPE.value else templates
+    document: dict[str, Any] = manager.find(criteria={TypeSchemaKey.PUBLIC_ID.value: source_id})[0]
+    fields: list[dict[str, Any]] = document.get(TypeSchemaKey.FIELDS.value) or []
+    changes: list[tuple[Any, ...]] = [
+        (HistoryAction.UPDATE, FIELD_DOCUMENT_ID.format(source=source, source_id=source_id, name=name), stored,
+         _unclassed(stored), _concerned_groups(request_user, templates, document, (source, source_id, name),
+                                               [class_name, None]))
+        for name in names for stored in fields if isinstance(stored, dict) and stored.get(FieldKey.NAME.value) == name]
+
+    def _rewrite(stored_fields: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [_unclassed(field) if isinstance(field, dict) and field.get(FieldKey.NAME.value) in names else field
+                for field in stored_fields]
+
+    ledger.updated(manager, source_id, document)
+    manager.update({TypeSchemaKey.PUBLIC_ID.value: source_id}, {TypeSchemaKey.FIELDS.value: _rewrite(fields)})
+
+    if source == FieldSource.TEMPLATE.value:
+        _rewrite_template_copies(types, ledger, document[SectionTemplateKey.NAME.value], _rewrite)
+
+    return changes
+
+
+def _unclassed(field: dict[str, Any]) -> dict[str, Any]:
+    """
+    A field definition without its class
+
+    Args:
+        field (dict[str, Any]): The stored definition
+
+    Returns:
+        dict[str, Any]: A new definition, ``protection`` left out
+    """
+    return {key: value for key, value in field.items() if key != FieldKey.PROTECTION.value}
 
 
 def fields_carrying_class(request_user: CmdbUser, field_class: str) -> list[dict[str, Any]]:
     """
-    The fields carrying a field class, where they are defined (phase 12, D10)
+    The fields carrying a field class, where they are defined
 
     Args:
         request_user (CmdbUser): The caller

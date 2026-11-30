@@ -1181,7 +1181,7 @@ class TestHelperErrorArms:
 
         # first read: the object being updated; second read (after the write): gone
         with patch(f'{HELPER_PATH}.read_update_target', return_value=target), \
-             patch(f'{HELPER_PATH}.read_stored_object', return_value=None), \
+             patch(f'{HELPER_PATH}.stored_after_update', return_value=None), \
              patch(f'{HELPER_PATH}.validate_and_fill_object_fields'), \
              patch(f'{HELPER_PATH}.guard_object_write_license'), \
              patch(f'{HELPER_PATH}.enforce_object_write_invariants', return_value=None), \
@@ -1229,7 +1229,7 @@ UPDATE_PIPELINE_STEPS: tuple[str, ...] = (
     'sync_object_location',
     'handle_rack_object_updated',
     'reconcile_object_rack_membership',
-    'read_stored_object',
+    'stored_after_update',
     'sync_select_field_options',
     'emit_object_update_events',
     'log_active_state_change',
@@ -1260,7 +1260,7 @@ class _UpdatePipeline:
     def __enter__(self) -> '_UpdatePipeline':
         returns: dict[str, Any] = {
             'read_update_target': UpdateTarget(self.stored_document, self.stored, self.current_type),
-            'read_stored_object': {'public_id': UPDATE_OBJECT_ID},
+            'stored_after_update': {'public_id': UPDATE_OBJECT_ID},
             'enforce_object_write_invariants': None,
             'to_normalized_cmdb_object': MagicMock(),
             'compute_object_version': (NEW_VERSION, {'a': 'changed'}),
@@ -1343,7 +1343,7 @@ class TestApplyObjectUpdateFullPath:
             'sync_object_location',
             'handle_rack_object_updated',
             'reconcile_object_rack_membership',
-            'read_stored_object',
+            'stored_after_update',
             'sync_select_field_options',
             'emit_object_update_events',
             'log_active_state_change',
@@ -1443,11 +1443,13 @@ class TestApplyObjectUpdateFullPath:
         assert pipeline.objects_manager.update_object.call_args.kwargs['object_type'] is current_type
 
     def test_the_read_after_the_write_is_raw(self) -> None:
-        """No read check and no type read after the write - both were settled before it"""
+        """No read check and no type read after the write - both were settled before it; the written update decides
+        whether the stored object is read again at all (``stored_after_update``)"""
         with _UpdatePipeline() as pipeline:
             _run_update(pipeline, _payload())
 
-        pipeline.step('read_stored_object').assert_called_once_with(pipeline.objects_manager, UPDATE_OBJECT_ID)
+        (written, objects_manager), _kwargs = pipeline.step('stored_after_update').call_args
+        assert (written.obj_id, objects_manager) == (UPDATE_OBJECT_ID, pipeline.objects_manager)
         pipeline.objects_manager.get_object.assert_not_called()
 
     def test_without_a_location_field_nothing_location_shaped_runs(self) -> None:
@@ -1577,7 +1579,7 @@ class TestWriteObjectUpdate:
             written = self._write(pipeline)
 
         assert pipeline.order()[-1] == 'update_object'
-        pipeline.step('read_stored_object').assert_not_called()
+        pipeline.step('stored_after_update').assert_not_called()
         assert (written.obj_id, written.new_data) == (UPDATE_OBJECT_ID, pipeline.written())
 
     def test_a_payload_builder_gets_the_stored_object_and_its_type(self) -> None:

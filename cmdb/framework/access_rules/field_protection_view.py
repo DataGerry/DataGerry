@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-The Field Protection list (phase 12, D5) - pure, built from the Types and global section templates read
+The Field Protection list - pure, built from the Types and global section templates read
 
 Every field appears once, where it is defined: a global template's field under the template, with the Types that carry
 the template as its reach; a Type's own field under the Type (a field a global template owns is the template's). Each

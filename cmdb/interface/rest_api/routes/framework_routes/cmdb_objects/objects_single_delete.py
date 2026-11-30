@@ -57,7 +57,8 @@ def delete_object_with_cleanup(public_id: int, request_user: CmdbUser) -> CmdbOb
         request_user (CmdbUser): The CmdbUser making the request
 
     Raises:
-        HTTPException: 404 when the object does not exist; 403 when its type is deactivated or its ACL denies DELETE;
+        HTTPException: 404 when the object does not exist; 403 when its type is deactivated, its ACL denies DELETE
+            or the object is outside the caller's scope for a delete;
             400 when a delete guard refuses; 500 when the object's type is missing
         ObjectsManagerGetError: When a read fails
         ObjectsManagerDeleteError: When the delete fails
@@ -76,14 +77,16 @@ def delete_object_with_cleanup(public_id: int, request_user: CmdbUser) -> CmdbOb
     # The one read of the type: every check and clean-up below is handed it (500 when the type is gone)
     to_delete_object_type: CmdbType = resolve_object_type(objects_manager, to_delete_object.get_type_id())
 
-    # Authorized before any side effect: every step below changes data a later refusal would not restore
+    deleted_document = CmdbObject.to_json(to_delete_object)
+
+    # Authorized before any side effect: every step below changes data a later refusal would not restore. The object
+    # itself is judged too - a conditional delete grant reaches only the objects its conditions match
     objects_manager.guard_writable_type(
         to_delete_object.get_type_id(), request_user, AccessControlPermission.DELETE,
-        ObjectsManagerDeleteError, ObjectWriteVerb.REMOVED.value, to_delete_object_type,
+        ObjectsManagerDeleteError, ObjectWriteVerb.REMOVED.value, to_delete_object_type, deleted_document,
     )
 
     types_manager: TypesManager = ManagerProvider.get_manager(ManagerType.TYPES, request_user)
-    deleted_document = CmdbObject.to_json(to_delete_object)
 
     # Deleting an IPAM special-type object needs a valid IPAM license + passes the delete guards
     guard_object_delete(objects_manager, types_manager, request_user, deleted_document, to_delete_object_type)

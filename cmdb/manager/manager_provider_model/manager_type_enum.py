@@ -59,6 +59,7 @@ class ManagerType(BaseStrEnum):
     OBJECT_GROUP = 'ObjectGroupsManager'
     CI_EXPLORER_PROFILE = 'CiExplorerProfileManager'
     FIELD_CLASSES = 'FieldClassesManager'
+    SCOPE_FILTERS = 'ScopeFiltersManager'
     FIELD_RULES = 'FieldRulesManager'
     ACCESS_HISTORY = 'AccessHistoryManager'
     SCOPE_ROLES = 'ScopeRolesManager'

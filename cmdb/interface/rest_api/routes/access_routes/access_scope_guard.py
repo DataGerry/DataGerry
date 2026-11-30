@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Keeps the stored scope conditions valid (phase 9 step 3, ruled R11) - the route side of
+Keeps the stored scope conditions valid - the route side of
 ``scope_compiler.scope_staleness``
 
 Three writes change what a stored condition compares: a Type update (and the type import), a global section template

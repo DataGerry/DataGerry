@@ -112,16 +112,18 @@ def test_the_selection_types_are_read_in_one_lookup_skipping_untyped_targets() -
 
 
 def test_every_target_type_is_guarded_for_delete() -> None:
-    """The writable-type guard runs once per target, with DELETE, the delete error and the REMOVED verb"""
+    """The writable-type guard runs once per target, with DELETE, the delete error, the REMOVED verb and the target
+    itself - judged against the caller's scope conditions"""
     objects_manager, request_user = MagicMock(), MagicMock()
     type_map = {TYPE_A: SimpleNamespace(), TYPE_B: SimpleNamespace()}
+    targets = [{'type_id': TYPE_A}, {'type_id': TYPE_B}]
 
-    guard_delete_target_types(objects_manager, request_user, [{'type_id': TYPE_A}, {'type_id': TYPE_B}], type_map)
+    guard_delete_target_types(objects_manager, request_user, targets, type_map)
 
     assert objects_manager.guard_writable_type.call_args_list == [
-        call(type_id, request_user, AccessControlPermission.DELETE, ObjectsManagerDeleteError,
-             ObjectWriteVerb.REMOVED.value, type_map[type_id])
-        for type_id in (TYPE_A, TYPE_B)
+        call(target['type_id'], request_user, AccessControlPermission.DELETE, ObjectsManagerDeleteError,
+             ObjectWriteVerb.REMOVED.value, type_map[target['type_id']], target)
+        for target in targets
     ]
 
 

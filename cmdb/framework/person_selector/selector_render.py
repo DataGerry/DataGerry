@@ -137,7 +137,8 @@ def resolve_person_selections(objects_manager: ObjectsManager,
 def apply_person_selector_render(rendered: list[tuple[RenderResult, CmdbType]],
                                  objects_manager: ObjectsManager,
                                  types_manager: TypesManager,
-                                 hidden_types: HiddenTypeIds) -> None:
+                                 hidden_types: HiddenTypeIds,
+                                 known: dict[int, dict[str, Any] | None] | None = None) -> None:
     """
     Rewrites every person surface of the rendered objects to what the render user may see
 
@@ -149,14 +150,20 @@ def apply_person_selector_render(rendered: list[tuple[RenderResult, CmdbType]],
         objects_manager (ObjectsManager): db interface for CmdbObjects
         types_manager (TypesManager): db interface for CmdbTypes
         hidden_types (HiddenTypeIds): The render user's denied Types
+        known (dict[int, dict[str, Any] | None] | None): The selections earlier renders of the request resolved,
+            extended in place - only the ids it does not hold are read (``RenderLookups.selections``); None reads all
 
     Raises:
         BaseManagerGetError: When a read fails
     """
     surfaces: list[PersonSurfaces] = [collect_render_surfaces(result, object_type) for result, object_type in rendered]
     selected: set[int] = {object_id for surface in surfaces for object_id in surface.ids()}
-    visible: dict[int, dict[str, Any]] = resolve_person_selections(objects_manager, types_manager, hidden_types,
-                                                                   selected)
+    held: dict[int, dict[str, Any] | None] = known if known is not None else {}
+    missing: set[int] = selected - set(held)
+    resolved: dict[int, dict[str, Any]] = resolve_person_selections(objects_manager, types_manager, hidden_types,
+                                                                    missing)
+    held.update({object_id: resolved.get(object_id) for object_id in missing})
+    visible: dict[int, dict[str, Any]] = {object_id: held[object_id] for object_id in selected if held[object_id]}
 
     for surface in surfaces:
         surface.apply(visible)

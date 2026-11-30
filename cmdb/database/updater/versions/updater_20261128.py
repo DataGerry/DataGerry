@@ -17,7 +17,7 @@
 Database update 20261128: every object gets its materialised scope block (``_scope``)
 
 A scope's location and network conditions read the block - the location chain the object is placed under, the networks
-and the addresses of its interface rows (phase 10). The object writes keep it current from now on; this update computes
+and the addresses of its interface rows. The object writes keep it current from now on; this update computes
 it once for the objects stored before. It runs the live computation (``ObjectScopeBlocks.refresh``) on purpose: the
 block is derived data that must equal what the writes compute, and a later change of its shape ships its own update
 running it again.

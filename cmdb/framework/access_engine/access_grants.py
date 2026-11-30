@@ -21,12 +21,12 @@ every Type. A restricted Type allows an operation only through an assignment of 
 names the Type and lists the operation; the assignments add up and never deny. An unrestricted Type allows everything
 to everyone. Admins are not exempt
 
-**Conditional assignments** (a scope condition list rather than ``"*"``, phase 9) restrict their role's Types like any
+**Conditional assignments** (a scope condition list rather than ``"*"``) restrict their role's Types like any
 other, but grant only where their condition matches an object: they are kept as entries carrying their ``scope`` and
 never count in ``granted`` / ``regular_write`` - so every Type-level answer built on those (the denied Types, the
-id-list paths, own reach, delegation) treats a Type the user holds only conditionally as denied (fail closed, ruled
-R25, R28). The object-level answers (``scope_filter``, ``can``) evaluate them (``scope_evaluation``); ``may`` answers
-"possible on some objects" (R23)
+id-list paths, own reach, delegation) treats a Type the user holds only conditionally as denied (fail closed). The
+object-level answers (``scope_filter``, ``can``) evaluate them (``scope_evaluation``); ``may`` answers "possible on
+some objects"
 """
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
@@ -51,7 +51,7 @@ class GrantEntry:
         operations (frozenset[ScopeOperation]): The operations the role lists
         write_regular_fields (bool): Whether the role may write the fields carrying no field class
         scope (tuple[dict[str, Any], ...] | None): The assignment's condition list; None for the unconditional scope
-        field_classes (frozenset[str]): The field classes whose fields the role may write (phase 12)
+        field_classes (frozenset[str]): The field classes whose fields the role may write
     """
     assignment_id: int
     role_id: int
@@ -180,7 +180,7 @@ class AccessGrants:
 
     def may(self, operation: ScopeOperation, type_id: int) -> bool:
         """
-        Whether the user may perform an operation on at least some objects of a Type - the Type-level answer of R23
+        Whether the user may perform an operation on at least some objects of a Type - the Type-level answer
 
         Args:
             operation (ScopeOperation): The operation

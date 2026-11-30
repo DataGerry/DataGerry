@@ -36,7 +36,7 @@ ENGINE_READ_ERRORS: tuple[type[Exception], ...] = (
     AccessAssignmentsManagerGetError,
     ScopeRolesManagerGetError,
     TypesManagerGetError,
-    # A conditional assignment's Types or references could not be read (phase 9) - a failed read like the grants'
+    # A conditional assignment's Types or references could not be read - a failed read like the grants'
     ScopeResolutionError,
 )
 

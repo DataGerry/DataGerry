@@ -226,6 +226,35 @@ class ScopeRolesManager(GenericManager):
             raise ScopeRolesManagerUpdateError(err) from err
 
 
+    def pull_class_from_roles(self, class_name: str, role_ids: list[int]) -> int:
+        """
+        Removes a field class from the given roles, in one write - the roles a caller read and recorded, so a role
+        granting the class after the read keeps it rather than changing without its record. Re-run safe: a second
+        call finds nothing to pull; no role writes nothing
+
+        Args:
+            class_name (str): The field class's name
+            role_ids (list[int]): The roles' public_ids
+
+        Raises:
+            ScopeRolesManagerUpdateError: When the write fails
+
+        Returns:
+            int: How many roles were changed
+        """
+        if not role_ids:
+            return 0
+
+        try:
+            return self.update_many_pull(
+                {CmdbDAO.PUBLIC_ID_KEY: {'$in': list(role_ids)}, ScopeRoleKey.FIELD_CLASSES.value: class_name},
+                {ScopeRoleKey.FIELD_CLASSES.value: class_name},
+            ).modified_count
+        except BaseManagerUpdateError as err:
+            LOGGER.error("[pull_class_from_roles] Exception: %s. Type: %s", err, type(err))
+            raise ScopeRolesManagerUpdateError(err) from err
+
+
     def pull_missing_types(self, existing_type_ids: list[int]) -> int:
         """
         Removes from every role listing Type ids each id that is not among the given stored ones, in one write - after

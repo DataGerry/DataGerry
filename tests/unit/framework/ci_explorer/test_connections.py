@@ -27,7 +27,7 @@ connections, and the owners of the ports at the far ends - and each answer decid
     shows both switches
   - an INTERNAL pairing draws nothing - it joins two ports of one object
   - a half-patched or never-paired face still draws its cable, because the cable is real
-  - Q36 one connection is one edge, Q39 no self-loops
+  - one connection is one edge, no self-loops
   - the cable blocks of all drawn edges are resolved in ONE call, each paired with its own edge; a neighbour the type
     scope or the item_limit drops is not resolved, and a call without a drawn edge resolves nothing
 """
@@ -514,7 +514,7 @@ class TestThePureHelpers:
         assert [(connection['public_id'], far) for connection, far in hops] == [(10, 2)]
 
     def test_a_cable_that_ends_on_the_focal_object_is_not_a_hop(self) -> None:
-        """Q39, applied where it costs nothing"""
+        """No self-loops, applied where it costs nothing"""
         assert collect_cable_hops([_cable(10, 1, 2)], focal_port_ids={1, 2}) == []
 
     def test_a_cable_naming_no_focal_port_is_not_a_hop(self) -> None:

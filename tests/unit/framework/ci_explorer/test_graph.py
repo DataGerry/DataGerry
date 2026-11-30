@@ -1002,7 +1002,7 @@ class TestDropDeniedNeighbours:
         assert remaining == [kept]
 
 
-# ------------------------------------ PORT CONNECTIVITY (step 14) ---------------------------------------------------- #
+# ------------------------------------ PORT CONNECTIVITY ------------------------------------------------------------ #
 
 CONNECTED_CI_ID: int = 55
 
@@ -1017,7 +1017,7 @@ def _connection_neighbourhood(neighbour_id: int = CONNECTED_CI_ID, type_id: int 
 
 class TestThePortConnectionSource:
     """
-    Step 14: the CI-level projection of the physical layer, folded into the existing envelope
+    The CI-level projection of the physical layer, folded into the existing envelope
 
     The walk itself is tested in test_connections.py; what is pinned here is the wiring - when the
     source runs, which bucket its result lands in, and that the ACL reaches it like every other one.

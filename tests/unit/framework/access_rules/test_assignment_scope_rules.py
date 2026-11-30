@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Unit tests for access_rules.assignment_scope_rules and the scope catalogue (phase 9, R29, R30)
+Unit tests for access_rules.assignment_scope_rules and the scope catalogue
 
 Pinned: '*' needs nothing; a malformed scope answers its shape problems; a list is resolved against the role's Types
 and cast - the stored scope cast and canonical, every problem named; the role's Types read by id (every Type for '*');

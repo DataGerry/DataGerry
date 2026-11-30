@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-The ``/access/field_protection`` routes (phase 12): every field of every Type and global section template with its
+The ``/access/field_protection`` routes: every field of every Type and global section template with its
 class, audit flag, required and pattern - read, changed where the field is defined, and a pattern tested
 """
 from typing import Any

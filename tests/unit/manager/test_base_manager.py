@@ -633,7 +633,7 @@ def test_iterate_query_returns_results_and_total() -> None:
 def test_iterate_query_delegates_the_data_half_to_aggregate_query(collection: str, records: bool) -> None:
     """
     The data pipeline is not rebuilt here - iterate_query is aggregate_query plus a count; the objects take the
-    object-level filter, any other collection the Type-level one of its stamped records (phase 9, R26)
+    object-level filter, any other collection the Type-level one of its stamped records
     """
     mgr = _mock_manager()
     mgr.collection = collection
@@ -721,7 +721,7 @@ def test_apply_acl_to_builder_params_merges_the_access_filter(scope_criteria: di
 
 
 def test_apply_acl_to_builder_params_takes_the_type_level_filter_for_records() -> None:
-    """A log or an event stamps a Type, not the object's state: the Type-level filter (phase 9, R26)"""
+    """A log or an event stamps a Type, not the object's state: the Type-level filter"""
     params = MagicMock()
     user, permission = MagicMock(), MagicMock()
     record_criteria: dict[str, Any] = {'type_id': {'$nin': [7]}}

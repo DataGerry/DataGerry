@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Integration tests: the materialised scope blocks computed, stored and kept current in MongoDB (phase 10)
+Integration tests: the materialised scope blocks computed, stored and kept current in MongoDB
 
 Seeded: a location tree (site > room > rack, a second site), objects placed by their location field or only by their
 node, a supernet with a subnet and devices with interface rows. Pinned for ``ObjectScopeBlocks``: the chain from the
@@ -22,7 +22,7 @@ field or the node (the root left out), the supernet added, ``stamp``, ``refresh`
 ``refresh_naming`` reaching the objects below a location and in a network, ``ids_with_blocks``. Pinned for the
 ``ObjectsManager`` hooks: an insert stores its block, an update recomputes it (a sent one is never kept) and a subnet's
 new supernet reaches its devices, a location field set by the bulk write, a deleted network scrubbed from its devices,
-a Type statement shrinking a block. Pinned for the related list (phase 11): both directions with their relation, a
+a Type statement shrinking a block. Pinned for the related list: both directions with their relation, a
 deleted relation leaving both ends, a deleted object leaving the ends naming it
 """
 from datetime import datetime, timezone
@@ -219,7 +219,7 @@ class TestStored:
 
 
 class TestRelated:
-    """The related list read from the object relations (phase 11, 9.7)"""
+    """The related list read from the object relations"""
 
     RELATION_IDS: list[int] = [97301, 97302]
 

@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-The release check of scope conditions (phase 9, R33): a conditional assignment decides through the real routes
+The release check of scope conditions: a conditional assignment decides through the real routes
 
 A user group holds a scope role on a Type through one assignment with a condition (``size >= 10``); the
 administrators hold every operation on the Type unconditionally (else the lock guard refuses the conditional one).
@@ -324,7 +324,7 @@ class TestTheAssignmentRoutes:
 
 
 def test_a_list_under_ten_conditional_assignments_is_timed(rest_api, db: Any) -> None:
-    """A basic timing (R33) - load tests are phase 16"""
+    """A basic timing - not a load test"""
     db[CmdbObject.COLLECTION].insert_many([_object(TIMED_OBJECTS_FROM + offset, offset % (2 * THRESHOLD))
                                            for offset in range(TIMED_OBJECTS)])
     db[CmdbAccessAssignment.COLLECTION].insert_many([

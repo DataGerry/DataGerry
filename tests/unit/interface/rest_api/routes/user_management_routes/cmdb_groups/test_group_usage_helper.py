@@ -16,7 +16,7 @@
 """
 Unit tests for the CmdbUserGroup usage census (group_usage_helper)
 
-Stub managers answer the member counts and the auth section, and a ``GroupDeleteEffect`` stands for the access
+Stub managers answer the member counts and the auth section, and a ``AssignmentRemovalEffect`` stands for the access
 rules, so each part of the census - members, the LDAP settings, the assignments and the Types their removal locks or
 opens - its refusal message and its answer shape are tested without a database
 """
@@ -27,7 +27,7 @@ import pytest
 from werkzeug.exceptions import HTTPException
 
 from cmdb.manager.users_manager import UsersManager
-from cmdb.interface.rest_api.routes.access_routes.access_change_guard import GroupDeleteEffect
+from cmdb.interface.rest_api.routes.access_routes.access_change_guard import AssignmentRemovalEffect
 from cmdb.interface.rest_api.routes.user_management_routes.cmdb_groups.group_usage_helper import (
     GroupUsage,
     abort_if_group_in_use,
@@ -77,7 +77,7 @@ def _with_effect(locked: list[int], opened: list[int],
                  assignment_ids: list[int] | None = None) -> GroupUsage:
     """An unused group's census with the given access effect added."""
     usage = read_group_usage(GROUP, _managers())
-    add_access_usage(usage, GroupDeleteEffect(assignment_ids or [], locked, opened))
+    add_access_usage(usage, AssignmentRemovalEffect(assignment_ids or [], locked, opened))
 
     return usage
 
@@ -151,7 +151,7 @@ class TestAddAccessUsage:
 
     def test_the_census_keeps_its_own_lists(self) -> None:
         """A later change of the effect's lists does not reach the census"""
-        effect = GroupDeleteEffect([FIRST_ASSIGNMENT], [LOCKED_TYPE], [OPENED_TYPE])
+        effect = AssignmentRemovalEffect([FIRST_ASSIGNMENT], [LOCKED_TYPE], [OPENED_TYPE])
         usage = read_group_usage(GROUP, _managers())
         add_access_usage(usage, effect)
 

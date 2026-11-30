@@ -14,11 +14,11 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Unit tests for field classes in the access decision (phase 12) - pure: grants built from documents
+Unit tests for field classes in the access decision - pure: grants built from documents
 
 Pinned: a role's ``field_classes`` reach its grant entries; on a restricted Type a regular field needs
 ``write_regular_fields``, a classed field a role listing its class (unconditional or matching the state), a ``system``
-field is refused always - on an open Type too, where every other field stays writable (D1, D2); the decision names the
+field is refused always - on an open Type too, where every other field stays writable; the decision names the
 refused fields at the FIELD_CLASS step; ``classes_of_fields`` reads the classed fields of a definition list
 """
 from typing import Any
@@ -77,12 +77,12 @@ def test_each_field_by_its_class(regular: bool, classes: list[str], refused: tup
 
 
 def test_on_an_open_type_only_the_system_field_is_refused() -> None:
-    """D1 + D2"""
+    """On an open Type every field but the system one stays writable"""
     assert refused_fields(_grants(False, []), EDIT, OPEN, ['host', 'iso', 'iso_at'], (), CLASSES) == ('iso_at',)
 
 
 def test_without_classes_every_field_is_regular() -> None:
-    """The phase 5 behaviour"""
+    """Without field classes every field is a regular one"""
     assert refused_fields(_grants(True, []), EDIT, SERVER, ['iso'], ()) == ()
 
 

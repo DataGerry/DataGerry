@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Required fields and field classes on an object write (phase 12, D7)
+Required fields and field classes on an object write
 
 A required field carrying a field class is enforced only for a user who may write that class; a user who may not
 saves without it and the write answer says so (``field_warnings``). A ``system`` field is never required of a user. The

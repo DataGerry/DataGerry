@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-The REST route of the scope builder's catalogue: what an assignment's scope may say (phase 9, R30)
+The REST route of the scope builder's catalogue: what an assignment's scope may say
 """
 from werkzeug import Response
 

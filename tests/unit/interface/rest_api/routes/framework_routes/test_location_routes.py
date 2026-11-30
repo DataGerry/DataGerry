@@ -72,6 +72,14 @@ PARENT_ID: int = 3
 MISSING_OBJECT_ID: int = 9999
 TOTAL_LOCATIONS: int = 2
 
+
+@pytest.fixture(name='no_move_judgement')
+def fixture_no_move_judgement(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The object's own move judgement passes"""
+    monkeypatch.setattr('cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_helper.'
+                        'abort_unless_move_allowed', lambda *_args: None)
+
+
 HTTP_BAD_REQUEST: int = 400
 HTTP_NOT_FOUND: int = 404
 HTTP_SERVER_ERROR: int = 500
@@ -683,6 +691,7 @@ class TestGetCmdbLocationTreePath:
 # -------------------------------------------------------------------------------------------------------------------- #
 #                                          move_cmdb_location_for_object                                              #
 # -------------------------------------------------------------------------------------------------------------------- #
+@pytest.mark.usefixtures('no_move_judgement')
 class TestMoveCmdbLocationForObject:
     """``move_cmdb_location_for_object`` normalizes the parent then delegates to move_object_location."""
 

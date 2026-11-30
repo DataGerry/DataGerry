@@ -14,12 +14,12 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-The assignment simulation (phase 11), pure: the one aggregation it runs and what its result says - no reads
+The assignment simulation, pure: the one aggregation it runs and what its result says - no reads
 
-A simulation counts the objects an assignment would reach, per Type, with ten samples, within the caller's own view
-(D2); with a stored assignment the objects it would gain and lose (D4); with user tokens per member (D3). Its warnings
-(D6) name conditions no index serves well, an empty scope, a scope matching every object of the role's Types, a token
-resolving to nothing for a member, and the Types the assignment newly restricts. The reads live with the route
+A simulation counts the objects an assignment would reach, per Type, with ten samples, within the caller's own view;
+with a stored assignment the objects it would gain and lose; with user tokens per member. Its warnings name conditions
+no index serves well, an empty scope, a scope matching every object of the role's Types, a token resolving to nothing
+for a member, and the Types the assignment newly restricts. The reads live with the route
 (``access_routes/assignment_simulation_helper``)
 """
 from collections.abc import Iterable, Mapping
@@ -162,11 +162,11 @@ def simulation_pipeline(view: dict[str, Any], roles: list[dict[str, Any]], reach
     The one aggregation of a simulation: within the caller's view, the objects of the roles' Types, faceted
 
     Args:
-        view (dict[str, Any]): The caller's own view filter (D2)
+        view (dict[str, Any]): The caller's own view filter
         roles (list[dict[str, Any]]): The role clauses - the simulated one first, the stored one beside it
         reach (dict[str, Any]): The objects the simulated assignment would reach
         stored (dict[str, Any] | None): The objects the stored assignment reaches - None for a create
-        members (Mapping[int, dict[str, Any]]): Per member counted one by one, its reach (D3); empty without tokens
+        members (Mapping[int, dict[str, Any]]): Per member counted one by one, its reach; empty without tokens
 
     Returns:
         list[dict[str, Any]]: The stages

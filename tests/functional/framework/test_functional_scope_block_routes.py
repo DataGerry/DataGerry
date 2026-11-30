@@ -14,13 +14,13 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Functional tests: a ``within`` condition through the real routes, judged on the materialised scope block (phase 10)
+Functional tests: a ``within`` condition through the real routes, judged on the materialised scope block
 
 A user group holds every operation on a device Type through one assignment with ``{within: SITE}``, and views the site
-Type in full (a location of a Type held only conditionally is refused as a parent - the fail-closed family T585); the
+Type in full (a location of a Type held only conditionally is refused as a parent - it fails closed); the
 administrators hold both unconditionally. Two sites placed under the root, a device placed in the first. Pinned as the
-user: a create placed inside passes and stores its block, one placed in the other site is a 403 (B2); an edit moving
-the object to the other site is a 403 and nothing changes (B1). As an administrator the same move passes, the block
+user: a create placed inside passes and stores its block, one placed in the other site is a 403; an edit moving
+the object to the other site is a 403 and nothing changes. As an administrator the same move passes, the block
 follows and the user no longer lists the object. ``_scope`` is in no answer, and a block sent in a body is not stored
 """
 import json
@@ -167,7 +167,7 @@ def test_the_user_lists_what_is_placed_in_the_site(rest_api) -> None:
 
 
 def test_a_create_placed_inside_passes_and_stores_its_block(rest_api, db: Any) -> None:
-    """B2: the new object is judged by where it is placed; a block sent along is not stored"""
+    """The new object is judged by where it is placed; a block sent along is not stored"""
     response = rest_api.post('/objects/', json=_body(CREATED, SITE_NODE, _scope={'locations': [OTHER_SITE]}),
                              **_user())
 
@@ -184,7 +184,7 @@ def test_a_create_placed_in_another_site_is_a_403(rest_api, db: Any) -> None:
 
 
 def test_an_edit_moving_the_object_out_is_a_403(rest_api, db: Any) -> None:
-    """B1: the after state is judged by its new placement - nothing changes"""
+    """The after state is judged by its new placement - nothing changes"""
     response = rest_api.put(f'/objects/{PLACED}', json=_body(PLACED, OTHER_NODE), **_user())
 
     assert response.status_code == HTTPStatus.FORBIDDEN
@@ -207,7 +207,7 @@ def test_the_administrators_move_is_followed_by_the_block(rest_api, db: Any) -> 
     ('/objects/', {'filter': json.dumps({'type_id': TYPE_ID}), 'limit': 0}),
 ], ids=['single', 'list-native', 'list-render'])
 def test_no_answer_carries_the_block(rest_api, url: str, query: dict[str, Any]) -> None:
-    """Server-owned and internal (D5)"""
+    """Server-owned and internal"""
     response = rest_api.get(url, query_string=query)
 
     assert response.status_code == HTTPStatus.OK, response.get_json()

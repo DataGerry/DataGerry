@@ -129,6 +129,32 @@ class TestRender:
 
         objects.find.assert_not_called()
 
+    def test_a_shared_memo_resolves_each_id_once_for_the_request(self) -> None:
+        """Renders of one request share what they resolved - visible and withheld ids alike"""
+        objects, types = _managers()
+        known: dict[int, Any] = {}
+        first = _result(HIDDEN, [PERSON, HIDDEN], [])
+        second = _result(PERSON, [PERSON, HIDDEN], [])
+
+        apply_person_selector_render([(first, _selector_type())], objects, types, lambda: frozenset({HIDDEN_TYPE}),
+                                     known)
+        apply_person_selector_render([(second, _selector_type())], objects, types, lambda: frozenset({HIDDEN_TYPE}),
+                                     known)
+
+        assert objects.find.call_count == 1
+        assert known[HIDDEN] is None and known[PERSON]['object_id'] == PERSON
+        assert second.fields[1]['value'] == [PERSON]
+
+    def test_without_a_memo_every_render_reads(self) -> None:
+        """The default - a render shares nothing"""
+        objects, types = _managers()
+
+        for _ in range(2):
+            apply_person_selector_render([(_result(None, [PERSON], []), _selector_type())], objects, types,
+                                         frozenset)
+
+        assert objects.find.call_count == 2
+
     def test_the_label_is_the_kinds_base_field(self) -> None:
         """A missing label field is None"""
         entry = selection_entry({'public_id': 1, 'fields': []}, TYPE_DOCUMENTS[GROUP_TYPE])

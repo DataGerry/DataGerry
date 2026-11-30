@@ -33,6 +33,7 @@ from cmdb.framework.person_sync.sync_settings import (
     read_sync_settings,
     settings_from_document,
     settings_to_document,
+    overrides_to_entries,
     switch_user_sync_off,
     write_sync_settings,
 )
@@ -53,10 +54,7 @@ CONFIGURED_DOCUMENT: dict[str, Any] = {
     'users': {
         'active': True,
         'default_type_id': DEFAULT_TYPE_ID,
-        'type_overrides': [
-            {'user_id': FIRST_USER_ID, 'type_id': OVERRIDE_TYPE_ID},
-            {'user_id': SECOND_USER_ID, 'type_id': OVERRIDE_TYPE_ID},
-        ],
+        'type_overrides': [{'type_id': OVERRIDE_TYPE_ID, 'user_ids': [FIRST_USER_ID, SECOND_USER_ID]}],
     },
     'groups': {'active': True, 'default_type_id': GROUP_TYPE_ID},
 }
@@ -83,8 +81,9 @@ class TestReadingTheSection:
 
         assert (settings.users.active, settings.groups.active) == (False, False)
 
-    @pytest.mark.parametrize('overrides', [None, {'3': 22}, [{'user_id': FIRST_USER_ID}], ['entry']],
-                             ids=['null', 'map', 'no-type', 'not-a-dict'])
+    @pytest.mark.parametrize('overrides', [None, {'3': 22}, [{'user_ids': [FIRST_USER_ID]}], ['entry'],
+                                           [{'user_id': FIRST_USER_ID, 'type_id': OVERRIDE_TYPE_ID}]],
+                             ids=['null', 'map', 'no-type', 'not-a-dict', 'per-user-entry'])
     def test_unreadable_overrides_are_left_out(self, overrides: Any) -> None:
         """Only complete entries are overrides"""
         assert settings_from_document({'users': {'type_overrides': overrides}}).users.type_overrides == {}
@@ -93,8 +92,8 @@ class TestReadingTheSection:
 class TestWritingTheSection:
     """The stored shape."""
 
-    def test_the_settings_are_written_whole_with_the_overrides_in_user_order(self) -> None:
-        """A list of entries, sorted by user id - stable whatever order the map was built in"""
+    def test_the_settings_are_written_whole_with_one_override_entry_per_type(self) -> None:
+        """One entry per Type, its users ascending - stable whatever order the map was built in"""
         assert settings_to_document(CONFIGURED) == CONFIGURED_DOCUMENT
 
     def test_the_round_trip_keeps_the_settings(self) -> None:
@@ -133,3 +132,17 @@ class TestTargetsAndSwitchingOff:
         assert (switched.users.active, switched.groups.active) == (False, False)
         assert switched.users.default_type_id == DEFAULT_TYPE_ID
         assert switched.users.type_overrides == CONFIGURED.users.type_overrides
+
+
+
+class TestOverridesToEntries:
+    """overrides_to_entries - user id -> Type id grouped one entry per Type"""
+
+    def test_types_and_users_ascending(self) -> None:
+        """Whatever order the map was built in"""
+        assert overrides_to_entries({9: 31, 2: 30, 5: 31}) == [{'type_id': 30, 'user_ids': [2]},
+                                                                {'type_id': 31, 'user_ids': [5, 9]}]
+
+    def test_no_override_is_an_empty_list(self) -> None:
+        """Nothing to group"""
+        assert overrides_to_entries({}) == []

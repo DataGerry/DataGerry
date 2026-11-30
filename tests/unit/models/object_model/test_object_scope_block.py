@@ -19,7 +19,7 @@ Unit tests for the pure half of the materialised scope block (``object_scope_blo
 Pinned: an address encoded fixed-width behind its version (text order = numeric order, both versions), a CIDR's
 inclusive bounds; the location entry found by its field type, an unusable value unplaced; every interface row's subnet
 and address counted once, other sections and junk left out; the block's lists sorted, a subnet's supernet added; the
-related entries the other end of each object relation, either direction (phase 11)
+related entries the other end of each object relation, either direction
 """
 from typing import Any
 

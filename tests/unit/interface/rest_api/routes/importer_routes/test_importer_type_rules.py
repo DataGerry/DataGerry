@@ -1167,7 +1167,7 @@ class TestStoredTypeUpdateBlockerIdentifiers:
 
 
 class TestUnknownFieldClass:
-    """An imported Type naming a field class the database lacks is refused (phase 12, D11)"""
+    """An imported Type naming a field class the database lacks is refused"""
 
     @staticmethod
     def _entry(*classes: str) -> dict[str, Any]:

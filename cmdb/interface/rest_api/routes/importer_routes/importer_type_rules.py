@@ -410,7 +410,7 @@ def field_patterns_error(fields: Any, stored_fields: Any = None) -> str | None:
 def unknown_field_class_error(type_entry: Any, request_user: CmdbUser) -> str | None:
     """
     Refuses an entry whose fields name a field class the database does not hold - the class travels with the Type,
-    the class itself does not (phase 12, D11)
+    the class itself does not
 
     Args:
         type_entry (Any): A single entry of the uploaded payload

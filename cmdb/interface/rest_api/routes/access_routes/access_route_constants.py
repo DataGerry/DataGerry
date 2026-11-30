@@ -32,9 +32,11 @@ from cmdb.models.access_model import (
     CmdbAccessAssignment,
     CmdbFieldClass,
     CmdbFieldRule,
+    CmdbScopeFilter,
     CmdbScopeRole,
     FieldClassKey,
     FieldRuleKey,
+    ScopeFilterKey,
     ScopeRoleKey,
 )
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -90,6 +92,9 @@ ASSIGNMENT_UPDATE_SCHEMA: dict[str, Any] = {
     **HISTORY_COMMENT_RULE,
 }
 FIELD_RULE_CREATE_SCHEMA: dict[str, Any] = {**build_write_schema(CmdbFieldRule.SCHEMA), **HISTORY_COMMENT_RULE}
+# A saved scope filter grants nothing, so its writes leave no history and take no comment
+SCOPE_FILTER_CREATE_SCHEMA: dict[str, Any] = build_write_schema(CmdbScopeFilter.SCHEMA)
+SCOPE_FILTER_UPDATE_SCHEMA: dict[str, Any] = build_update_schema(CmdbScopeFilter.SCHEMA, all_optional=True)
 FIELD_RULE_UPDATE_SCHEMA: dict[str, Any] = {
     **build_update_schema(CmdbFieldRule.SCHEMA, all_optional=True),
     **HISTORY_COMMENT_RULE,
@@ -104,7 +109,7 @@ FIELD_RULE_QUERY_GROUP_ID: str = 'group_id'
 # The explanation of one user's access to one object: its two query parameters
 EXPLAIN_QUERY_USER_ID: str = 'user_id'
 EXPLAIN_QUERY_OBJECT_ID: str = 'object_id'
-# The Field Protection routes (phase 12): the list's query parameters, the update and the pattern test bodies
+# The Field Protection routes: the list's query parameters, the update and the pattern test bodies
 FIELD_PROTECTION_QUERY_TYPE_ID: str = 'type_id'
 FIELD_PROTECTION_QUERY_GROUP_ID: str = 'group_id'
 MAX_PATTERN_SAMPLES: int = 50
@@ -133,7 +138,7 @@ FIELD_PROTECTION_PATTERN_TEST_SCHEMA: dict[str, Any] = {
     PatternTestBodyKey.SAMPLES.value: {'type': 'list', 'required': True, 'maxlength': MAX_PATTERN_SAMPLES,
                                        'schema': {'type': 'string', 'maxlength': MAX_PATTERN_SAMPLE_LENGTH}},
 }
-# The simulation of an assignment (POST /access/assignments/simulate, phase 11): group, role and scope required, and
+# The simulation of an assignment (POST /access/assignments/simulate): group, role and scope required, and
 # the stored assignment a change is simulated against
 SIMULATION_ASSIGNMENT_ID: str = 'assignment_id'
 ASSIGNMENT_SIMULATE_SCHEMA: dict[str, Any] = {
@@ -151,6 +156,9 @@ FIELD_RULE_SEARCHABLE_FIELDS: tuple[str, ...] = (
     FieldRuleKey.PUBLIC_ID.value, FieldRuleKey.NAME.value, FieldRuleKey.DESCRIPTION.value,
 )
 SCOPE_ROLE_SEARCHABLE_FIELDS: tuple[str, ...] = (ScopeRoleKey.PUBLIC_ID.value, ScopeRoleKey.NAME.value)
+SCOPE_FILTER_SEARCHABLE_FIELDS: tuple[str, ...] = (
+    ScopeFilterKey.PUBLIC_ID.value, ScopeFilterKey.NAME.value, ScopeFilterKey.DESCRIPTION.value,
+)
 ASSIGNMENT_SEARCHABLE_FIELDS: tuple[str, ...] = (
     AccessAssignmentKey.PUBLIC_ID.value, AccessAssignmentKey.DESCRIPTION.value,
 )
@@ -200,10 +208,27 @@ WITHIN_REACH_PARAM: str = 'within_reach'
 MIGRATION_RIGHTS_KEY: str = 'rights'
 
 
+# The text a delete of the access rules is confirmed with: ``?confirm=`` carries the field class's or the scope role's
+# name, or - an assignment has none - this word
+CONFIRM_PARAM: str = 'confirm'
+ASSIGNMENT_CONFIRM_WORD: str = 'DELETE'
+
+
+class AccessCascadeKey(BaseStrEnum):
+    """What a cascading delete answers beside the deleted document"""
+    DELETED_ASSIGNMENT_IDS = 'deleted_assignment_ids'
+    CHANGED_ROLE_IDS = 'changed_role_ids'
+    CHANGED_FIELDS = 'changed_fields'
+
+
 class AccessRouteMessage(BaseStrEnum):
     """
     The access rule routes' messages - format strings where they carry a placeholder
     """
     NOT_FOUND = "{label} {public_id} does not exist!"
+    NOT_CONFIRMED = "Deleting {label} {public_id} is not confirmed - send ?confirm= with {expected}!"
+    CONFIRM_BY_NAME = "its name"
+    CONFIRM_BY_WORD = "the word '{word}'"
+    MISSING_RIGHT = "User has not the required right {right}"
     NO_MIGRATION_REPORT = "No access migration ran on this database - there is no migration report!"
     EXPLAIN_PARAMETERS = "An explanation needs the user_id and the object_id - both whole numbers from 1!"
