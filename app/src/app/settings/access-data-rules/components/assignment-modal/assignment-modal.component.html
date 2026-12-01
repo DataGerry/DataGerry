@@ -6,60 +6,68 @@
 
     <div class="assignment-grid">
       <div class="assignment-main">
-        <app-form-select label="User group" formControlName="group_id" [items]="selectableGroups" bindLabel="label"
-          bindValue="public_id" [required]="true" placeholder="Select a user group..." [errorMessage]="groupError()"
-          hint="Who gets access.">
-        </app-form-select>
+        <div class="assignment-pair">
+          <app-form-select label="User group" formControlName="group_id" [items]="selectableGroups" bindLabel="label"
+            bindValue="public_id" [required]="true" placeholder="Select a user group..." [errorMessage]="groupError()"
+            hint="Who gets access.">
+          </app-form-select>
 
-        <app-form-select label="Scope role" formControlName="role_id" [items]="selectableRoles" bindLabel="name"
-          bindValue="public_id" [required]="true" placeholder="Select a scope role..." [errorMessage]="roleError()"
-          hint="What they may do: which Types, actions and fields.">
-        </app-form-select>
+          <app-form-select label="Scope role" formControlName="role_id" [items]="selectableRoles" bindLabel="name"
+            bindValue="public_id" [required]="true" placeholder="Select a scope role..." [errorMessage]="roleError()"
+            hint="What they may do: which Types, actions and fields.">
+          </app-form-select>
+        </div>
 
         <section class="mb-3" aria-labelledby="assignment-scope-title">
-          <h3 id="assignment-scope-title" class="assignment-section__title">Objects</h3>
-          <p class="assignment-section__subtitle">Which objects of the role's Types the group gets.</p>
+          <div class="assignment-section">
+            <div>
+              <h3 id="assignment-scope-title" class="assignment-section__title">Objects</h3>
+              <p class="assignment-section__subtitle">Which objects of the role's Types the group gets.</p>
+            </div>
 
-          <div class="assignment-segment mb-3" role="group" aria-labelledby="assignment-scope-title">
-            @for (option of scopeModeOptions; track option.label) {
-              @let isActive = form.controls.allObjects.value === option.allObjects;
-              <app-button size="sm" [label]="option.label" [variant]="isActive ? 'soft' : 'outline'"
-                [tone]="isActive ? 'brand' : 'neutral'" [ariaPressed]="isActive" [disabled]="isSaving()"
-                (clicked)="onScopeModeChange(option.allObjects)">
-              </app-button>
-            }
+            <div class="assignment-segment" role="group" aria-labelledby="assignment-scope-title">
+              @for (option of scopeModeOptions; track option.label) {
+                @let isActive = form.controls.allObjects.value === option.allObjects;
+                <app-button size="sm" [label]="option.label" [variant]="isActive ? 'soft' : 'outline'"
+                  [tone]="isActive ? 'brand' : 'neutral'" [ariaPressed]="isActive" [disabled]="isSaving()"
+                  (clicked)="onScopeModeChange(option.allObjects)">
+                </app-button>
+              }
+            </div>
           </div>
 
           @if (!form.controls.allObjects.value) {
-            @if (catalogue(); as scopeCatalogue) {
-              <app-scope-builder [rows]="scopeRows" [fields]="fieldOptions()" [catalogue]="scopeCatalogue"
-                [disabled]="isSaving()">
-              </app-scope-builder>
+            <div class="assignment-conditions">
+              @if (catalogue(); as scopeCatalogue) {
+                <app-scope-builder [rows]="scopeRows" [fields]="fieldOptions()" [catalogue]="scopeCatalogue"
+                  [disabled]="isSaving()">
+                  <div scopeActions class="assignment-check">
+                    <app-button variant="soft" tone="brand" size="sm" icon="fas fa-check" label="Check conditions"
+                      [disabled]="isSaving() || !scopeRows.length" (clicked)="onCheck()">
+                    </app-button>
+                    <app-button variant="outline" tone="neutral" size="sm" icon="fas fa-filter" label="Load filter…"
+                      [disabled]="isSaving()" (clicked)="onLoadFilter()">
+                    </app-button>
+                    @if (canEditFilters) {
+                      <app-button variant="outline" tone="neutral" size="sm" icon="far fa-floppy-disk"
+                        label="Save as filter…" [disabled]="isSaving() || !scopeRows.length" (clicked)="onSaveFilter()">
+                      </app-button>
+                    }
+                  </div>
+                </app-scope-builder>
 
-              <div class="assignment-check">
-                <app-button variant="soft" tone="brand" size="sm" icon="fas fa-check" label="Check conditions"
-                  [disabled]="isSaving() || !scopeRows.length" (clicked)="onCheck()">
-                </app-button>
-                <app-button variant="outline" tone="neutral" size="sm" icon="fas fa-filter" label="Load filter…"
-                  [disabled]="isSaving()" (clicked)="onLoadFilter()">
-                </app-button>
-                @if (canEditFilters) {
-                  <app-button variant="outline" tone="neutral" size="sm" icon="far fa-floppy-disk"
-                    label="Save as filter…" [disabled]="isSaving() || !scopeRows.length" (clicked)="onSaveFilter()">
-                  </app-button>
-                }
                 @if (checkMessage(); as message) {
                   <p class="assignment-check__message" [class.assignment-check__message--error]="!message.valid"
                     [attr.role]="message.valid ? 'status' : 'alert'">
                     {{ message.text }}
                   </p>
                 }
-              </div>
-            }
+              }
 
-            @if (scopeError()) {
-              <p class="assignment-error" role="alert">{{ scopeError() }}</p>
-            }
+              @if (scopeError()) {
+                <p class="assignment-error" role="alert">{{ scopeError() }}</p>
+              }
+            </div>
           }
         </section>
 
@@ -67,14 +75,16 @@
           <p class="assignment-error" role="alert">{{ saveHint() }}</p>
         }
 
-        <app-form-textarea label="Description" formControlName="description" [rows]="3"
-          hint="Optional. Why this group needs the role, e.g. the finance team edits prices."
-          [errorMessage]="descriptionError()">
-        </app-form-textarea>
+        <div class="assignment-pair">
+          <app-form-textarea label="Description" formControlName="description" [rows]="3"
+            hint="Optional. Why this group needs the role, e.g. the finance team edits prices."
+            [errorMessage]="descriptionError()">
+          </app-form-textarea>
 
-        <app-form-textarea label="Comment" formControlName="comment" [rows]="2" [hint]="commentHint"
-          [errorMessage]="commentError()">
-        </app-form-textarea>
+          <app-form-textarea label="Comment" formControlName="comment" [rows]="3" [hint]="commentHint"
+            [errorMessage]="commentError()">
+          </app-form-textarea>
+        </div>
       </div>
 
       <aside class="assignment-preview" aria-labelledby="assignment-preview-title">

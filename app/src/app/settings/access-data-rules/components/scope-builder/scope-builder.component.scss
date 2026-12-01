@@ -1,48 +1,83 @@
 .scope-rows {
     display: flex;
     flex-direction: column;
-    gap: 0.75rem;
+    gap: 0.5rem;
 }
 
-.scope-row {
-    position: relative;
+.scope-line {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
     min-width: 0;
     margin: 0;
-    padding: 0.75rem 1rem 0;
-    border: 1px solid var(--dg-border);
-    border-radius: var(--dg-radius-md);
+    padding: 0;
+    border: 0;
 
-    &__remove {
-        position: absolute;
-        top: 0.5rem;
-        right: 0.5rem;
-    }
-
-    &__title {
-        float: none;
-        width: auto;
-        margin: 0 0 0.5rem;
-        padding-right: 2rem;
-        font-size: 0.9rem;
-        font-weight: 600;
-        color: var(--dg-ink);
-    }
-
-    &__and {
-        margin-right: 0.25rem;
-        font-weight: 400;
+    &__join {
+        flex: 0 0 3rem;
+        // Centres the word on the first control line.
+        padding-top: 0.55rem;
+        text-align: right;
+        font-size: 0.72rem;
+        font-weight: 700;
+        letter-spacing: 0.06em;
         text-transform: uppercase;
-        font-size: 0.75rem;
         color: var(--dg-muted);
     }
 
-    &__grid {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 0 1rem;
+    &__controls {
+        flex: 1 1 auto;
+        min-width: 0;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-start;
+        gap: 0.5rem;
 
-        @media (max-width: 575.98px) {
-            grid-template-columns: minmax(0, 1fr);
+        // The core controls end in a 1rem margin meant for stacked forms.
+        ::ng-deep .mb-3 {
+            margin-bottom: 0 !important;
+        }
+
+        ::ng-deep .form-text {
+            margin-top: 0.2rem;
+            font-size: 0.78rem;
+        }
+    }
+
+    &__kind {
+        flex: 0 0 12rem;
+    }
+
+    &__op {
+        flex: 0 1 10rem;
+        min-width: 8rem;
+    }
+
+    &__mode {
+        flex: 0 1 11rem;
+        min-width: 8rem;
+    }
+
+    &__grow {
+        flex: 1 1 9rem;
+        min-width: 0;
+    }
+
+    &__remove {
+        flex: none;
+        padding-top: 0.3rem;
+    }
+
+    @media (max-width: 575.98px) {
+        &__join {
+            display: none;
+        }
+
+        &__kind,
+        &__op,
+        &__mode,
+        &__grow {
+            flex: 1 1 100%;
         }
     }
 }
@@ -54,11 +89,94 @@
     color: var(--dg-muted);
 }
 
-.scope-add {
+.scope-empty {
+    padding: 0.85rem;
+    border: 1px dashed var(--dg-border);
+    border-radius: var(--dg-radius-sm);
+    text-align: center;
+}
+
+.scope-toolbar {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
     gap: 0.5rem;
     margin-top: 0.75rem;
+
+    // Lines the toolbar up with the controls, past the "and" column.
+    &--indented {
+        padding-left: 3.5rem;
+
+        @media (max-width: 575.98px) {
+            padding-left: 0;
+        }
+    }
+}
+
+.scope-add {
+    // ngbDropdownAnchor adds Bootstrap's caret outside the button.
+    app-button.dropdown-toggle::after {
+        display: none;
+    }
+
+    // Rendered in the body, so it must stack above the open modal (1055).
+    &__menu {
+        z-index: 1060;
+        width: 19rem;
+        padding: 0.35rem;
+        border: 1px solid var(--dg-border);
+        border-radius: var(--dg-radius-md);
+        box-shadow: 0 16px 40px -12px rgba(15, 23, 42, 0.28);
+    }
+
+    &__item {
+        display: flex;
+        align-items: flex-start;
+        gap: 0.65rem;
+        padding: 0.55rem 0.6rem;
+        border-radius: var(--dg-radius-sm);
+        white-space: normal;
+
+        &:hover,
+        &:focus-visible {
+            background: var(--dg-surface);
+        }
+
+        &:active {
+            color: inherit;
+            background: var(--dg-surface);
+        }
+    }
+
+    &__icon {
+        flex: none;
+        display: grid;
+        place-items: center;
+        width: 1.75rem;
+        height: 1.75rem;
+        border-radius: var(--dg-radius-sm);
+        background: rgba(var(--dg-brand-rgb), 0.1);
+        color: var(--dg-brand-ink);
+        font-size: 0.8rem;
+    }
+
+    &__text {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+    }
+
+    &__label {
+        font-size: 0.875rem;
+        font-weight: 600;
+        color: var(--dg-ink);
+    }
+
+    &__hint {
+        font-size: 0.78rem;
+        color: var(--dg-muted);
+    }
 }
 
 .scope-limit {

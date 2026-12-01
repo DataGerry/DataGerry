@@ -90,6 +90,20 @@ export const SCOPE_ROW_KIND_LABELS: Readonly<Record<ScopeRowKind, string>> = {
     related_to: 'Related to an object'
 };
 
+export const SCOPE_ROW_KIND_HINTS: Readonly<Record<ScopeRowKind, string>> = {
+    field: 'Compare a field of the object.',
+    within: 'Objects placed in a location or anywhere below it.',
+    in_network: 'Objects in a CIDR, subnet or supernet.',
+    related_to: 'Objects linked to another object.'
+};
+
+export const SCOPE_ROW_KIND_ICONS: Readonly<Record<ScopeRowKind, string>> = {
+    field: 'fas fa-list-ul',
+    within: 'fas fa-map-marker-alt',
+    in_network: 'fas fa-network-wired',
+    related_to: 'fas fa-link'
+};
+
 export interface ScopeCatalogueLimits {
     conditions: number;
     list_values: number;
