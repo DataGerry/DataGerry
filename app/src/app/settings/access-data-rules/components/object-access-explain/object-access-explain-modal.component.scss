@@ -1,0 +1,190 @@
+$depends-ink: #92400e;
+$depends-bg: #fffbeb;
+$depends-border: #fde68a;
+
+// Passes the modal height down, so the dialog body can scroll.
+:host {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.explain-note {
+    display: flex;
+    gap: 0.5rem;
+    align-items: baseline;
+    margin: 0 0 1rem;
+    padding: 0.6rem 0.8rem;
+    border: 1px solid var(--dg-border);
+    border-radius: var(--dg-radius-md);
+    background: var(--dg-surface-tint);
+    color: var(--dg-label);
+}
+
+.explain-section {
+    margin-bottom: 1.25rem;
+
+    &__title {
+        margin: 0 0 0.25rem;
+        font-size: 1rem;
+        font-weight: 600;
+        color: var(--dg-ink);
+    }
+
+    &__subtitle {
+        margin: 0 0 0.75rem;
+        color: var(--dg-muted);
+        font-size: 0.875rem;
+    }
+}
+
+.explain-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+    gap: 0.75rem;
+    margin: 0.5rem 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.explain-card {
+    padding: 0.85rem 1rem;
+    border: 1px solid var(--dg-border);
+    border-radius: var(--dg-radius-md);
+    background: var(--dg-surface);
+
+    &__title {
+        display: flex;
+        gap: 0.5rem;
+        align-items: center;
+        margin: 0 0 0.5rem;
+        font-size: 0.95rem;
+        font-weight: 600;
+        color: var(--dg-ink);
+    }
+
+    &__meta {
+        margin: 0 0 0.5rem;
+        color: var(--dg-muted);
+        font-size: 0.8rem;
+    }
+}
+
+.explain-ops,
+.explain-assignments,
+.explain-conditions {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.explain-ops__row {
+    display: grid;
+    grid-template-columns: 4rem max-content 1fr;
+    gap: 0.25rem 0.6rem;
+    align-items: baseline;
+    padding: 0.3rem 0;
+    font-size: 0.85rem;
+
+    & + & {
+        border-top: 1px solid var(--dg-hairline);
+    }
+}
+
+.explain-ops__name {
+    font-weight: 600;
+    color: var(--dg-label);
+}
+
+.explain-ops__step {
+    color: var(--dg-muted);
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.explain-subtitle {
+    caption-side: top;
+    margin: 0.75rem 0 0.35rem;
+    padding: 0;
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--dg-muted);
+}
+
+.explain-assignment {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    padding: 0.4rem 0;
+    font-size: 0.85rem;
+
+    & + & {
+        border-top: 1px solid var(--dg-hairline);
+    }
+
+    &__title {
+        font-weight: 600;
+        color: var(--dg-label);
+    }
+
+    &__grants,
+    &__condition {
+        color: var(--dg-muted);
+    }
+}
+
+.explain-conditions__row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    align-items: baseline;
+    overflow-wrap: anywhere;
+}
+
+.explain-badge {
+    display: inline-block;
+    padding: 0.05rem 0.5rem;
+    border: 1px solid transparent;
+    border-radius: 0.6rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.4;
+    white-space: nowrap;
+
+    &--allowed {
+        background: rgba(var(--dg-success-rgb), 0.1);
+        border-color: rgba(var(--dg-success-rgb), 0.3);
+        color: #146c43;
+    }
+
+    &--denied {
+        background: rgba(var(--dg-danger-rgb), 0.08);
+        border-color: rgba(var(--dg-danger-rgb), 0.3);
+        color: #b02a37;
+    }
+
+    &--depends {
+        background: $depends-bg;
+        border-color: $depends-border;
+        color: $depends-ink;
+    }
+}
+
+.explain-user {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    align-items: flex-end;
+    margin-bottom: 0.75rem;
+
+    &__select {
+        flex: 1 1 16rem;
+    }
+}
+
+.explain-fields {
+    overflow-x: auto;
+}

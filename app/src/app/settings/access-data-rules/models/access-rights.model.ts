@@ -27,3 +27,5 @@ export const FIELD_PROTECTION_EDIT_RIGHT = 'base.access.field.edit';
 export const FIELD_RULE_EDIT_RIGHT = 'base.access.fieldrule.edit';
 /** Export of the change history and its retention setting. */
 export const HISTORY_EXPORT_RIGHT = 'base.access.history.export';
+/** Explaining a user's access also needs this right. */
+export const USER_VIEW_RIGHT = 'base.user-management.user.view';

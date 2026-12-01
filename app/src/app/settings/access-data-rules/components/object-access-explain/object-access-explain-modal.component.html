@@ -1,0 +1,136 @@
+<dg-modal icon="fas fa-user-shield" [eyebrow]="'Object ' + objectId" title="Who may do what here?"
+  titleId="object-access-explain-title"
+  subtitle="What each user group may do with this object, and why. A user in several groups gets everything those groups allow."
+  (dismiss)="activeModal.dismiss()">
+
+  @if (explanation(); as result) {
+    @if (!result.restricted) {
+      <p class="explain-note">
+        <i class="fas fa-circle-info" aria-hidden="true"></i>
+        No assignment restricts this Type: every user group whose rights allow an action may take it.
+      </p>
+    }
+
+    <section class="explain-section" aria-labelledby="explain-groups-title">
+      <h3 id="explain-groups-title" class="explain-section__title">User groups</h3>
+
+      <ul class="explain-cards">
+        @for (group of result.groups; track group.group_id) {
+          <li class="explain-card">
+            <h4 class="explain-card__title">{{ group.name }}</h4>
+            <ng-container *ngTemplateOutlet="operationsList; context: { $implicit: group.operations }"></ng-container>
+            <ng-container *ngTemplateOutlet="assignmentsList; context: { $implicit: group.assignments }"></ng-container>
+          </li>
+        }
+      </ul>
+    </section>
+
+    @if (canExplainUser) {
+      <section class="explain-section" aria-labelledby="explain-user-title">
+        <h3 id="explain-user-title" class="explain-section__title">Explain a user</h3>
+        <p class="explain-section__subtitle">Why may this user (not) view, create, edit or delete this object?</p>
+
+        <div class="explain-user">
+          <app-form-select class="explain-user__select" label="User" [formControl]="userControl" [items]="users()"
+            bindLabel="label" bindValue="public_id" placeholder="Select a user...">
+          </app-form-select>
+          <app-button variant="soft" tone="brand" icon="fas fa-magnifying-glass" label="Explain"
+            [disabled]="userControl.value === null || isExplainingUser()" (clicked)="onExplainUser()">
+          </app-button>
+        </div>
+
+        @if (userExplanation(); as userResult) {
+          <div class="explain-card" aria-live="polite">
+            <h4 class="explain-card__title">
+              {{ userResult.user.user_name }}
+              @if (!userResult.user.active) {
+                <span class="explain-badge explain-badge--denied">Inactive</span>
+              }
+            </h4>
+            <p class="explain-card__meta">User groups: {{ groupNamesOf(userResult.user.group_ids) }}</p>
+
+            <ng-container *ngTemplateOutlet="operationsList; context: { $implicit: userResult.operations }"></ng-container>
+            <ng-container *ngTemplateOutlet="assignmentsList; context: { $implicit: userResult.assignments }"></ng-container>
+
+            @if (userResult.fields.length) {
+              <div class="explain-fields">
+                <table class="table table-sm mb-0">
+                  <caption class="explain-subtitle">Fields</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Field</th>
+                      <th scope="col">Access</th>
+                      <th scope="col">Set by rule</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (field of userResult.fields; track field.name) {
+                      <tr>
+                        <td>{{ field.name }}</td>
+                        <td>{{ fieldAccessLabels[field.access] }}</td>
+                        <td>{{ ruleNames(field.set_by) || '-' }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            }
+          </div>
+        }
+      </section>
+    }
+  } @else if (loadFailed()) {
+    <p class="explain-note">The access to this object could not be explained.</p>
+  }
+
+  <app-button dgModalFooter variant="outline" tone="neutral" label="Close" type="button"
+    (clicked)="activeModal.dismiss()">
+  </app-button>
+</dg-modal>
+
+<ng-template #operationsList let-operations>
+  <ul class="explain-ops">
+    @for (operation of operations; track operation.operation) {
+      <li class="explain-ops__row">
+        <span class="explain-ops__name">{{ operationLabels[operation.operation] }}</span>
+        <span class="explain-badge" [class]="'explain-badge--' + operationTone(operation)">
+          {{ operationVerdict(operation) }}
+        </span>
+        <span class="explain-ops__step">
+          {{ stepText(operation) }}
+          @if (operation.refused_fields.length) {
+            Refused fields: {{ operation.refused_fields.join(', ') }}.
+          }
+        </span>
+      </li>
+    }
+  </ul>
+</ng-template>
+
+<ng-template #assignmentsList let-assignments>
+  @if (assignments.length) {
+    <p class="explain-subtitle">Assignments</p>
+    <ul class="explain-assignments">
+      @for (assignment of assignments; track assignment.assignment_id) {
+        <li class="explain-assignment">
+          <span class="explain-assignment__title">{{ assignmentTitle(assignment) }}</span>
+          <span class="explain-assignment__grants">{{ grantsText(assignment) }}</span>
+          @if (assignment.unconditional) {
+            <span class="explain-assignment__condition">Every object</span>
+          } @else {
+            <ul class="explain-conditions">
+              @for (condition of assignment.conditions; track $index) {
+                <li class="explain-conditions__row">
+                  <span class="explain-badge" [class]="'explain-badge--' + conditionTone(condition)">
+                    {{ conditionStatus(condition) }}
+                  </span>
+                  {{ conditionText(condition) }}
+                </li>
+              }
+            </ul>
+          }
+        </li>
+      }
+    </ul>
+  }
+</ng-template>

@@ -1,0 +1,232 @@
+/*
+* DATAGERRY - OpenSource Enterprise CMDB
+* Copyright (C) 2026 becon GmbH
+*
+* This program is free software: you can redistribute it and/or modify
+* it under the terms of the GNU Affero General Public License as
+* published by the Free Software Foundation, either version 3 of the
+* License, or (at your option) any later version.
+*
+* This program is distributed in the hope that it will be useful,
+* but WITHOUT ANY WARRANTY; without even the implied warranty of
+* MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+* GNU Affero General Public License for more details.
+*
+* You should have received a copy of the GNU Affero General Public License
+* along with this program. If not, see <https://www.gnu.org/licenses/>.
+*/
+import { NgTemplateOutlet } from '@angular/common';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { FormControl, ReactiveFormsModule } from '@angular/forms';
+import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { catchError, finalize, forkJoin, map, of } from 'rxjs';
+
+import { ACCESS_OPERATION_LABELS } from 'src/app/core/models/access-operation.model';
+import { FIELD_ACCESS_LABELS } from 'src/app/core/models/field-access.model';
+import { CoreModule } from 'src/app/core/core.module';
+import { LoaderService } from 'src/app/core/services/loader.service';
+import { ToastService } from 'src/app/layout/toast/toast.service';
+import { UserService } from 'src/app/management/services/user.service';
+import { PermissionService } from 'src/app/modules/auth/services/permission.service';
+import {
+    AssignmentExplanation,
+    ConditionExplanation,
+    EXPLAIN_STEP_TEXTS,
+    EXPLAIN_VERDICT_LABELS,
+    ExplainTone,
+    ExplainUserOption,
+    FieldRuleRef,
+    ObjectExplanation,
+    OperationExplanation,
+    UserExplanation
+} from '../../models/access-explain.model';
+import { USER_VIEW_RIGHT } from '../../models/access-rights.model';
+import { ScopeRole } from '../../models/scope-role.model';
+import { AccessExplainService } from '../../services/access-explain.service';
+import { ScopeRoleService } from '../../services/scope-role.service';
+import { describeScope } from '../../utils/scope-condition.utils';
+/* ------------------------------------------------------------------------------------------------------------------ */
+
+/** "Who may do what here?": every user group on one object, and on request one user. */
+@Component({
+    selector: 'app-object-access-explain-modal',
+    imports: [CoreModule, NgTemplateOutlet, ReactiveFormsModule],
+    templateUrl: './object-access-explain-modal.component.html',
+    styleUrls: ['./object-access-explain-modal.component.scss'],
+    changeDetection: ChangeDetectionStrategy.OnPush
+})
+export class ObjectAccessExplainModalComponent implements OnInit {
+    /** Set before open. */
+    public objectId: number;
+
+    public readonly activeModal = inject(NgbActiveModal);
+    private readonly explainService = inject(AccessExplainService);
+    private readonly scopeRoleService = inject(ScopeRoleService);
+    private readonly userService = inject(UserService);
+    private readonly permissionService = inject(PermissionService);
+    private readonly loaderService = inject(LoaderService);
+    private readonly toastService = inject(ToastService);
+    private readonly destroyRef = inject(DestroyRef);
+
+    public readonly canExplainUser = this.permissionService.hasRight(USER_VIEW_RIGHT)
+        || this.permissionService.hasExtendedRight(USER_VIEW_RIGHT);
+    public readonly operationLabels = ACCESS_OPERATION_LABELS;
+    public readonly fieldAccessLabels = FIELD_ACCESS_LABELS;
+
+    public readonly explanation = signal<ObjectExplanation | null>(null);
+    public readonly loadFailed = signal(false);
+    public readonly users = signal<ExplainUserOption[]>([]);
+    public readonly userExplanation = signal<UserExplanation | null>(null);
+    public readonly isExplainingUser = signal(false);
+    public readonly userControl = new FormControl<number | null>(null);
+
+    private roleNames = new Map<number, string>();
+    private groupNames = new Map<number, string>();
+
+/* --------------------------------------------------- LIFE CYCLE --------------------------------------------------- */
+
+    public ngOnInit(): void {
+        this.loadExplanation();
+
+        if (this.canExplainUser) {
+            this.loadUsers();
+        }
+    }
+
+/* ---------------------------------------------------- EVENTS ------------------------------------------------------ */
+
+    public onExplainUser(): void {
+        const userId = this.userControl.value;
+
+        if (userId === null || this.isExplainingUser()) {
+            return;
+        }
+
+        this.isExplainingUser.set(true);
+        this.userExplanation.set(null);
+        this.loaderService.show();
+
+        this.explainService.explainUser(userId, this.objectId).pipe(
+            finalize(() => {
+                this.loaderService.hide();
+                this.isExplainingUser.set(false);
+            }),
+            takeUntilDestroyed(this.destroyRef)
+        ).subscribe({
+            next: result => this.userExplanation.set(result),
+            error: error => this.toastService.error(error?.error?.message || 'The user\'s access could not be explained.')
+        });
+    }
+
+/* ---------------------------------------------------- FUNCTIONS --------------------------------------------------- */
+
+    public operationTone(operation: OperationExplanation): ExplainTone {
+        if (operation.verdict === 'depends_on_member') {
+            return 'depends';
+        }
+
+        return operation.allowed ? 'allowed' : 'denied';
+    }
+
+
+    public operationVerdict(operation: OperationExplanation): string {
+        return operation.verdict ? EXPLAIN_VERDICT_LABELS[operation.verdict] : (operation.allowed ? 'Allowed' : 'Denied');
+    }
+
+
+    public stepText(operation: OperationExplanation): string {
+        return EXPLAIN_STEP_TEXTS[operation.step] ?? '';
+    }
+
+
+    public conditionTone(condition: ConditionExplanation): ExplainTone {
+        if (condition.met === null) {
+            return 'depends';
+        }
+
+        return condition.met ? 'allowed' : 'denied';
+    }
+
+
+    public conditionStatus(condition: ConditionExplanation): string {
+        if (condition.met === null) {
+            return 'Depends on the user';
+        }
+
+        return condition.met ? 'Met' : 'Not met';
+    }
+
+
+    public conditionText(condition: ConditionExplanation): string {
+        return describeScope([condition.condition]);
+    }
+
+
+    public assignmentTitle(assignment: AssignmentExplanation): string {
+        const role = this.roleNames.get(assignment.role_id) ?? `Scope role ${assignment.role_id}`;
+
+        return `Assignment ${assignment.assignment_id} · ${role}`;
+    }
+
+
+    public grantsText(assignment: AssignmentExplanation): string {
+        return assignment.grants_here.length
+            ? `Grants here: ${assignment.grants_here.map(operation => this.operationLabels[operation]).join(', ')}`
+            : 'Grants nothing here';
+    }
+
+
+    public groupNamesOf(groupIds: number[]): string {
+        return groupIds.map(groupId => this.groupNames.get(groupId) ?? `Group ${groupId}`).join(', ') || 'None';
+    }
+
+
+    public ruleNames(rules: FieldRuleRef[]): string {
+        return rules.map(rule => rule.rule_name).join(', ');
+    }
+
+/* ------------------------------------------------ PRIVATE FUNCTIONS ----------------------------------------------- */
+
+    /** Role names only label the assignments, so a failed role list falls back to ids. */
+    private loadExplanation(): void {
+        this.loaderService.show();
+
+        forkJoin({
+            explanation: this.explainService.explainObject(this.objectId),
+            roles: this.scopeRoleService.getList({ limit: 0, sort: 'name' }).pipe(
+                map(response => response.results),
+                catchError(() => of<ScopeRole[]>([]))
+            )
+        }).pipe(
+            finalize(() => this.loaderService.hide()),
+            takeUntilDestroyed(this.destroyRef)
+        ).subscribe({
+            next: ({ explanation, roles }) => {
+                this.roleNames = new Map(roles.map(role => [role.public_id, role.name]));
+                this.groupNames = new Map(explanation.groups.map(group => [group.group_id, group.name]));
+                this.explanation.set(explanation);
+            },
+            error: error => {
+                this.loadFailed.set(true);
+                this.toastService.error(error?.error?.message || 'The access to this object could not be explained.');
+            }
+        });
+    }
+
+
+    private loadUsers(): void {
+        this.loaderService.show();
+
+        this.userService.getUsers({ filter: undefined, limit: 0, sort: 'user_name', order: 1, page: 1 }).pipe(
+            finalize(() => this.loaderService.hide()),
+            takeUntilDestroyed(this.destroyRef)
+        ).subscribe({
+            next: response => this.users.set((response?.results ?? []).map(user => ({
+                public_id: user.public_id,
+                label: user.user_name
+            }))),
+            error: error => this.toastService.error(error?.error?.message || 'The users could not be loaded.')
+        });
+    }
+}

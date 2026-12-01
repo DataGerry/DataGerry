@@ -11,6 +11,18 @@
         <i class="fas fa-list" aria-hidden="true"></i>
       </a>
 
+      @if (canExplainAccess) {
+        <app-button
+          icon="fas fa-user-shield"
+          variant="ghost"
+          tone="neutral"
+          size="sm"
+          title="Who may do what here?"
+          ariaLabel="Who may do what here?"
+          (clicked)="openAccessExplanation()">
+        </app-button>
+      }
+
       @if (renderResult?.type_information?.active) {
         <a
           class="dg-button dg-button--ghost dg-button--neutral dg-button--sm dg-button--icon-only"
