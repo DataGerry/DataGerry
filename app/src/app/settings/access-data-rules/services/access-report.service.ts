@@ -42,7 +42,7 @@ export class AccessReportService extends BaseApiService<TypeAccess> {
     }
 
 
-    /** Answers 404 when no type ACL was migrated. */
+    /** Answers 404 when no access migration wrote a report. */
     public getMigrationReport(): Observable<MigrationReport> {
         return this.handleGetRequest<APIGetSingleResponse<MigrationReport>>(`${this.servicePrefix}/migration_report`)
             .pipe(map(response => response.result));

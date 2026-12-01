@@ -15,7 +15,12 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { MigrationLabels, MigrationReport, MigrationTypeRow } from '../models/migration-report.model';
+import {
+    MigrationLabels,
+    MigrationReport,
+    MigrationRightsRow,
+    MigrationTypeRow
+} from '../models/migration-report.model';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 const OLD_PERMISSION_ORDER = ['READ', 'CREATE', 'UPDATE', 'DELETE'];
@@ -23,12 +28,12 @@ const OLD_PERMISSION_LABELS: Record<string, string> = { READ: 'Read', CREATE: 'C
 
 
 export function buildMigrationRows(report: MigrationReport, labels: MigrationLabels): MigrationTypeRow[] {
-    const roleNames = new Map(report.roles.map(role => [role.public_id, role.name]));
-    const assignments = new Map(report.assignments.map(assignment => [assignment.public_id, assignment]));
+    const roleNames = new Map((report.roles ?? []).map(role => [role.public_id, role.name]));
+    const assignments = new Map((report.assignments ?? []).map(assignment => [assignment.public_id, assignment]));
     const groupLabel = (groupId: number) => labels.groups.get(groupId) ?? `Group ${groupId}`;
     const roleName = (roleId: number) => roleNames.get(roleId) ?? `Scope role ${roleId}`;
 
-    return report.types.map(entry => ({
+    return (report.types ?? []).map(entry => ({
         type_id: entry.type_id,
         typeLabel: labels.types.get(entry.type_id) ?? `Type ${entry.type_id}`,
         oldAcl: Object.entries(entry.acl?.groups?.includes ?? {}).map(([groupId, permissions]) =>
@@ -49,7 +54,17 @@ export function buildMigrationRows(report: MigrationReport, labels: MigrationLab
 
 /** Every Type the report names, for one label lookup. */
 export function migrationTypeIds(report: MigrationReport): number[] {
-    return [...new Set([...report.types.map(entry => entry.type_id), ...report.inactive_type_ids])];
+    return [...new Set([...(report.types ?? []).map(entry => entry.type_id), ...(report.inactive_type_ids ?? [])])];
+}
+
+
+/** The groups the access rights migration gave rights, one row each. */
+export function buildRightsRows(report: MigrationReport, labels: MigrationLabels): MigrationRightsRow[] {
+    return (report.rights?.groups ?? []).map(entry => ({
+        group_id: entry.group_id,
+        groupLabel: labels.groups.get(entry.group_id) ?? `Group ${entry.group_id}`,
+        granted: entry.granted.join(', ')
+    }));
 }
 
 /* ------------------------------------------------ PRIVATE FUNCTIONS ----------------------------------------------- */

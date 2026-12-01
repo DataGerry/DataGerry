@@ -37,10 +37,15 @@ import { TableModule } from 'src/app/layout/table/table.module';
 import { Column } from 'src/app/layout/table/table.types';
 import { ToastService } from 'src/app/layout/toast/toast.service';
 import { GroupService } from 'src/app/management/services/group.service';
-import { MigrationLabels, MigrationReport, MigrationTypeRow } from '../../models/migration-report.model';
+import {
+    MigrationLabels,
+    MigrationReport,
+    MigrationRightsRow,
+    MigrationTypeRow
+} from '../../models/migration-report.model';
 import { AccessReportService } from '../../services/access-report.service';
 import { describeTypes } from '../../utils/access-types.utils';
-import { buildMigrationRows, migrationTypeIds } from '../../utils/migration-report.utils';
+import { buildMigrationRows, buildRightsRows, migrationTypeIds } from '../../utils/migration-report.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 /** Read-only report of the one-time translation of the type ACLs into scope roles and assignments. */
@@ -65,6 +70,7 @@ export class MigrationReportComponent implements OnInit {
 
     public readonly report = signal<MigrationReport | null>(null);
     public readonly rows = signal<MigrationTypeRow[]>([]);
+    public readonly rightsRows = signal<MigrationRightsRow[]>([]);
     public readonly inactiveTypes = signal('');
     public readonly nothingMigrated = signal(false);
     public readonly loading = signal(false);
@@ -94,7 +100,8 @@ export class MigrationReportComponent implements OnInit {
             next: ({ report, labels }) => {
                 this.report.set(report);
                 this.rows.set(buildMigrationRows(report, labels));
-                this.inactiveTypes.set(describeTypes(report.inactive_type_ids, labels.types));
+                this.rightsRows.set(buildRightsRows(report, labels));
+                this.inactiveTypes.set(describeTypes(report.inactive_type_ids ?? [], labels.types));
             },
             error: (error: unknown) => {
                 if (error instanceof HttpErrorResponse && error.status === 404) {

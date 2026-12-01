@@ -29,21 +29,43 @@ export interface MigrationReportType {
     dropped_group_ids: number[];
 }
 
-export interface MigrationReport {
-    /** "complete" once the run finished. */
-    status: string;
+export interface MigrationRightsGroup {
+    group_id: number;
+    /** Right names the migration gave the group. */
+    granted: string[];
+}
+
+/** The groups the access rights migration gave access rule rights. */
+export interface MigrationRightsReport {
     started_at: { $date: number };
     completed_at: { $date: number } | null;
-    existing_group_ids: number[];
-    types: MigrationReportType[];
-    inactive_type_ids: number[];
-    roles: ScopeRole[];
-    assignments: Assignment[];
+    groups: MigrationRightsGroup[];
+}
+
+/** The type ACL keys are absent when only the access rights migration wrote a report. */
+export interface MigrationReport {
+    /** "complete" once the run finished. */
+    status?: string;
+    started_at?: { $date: number };
+    completed_at?: { $date: number } | null;
+    existing_group_ids?: number[];
+    types?: MigrationReportType[];
+    inactive_type_ids?: number[];
+    roles?: ScopeRole[];
+    assignments?: Assignment[];
+    /** Null when the access rights migration gave no group a right. */
+    rights: MigrationRightsReport | null;
 }
 
 export interface MigrationLabels {
     types: ReadonlyMap<number, string>;
     groups: ReadonlyMap<number, string>;
+}
+
+export interface MigrationRightsRow {
+    group_id: number;
+    groupLabel: string;
+    granted: string;
 }
 
 /** One translated Type as the Migration tab lists it. */
