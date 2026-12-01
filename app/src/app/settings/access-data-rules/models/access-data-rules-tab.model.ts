@@ -33,6 +33,7 @@ export const ACCESS_DATA_RULES_TABS: readonly AccessDataRulesTab[] = [
     { path: 'field-protection', label: 'Field Protection', right: ACCESS_VIEW_RIGHT, step: 2 },
     { path: 'scope-roles', label: 'Scope Roles', right: ACCESS_VIEW_RIGHT, step: 3 },
     { path: 'assignments', label: 'Assignments', right: ACCESS_VIEW_RIGHT, step: 4 },
+    { path: 'field-rules', label: 'Field Rules', right: ACCESS_VIEW_RIGHT, step: 5 },
     { path: 'person-sync', label: 'Sync settings', right: PERSON_SYNC_EDIT_RIGHT }
 ];
 

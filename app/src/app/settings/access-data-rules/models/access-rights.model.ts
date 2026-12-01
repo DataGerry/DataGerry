@@ -24,3 +24,4 @@ export const ASSIGNMENT_EDIT_RIGHT = 'base.access.assignment.edit';
 /** Assign roles within the holder's own access. */
 export const ASSIGNMENT_DELEGATE_RIGHT = 'base.access.assignment.delegate';
 export const FIELD_PROTECTION_EDIT_RIGHT = 'base.access.field.edit';
+export const FIELD_RULE_EDIT_RIGHT = 'base.access.fieldrule.edit';

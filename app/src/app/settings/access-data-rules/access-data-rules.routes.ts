@@ -65,6 +65,12 @@ export const ACCESS_DATA_RULES_ROUTES: Routes = [
                     .then(m => m.AssignmentsComponent)
             },
             {
+                path: 'field-rules',
+                data: { breadcrumb: 'Field Rules', right: ACCESS_VIEW_RIGHT },
+                loadComponent: () => import('./components/field-rules/field-rules.component')
+                    .then(m => m.FieldRulesComponent)
+            },
+            {
                 path: 'migration',
                 data: { breadcrumb: 'Migration', right: ACCESS_VIEW_RIGHT },
                 loadComponent: () => import('./components/migration-report/migration-report.component')
