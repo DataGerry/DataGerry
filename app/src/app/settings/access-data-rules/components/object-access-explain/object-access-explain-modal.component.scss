@@ -199,15 +199,6 @@ $pane-radius: calc(var(--dg-radius-md) - 1px);
     }
 }
 
-.explain-user {
-    display: flex;
-    flex: 0 0 auto;
-    flex-direction: column;
-    gap: 0.5rem;
-    padding: 0.75rem 0.875rem 0.875rem;
-    border-top: 1px solid var(--dg-border);
-}
-
 /* ---------------------------------------------------- DETAIL ------------------------------------------------------- */
 
 .explain-detail {

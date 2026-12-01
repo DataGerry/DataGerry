@@ -42,68 +42,10 @@
             <p class="explain-empty">No user group exists.</p>
           }
         </fieldset>
-
-        @if (canExplainUser) {
-          <div class="explain-user">
-            <app-form-select label="Explain a user" [formControl]="userControl" [items]="users()" bindLabel="label"
-              bindValue="public_id" placeholder="Select a user..." dropdownDirection="auto">
-            </app-form-select>
-            <app-button variant="soft" tone="brand" icon="fas fa-magnifying-glass" label="Explain" [block]="true" [size]="buttonSize"
-              [disabled]="userControl.value === null || isExplainingUser()" (clicked)="onExplainUser()">
-            </app-button>
-          </div>
-        }
       </div>
 
       <section class="explain-detail" aria-labelledby="explain-detail-title">
-        @if (showsUser() && userExplanation(); as userResult) {
-          <div class="explain-detail__head" aria-live="polite">
-            <span class="explain-avatar explain-avatar--lg" aria-hidden="true">{{ userInitials() }}</span>
-            <div class="explain-detail__titles">
-              <h3 id="explain-detail-title" class="explain-detail__title">
-                {{ userResult.user.user_name }}
-                @if (!userResult.user.active) {
-                  <span class="explain-badge explain-badge--denied">Inactive</span>
-                }
-              </h3>
-              <p class="explain-detail__meta">
-                User groups: {{ groupNamesOf(userResult.user.group_ids) }} · {{ userDetail()?.summary }}
-              </p>
-            </div>
-          </div>
-
-          <ng-container *ngTemplateOutlet="operationsTable; context: { $implicit: userDetail()?.rows ?? [] }"></ng-container>
-          <ng-container *ngTemplateOutlet="assignmentsTable; context: { $implicit: userResult.assignments }"></ng-container>
-
-          @if (userResult.fields.length) {
-            <div class="explain-panel">
-              <div class="explain-panel__head">
-                <h4 class="explain-panel__title">Fields</h4>
-                <span class="explain-count">{{ userResult.fields.length }}</span>
-              </div>
-              <div class="explain-scroll" tabindex="0" role="region" aria-label="Fields">
-                <table class="explain-table explain-table--wide">
-                  <thead>
-                    <tr>
-                      <th scope="col">Field</th>
-                      <th scope="col">Access</th>
-                      <th scope="col">Set by rule</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    @for (field of userResult.fields; track field.name) {
-                      <tr>
-                        <th scope="row">{{ field.name }}</th>
-                        <td>{{ fieldAccessLabels[field.access] }}</td>
-                        <td>{{ ruleNames(field.set_by) || '-' }}</td>
-                      </tr>
-                    }
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          }
-        } @else if (selectedGroup(); as group) {
+        @if (selectedGroup(); as group) {
           <div class="explain-detail__head">
             <span class="explain-avatar explain-avatar--lg explain-avatar--active" aria-hidden="true">
               {{ selectedGroupInitials() }}
