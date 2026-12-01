@@ -20,49 +20,51 @@
         </a>
 
 }
-    <div ngbDropdown container="body" placement="bottom-end">
-        <button
-            type="button"
-            class="dg-button dg-button--ghost dg-button--neutral dg-button--xs dg-button--icon-only object-actions__more"
-            ngbDropdownToggle
-            title="More actions"
-            attr.aria-label="More actions for object {{ publicID }}">
-            <i class="fas fa-ellipsis" aria-hidden="true"></i>
-        </button>
+    @if (hasMoreActions) {
+        <div ngbDropdown container="body" placement="bottom-end">
+            <button
+                type="button"
+                class="dg-button dg-button--ghost dg-button--neutral dg-button--xs dg-button--icon-only object-actions__more"
+                ngbDropdownToggle
+                title="More actions"
+                attr.aria-label="More actions for object {{ publicID }}">
+                <i class="fas fa-ellipsis" aria-hidden="true"></i>
+            </button>
 
-        <div ngbDropdownMenu class="object-actions__menu" attr.aria-label="Actions for object {{ publicID }}">
-            @if (result.type_information?.active) {
-                <a *permissionLink="['base.framework.object.view', 'base.framework.object.add'];requirements:['create', 'view'];allowed:allowedOperations"
-                    ngbDropdownItem
-                    class="object-actions__item"
-                    [routerLink]="['/', 'framework', 'object', 'copy', publicID]">
-                    <i class="far fa-clone object-actions__icon" aria-hidden="true"></i>
-                    <span>Copy</span>
-                </a>
-            }
-            @if (result.type_information?.active && deleteBlockedReason; as reason) {
-                <button *permissionLink="'base.framework.object.delete';requirements:'delete';allowed:allowedOperations"
-                    type="button"
-                    ngbDropdownItem
-                    class="object-actions__item object-actions__item--locked"
-                    disabled>
-                    <i class="far fa-trash-can object-actions__icon" aria-hidden="true"></i>
-                    <span class="object-actions__text">
+            <div ngbDropdownMenu class="object-actions__menu" attr.aria-label="Actions for object {{ publicID }}">
+                @if (result.type_information?.active) {
+                    <a *permissionLink="['base.framework.object.view', 'base.framework.object.add'];requirements:['create', 'view'];allowed:allowedOperations"
+                        ngbDropdownItem
+                        class="object-actions__item"
+                        [routerLink]="['/', 'framework', 'object', 'copy', publicID]">
+                        <i class="far fa-clone object-actions__icon" aria-hidden="true"></i>
+                        <span>Copy</span>
+                    </a>
+                }
+                @if (result.type_information?.active && deleteBlockedReason; as reason) {
+                    <button *permissionLink="'base.framework.object.delete';requirements:'delete';allowed:allowedOperations"
+                        type="button"
+                        ngbDropdownItem
+                        class="object-actions__item object-actions__item--locked"
+                        disabled>
+                        <i class="far fa-trash-can object-actions__icon" aria-hidden="true"></i>
+                        <span class="object-actions__text">
+                            <span>Delete</span>
+                            <small class="object-actions__reason">{{ reason }}</small>
+                        </span>
+                    </button>
+                } @else if (result.type_information?.active) {
+                    <button *permissionLink="'base.framework.object.delete';requirements:'delete';allowed:allowedOperations"
+                        type="button"
+                        ngbDropdownItem
+                        class="object-actions__item object-actions__item--danger"
+                        (click)="handleDelete(publicID)">
+                        <i class="far fa-trash-can object-actions__icon" aria-hidden="true"></i>
                         <span>Delete</span>
-                        <small class="object-actions__reason">{{ reason }}</small>
-                    </span>
-                </button>
-            } @else if (result.type_information?.active) {
-                <button *permissionLink="'base.framework.object.delete';requirements:'delete';allowed:allowedOperations"
-                    type="button"
-                    ngbDropdownItem
-                    class="object-actions__item object-actions__item--danger"
-                    (click)="handleDelete(publicID)">
-                    <i class="far fa-trash-can object-actions__icon" aria-hidden="true"></i>
-                    <span>Delete</span>
-                </button>
-            }
+                    </button>
+                }
+            </div>
         </div>
-    </div>
+    }
 </div>
 }

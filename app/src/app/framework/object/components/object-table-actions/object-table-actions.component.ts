@@ -24,6 +24,7 @@ import { ReplaySubject, takeUntil } from 'rxjs';
 import { ObjectDeleteModalComponent } from '../../modals/object-delete-modal/object-delete-modal.component';
 import { RenderResult } from '../../../models/cmdb-render';
 import { AccessOperation } from 'src/app/core/models/access-operation.model';
+import { PermissionService } from 'src/app/modules/auth/services/permission.service';
 import { LicenseFeature } from 'src/app/settings/license-management/models/license.model';
 import { PremiumFeatureService } from 'src/app/settings/license-management/premium-feature/premium-feature.service';
 import { CableDeleteGuardService } from '../../object-view/ports-overview/services/cable-delete-guard.service';
@@ -58,6 +59,17 @@ export class ObjectTableActionsComponent implements OnDestroy {
         return syncDeleteReason(this.result);
     }
 
+    /** Mirrors the menu items' own checks, so an empty menu is never offered. */
+    public get hasMoreActions(): boolean {
+        if (!this.result?.type_information?.active) {
+            return false;
+        }
+
+        return this.permissionService.canAccess(
+                ['base.framework.object.view', 'base.framework.object.add'], this.allowedOperations, ['create', 'view'])
+            || this.permissionService.canAccess(['base.framework.object.delete'], this.allowedOperations, 'delete');
+    }
+
 /* ------------------------------------------------------------------------------------------------------------------ */
 /*                                                     LIFE CYCLE                                                     */
 /* ------------------------------------------------------------------------------------------------------------------ */
@@ -65,6 +77,7 @@ export class ObjectTableActionsComponent implements OnDestroy {
     private readonly modalService = inject(NgbModal);
     private readonly premiumFeatureService = inject(PremiumFeatureService);
     private readonly cableDeleteGuard = inject(CableDeleteGuardService);
+    private readonly permissionService = inject(PermissionService);
 
 
     public ngOnDestroy(): void {

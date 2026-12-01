@@ -18,7 +18,6 @@
 import { Directive, Input, OnChanges, TemplateRef, ViewContainerRef } from '@angular/core';
 
 import { PermissionService } from '../services/permission.service';
-import { isOperationAllowed } from '../utils/allowed-operations.utils';
 
 import { AccessOperation } from 'src/app/core/models/access-operation.model';
 /* ------------------------------------------------------------------------------------------------------------------ */
@@ -70,23 +69,10 @@ export class PermissionLinkDirective implements OnChanges {
 
 /* ------------------------------------------------ PRIVATE FUNCTIONS ----------------------------------------------- */
 
-    private checkPermission(): boolean {
-        const hasPermission = this.rightNames.length > 0 && this.rightNames.every(right =>
-            this.permissionService.hasRight(right) || this.permissionService.hasExtendedRight(right)
-        );
-
-        if (!hasPermission || !this.requirements) {
-            return hasPermission;
-        }
-
-        return isOperationAllowed(this.allowedOperations, this.requirements) ?? true;
-    }
-
-
     private updateView(): void {
         this.viewContainer.clear();
 
-        if (this.checkPermission()) {
+        if (this.permissionService.canAccess(this.rightNames, this.allowedOperations, this.requirements)) {
             this.viewContainer.createEmbeddedView(this.templateRef);
         }
     }

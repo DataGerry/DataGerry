@@ -25,6 +25,8 @@ import { ApiCallService, httpObserveOptions } from '../../../services/api-call.s
 import { Right } from '../../../management/models/right';
 import { UserRights } from '../models/responses';
 import { APIGetSingleResponse } from '../../../services/models/api-response';
+import { AccessOperation } from 'src/app/core/models/access-operation.model';
+import { isOperationAllowed } from '../utils/allowed-operations.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Injectable({
@@ -104,5 +106,22 @@ export class PermissionService {
         }
 
         return status;
+    }
+
+
+    /** Every right, plus the Type's allowed operations when requirements are given. */
+    public canAccess(
+        rightNames: string[],
+        allowedOperations?: AccessOperation[],
+        requirements?: AccessOperation | AccessOperation[]
+    ): boolean {
+        const hasRights = rightNames.length > 0
+            && rightNames.every(right => this.hasRight(right) || this.hasExtendedRight(right));
+
+        if (!hasRights || !requirements) {
+            return hasRights;
+        }
+
+        return isOperationAllowed(allowedOperations, requirements) ?? true;
     }
 }
