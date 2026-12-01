@@ -50,6 +50,7 @@ import { OnboardingImportStepComponent } from './components/import-step/onboardi
 import { OnboardingSetupStepComponent } from './components/setup-step/onboarding-setup-step.component';
 import { OnboardingResetConfirmationModalComponent } from './components/reset-confirmation-modal/onboarding-reset-confirmation-modal.component';
 import { toModelSelectionLabel, toModelsAppliedMessage } from './utils/onboarding-best-practice.util';
+import { accessNotImportedMessage } from '../../settings/access-data-rules/utils/access-import.utils';
 import {
     OnboardingEdition,
     OnboardingImportSource,
@@ -406,7 +407,15 @@ export class OnboardingAssistantComponent implements OnInit {
             running: 'Importing the data model',
             done: 'Data model imported',
             failed: 'The data model could not be imported.'
-        }, () => this.completeImport('The data model was imported.'));
+        }, result => {
+            const accessNotImported = result?.access_not_imported ?? 0;
+
+            if (accessNotImported > 0) {
+                this.toastService.warning(accessNotImportedMessage(accessNotImported));
+            }
+
+            return this.completeImport('The data model was imported.');
+        });
     }
 
 
@@ -437,8 +446,8 @@ export class OnboardingAssistantComponent implements OnInit {
 
 
     /** The progress on the setup step stands in for the loading popup, which would cover it. */
-    private runSetup(request: () => Observable<unknown>, labels: SetupProgressLabels,
-        afterSetup: () => Promise<unknown>): void {
+    private runSetup<T>(request: () => Observable<T>, labels: SetupProgressLabels,
+        afterSetup: (result: T) => Promise<unknown>): void {
         if (this.isImporting()) {
             return;
         }
@@ -447,9 +456,9 @@ export class OnboardingAssistantComponent implements OnInit {
         this.setSetupProgress(labels.running, 'running', 'pending');
 
         request().pipe(
-            switchMap(() => {
+            switchMap(result => {
                 this.setSetupProgress(labels.done, 'done', 'done');
-                return from(afterSetup());
+                return from(afterSetup(result));
             }),
             takeUntilDestroyed(this.destroyRef)
         ).subscribe({
@@ -485,9 +494,11 @@ export class OnboardingAssistantComponent implements OnInit {
     }
 
 
-    /** A 400 names the file's problems for the user; any other failure stays generic. */
+    /** A 400 names the file's problems and a 403 the missing right; any other failure stays generic. */
     private resolveImportError(error: unknown, fallback: string): string {
-        if (error instanceof HttpErrorResponse && error.status === 400 && error.error?.message) {
+        const explained = error instanceof HttpErrorResponse && (error.status === 400 || error.status === 403);
+
+        if (explained && error.error?.message) {
             return error.error.message;
         }
 

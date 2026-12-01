@@ -99,7 +99,7 @@ export class ObjectCopyComponent implements OnInit, OnDestroy {
 
         },
             error => {
-                this.toastService.error(error?.error?.message)
+                this.toastService.error(error?.error?.message || 'The object could not be loaded.');
             },
             () => {
                 this.typeService.getType(this.renderResult.type_information.type_id).subscribe((value: CmdbType) => {
@@ -180,7 +180,7 @@ export class ObjectCopyComponent implements OnInit, OnDestroy {
                         ack = newObjectID;
                     },
                     error: (e) => {
-                        this.toastService.error(e?.error?.message);
+                        this.toastService.error(e?.error?.message || 'The object could not be copied.');
                     },
                     complete: () => {
                         this.locationService.locationTreeName = "";

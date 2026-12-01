@@ -109,7 +109,7 @@ export class ObjectEditComponent implements OnInit {
                 this.syncLockNote = syncLockNote(rr);
             },
             error: e => {
-                this.toastService.error(e?.error?.message)
+                this.toastService.error(e?.error?.message || 'The object could not be loaded.');
             },
             complete: () => {
                 this.objectService.getObject<CmdbObject>(this.objectID, true).subscribe(ob => {
@@ -209,7 +209,7 @@ export class ObjectEditComponent implements OnInit {
             .subscribe({
                 next: () => this.finalizeObjectUpdate(),
                 error: e => {
-                    this.toastService.error(e?.error?.message);
+                    this.toastService.error(e?.error?.message || 'The object could not be updated.');
 
                     if (!this.markInactiveSelection(e?.error?.message)) {
                         this.router.navigate(['/framework/object/type/' + this.objectInstance.type_id]);
@@ -322,7 +322,7 @@ export class ObjectEditComponent implements OnInit {
                     this.router.navigate(['/framework/object/view/' + this.objectID]);
                 },
                 error: e => {
-                    this.toastService.error(e?.error?.message);
+                    this.toastService.error(e?.error?.message || 'The object could not be updated.');
                 }
             });
     }

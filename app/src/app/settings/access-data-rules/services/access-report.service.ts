@@ -16,8 +16,8 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 import { Injectable } from '@angular/core';
-import { Observable } from 'rxjs';
-import { map } from 'rxjs/operators';
+import { Observable, of } from 'rxjs';
+import { catchError, map } from 'rxjs/operators';
 
 import { ApiCallService } from 'src/app/services/api-call.service';
 import { BaseApiService } from 'src/app/core/services/base-api.service';
@@ -46,5 +46,14 @@ export class AccessReportService extends BaseApiService<TypeAccess> {
     public getMigrationReport(): Observable<MigrationReport> {
         return this.handleGetRequest<APIGetSingleResponse<MigrationReport>>(`${this.servicePrefix}/migration_report`)
             .pipe(map(response => response.result));
+    }
+
+
+    /** False on the 404 of a database without a migration, and on any other failure. */
+    public hasMigrationReport(): Observable<boolean> {
+        return this.api.callHead(`${this.servicePrefix}/migration_report`, this.httpOptions).pipe(
+            map(() => true),
+            catchError(() => of(false))
+        );
     }
 }

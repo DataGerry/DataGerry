@@ -40,3 +40,18 @@ export interface MigrationReport {
     roles: ScopeRole[];
     assignments: Assignment[];
 }
+
+export interface MigrationLabels {
+    types: ReadonlyMap<number, string>;
+    groups: ReadonlyMap<number, string>;
+}
+
+/** One translated Type as the Migration tab lists it. */
+export interface MigrationTypeRow {
+    type_id: number;
+    typeLabel: string;
+    oldAcl: string[];
+    roles: string[];
+    assignments: string[];
+    droppedGroups: string[];
+}

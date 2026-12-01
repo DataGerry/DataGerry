@@ -34,3 +34,6 @@ export const ACCESS_DATA_RULES_TABS: readonly AccessDataRulesTab[] = [
     { path: 'assignments', label: 'Assignments', right: ACCESS_VIEW_RIGHT, step: 3 },
     { path: 'person-sync', label: 'Sync settings', right: PERSON_SYNC_EDIT_RIGHT }
 ];
+
+/** Shown only while the backend holds a type ACL migration report. */
+export const MIGRATION_TAB: AccessDataRulesTab = { path: 'migration', label: 'Migration', right: ACCESS_VIEW_RIGHT };

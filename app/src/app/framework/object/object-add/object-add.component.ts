@@ -120,7 +120,7 @@ export class ObjectAddComponent implements OnInit, OnDestroy {
                     this.typeList = typeList;
                 },
                 error: (error) => {
-                    this.toastService.error(error?.error?.message);
+                    this.toastService.error(error?.error?.message || 'The Types could not be loaded.');
                 }
             });
 
@@ -260,7 +260,7 @@ export class ObjectAddComponent implements OnInit, OnDestroy {
                         newID = newObjectID;
                     },
                     error: (e) => {
-                        this.toastService.error(e?.error?.message)
+                        this.toastService.error(e?.error?.message || 'The object could not be created.');
                     },
                     complete: () => {
                         this.locationService.locationTreeName = "";

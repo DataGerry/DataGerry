@@ -18,9 +18,12 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { filter, map } from 'rxjs';
+import { Observable, filter, finalize, map, of } from 'rxjs';
 
+import { LoaderService } from 'src/app/core/services/loader.service';
+import { AccessDataRulesTab, MIGRATION_TAB } from './models/access-data-rules-tab.model';
 import { AccessDataRulesTabsService } from './services/access-data-rules-tabs.service';
+import { AccessReportService } from './services/access-report.service';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Component({
@@ -32,10 +35,18 @@ import { AccessDataRulesTabsService } from './services/access-data-rules-tabs.se
 })
 export class AccessDataRulesShellComponent {
     private readonly router = inject(Router);
+    private readonly loaderService = inject(LoaderService);
+    private readonly accessReportService = inject(AccessReportService);
     private readonly allowedTabs = inject(AccessDataRulesTabsService).allowedTabs();
 
     public readonly ruleTabs = this.allowedTabs.filter(tab => tab.step !== undefined);
     public readonly settingsTab = this.allowedTabs.find(tab => tab.step === undefined) ?? null;
+
+    /** The tab page in the outlet holds the loading popup. */
+    public readonly migrationTab = toSignal(
+        this.ruleTabs.length ? this.probeMigrationTab() : of(null),
+        { initialValue: null }
+    );
 
     private readonly url = toSignal(
         this.router.events.pipe(
@@ -48,4 +59,15 @@ export class AccessDataRulesShellComponent {
     public readonly isSettingsPage = computed(() =>
         this.settingsTab !== null && this.url().split(/[?#]/)[0].endsWith(`/${this.settingsTab.path}`)
     );
+
+/* ------------------------------------------------ PRIVATE FUNCTIONS ----------------------------------------------- */
+
+    private probeMigrationTab(): Observable<AccessDataRulesTab | null> {
+        this.loaderService.show();
+
+        return this.accessReportService.hasMigrationReport().pipe(
+            map(hasReport => (hasReport ? MIGRATION_TAB : null)),
+            finalize(() => this.loaderService.hide())
+        );
+    }
 }

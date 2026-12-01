@@ -28,6 +28,13 @@
           {{ tab.label }}
         </a>
       }
+
+      @if (migrationTab(); as tab) {
+        <a class="rules-tabs__link" [routerLink]="tab.path" routerLinkActive="rules-tabs__link--active"
+          ariaCurrentWhenActive="page">
+          {{ tab.label }}
+        </a>
+      }
     </nav>
   }
 }
