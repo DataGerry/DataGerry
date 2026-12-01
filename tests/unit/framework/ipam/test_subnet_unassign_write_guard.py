@@ -53,6 +53,8 @@ from cmdb.framework.ipam.subnet_unassign_constants import (
     MAX_OWNER_WRITE_ATTEMPTS,
     OWNER_KEPT_CHANGING_MSG,
 )
+from cmdb.framework.field_rules import rule_reads
+from tests.utils.type_acl_engine_stub import no_field_rules
 # -------------------------------------------------------------------------------------------------------------------- #
 
 PATH: str = 'cmdb.framework.ipam.subnet_unassign'
@@ -70,8 +72,12 @@ EDIT_STAMP: dict[str, Any] = {'last_edit_time': None, 'editor_id': 5}
 
 @pytest.fixture(autouse=True)
 def _the_object_judgement_passes(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Every owner / SUBNET is within the caller's edit scope - the judgement is tested on its own"""
+    """
+    Every owner / SUBNET is within the caller's edit scope - the judgement is tested on its own; no Field Rule
+    is stored
+    """
     monkeypatch.setattr(f'{PATH}.can', lambda *_args, **_kwargs: SimpleNamespace(allowed=True))
+    no_field_rules(monkeypatch)
 
 
 
@@ -248,6 +254,62 @@ class TestTheTypeCache:
         ]
 
 
+class TestEveryOwnerIsJudgedFirst:
+    """apply_unassign_to_owners judges every owner before the first write - a refusal writes nothing"""
+
+    def test_a_refused_owner_late_in_the_list_writes_nothing(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The second owner is refused: 403, and the first one is not written either"""
+        monkeypatch.setattr(f'{PATH}.can', lambda _user, _operation, current, _new: SimpleNamespace(
+            allowed=current[CmdbObjectKey.PUBLIC_ID.value] != OTHER_OWNER_ID))
+        monkeypatch.setattr(f'{PATH}.refusal_message', lambda _decision: 'refused')
+        objects_manager = MagicMock()
+        owners: list[dict[str, Any]] = [
+            _owner([_row(TARGET_IP)], public_id=OWNER_ID),
+            _owner([_row(TARGET_IP)], public_id=OTHER_OWNER_ID),
+        ]
+
+        with pytest.raises(HTTPException) as exc_info:
+            apply_unassign_to_owners(objects_manager, owners, SUBNET_ID, {TARGET_IP}, MagicMock(),
+                                     IpamUnassignMode.REFERENCE)
+
+        assert exc_info.value.code == HTTPStatus.FORBIDDEN
+        objects_manager.update_object.assert_not_called()
+
+    def test_an_owner_with_nothing_to_unassign_is_not_judged(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Not written, so not judged - a refusal on it would refuse a write that never happens"""
+        judged: list[int] = []
+
+        def _judge(_user: Any, _operation: Any, current: dict[str, Any], _new: Any) -> SimpleNamespace:
+            judged.append(current[CmdbObjectKey.PUBLIC_ID.value])
+            return SimpleNamespace(allowed=True)
+
+        monkeypatch.setattr(f'{PATH}.can', _judge)
+        objects_manager = MagicMock()
+        objects_manager.update_object.return_value = True
+        owners: list[dict[str, Any]] = [
+            _owner([_row(TARGET_IP)], public_id=OWNER_ID),
+            _owner([_row(CONCURRENT_IP)], public_id=OTHER_OWNER_ID),
+        ]
+
+        apply_unassign_to_owners(objects_manager, owners, SUBNET_ID, {TARGET_IP}, MagicMock(),
+                                 IpamUnassignMode.REFERENCE)
+
+        assert OTHER_OWNER_ID not in judged
+        assert judged == [OWNER_ID, OWNER_ID]
+
+    def test_an_internal_caller_is_judged_by_nothing(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """No user, no judgement - as by the write's own guard"""
+        judge = MagicMock()
+        monkeypatch.setattr(f'{PATH}.can', judge)
+        objects_manager = MagicMock()
+        objects_manager.update_object.return_value = True
+
+        apply_unassign_to_owners(objects_manager, [_owner([_row(TARGET_IP)])], SUBNET_ID, {TARGET_IP}, None,
+                                 IpamUnassignMode.REFERENCE)
+
+        judge.assert_not_called()
+
+
 class TestTheIpLimit:
     """abort_if_too_many_ips"""
 
@@ -278,3 +340,80 @@ class TestTheIpLimit:
 
         assert exc_info.value.code == HTTPStatus.BAD_REQUEST
         subnet_read.assert_not_called()
+
+
+HOSTNAME_FIELD: str = 'hostname'
+RULE_HOSTNAME: str = 'unassigned'
+OWNER_TYPE_FIELDS: list[dict[str, Any]] = [
+    {'type': 'text', 'name': HOSTNAME_FIELD, 'label': 'Hostname'},
+    {'type': 'ref', 'name': InterfaceField.SUBNET.value, 'label': 'Subnet'},
+    {'type': 'text', 'name': InterfaceField.IP.value, 'label': 'IP'},
+]
+
+
+class TestTheFieldRules:
+    """The rules run on the owner's unassign: their values are written with it, the stored owner left as read"""
+
+    @staticmethod
+    def _rule_on_the_interface(monkeypatch: pytest.MonkeyPatch, value: str = RULE_HOSTNAME) -> None:
+        """One active rule: an interface row's subnet changing sets the hostname"""
+        rule: dict[str, Any] = {'public_id': 1, 'name': 'mark-unassigned', 'active': True, 'types': [OWNER_TYPE_ID],
+                                'when': {'changed': [InterfaceField.SUBNET.value]}, 'unless': None,
+                                'set': {HOSTNAME_FIELD: value}}
+        monkeypatch.setattr(rule_reads, 'load_active_rules', lambda _user: [rule])
+
+    @staticmethod
+    def _manager(fields: list[dict[str, Any]] | None = None) -> MagicMock:
+        """A manager whose writes land and whose owner Type declares the hostname and the interface fields"""
+        objects_manager = MagicMock()
+        objects_manager.update_object.return_value = True
+        owner_type = objects_manager.get_object_type.return_value
+        owner_type.get_fields.return_value = OWNER_TYPE_FIELDS if fields is None else fields
+        owner_type.get_all_mds_fields.return_value = [InterfaceField.SUBNET.value, InterfaceField.IP.value]
+
+        return objects_manager
+
+    def test_a_rule_value_is_written_with_the_unassign(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The owner's fields join the partial write; the plan records the rule for the log"""
+        self._rule_on_the_interface(monkeypatch)
+        objects_manager = self._manager()
+
+        plan, _ = _write(objects_manager, _owner([_row(TARGET_IP)]))
+
+        written: dict[str, Any] = objects_manager.update_object.call_args.args[1]
+        assert written[CmdbObjectKey.FIELDS.value] == [
+            {CmdbObjectFieldKey.NAME.value: HOSTNAME_FIELD, CmdbObjectFieldKey.VALUE.value: RULE_HOSTNAME}]
+        assert [change['field'] for change in plan.rule_changes] == [HOSTNAME_FIELD]
+
+    def test_the_owner_as_read_keeps_its_value(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The edited owner shares the field entries with the read one: the rule's value reaches only the edit -
+        so the diff and the log's before see the change"""
+        self._rule_on_the_interface(monkeypatch)
+        owner: dict[str, Any] = _owner([_row(TARGET_IP)])
+
+        plan, _ = _write(self._manager(), owner)
+
+        assert owner[CmdbObjectKey.FIELDS.value][0][CmdbObjectFieldKey.VALUE.value] == 'srv'
+        assert plan.before.get_value(HOSTNAME_FIELD) == 'srv'
+        assert {CmdbObjectFieldKey.NAME.value: HOSTNAME_FIELD, CmdbObjectFieldKey.VALUE.value: RULE_HOSTNAME} in \
+            plan.changes['new']
+
+    def test_without_a_rule_change_the_fields_are_not_written(self) -> None:
+        """No rule stored: the write stays the sections, the version and the stamp"""
+        objects_manager = self._manager()
+
+        plan, _ = _write(objects_manager, _owner([_row(TARGET_IP)]))
+
+        assert CmdbObjectKey.FIELDS.value not in objects_manager.update_object.call_args.args[1]
+        assert plan.rule_changes is None
+
+    def test_an_invalid_rule_value_writes_nothing(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The hostname's pattern refuses the value: a 400 before the write"""
+        self._rule_on_the_interface(monkeypatch, value='lower')
+        objects_manager = self._manager([{**OWNER_TYPE_FIELDS[0], 'regex': '^[0-9]+$'}, *OWNER_TYPE_FIELDS[1:]])
+
+        with pytest.raises(HTTPException) as refused:
+            _write(objects_manager, _owner([_row(TARGET_IP)]))
+
+        assert refused.value.code == HTTPStatus.BAD_REQUEST
+        objects_manager.update_object.assert_not_called()

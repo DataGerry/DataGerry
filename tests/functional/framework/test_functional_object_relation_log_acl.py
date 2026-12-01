@@ -230,14 +230,14 @@ class TestDelete:
     lambda api: api.get(SINGLE_URL.format(public_id=READABLE_LOG_ID), **_caller()),
     lambda api: api.delete(SINGLE_URL.format(public_id=READABLE_LOG_ID), **_caller()),
 ], ids=['list', 'single', 'delete'])
-def test_a_failed_type_acl_read_is_a_400_and_deletes_nothing(rest_api, logs, monkeypatch: pytest.MonkeyPatch,
+def test_a_failed_type_acl_read_is_a_500_and_deletes_nothing(rest_api, logs, monkeypatch: pytest.MonkeyPatch,
                                                               call: Any) -> None:
     """Never read as "nothing denied" """
-    monkeypatch.setattr(relation_log_access, 'resolve_denied_types', _fail)
+    monkeypatch.setattr(relation_log_access, 'denied_types', _fail)
 
     response = call(rest_api)
 
-    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
     assert response.get_json()['message'] == OBJECT_RELATION_ACL_LOOKUP_FAILED_MESSAGE
     assert _stored_ids(logs) == set(ALL_LOG_IDS)
 

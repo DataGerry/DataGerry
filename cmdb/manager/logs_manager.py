@@ -31,7 +31,7 @@ from cmdb.models.log_model.cmdb_log import CmdbLog
 from cmdb.models.log_model.cmdb_object_log import CmdbObjectLog
 from cmdb.models.log_model.object_log_constants import OBJECT_LOG_TYPE
 from cmdb.framework.results import IterationResult
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 
 from cmdb.errors.manager import BaseManagerIterationError
 # -------------------------------------------------------------------------------------------------------------------- #

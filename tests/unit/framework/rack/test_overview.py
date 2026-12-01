@@ -651,7 +651,7 @@ class TestMaskUnreadableMembers:
         """The shown member is untouched"""
         lines, meta, types = _mask_inputs()
 
-        masked_lines, masked_meta = mask_unreadable_members(lines, meta, types, [HIDDEN_TYPE_ID])
+        masked_lines, masked_meta = mask_unreadable_members(lines, meta, {HIDDEN_OBJECT_ID}, {HIDDEN_TYPE_ID})
 
         assert masked_lines == {SHOWN_OBJECT_ID: 'web-01'}
         assert masked_meta == {HIDDEN_TYPE_ID: {}, SHOWN_TYPE_ID: MASK_META}
@@ -660,13 +660,22 @@ class TestMaskUnreadableMembers:
         """No copy, no change"""
         lines, meta, types = _mask_inputs()
 
-        assert mask_unreadable_members(lines, meta, types, []) == (lines, meta)
+        assert mask_unreadable_members(lines, meta, set(), set()) == (lines, meta)
+
+    def test_a_hidden_member_of_a_reached_type_keeps_the_type_meta(self) -> None:
+        """A Type held only through a conditional assignment: its definition is readable, the member's line is not"""
+        lines, meta, _types = _mask_inputs()
+
+        masked_lines, masked_meta = mask_unreadable_members(lines, meta, {HIDDEN_OBJECT_ID}, set())
+
+        assert masked_lines == {SHOWN_OBJECT_ID: 'web-01'}
+        assert masked_meta == meta
 
     def test_the_inputs_are_not_changed(self) -> None:
         """The masking builds new dicts"""
         lines, meta, types = _mask_inputs()
 
-        mask_unreadable_members(lines, meta, types, [HIDDEN_TYPE_ID])
+        mask_unreadable_members(lines, meta, {HIDDEN_OBJECT_ID}, {HIDDEN_TYPE_ID})
 
         assert lines[HIDDEN_OBJECT_ID] == 'secret-server'
         assert meta[HIDDEN_TYPE_ID] == MASK_META
@@ -674,7 +683,7 @@ class TestMaskUnreadableMembers:
     def test_a_masked_member_still_draws_its_row_and_its_legend_entry(self) -> None:
         """The slot stays occupied; the legend counts the type under a blank entry"""
         lines, meta, types = _mask_inputs()
-        masked_lines, masked_meta = mask_unreadable_members(lines, meta, types, [HIDDEN_TYPE_ID])
+        masked_lines, masked_meta = mask_unreadable_members(lines, meta, {HIDDEN_OBJECT_ID}, {HIDDEN_TYPE_ID})
         mount = {'public_id': 1, 'object_id': HIDDEN_OBJECT_ID, 'area': 'FRONT', 'start_slot': 3, 'height': 1}
 
         row = build_mount_row(mount, masked_lines, masked_meta, types)

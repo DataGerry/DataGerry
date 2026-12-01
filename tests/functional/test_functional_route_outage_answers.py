@@ -43,6 +43,9 @@ from cmdb.manager.reports_manager import ReportsManager
 from cmdb.manager.types_manager import TypesManager
 from cmdb.interface.rest_api.routes.cmdb_license import license_routes
 from cmdb.interface.rest_api.routes.importer_routes import importer_object_routes
+from cmdb.database import MongoDatabaseManager
+from cmdb.models.type_model import CmdbType
+from tests.utils.ipam_doc_builders import make_type_doc
 # -------------------------------------------------------------------------------------------------------------------- #
 
 TRANSIENT_ANSWERS: list[tuple[type[Exception], HTTPStatus]] = [
@@ -50,7 +53,7 @@ TRANSIENT_ANSWERS: list[tuple[type[Exception], HTTPStatus]] = [
     (DocumentLockTimeoutError, HTTPStatus.LOCKED),
 ]
 TRANSIENT_IDS: list[str] = ['network-503', 'lock-423']
-REPORT_TYPE_ID: int = 5
+REPORT_TYPE_ID: int = 98451
 CURRENT_LICENSE_URL: str = '/license/current'
 SPECIAL_TYPES_URL: str = '/special_types/?available=true'
 OBJECT_GROUPS_URL: str = '/object_groups/'
@@ -65,6 +68,18 @@ SEARCH_URL: str = '/search/'
 def _licensed(monkeypatch: pytest.MonkeyPatch) -> None:
     """Object groups sit behind a licensed prefix - every feature licensed"""
     monkeypatch.setattr(LicenseService, 'has_feature', lambda _self, _feature: True)
+
+
+@pytest.fixture(autouse=True)
+def _report_count_type(database_manager: MongoDatabaseManager, database_name: str):
+    """The Type the report count is asked for - a missing one is its 404 before anything is counted"""
+    types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
+    types.delete_many({'public_id': REPORT_TYPE_ID})
+    types.insert_one(make_type_doc(REPORT_TYPE_ID, 'outage-report-count-type', None))
+
+    yield
+
+    types.delete_many({'public_id': REPORT_TYPE_ID})
 
 
 def _raise(failure: Exception) -> Any:

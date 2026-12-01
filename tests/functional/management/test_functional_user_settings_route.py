@@ -233,12 +233,12 @@ class TestErrorMapping:
         assert rest_api.post(f'{_settings_url()}/', json=_setting_payload(RESOURCE_A)).status_code \
             == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_list_iteration_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A UserSettingsManagerIterationError on list surfaces as 400."""
+    def test_list_iteration_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A UserSettingsManagerIterationError on list surfaces as 500."""
         monkeypatch.setattr(UserSettingsManager, 'get_user_settings',
                             _raiser(UserSettingsManagerIterationError('boom')))
 
-        assert rest_api.get(f'{_settings_url()}/').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{_settings_url()}/').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_list_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error on list surfaces as 500."""
@@ -246,12 +246,12 @@ class TestErrorMapping:
 
         assert rest_api.get(f'{_settings_url()}/').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_get_single_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A UserSettingsManagerGetError on get-single surfaces as 400."""
+    def test_get_single_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A UserSettingsManagerGetError on get-single surfaces as 500."""
         monkeypatch.setattr(UserSettingsManager, 'get_user_setting',
                             _raiser(UserSettingsManagerGetError('boom')))
 
-        assert rest_api.get(f'{_settings_url()}/{RESOURCE_A}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{_settings_url()}/{RESOURCE_A}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_get_single_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error on get-single surfaces as 500."""
@@ -315,21 +315,21 @@ class TestErrorMapping:
 
         assert rest_api.delete(f'{_settings_url()}/{RESOURCE_A}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_insert_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A UserSettingsManagerGetError during the create's duplicate/re-read check surfaces as 400."""
+    def test_insert_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A UserSettingsManagerGetError during the create's duplicate/re-read check surfaces as 500."""
         monkeypatch.setattr(UserSettingsManager, 'get_user_setting',
                             _raiser(UserSettingsManagerGetError('boom')))
 
         assert rest_api.post(f'{_settings_url()}/', json=_setting_payload(RESOURCE_A)).status_code \
-            == HTTPStatus.BAD_REQUEST
+            == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_update_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A UserSettingsManagerGetError on the update existence-check surfaces as 400."""
+    def test_update_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A UserSettingsManagerGetError on the update existence-check surfaces as 500."""
         monkeypatch.setattr(UserSettingsManager, 'get_user_setting',
                             _raiser(UserSettingsManagerGetError('boom')))
 
         assert rest_api.put(f'{_settings_url()}/{RESOURCE_A}', json=_setting_payload(RESOURCE_A)).status_code \
-            == HTTPStatus.BAD_REQUEST
+            == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_update_insert_error_returns_400(self, rest_api, monkeypatch) -> None:
         """A UserSettingsManagerInsertError on the update create-path surfaces as 400."""
@@ -340,12 +340,12 @@ class TestErrorMapping:
         assert rest_api.put(f'{_settings_url()}/{RESOURCE_A}', json=_setting_payload(RESOURCE_A)).status_code \
             == HTTPStatus.BAD_REQUEST
 
-    def test_delete_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A UserSettingsManagerGetError on the delete existence-check surfaces as 400."""
+    def test_delete_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A UserSettingsManagerGetError on the delete existence-check surfaces as 500."""
         monkeypatch.setattr(UserSettingsManager, 'get_user_setting',
                             _raiser(UserSettingsManagerGetError('boom')))
 
-        assert rest_api.delete(f'{_settings_url()}/{RESOURCE_A}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.delete(f'{_settings_url()}/{RESOURCE_A}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
 
 # -------------------------------------------------------------------------------------------------------------------- #

@@ -66,7 +66,7 @@ def test_an_update_writes_the_person_and_its_groups_at_once(selected: list[int],
     with patch.object(module, 'read_marked_object', return_value=stored), \
             patch.object(module.ObjectWriteContext, 'for_request', return_value=context), \
             patch.object(module, 'groups_of_persons', return_value={PERSON: [4, 6]}), \
-            patch.object(module, '_denied'), \
+            patch.object(module, '_visible'), \
             patch.object(module, 'plan_membership_change', return_value='the change') as plan, \
             patch.object(module, 'write_membership_change') as write:
         module.update_record(SpecialType.PERSON, PERSON, {'groups': selected, 'phone_number': '1'}, MagicMock())

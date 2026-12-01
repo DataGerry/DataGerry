@@ -16,11 +16,11 @@
 """
 Integration tests for the object-log read rule against a real MongoDB
 
-A log is read through the type ACL of the object it records, by the ``type_id`` stamped on it. Two implementations
-decide it: the lists hand the caller's READ ACL to ``LogsManager.iterate`` (the ACL stage matches ``type_id`` ahead
-of the paging), and a single read asks ``logs_helper.is_log_readable``. Pinned for every stamp a log can carry -
-an ACL'd type granting or denying the group, a type without an ACL, a deactivated ACL, a type that no longer
-exists, null and a missing key:
+A log is read through the access rules of the Type of the object it records, by the ``type_id`` stamped on it. Two
+implementations decide it: the lists hand the caller's READ to ``LogsManager.iterate`` (the access stage matches
+``type_id`` ahead of the paging), and a single read asks ``logs_helper.is_log_readable``. Pinned for every stamp a log
+can carry - a restricted type granting or denying the group, an unrestricted type, a type carrying a switched-off
+``acl`` block, a type that no longer exists, null and a missing key:
 
   - both implementations agree, log by log
   - the list leaves a hidden log out of the page AND the total, so paging a restricted user's history is correct
@@ -36,9 +36,9 @@ from cmdb.models.log_model.cmdb_meta_log import CmdbMetaLog
 from cmdb.models.log_model.object_log_constants import OBJECT_LOG_TYPE
 from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_logs.logs_helper import is_log_readable
-from tests.utils.type_access_seed import SeededAccess, remove_type_access, store_type_access
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 # Every test here reaches the database through ManagerProvider, which reads the REST app's context
@@ -70,10 +70,8 @@ ALL_LOG_IDS: list[int] = [public_id for public_id, _stamp, _readable in LOG_MATR
 READABLE_LOG_IDS: list[int] = [public_id for public_id, _stamp, readable in LOG_MATRIX if readable]
 
 TYPE_DOCUMENTS: list[dict[str, Any]] = [
-    {'public_id': GRANTING_TYPE_ID, 'name': 'log-acl-granting',
-     'acl': {'activated': True, 'groups': {'includes': {str(GROUP_ID): ['READ']}}}},
-    {'public_id': DENYING_TYPE_ID, 'name': 'log-acl-denying',
-     'acl': {'activated': True, 'groups': {'includes': {str(OTHER_GROUP_ID): ['READ']}}}},
+    {'public_id': GRANTING_TYPE_ID, 'name': 'log-acl-granting'},
+    {'public_id': DENYING_TYPE_ID, 'name': 'log-acl-denying'},
     {'public_id': OPEN_TYPE_ID, 'name': 'log-acl-open'},
     {'public_id': DEACTIVATED_TYPE_ID, 'name': 'log-acl-deactivated',
      'acl': {'activated': False, 'groups': {'includes': {str(OTHER_GROUP_ID): ['READ']}}}},
@@ -100,7 +98,10 @@ def _log(public_id: int, stamp: Any) -> dict[str, Any]:
 
 @pytest.fixture(name='seeded', autouse=True)
 def fixture_seeded(database_manager: MongoDatabaseManager, database_name: str):
-    """The ACL'd types (with the access rules they translate to) and one log per stamp, purged before and after"""
+    """
+    The types (granting restricted to GROUP_ID, denying to OTHER_GROUP_ID, each by a seeded role granting VIEW) and one
+    log per stamp, purged before and after
+    """
     types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
     logs = database_manager.get_collection(CmdbMetaLog.COLLECTION, database_name)
 
@@ -111,9 +112,11 @@ def fixture_seeded(database_manager: MongoDatabaseManager, database_name: str):
     _purge()
     types.insert_many([dict(document) for document in TYPE_DOCUMENTS])
     logs.insert_many([_log(public_id, stamp) for public_id, stamp, _readable in LOG_MATRIX])
-    access: SeededAccess = store_type_access(database_manager.connector.client[database_name], ALL_TYPE_IDS)
+    database = database_manager.connector.client[database_name]
+    access: SeededAccess = seed_type_access(database, GROUP_ID, [GRANTING_TYPE_ID], [ScopeOperation.VIEW]).merged(
+        seed_type_access(database, OTHER_GROUP_ID, [DENYING_TYPE_ID], [ScopeOperation.VIEW]))
     yield logs
-    remove_type_access(database_manager.connector.client[database_name], access)
+    remove_type_access(database, access)
     _purge()
 
 
@@ -132,7 +135,7 @@ def _listed(database_manager: MongoDatabaseManager, limit: int = 0, skip: int = 
 def test_both_implementations_agree(
     seeded, database_manager: MongoDatabaseManager, public_id: int, readable: bool,
 ) -> None:
-    """The single-log decision and the list's ACL stage, asked about the same stored log"""
+    """The single-log decision and the list's access stage, asked about the same stored log"""
     stored: dict[str, Any] = seeded.find_one({'public_id': public_id})
     listed_ids, _total = _listed(database_manager)
 
@@ -151,7 +154,7 @@ def test_the_list_leaves_hidden_logs_out_of_the_total(database_manager: MongoDat
 
 
 def test_paging_runs_over_the_readable_logs(database_manager: MongoDatabaseManager) -> None:
-    """The ACL stage runs before $skip / $limit, so the second page is the next readable logs"""
+    """The access stage runs before $skip / $limit, so the second page is the next readable logs"""
     second_page, _total = _listed(database_manager, limit=2, skip=2)
 
     assert second_page == READABLE_LOG_IDS[2:4]

@@ -22,10 +22,9 @@ from typing import Any
 from cmdb.manager.field_classes_manager import FieldClassesManager
 from cmdb.manager.scope_roles_manager import ScopeRolesManager
 from cmdb.manager.types_manager import TypesManager
-from cmdb.models.access_model import ALL_TYPES, ScopeRoleKey
+from cmdb.models.access_model import AccessControlPermission, ALL_TYPES, ScopeRoleKey
 from cmdb.models.group_model import in_administrator_group
 from cmdb.models.user_model import CmdbUser
-from cmdb.security.acl.permission import AccessControlPermission
 from cmdb.framework.access_rules.access_rule_constants import AccessRuleMessage
 from cmdb.framework.access_rules.access_rule_reads import clashes
 # -------------------------------------------------------------------------------------------------------------------- #

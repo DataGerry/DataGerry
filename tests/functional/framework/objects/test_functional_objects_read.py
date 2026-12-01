@@ -19,8 +19,8 @@ Functional smoke for the ``/objects`` read and listing routes
 What a caller gets back rather than what a write accepts: the rendered payloads, the
 ``?view=values`` projection (and field selection through ``?projection=`` on it), the reference and
 MDS-reference lookups, the object counts, and the listing's own parameters - the active-only filter, the
-``objectIDs`` validation, the two ``?filter=`` shapes, and the ACL that decides both the rows and the
-``total`` beside them - a seeded ACL also stored as the access rules it translates to
+``objectIDs`` validation, the two ``?filter=`` shapes, and the access rules that decide both the rows and the
+``total`` beside them
 """
 from datetime import datetime, timezone
 from http import HTTPStatus
@@ -30,6 +30,7 @@ from typing import Any
 import pytest
 
 from cmdb.database import MongoDatabaseManager
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.type_model import CmdbType
 
@@ -54,7 +55,7 @@ from tests.functional.framework.objects.objects_route_helpers import (
     object_payload,
     type_doc,
 )
-from tests.utils.type_access_seed import SeededAccess, remove_type_access, store_type_access
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 MDS_SECTION_NAME: str = 'mds-values-section'
@@ -701,20 +702,22 @@ READABLE_OBJECT_ID: int = 9433
 
 ADMIN_GROUP_ID: int = 1
 
+# Everything except VIEW - what the seeded role grants the caller's group on the denied type
+ALL_BUT_VIEW: list[ScopeOperation] = [ScopeOperation.CREATE, ScopeOperation.EDIT, ScopeOperation.DELETE]
+
 
 def _denied_type_doc() -> dict[str, Any]:
-    """The seed type with an activated ACL granting the caller's group everything except READ."""
+    """The seed type under another id - restricted by the seeded access rules."""
     doc = type_doc()
     doc['public_id'] = DENIED_TYPE_ID
     doc['name'] = 'route-smoke-denied-type'
-    doc['acl'] = {'activated': True, 'groups': {'includes': {str(ADMIN_GROUP_ID): ['CREATE', 'UPDATE', 'DELETE']}}}
 
     return doc
 
 
 class TestListingTotalUnderAcl:
     """
-    The rows and the `total` beside them obey the same ACL
+    The rows and the `total` beside them obey the same access rules
 
     Until the rule moved into the criteria, `iterate_query` handed the user and the permission to the
     data aggregation only and built the count from the criteria alone — so a restricted caller was
@@ -734,7 +737,8 @@ class TestListingTotalUnderAcl:
             denied_object['type_id'] = DENIED_TYPE_ID
             objects.insert_one(denied_object)
         objects.insert_one(object_doc(READABLE_OBJECT_ID, ORIGINAL_VALUE))
-        access: SeededAccess = store_type_access(database_manager.connector.client[database_name], [DENIED_TYPE_ID])
+        access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
+                                                [DENIED_TYPE_ID], ALL_BUT_VIEW)
 
         yield
 
@@ -743,7 +747,7 @@ class TestListingTotalUnderAcl:
         objects.delete_many({'public_id': {'$in': DENIED_OBJECT_IDS + [READABLE_OBJECT_ID]}})
 
     def test_denied_objects_are_absent_from_the_rows(self, rest_api) -> None:
-        """The precondition: the ACL really does exclude them."""
+        """The precondition: the access rules really do exclude them."""
         response = rest_api.get(f'{ROUTE_URL}/?limit=0')
         listed = [result['public_id'] for result in response.get_json()['results']]
 

@@ -35,7 +35,7 @@ from typing import Any
 from cmdb.database.updater.base_database_update import BaseDatabaseUpdate
 
 from cmdb.models.type_model import TypeSchemaKey
-from cmdb.security.acl.acl_constants import AclKey
+from cmdb.framework.access_engine.legacy_type_acl import ACL_FIELD, AclKey
 
 from cmdb.errors.updater import UpdaterException
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -43,7 +43,7 @@ from cmdb.errors.updater import UpdaterException
 LOGGER: Logger = getLogger(__name__)
 
 # The dotted path of the flag inside a stored CmdbType
-ACL_ACTIVATED_PATH: str = f'{TypeSchemaKey.ACL.value}.{AclKey.ACTIVATED.value}'
+ACL_ACTIVATED_PATH: str = f'{ACL_FIELD}.{AclKey.ACTIVATED.value}'
 
 # The BSON types a stored flag may already have: a boolean is the target, a null reads as "off" either way
 SETTLED_ACTIVATED_TYPES: list[str] = ['bool', 'null']
@@ -70,7 +70,7 @@ def ids_by_reading(documents: list[dict[str, Any]]) -> dict[bool, list[int]]:
     grouped: dict[bool, list[int]] = {True: [], False: []}
 
     for document in documents:
-        stored: Any = (document.get(TypeSchemaKey.ACL.value) or {}).get(AclKey.ACTIVATED.value)
+        stored: Any = (document.get(ACL_FIELD) or {}).get(AclKey.ACTIVATED.value)
         grouped[bool(stored)].append(document[TypeSchemaKey.PUBLIC_ID.value])
 
     return {reading: sorted(public_ids) for reading, public_ids in grouped.items()}

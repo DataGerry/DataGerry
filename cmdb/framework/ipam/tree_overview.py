@@ -44,7 +44,7 @@ from cmdb.models.special_type_model.ipam_constants import (
     IpamTreeKey,
 )
 from cmdb.framework.ipam.cidr import Network, parse_cidr, is_strict_subnet
-from cmdb.framework.ipam.read_scope import resolve_read_scope
+from cmdb.framework.ipam.read_scope import IpamReadScope, UNSCOPED_READ, resolve_read_scope
 from cmdb.framework.ipam.references import resolve_special_type_id, resolve_special_type_icon
 from cmdb.models.user_model import CmdbUser
 from cmdb.framework.ipam.supernet_overview import (
@@ -342,7 +342,7 @@ def load_all_special_type_objects(
     types_manager: TypesManager,
     special_type: SpecialType,
     projection: dict[str, Any] | None = None,
-    denied_type_ids: list[int] | None = None,
+    read_scope: IpamReadScope | None = None,
 ) -> list[dict[str, Any]]:
     """
     Returns every CmdbObject of the CmdbType marked with the given SpecialType
@@ -361,9 +361,10 @@ def load_all_special_type_objects(
         special_type (SpecialType): The SpecialType whose objects are loaded (SUPERNET / SUBNET)
         projection (dict[str, Any] | None): Optional Mongo projection limiting the loaded fields.
             None loads the whole document
+        read_scope (IpamReadScope | None): The reader's scope (``resolve_read_scope``); None reads unscoped
 
     Returns:
-        list[dict[str, Any]]: All CmdbObject documents of the resolved type
+        list[dict[str, Any]]: The CmdbObject documents of the resolved type the reader may see
     """
     type_id: int | None = resolve_special_type_id(types_manager, special_type)
 
@@ -371,9 +372,7 @@ def load_all_special_type_objects(
         return []
 
     return objects_manager.find_objects(
-        ObjectsManager.narrow_criteria_by_denied_types(
-            {CmdbObjectKey.TYPE_ID.value: type_id}, denied_type_ids,
-        ),
+        (read_scope or UNSCOPED_READ).narrow({CmdbObjectKey.TYPE_ID.value: type_id}, type_id),
         as_dict=True,
         projection=projection,
     )
@@ -434,14 +433,14 @@ def build_ipam_tree(
     Returns:
         dict[str, Any]: {'supernets': [supernet entries], 'unassigned': [subnet nodes]}
     """
-    # Resolved once; both reads below narrow with the same list
-    denied_type_ids: list[int] = resolve_read_scope(request_user)
+    # Resolved once; both reads below narrow through the same scope
+    read_scope: IpamReadScope = resolve_read_scope(request_user)
 
     supernet_objs: list[dict[str, Any]] = load_all_special_type_objects(
-        objects_manager, types_manager, SpecialType.SUPERNET, TREE_NODE_PROJECTION, denied_type_ids,
+        objects_manager, types_manager, SpecialType.SUPERNET, TREE_NODE_PROJECTION, read_scope,
     )
     subnet_objs: list[dict[str, Any]] = load_all_special_type_objects(
-        objects_manager, types_manager, SpecialType.SUBNET, TREE_NODE_PROJECTION, denied_type_ids,
+        objects_manager, types_manager, SpecialType.SUBNET, TREE_NODE_PROJECTION, read_scope,
     )
 
     referenced: set[int] = _collect_referenced_supernet_ids(subnet_objs)
@@ -485,12 +484,12 @@ def build_supernet_subnet_tree(
     Returns:
         dict[str, Any]: {'children': [root nodes, each with nested 'children']}
     """
-    denied_type_ids: list[int] = resolve_read_scope(request_user)
+    read_scope: IpamReadScope = resolve_read_scope(request_user)
 
-    load_supernet_object(objects_manager, types_manager, supernet_public_id, denied_type_ids)
+    load_supernet_object(objects_manager, types_manager, supernet_public_id, read_scope)
 
     subnet_objs: list[dict[str, Any]] = load_subnets_for_supernet(
-        objects_manager, types_manager, supernet_public_id, TREE_NODE_PROJECTION, denied_type_ids,
+        objects_manager, types_manager, supernet_public_id, TREE_NODE_PROJECTION, read_scope,
     )
     subnet_icon: str | None = resolve_special_type_icon(types_manager, SpecialType.SUBNET)
 

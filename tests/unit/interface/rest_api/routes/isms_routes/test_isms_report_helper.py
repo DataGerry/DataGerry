@@ -51,6 +51,8 @@ from cmdb.models.isms_model.isms_protection_goal_constants import ProtectionGoal
 from cmdb.models.isms_model.isms_risk_constants import RiskKey
 # -------------------------------------------------------------------------------------------------------------------- #
 
+READER_FILTER: dict[str, Any] = {'$or': [{'type_id': {'$nin': [4]}}, {'public_id': {'$in': [7]}}]}
+
 
 class TestFieldPaths:
     """field_path / field_reference / variable_reference join enum keys into plain-string paths."""
@@ -133,7 +135,7 @@ class TestObjectReferenceLookupStages:
 
     def test_joins_object_group_and_type(self) -> None:
         """The three stages look up framework.objects, objectGroups and types under the expected keys."""
-        stages = object_reference_lookup_stages([])
+        stages = object_reference_lookup_stages({})
 
         joined = {(stage['$lookup']['from'], stage['$lookup']['as']) for stage in stages}
 
@@ -145,32 +147,32 @@ class TestObjectReferenceLookupStages:
 
     def test_type_lookup_uses_object_type_id(self) -> None:
         """The type lookup keys off the resolved object's type_id."""
-        type_stage = next(s for s in object_reference_lookup_stages([]) if s['$lookup']['as'] == 'object_type')
+        type_stage = next(s for s in object_reference_lookup_stages({}) if s['$lookup']['as'] == 'object_type')
 
         assert type_stage['$lookup']['localField'] == 'object.type_id'
 
     @staticmethod
-    def _type_pipeline(denied_type_ids: list[int]) -> list[dict]:
-        """The pipeline of the type $lookup built for the given denied types"""
-        stages = object_reference_lookup_stages(denied_type_ids)
+    def _object_pipeline(object_filter: dict[str, Any]) -> list[dict]:
+        """The pipeline of the object $lookup built for the given object filter"""
+        stages = object_reference_lookup_stages(object_filter)
 
-        return next(s for s in stages if s['$lookup']['as'] == 'object_type')['$lookup']['pipeline']
+        return next(s for s in stages if s['$lookup']['as'] == 'object')['$lookup']['pipeline']
 
-    def test_type_lookup_skips_the_denied_types(self) -> None:
-        """A denied type's label is never joined: the pipeline opens with a $nin on its public_id, sorted"""
-        pipeline = self._type_pipeline([9, 4])
+    def test_object_lookup_keeps_only_a_visible_object(self) -> None:
+        """A hidden object's type is never joined: the object join opens with the reader's filter"""
+        pipeline = self._object_pipeline(READER_FILTER)
 
-        assert pipeline[0] == {'$match': {'public_id': {'$nin': [4, 9]}}}
-        assert pipeline[1] == {'$project': {'_id': 0, 'label': 1}}
+        assert pipeline[0] == {'$match': READER_FILTER}
+        assert pipeline[1] == {'$project': {'_id': 0, 'type_id': 1}}
 
-    def test_type_lookup_has_no_match_when_nothing_is_denied(self) -> None:
-        """A reader who may read every type gets the plain projection - no empty $nin"""
-        assert self._type_pipeline([]) == [{'$project': {'_id': 0, 'label': 1}}]
+    def test_object_lookup_has_no_match_when_nothing_is_hidden(self) -> None:
+        """A reader who sees every object gets the plain projection - no empty $match"""
+        assert self._object_pipeline({}) == [{'$project': {'_id': 0, 'type_id': 1}}]
 
-    def test_only_the_type_lookup_is_narrowed(self) -> None:
-        """The object and group joins stay unscoped - the object id must still reach the resolver"""
-        for stage in object_reference_lookup_stages([4]):
-            if stage['$lookup']['as'] != 'object_type':
+    def test_only_the_object_lookup_is_narrowed(self) -> None:
+        """The group and type joins stay unscoped - the assessment's own object id still reaches the resolver"""
+        for stage in object_reference_lookup_stages(READER_FILTER):
+            if stage['$lookup']['as'] != 'object':
                 assert all('$match' not in step for step in stage['$lookup']['pipeline'])
 
 

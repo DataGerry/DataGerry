@@ -73,7 +73,6 @@ def type_doc(type_id: int, label: str, field_names: list[str]) -> dict[str, Any]
             'sections': [{'type': 'section', 'name': 'main', 'label': 'Main', 'fields': field_names}],
             'summary': {'fields': field_names[:1]},
         },
-        'acl': {'activated': False, 'groups': {'includes': None}},
         'version': '1.0.0',
     }
 

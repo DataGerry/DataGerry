@@ -837,8 +837,8 @@ class TestMoveRouteErrorTails:
         assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     @pytest.mark.parametrize('error, expected', [
-        (ObjectsManagerGetError('boom'), HTTPStatus.BAD_REQUEST),
-        (LocationsManagerGetError('boom'), HTTPStatus.BAD_REQUEST),
+        (ObjectsManagerGetError('boom'), HTTPStatus.INTERNAL_SERVER_ERROR),
+        (LocationsManagerGetError('boom'), HTTPStatus.INTERNAL_SERVER_ERROR),
         (RuntimeError('boom'), HTTPStatus.INTERNAL_SERVER_ERROR),
     ], ids=['objects-error', 'locations-error', 'unexpected'])
     def test_bulk_move_error_mapping(self, rest_api, monkeypatch, error: Exception, expected: int) -> None:

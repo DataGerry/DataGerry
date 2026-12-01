@@ -33,8 +33,8 @@ from cmdb.manager import ObjectsManager
 from cmdb.models.special_type_model.special_type_enum import SpecialType
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.type_model import CmdbType
-from cmdb.security.acl.helpers import verify_object_access
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.framework.access_engine import verify_object_allowed
+from cmdb.models.access_model import ScopeOperation
 
 from cmdb.errors.manager import BaseManagerGetError
 from cmdb.errors.manager.objects_manager import ObjectsManagerGetError
@@ -153,7 +153,7 @@ def read_update_target(obj_id: int, context: ObjectWriteContext) -> UpdateTarget
         context.objects_manager, current_object.get_type_id(), context.type_cache,
     )
     # The stored object itself - its scope conditions judged
-    verify_object_access(stored_document, context.request_user, AccessControlPermission.READ)
+    verify_object_allowed(context.request_user, ScopeOperation.VIEW, stored_document)
 
     return UpdateTarget(stored_document, current_object, current_type)
 

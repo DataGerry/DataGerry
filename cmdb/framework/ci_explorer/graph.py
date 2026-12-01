@@ -88,10 +88,10 @@ from logging import Logger, getLogger
 from typing import Any
 
 from cmdb.framework.ci_explorer.access import (
-    collect_denied_type_ids,
+    collect_hidden_object_ids,
     filter_accessible_objects,
     is_denied,
-    load_denied_type_ids,
+    load_unreachable_type_ids,
 )
 from cmdb.framework.ci_explorer.type_scope import NeighbourTypeScope
 from cmdb.framework.ci_explorer.context import CiExplorerGraphRequest, CiExplorerManagers
@@ -114,7 +114,10 @@ from cmdb.framework.ci_explorer.enrichment import (
     collect_ref_and_location_ids,
     flatten_object_fields,
 )
-from cmdb.framework.ipam.reference_disclosure import HiddenTypeIds, hidden_types_of, no_hidden_types
+from cmdb.framework.ipam.reference_disclosure import HiddenObjects, hidden_types_of, NO_HIDDEN_OBJECTS
+from cmdb.framework.access_engine import scope_filter
+from cmdb.models.access_model import ScopeOperation
+from cmdb.models.object_model import CmdbObjectKey
 from cmdb.framework.person_selector.selector_labeller import person_labeller
 from cmdb.framework.ci_explorer.ipam import (
     IPAM_RELATION_COLOR,
@@ -378,7 +381,7 @@ def enrich_in_scope_objects(
         in_scope_objects: list[dict[str, Any]],
         types_by_id: dict[int, dict[str, Any]],
         managers: CiExplorerManagers,
-        hidden_types: HiddenTypeIds) -> dict[int, dict[str, Any]]:
+        hidden_types: HiddenObjects) -> dict[int, dict[str, Any]]:
     """
     Runs the batched enrichment once over every object in scope
 
@@ -391,7 +394,7 @@ def enrich_in_scope_objects(
         in_scope_objects (list[dict[str, Any]]): Root, relation, location and IPAM objects together
         types_by_id (dict[int, dict[str, Any]]): The CmdbTypes of those objects
         managers (CiExplorerManagers): The managers to read through
-        hidden_types (HiddenTypeIds): The reader's denied Types - a person of one of them is left out of the labels
+        hidden_types (HiddenObjects): The objects the reader may not see - a hidden person is left out of the labels
 
     Returns:
         dict[int, dict[str, Any]]: {public_id: enriched object}
@@ -810,20 +813,20 @@ def remaining_budget(request: CiExplorerGraphRequest, available: int, spent: int
 def assert_target_readable(
         request: CiExplorerGraphRequest,
         root_object: dict[str, Any],
-        denied_type_ids: set[int] | frozenset[int]) -> None:
+        hidden_object_ids: set[int] | frozenset[int]) -> None:
     """
-    Refuses a focal object of a type the user may not read - with the error a missing object raises
+    Refuses a focal object the user may not read - with the error a missing object raises
 
     Args:
         request (CiExplorerGraphRequest): What the caller asked for
         root_object (dict[str, Any]): The focal CmdbObject
-        denied_type_ids (set[int] | frozenset[int]): The types the user may not read
+        hidden_object_ids (set[int] | frozenset[int]): The objects the user may not read
 
     Raises:
-        CiExplorerTargetNotFoundError: If the focal object is of a denied type - deliberately the same error a
-            missing object raises, since a 403 would confirm it exists
+        CiExplorerTargetNotFoundError: If the focal object is hidden - deliberately the same error a missing object
+            raises, since a 403 would confirm it exists
     """
-    if is_denied(root_object, denied_type_ids):
+    if is_denied(root_object, hidden_object_ids):
         raise CiExplorerTargetNotFoundError(
             f"The ACL denies read access to the CmdbObject with ID:{request.target_id}!"
         )
@@ -850,12 +853,17 @@ def resolve_type_scope(
         CiExplorerTargetNotFoundError: If the focal object is of a type the user may not read
 
     Returns:
-        NeighbourTypeScope: The caller's types filter, and the types they may not read
+        NeighbourTypeScope: The caller's types filter, the types they reach no object of, the object filter and the
+            hidden objects
     """
-    denied_type_ids: frozenset[int] = load_denied_type_ids(managers.types, user)
-    assert_target_readable(request, root_object, denied_type_ids)
+    del managers
+    hidden: HiddenObjects = hidden_types_of(user) if user is not None else NO_HIDDEN_OBJECTS
+    assert_target_readable(request, root_object, hidden.hidden_ids(
+        {root_object.get(CmdbObjectKey.PUBLIC_ID.value): root_object.get(CmdbObjectKey.TYPE_ID.value)}))
 
-    return NeighbourTypeScope(allowed=request.types_filter, denied=denied_type_ids)
+    return NeighbourTypeScope(
+        allowed=request.types_filter, denied=load_unreachable_type_ids(user),
+        object_filter=scope_filter(user, ScopeOperation.VIEW) if user is not None else {}, hidden=hidden)
 
 
 def build_ci_explorer_graph(
@@ -871,7 +879,7 @@ def build_ci_explorer_graph(
         request (CiExplorerGraphRequest): What the caller asked for
         managers (CiExplorerManagers): The managers to read through
         user (CmdbUser | None): The CmdbUser the graph is built for, whose group's ACL decides which
-            objects may appear. None disables access control, matching ``acl/helpers.verify_access``
+            objects may appear. None disables access control, matching ``access_engine.verify_type_allowed``
 
     Raises:
         CiExplorerTargetNotFoundError: If no CmdbObject carries the requested target_id, or if the
@@ -934,23 +942,23 @@ def build_ci_explorer_graph(
 
     types_by_id: dict[int, dict[str, Any]] = load_types_in_scope(in_scope_objects, managers)
 
-    # The safety net behind the per-source exclusion: the same rule over the types actually loaded, no query
-    loaded_denied_type_ids: set[int] = collect_denied_type_ids(types_by_id, user)
+    # The safety net behind the per-source exclusion: the same rule over the objects actually loaded, one batch
+    loaded_hidden_ids: frozenset[int] = collect_hidden_object_ids(in_scope_objects, type_scope.hidden)
 
-    if loaded_denied_type_ids:
-        assert_target_readable(request, root_object, loaded_denied_type_ids)
+    if loaded_hidden_ids:
+        assert_target_readable(request, root_object, loaded_hidden_ids)
         ipam_neighbours = drop_denied_neighbours(
-            relation_neighbourhood, location_neighbourhood, ipam_neighbours, loaded_denied_type_ids,
+            relation_neighbourhood, location_neighbourhood, ipam_neighbours, loaded_hidden_ids,
         )
         connection_neighbourhood.objects = {
             neighbour_id: neighbour_object
             for neighbour_id, neighbour_object in connection_neighbourhood.objects.items()
-            if not is_denied(neighbour_object, loaded_denied_type_ids)
+            if not is_denied(neighbour_object, loaded_hidden_ids)
         }
-        in_scope_objects = filter_accessible_objects(in_scope_objects, loaded_denied_type_ids)
+        in_scope_objects = filter_accessible_objects(in_scope_objects, loaded_hidden_ids)
 
     enriched_by_id: dict[int, dict[str, Any]] = enrich_in_scope_objects(
-        in_scope_objects, types_by_id, managers, hidden_types_of(user) if user is not None else no_hidden_types,
+        in_scope_objects, types_by_id, managers, type_scope.hidden,
     )
 
     response: dict[str, Any] = {}

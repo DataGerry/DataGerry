@@ -32,8 +32,8 @@ from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
 from cmdb.utils import Builder
 
 from cmdb.models.user_model import CmdbUser
-from cmdb.security.acl.builder import resolve_denied_type_ids
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.framework import access_engine
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.isms_model import (
     IsmsControlMeasure,
     IsmsControlMeasureAssignment,
@@ -43,7 +43,7 @@ from cmdb.models.person_group_model import PersonReferenceType
 from cmdb.models.special_type_model.special_type_enum import SpecialType
 from cmdb.models.special_type_model.person_type_constants import PersonField, PersonGroupField
 from cmdb.framework.person_types.person_object_references import marked_object_lookup
-from cmdb.framework.ipam.reference_disclosure import hidden_types_from
+from cmdb.framework.ipam.reference_disclosure import HiddenObjects, hidden_types_of
 from cmdb.framework.person_selector.selector_labeller import person_labeller
 from cmdb.models.isms_model.isms_control_measure_constants import ControlMeasureKey
 from cmdb.models.isms_model.isms_control_measure_assignment_constants import ControlMeasureAssignmentKey
@@ -223,8 +223,9 @@ def get_isms_risk_treatment_plan_report(params: CollectionParameters, request_us
 
     objects_manager: ObjectsManager = ManagerProvider.get_manager(ManagerType.OBJECTS, request_user)
 
-    # The assessed object's name and type label are shown only for a type the reader may READ
-    denied_type_ids: list[int] = resolve_denied_type_ids(request_user, AccessControlPermission.READ)
+    # The assessed object's name and type label, and a person's name, are shown only for an object the reader may see
+    object_filter: dict[str, Any] = access_engine.scope_filter(request_user, ScopeOperation.VIEW)
+    hidden: HiddenObjects = hidden_types_of(request_user)
 
     query_pipeline = [
         # Step 0: Start from all IsmsRiskAssessments. The column filters target this report's
@@ -240,20 +241,20 @@ def get_isms_risk_treatment_plan_report(params: CollectionParameters, request_us
         *implementation_status_lookup_stages(),
 
         # Lookup Object / ObjectGroup / type label for the assessed object
-        *object_reference_lookup_stages(denied_type_ids),
+        *object_reference_lookup_stages(object_filter),
 
         # Step 6: Lookup person/personGroup
         marked_object_lookup(
             RiskAssessmentKey.RESPONSIBLE_PERSONS_ID.value,
             ReportAlias.RESPONSIBLE_PERSON.value,
             SpecialType.PERSON,
-            denied_type_ids,
+            object_filter,
         ),
         marked_object_lookup(
             RiskAssessmentKey.RESPONSIBLE_PERSONS_ID.value,
             ReportAlias.RESPONSIBLE_PERSON_GROUP.value,
             SpecialType.PERSON_GROUP,
-            denied_type_ids,
+            object_filter,
         ),
 
         # Resolve each risk_calculation matrix cell + its risk class (before and after treatment)
@@ -349,11 +350,8 @@ def get_isms_risk_treatment_plan_report(params: CollectionParameters, request_us
 
     # Name each assessed object (one batch for the page), then drop the internal ref type
     resolve_assessed_objects(
-        query_result, RiskTreatmentPlanReportKey.OBJECT.value, objects_manager, request_user, denied_type_ids,
-        person_labeller(
-            objects_manager, ManagerProvider.get_manager(ManagerType.TYPES, request_user),
-            hidden_types_from(denied_type_ids),
-        ),
+        query_result, RiskTreatmentPlanReportKey.OBJECT.value, objects_manager, request_user, hidden,
+        person_labeller(objects_manager, ManagerProvider.get_manager(ManagerType.TYPES, request_user), hidden),
     )
 
     return GetMultiResponse(query_result, total, params, request.url, body).make_response()
@@ -509,8 +507,9 @@ def get_isms_risk_assessments_report(params: CollectionParameters, request_user:
 
     objects_manager: ObjectsManager = ManagerProvider.get_manager(ManagerType.OBJECTS, request_user)
 
-    # The assessed object's name and type label are shown only for a type the reader may READ
-    denied_type_ids: list[int] = resolve_denied_type_ids(request_user, AccessControlPermission.READ)
+    # The assessed object's name and type label, and a person's name, are shown only for an object the reader may see
+    object_filter: dict[str, Any] = access_engine.scope_filter(request_user, ScopeOperation.VIEW)
+    hidden: HiddenObjects = hidden_types_of(request_user)
 
     pipeline = [
         # Step 1: Start from all RiskAssessments. Column filters target the report's RESOLVED display
@@ -522,7 +521,7 @@ def get_isms_risk_assessments_report(params: CollectionParameters, request_user:
         # Step 2: Resolve every reference the report displays - risk, category, protection goals,
         # implementation status, the assessed object, the four person references, the risk classes,
         # the impact-category rollups and the likelihood levels
-        *risk_assessment_report_stages(denied_type_ids),
+        *risk_assessment_report_stages(object_filter),
 
         # Last Step: Project the display fields the frontend reads
         risk_assessment_report_projection_stage(),
@@ -546,11 +545,8 @@ def get_isms_risk_assessments_report(params: CollectionParameters, request_user:
 
     # Name each assessed object (one batch for the page), then drop the internal ref type
     resolve_assessed_objects(
-        query_result, RiskAssessmentReportKey.ASSIGNED_OBJECT.value, objects_manager, request_user, denied_type_ids,
-        person_labeller(
-            objects_manager, ManagerProvider.get_manager(ManagerType.TYPES, request_user),
-            hidden_types_from(denied_type_ids),
-        ),
+        query_result, RiskAssessmentReportKey.ASSIGNED_OBJECT.value, objects_manager, request_user, hidden,
+        person_labeller(objects_manager, ManagerProvider.get_manager(ManagerType.TYPES, request_user), hidden),
     )
 
     return GetMultiResponse(query_result, total, params, request.url, body).make_response()

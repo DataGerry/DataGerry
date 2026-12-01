@@ -183,18 +183,19 @@ class RiskAssessmentManager(GenericManager):
             self,
             reference_type: ObjectReferenceType,
             public_ids: set[int],
-            denied_type_ids: list[int]) -> set[int]:
+            object_filter: dict[str, Any]) -> set[int]:
         """
         Answers which of the CmdbObjects or CmdbObjectGroups a write assesses are not there for the caller
 
-        An object of a type in ``denied_type_ids`` counts as missing, so the caller's answer is the same for an object
-        it may not READ and one that does not exist. A CmdbObjectGroup carries no ACL: only its existence is judged.
+        An object outside ``object_filter`` counts as missing, so the caller's answer is the same for an object it may
+        not see and one that does not exist. A CmdbObjectGroup carries no ACL: only its existence is judged.
         One query for all the ids, projected to their public_ids
 
         Args:
             reference_type (ObjectReferenceType): What the ids name - OBJECT or OBJECT_GROUP
             public_ids (set[int]): The public_ids the write assesses
-            denied_type_ids (list[int]): The CmdbTypes the caller may not READ; ignored for OBJECT_GROUP
+            object_filter (dict[str, Any]): The objects the caller may see (``access_engine.scope_filter``); empty
+                for none hidden, ignored for OBJECT_GROUP
 
         Raises:
             BaseManagerGetError: If the objects or groups could not be read
@@ -215,8 +216,8 @@ class RiskAssessmentManager(GenericManager):
             id_key = CmdbObjectKey.PUBLIC_ID.value
             criteria = {id_key: {'$in': sorted(public_ids)}}
 
-            if denied_type_ids:
-                criteria[CmdbObjectKey.TYPE_ID.value] = {'$nin': sorted(denied_type_ids)}
+            if object_filter:
+                criteria = {'$and': [criteria, object_filter]}
 
         stored: list[dict[str, Any]] = self.get_many_from_other_collection(
             collection, projection={id_key: 1}, criteria=criteria,

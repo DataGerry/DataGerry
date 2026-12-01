@@ -38,8 +38,8 @@ from cmdb.models.reports_model.cmdb_report import CmdbReport
 from cmdb.models.reports_model.report_query import eval_stored_report_query
 from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
-from cmdb.security.acl.permission import AccessControlPermission
-from tests.utils.type_access_seed import SeededAccess, remove_type_access, store_type_access
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 # Every test here reaches the database through ManagerProvider, which reads the REST app's context
@@ -54,19 +54,17 @@ READABLE_OBJECT_IDS: list[int] = [98111, 98112, 98113]
 DENIED_OBJECT_IDS: list[int] = [98121, 98122]
 ALL_OBJECT_IDS: list[int] = READABLE_OBJECT_IDS + DENIED_OBJECT_IDS
 PREVIEW_LIMIT: int = 2
+VIEW_ONLY: list[ScopeOperation] = [ScopeOperation.VIEW]
 
 READER: CmdbUser = CmdbUser(public_id=1, user_name='report-run-reader', active=True, group_ids=[GROUP_ID])
 
-# A stored query naming both types - what the run would read without the ACL
+# A stored query naming both types - what the run would read without the access rules
 STORED_QUERY: str = str({'$or': [{'type_id': READABLE_TYPE_ID}, {'type_id': DENIED_TYPE_ID}]})
 
 
-def _type(public_id: int, granted_group: int) -> dict[str, Any]:
-    """A type whose activated ACL grants READ to one group"""
-    return {
-        'public_id': public_id, 'name': f'report-run-{public_id}', 'active': True, 'fields': [],
-        'acl': {'activated': True, 'groups': {'includes': {str(granted_group): ['READ']}}},
-    }
+def _type(public_id: int) -> dict[str, Any]:
+    """A type - its access is the seeded rules'"""
+    return {'public_id': public_id, 'name': f'report-run-{public_id}', 'active': True, 'fields': []}
 
 
 def _object(public_id: int, type_id: int) -> dict[str, Any]:
@@ -77,8 +75,8 @@ def _object(public_id: int, type_id: int) -> dict[str, Any]:
 @pytest.fixture(name='seeded', autouse=True)
 def fixture_seeded(database_manager: MongoDatabaseManager, database_name: str):
     """
-    A readable and a denied type with their objects and the access rules their ACLs translate to, purged before and
-    after
+    A readable and a denied type with their objects, each restricted by the seeded access rules to one group that may
+    view it, purged before and after
     """
     types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
     objects = database_manager.get_collection(CmdbObject.COLLECTION, database_name)
@@ -88,15 +86,16 @@ def fixture_seeded(database_manager: MongoDatabaseManager, database_name: str):
         objects.delete_many({'public_id': {'$in': ALL_OBJECT_IDS}})
 
     _purge()
-    types.insert_many([_type(READABLE_TYPE_ID, GROUP_ID), _type(DENIED_TYPE_ID, OTHER_GROUP_ID)])
+    types.insert_many([_type(READABLE_TYPE_ID), _type(DENIED_TYPE_ID)])
     objects.insert_many(
         [_object(public_id, READABLE_TYPE_ID) for public_id in READABLE_OBJECT_IDS]
         + [_object(public_id, DENIED_TYPE_ID) for public_id in DENIED_OBJECT_IDS]
     )
-    access: SeededAccess = store_type_access(database_manager.connector.client[database_name],
-                                             [READABLE_TYPE_ID, DENIED_TYPE_ID])
+    database = database_manager.connector.client[database_name]
+    access: SeededAccess = seed_type_access(database, GROUP_ID, [READABLE_TYPE_ID], VIEW_ONLY).merged(
+        seed_type_access(database, OTHER_GROUP_ID, [DENIED_TYPE_ID], VIEW_ONLY))
     yield
-    remove_type_access(database_manager.connector.client[database_name], access)
+    remove_type_access(database, access)
     _purge()
 
 

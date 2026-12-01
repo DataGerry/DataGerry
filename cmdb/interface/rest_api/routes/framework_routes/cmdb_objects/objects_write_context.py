@@ -55,8 +55,8 @@ class ObjectWriteContext:
             Rack consequence) takes the type from here instead of reading it
         right_cache (dict[str, bool]): The answers to the right checks the update asks beyond the route's own, by
             right name, extended in place - so a bulk update reads the caller's groups once, not once per target
-        read_scope_cache (dict[str, list[int]]): The caller's read scope as the location checks need it (the denied
-            type ids), extended in place - resolved once per request, at the first target that has a location field
+        read_scope_cache (dict[str, Any]): The caller's read scope as the location checks need it (its view of the
+            location tree), extended in place - worked out once per request, at the first target with a location field
         render_lookups (RenderLookups): The types, users and person selections the edit logs' renders read, extended
             in place - every target's edit log of the request shares them
     """
@@ -66,7 +66,7 @@ class ObjectWriteContext:
     logs_manager: LogsManager
     type_cache: dict[int, CmdbType] = field(default_factory=dict)
     right_cache: dict[str, bool] = field(default_factory=dict)
-    read_scope_cache: dict[str, list[int]] = field(default_factory=dict)
+    read_scope_cache: dict[str, Any] = field(default_factory=dict)
     render_lookups: RenderLookups = field(default_factory=RenderLookups)
 
     @classmethod

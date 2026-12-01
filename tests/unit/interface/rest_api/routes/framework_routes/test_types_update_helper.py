@@ -69,7 +69,7 @@ PAYLOAD_RULES: list[str] = [
     'guard_type_structure',
     'guard_field_patterns',
     'guard_field_defaults',
-    'guard_updated_acl',
+    'abort_if_acl_sent',
     'guard_field_protection',
 ]
 
@@ -127,7 +127,7 @@ class TestPrepareTypeUpdatePayload:
         _stop(patchers)
 
     def test_every_rule_runs_in_order_with_its_arguments(self, rules: MagicMock) -> None:
-        """Licences first, the templates before any rule judges the payload, the acl last"""
+        """Licences first, the templates before any rule judges the payload, the acl refusal last"""
         user = MagicMock()
         old_type = SimpleNamespace(special_type=STORED_SPECIAL_TYPE, system_type=True)
         data: dict[str, Any] = {
@@ -151,7 +151,7 @@ class TestPrepareTypeUpdatePayload:
             call.guard_type_structure(data),
             call.guard_field_patterns(data, old_type),
             call.guard_field_defaults(data),
-            call.guard_updated_acl(data, old_type, user),
+            call.abort_if_acl_sent(data),
             call.guard_field_protection(data, old_type),
         ]
 

@@ -40,6 +40,7 @@ from typing import Any, Callable
 from unittest.mock import MagicMock, patch
 
 import pytest
+from pymongo.errors import OperationFailure
 from requests import exceptions as requests_errors
 from werkzeug.exceptions import Forbidden, HTTPException
 
@@ -47,10 +48,12 @@ from flask import abort
 
 import cmdb.interface.route_utils as ru
 from cmdb.interface.tenant_availability_constants import TENANT_UNAVAILABLE_RESPONSE_MESSAGE
+from cmdb.interface.request_limits_constants import CLIENT_QUERY_ERROR_CODES
 from cmdb.manager.manager_provider_model.manager_type_enum import ManagerType
 from cmdb.interface.rest_api.api_level_enum import ApiLevel
 from cmdb.interface.rest_api.auth_method_enum import AuthMethod
 from cmdb.errors.database import (
+    DocumentAggregationError,
     DatabaseConnectionError,
     DocumentLockTimeoutError,
     DocumentNetworkError,
@@ -212,6 +215,10 @@ class _ManagerRefusal(Exception):
     """A business rule the manager enforced."""
 
 
+class _ThingsManagerGetError(Exception):
+    """A manager's failed read - named like every manager's get error."""
+
+
 FAILURE_MESSAGE: str = 'Failed to read the Thing with ID: {public_id}!'
 SPECIFIC_FAILURE_MESSAGE: str = 'Failed to read the specific Thing with ID: {public_id}!'
 REFUSAL_MESSAGE: str = 'The Thing with ID: {public_id} is still used!'
@@ -274,7 +281,8 @@ class TestClosestListedErrorClass:
 
 class TestHandleManagerErrors:
     """
-    A route's manager-error table: each listed error is a 400 with the route's own message
+    A route's manager-error table: each listed error answers with the route's own message - a 400, but a failed
+    read (a get or iteration error) the 500 of a fault unless MongoDB refused the client's query
 
     Failures log as errors with the traceback, refusals as warnings without it. Everything the table does
     not name - an abort, an unexpected error - passes through untouched for the generic tail above it.
@@ -329,6 +337,37 @@ class TestHandleManagerErrors:
         record = next(r for r in caplog.records if r.name == MODULE_PATH)
         assert record.levelname == 'WARNING'
         assert not record.exc_info
+
+    @staticmethod
+    def _decorate_read(raised: Exception):
+        """A route whose table lists a manager's failed read."""
+        @ru.handle_manager_errors({_ThingsManagerGetError: FAILURE_MESSAGE})
+        def route(public_id: int):
+            del public_id
+            raise raised
+
+        return route
+
+    def test_a_listed_failed_read_is_the_servers_500_with_its_own_message(self) -> None:
+        """A read takes no client mistake unless MongoDB refused the query - a fault, not a 400."""
+        with stub_cmdb_app().test_request_context(), pytest.raises(HTTPException) as exc_info:
+            self._decorate_read(_ThingsManagerGetError('lost'))(ROUTE_ID)
+
+        assert exc_info.value.code == HTTPStatus.INTERNAL_SERVER_ERROR
+        assert exc_info.value.description == FAILURE_MESSAGE.format(public_id=ROUTE_ID)
+
+    def test_a_listed_read_mongodb_refused_as_malformed_stays_a_400(self) -> None:
+        """The client's malformed query, told apart like on every list read."""
+        refusal = OperationFailure('refused', code=sorted(CLIENT_QUERY_ERROR_CODES)[0])
+        aggregation = DocumentAggregationError(refusal)
+        aggregation.__cause__ = refusal
+        failed_read = _ThingsManagerGetError(aggregation)
+        failed_read.__cause__ = aggregation
+
+        with stub_cmdb_app().test_request_context(), pytest.raises(HTTPException) as exc_info:
+            self._decorate_read(failed_read)(ROUTE_ID)
+
+        assert exc_info.value.code == HTTPStatus.BAD_REQUEST
 
     def test_an_unlisted_error_passes_through_raw(self) -> None:
         """Not this table's business: the generic tail decides what it is."""

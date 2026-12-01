@@ -39,6 +39,7 @@ from cmdb.models.isms_model import IsmsImpact, IsmsProtectionGoal, IsmsThreat, I
 from cmdb.models.isms_model.isms_impact_category_constants import ImpactCategoryKey, ImpactDescriptionKey
 from cmdb.models.isms_model.isms_risk_constants import RiskKey
 from cmdb.errors.manager import BaseManagerGetError
+from cmdb.interface.iteration_error_answer import abort_on_manager_error
 from cmdb.interface.rest_api.routes.isms_routes.isms_routes_constants import (
     ID_REFERENCE_REASON,
     ID_REFERENCE_REASON_SEPARATOR,
@@ -123,7 +124,7 @@ def read_missing_ids(manager: Any, collection: str, ids: list[int], label: IsmsE
         )
     except BaseManagerGetError as err:
         LOGGER.error("[read_missing_ids] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, REFERENCE_LOOKUP_FAILED_MSG.format(label=label.singular))
+        abort_on_manager_error(err, REFERENCE_LOOKUP_FAILED_MSG.format(label=label.singular))
 
     return set(ids) - {document.get(PUBLIC_ID_FIELD) for document in stored}
 

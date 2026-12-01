@@ -26,7 +26,7 @@ The two default person Types are seeded (and removed again). Pinned through the 
   - a group write judges its members like any person selection: an id naming no person is a 400
   - the delete takes the person out of every group; an id of the other kind is a 404
   - the object rights decide: a user without ``object.add`` cannot create, a person Type the reader may not READ
-    is left out of the list and a 403 by id (its ACL also stored as the access rules it translates to)
+    is left out of the list and a 403 by id (restricted to the administrators by a seeded role)
   - without a default Type (a system the person migration never ran on) a create is a 400 and writes nothing - an
     ordinary Type carrying the marker is never taken instead
 """
@@ -39,7 +39,8 @@ import pytest
 
 from cmdb.database import MongoDatabaseManager
 from cmdb.manager import TypesManager
-from cmdb.models.group_model import CmdbUserGroup
+from cmdb.models.access_model import ScopeOperation
+from cmdb.models.group_model import ADMIN_GROUP_ID, CmdbUserGroup
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
@@ -49,7 +50,7 @@ from cmdb.interface.rest_api.routes.user_management_routes.person_constants impo
     DEFAULT_TYPE_MISSING_MESSAGE,
     RECORD_LABELS,
 )
-from tests.utils.type_access_seed import remove_type_access_of_types, store_type_access
+from tests.utils.type_access_seed import remove_type_access_of_types, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 PERSONS_URL: str = '/persons'
@@ -65,6 +66,7 @@ BOB: dict[str, Any] = {'display_name': 'Bob B', 'first_name': 'Bob', 'last_name'
                        'phone_number': '', 'email': ''}
 NAMELESS: dict[str, Any] = {'display_name': 'ann.lee'}
 NEW_PHONE: str = '555-0100'
+ALL_OPERATIONS: list[ScopeOperation] = list(ScopeOperation)
 
 
 @pytest.fixture(name='db', autouse=True)
@@ -249,10 +251,9 @@ def test_the_object_rights_decide(rest_api, viewer: CmdbUser) -> None:
 def test_a_person_type_the_reader_may_not_read_is_hidden(rest_api, db, viewer: CmdbUser) -> None:
     """Left out of the list, 403 by id"""
     ada = _create(rest_api, PERSONS_URL, ADA)
-    db[CmdbType.COLLECTION].update_one({'special_type': 'PERSON', 'system_type': True}, {'$set': {'acl': {
-        'activated': True, 'groups': {'includes': {'1': ['CREATE', 'READ', 'UPDATE', 'DELETE']}}}}})
-    store_type_access(db,
-                      db[CmdbType.COLLECTION].distinct('public_id', {'special_type': 'PERSON', 'system_type': True}))
+    seed_type_access(db, ADMIN_GROUP_ID,
+                     db[CmdbType.COLLECTION].distinct('public_id', {'special_type': 'PERSON', 'system_type': True}),
+                     ALL_OPERATIONS)
 
     listed = rest_api.get(f'{PERSONS_URL}/', user=viewer).get_json()
 

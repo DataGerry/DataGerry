@@ -24,7 +24,7 @@ hidden object's field match my guess?", which reads any value of any hidden obje
 Dropping the array from the response does not help, because the test runs inside the database.
 
 **What this module does.** ``scope_object_lookups`` puts the caller's object filter (the access engine's,
-``build_scope_criteria``) at the start of every
+``access_engine.scope_filter``) at the start of every
 ``$lookup``'s sub-pipeline that targets ``framework.objects`` - at any depth, since a ``$lookup``'s own
 pipeline may join again. For the ``localField`` / ``foreignField`` form the filter goes into a
 ``pipeline`` next to the two fields, which MongoDB 5.0+ runs as an additional filter on the joined
@@ -47,8 +47,8 @@ from cmdb.interface.rest_api.responses.response_parameters.response_parameters_c
     LookupKey,
     OBJECTS_LOOKUP_TARGET,
 )
-from cmdb.security.acl.builder import build_scope_criteria
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.framework.access_engine import scope_filter
+from cmdb.models.access_model import ScopeOperation
 from cmdb.utils import Builder
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -112,7 +112,7 @@ def scope_object_lookups(criteria: Any, scope_criteria: dict[str, Any]) -> Any:
 
     Args:
         criteria (Any): The parsed ``?filter=`` - a filter document or a list of stages
-        scope_criteria (dict[str, Any]): The caller's object filter (``build_scope_criteria``); empty when nothing
+        scope_criteria (dict[str, Any]): The caller's object filter (``access_engine.scope_filter``); empty when nothing
             is denied
 
     Returns:
@@ -192,4 +192,4 @@ def scope_client_filter_lookups(criteria: Any, request_user: Any) -> Any:
     if request_user is None:
         raise ValueError(UNSCOPED_OBJECT_JOIN_MESSAGE)
 
-    return scope_object_lookups(criteria, build_scope_criteria(request_user, AccessControlPermission.READ))
+    return scope_object_lookups(criteria, scope_filter(request_user, ScopeOperation.VIEW))

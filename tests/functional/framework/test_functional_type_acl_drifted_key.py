@@ -29,8 +29,8 @@ from cmdb.database import MongoDatabaseManager
 from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.type_model import CmdbType
-from cmdb.security.acl.permission import AccessControlPermission
-from tests.utils.type_access_seed import SeededAccess, remove_type_access, store_type_access
+from cmdb.models.access_model import AccessControlPermission
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, store_translated_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 GRANTED_TYPE_ID: int = 89761
@@ -66,7 +66,7 @@ def fixture_seeded(database_manager: MongoDatabaseManager, database_name: str) -
     objects.insert_one({'public_id': OBJECT_ID, 'type_id': GRANTED_TYPE_ID, 'active': True, 'author_id': 1,
                         'version': '1.0.0', 'creation_time': datetime.now(timezone.utc), 'fields': []})
 
-    access: SeededAccess = store_type_access(database_manager.connector.client[database_name], TYPE_IDS)
+    access: SeededAccess = store_translated_type_access(database_manager.connector.client[database_name], TYPE_IDS)
 
     yield
 

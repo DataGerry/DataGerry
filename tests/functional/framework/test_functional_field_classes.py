@@ -75,8 +75,7 @@ def _type(type_id: int, fields: list[dict[str, Any]], template: bool = False) ->
             'version': '1.0.0', 'creation_time': datetime.now(timezone.utc),
             'global_template_ids': [TEMPLATE_NAME] if template else [],
             'fields': [*fields, *(TEMPLATE_FIELDS if template else [])],
-            'render_meta': {'icon': '', 'externals': [], 'summary': {'fields': ['host']}, 'sections': sections},
-            'acl': {'activated': False, 'groups': {'includes': {}}}}
+            'render_meta': {'icon': '', 'externals': [], 'summary': {'fields': ['host']}, 'sections': sections}}
 
 
 def _role(role_id: int, operations: list[str], regular: bool, classes: list[str]) -> dict[str, Any]:

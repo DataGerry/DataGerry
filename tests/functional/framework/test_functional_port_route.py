@@ -115,7 +115,6 @@ def _type_doc(public_id: int, uses_ports: bool) -> dict[str, Any]:
                           'fields': [NAME_FIELD]}],
             'summary': {'fields': [NAME_FIELD]},
         },
-        'acl': {'activated': False, 'groups': {'includes': None}},
     }
 
 
@@ -846,13 +845,13 @@ class TestUsesPortsGuard:
 
         assert rest_api.get(f'{TYPES_URL}/uses_ports_usage/{PORT_TYPE_ID}').status_code == HTTPStatus.OK
 
-    def test_the_usage_route_manager_error_is_400(self, rest_api, monkeypatch) -> None:
+    def test_the_usage_route_manager_error_is_500(self, rest_api, monkeypatch) -> None:
         """A failed read is reported as a bad request, not as a crash."""
         monkeypatch.setattr(TypesManager, 'get_type_instance',
                             _raiser(TypesManagerGetError('boom')))
 
         assert rest_api.get(f'{TYPES_URL}/uses_ports_usage/{PORT_TYPE_ID}').status_code \
-            == HTTPStatus.BAD_REQUEST
+            == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_the_usage_route_unexpected_error_is_500(self, rest_api, monkeypatch) -> None:
         """Anything else is a server error, not a masked 400."""

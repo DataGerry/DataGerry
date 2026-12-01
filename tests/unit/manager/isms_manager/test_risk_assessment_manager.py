@@ -20,13 +20,20 @@ ImpactCategory and assessed-object existence reads
 
 Pure: the manager is a MagicMock whose two delete calls are recorded in one list, so the ORDER is asserted.
 """
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
 
 from cmdb.manager.isms_manager.isms_manager_helper import RiskCalculationBases
 from cmdb.manager.isms_manager.risk_assessment_manager import RiskAssessmentManager
-from cmdb.models.isms_model import IsmsControlMeasureAssignment, IsmsImpact, IsmsImpactCategory, IsmsLikelihood, IsmsRisk
+from cmdb.models.isms_model import (
+    IsmsControlMeasureAssignment,
+    IsmsImpact,
+    IsmsImpactCategory,
+    IsmsLikelihood,
+    IsmsRisk,
+)
 from cmdb.models.object_group_model import CmdbObjectGroup, ObjectReferenceType
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.isms_model.isms_control_measure_assignment_constants import ControlMeasureAssignmentKey
@@ -259,43 +266,43 @@ class TestGetMissingImpactCategoryIds:
 
 ASSESSED_ID: int = 51
 MISSING_ASSESSED_ID: int = 59
-DENIED_TYPE_IDS: list[int] = [62, 61]
+READER_FILTER: dict[str, Any] = {'$or': [{'type_id': {'$nin': [61, 62]}}, {'public_id': {'$in': [ASSESSED_ID]}}]}
 
 
 class TestGetMissingAssessedIds:
     """get_missing_assessed_ids - the assessed objects / groups not there for the caller"""
 
-    def test_an_object_read_leaves_out_the_denied_types(self) -> None:
+    def test_an_object_read_runs_through_the_reader_s_filter(self) -> None:
         """A hidden object is not in the answer of the read, so it counts as missing"""
         manager = MagicMock()
         manager.get_many_from_other_collection.return_value = [{'public_id': ASSESSED_ID}]
 
         assert RiskAssessmentManager.get_missing_assessed_ids(
-            manager, ObjectReferenceType.OBJECT, {ASSESSED_ID, MISSING_ASSESSED_ID}, DENIED_TYPE_IDS,
+            manager, ObjectReferenceType.OBJECT, {ASSESSED_ID, MISSING_ASSESSED_ID}, READER_FILTER,
         ) == {MISSING_ASSESSED_ID}
         manager.get_many_from_other_collection.assert_called_once_with(
             CmdbObject.COLLECTION, projection={'public_id': 1},
-            criteria={'public_id': {'$in': [ASSESSED_ID, MISSING_ASSESSED_ID]}, 'type_id': {'$nin': [61, 62]}},
+            criteria={'$and': [{'public_id': {'$in': [ASSESSED_ID, MISSING_ASSESSED_ID]}}, READER_FILTER]},
         )
 
-    def test_nothing_denied_is_no_type_clause(self) -> None:
+    def test_nothing_hidden_is_no_filter_clause(self) -> None:
         """The common case"""
         manager = MagicMock()
         manager.get_many_from_other_collection.return_value = []
 
-        RiskAssessmentManager.get_missing_assessed_ids(manager, ObjectReferenceType.OBJECT, {ASSESSED_ID}, [])
+        RiskAssessmentManager.get_missing_assessed_ids(manager, ObjectReferenceType.OBJECT, {ASSESSED_ID}, {})
 
         assert manager.get_many_from_other_collection.call_args.kwargs['criteria'] == {
             'public_id': {'$in': [ASSESSED_ID]},
         }
 
     def test_a_group_is_judged_by_existence_alone(self) -> None:
-        """The denied types are ignored"""
+        """The reader's filter is ignored"""
         manager = MagicMock()
         manager.get_many_from_other_collection.return_value = []
 
         assert RiskAssessmentManager.get_missing_assessed_ids(
-            manager, ObjectReferenceType.OBJECT_GROUP, {ASSESSED_ID}, DENIED_TYPE_IDS,
+            manager, ObjectReferenceType.OBJECT_GROUP, {ASSESSED_ID}, READER_FILTER,
         ) == {ASSESSED_ID}
         manager.get_many_from_other_collection.assert_called_once_with(
             CmdbObjectGroup.COLLECTION, projection={'public_id': 1}, criteria={'public_id': {'$in': [ASSESSED_ID]}},
@@ -306,7 +313,7 @@ class TestGetMissingAssessedIds:
         manager = MagicMock()
 
         assert RiskAssessmentManager.get_missing_assessed_ids(
-            manager, ObjectReferenceType.OBJECT, set(), DENIED_TYPE_IDS,
+            manager, ObjectReferenceType.OBJECT, set(), READER_FILTER,
         ) == set()
         manager.get_many_from_other_collection.assert_not_called()
 
@@ -316,4 +323,4 @@ class TestGetMissingAssessedIds:
         manager.get_many_from_other_collection.side_effect = BaseManagerGetError('down')
 
         with pytest.raises(BaseManagerGetError):
-            RiskAssessmentManager.get_missing_assessed_ids(manager, ObjectReferenceType.OBJECT, {ASSESSED_ID}, [])
+            RiskAssessmentManager.get_missing_assessed_ids(manager, ObjectReferenceType.OBJECT, {ASSESSED_ID}, {})

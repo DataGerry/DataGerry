@@ -34,6 +34,7 @@ import pytest
 
 from cmdb.database import MongoDatabaseManager
 from cmdb.manager.license_manager.license_service import LicenseService
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.group_model import CmdbUserGroup
 from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
 from cmdb.models.object_model import CmdbObject, CmdbObjectKey, CmdbObjectMdsKey, CmdbObjectMdsRowKey
@@ -49,7 +50,7 @@ from cmdb.framework.ipam.references_constants import (
     SUBNET_REFERENCED_BY_INTERFACES_MSG,
 )
 from tests.utils.ipam_doc_builders import make_field, make_object_doc, make_type_doc
-from tests.utils.type_access_seed import SeededAccess, remove_type_access, store_type_access
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 OBJECTS_URL: str = '/objects'
@@ -74,8 +75,7 @@ WRITER_ID: int = 943642
 WRITER_NAME: str = 'ipam-hidden-reference-writer'
 WRITER_RIGHTS: list[str] = ['base.framework.object.*', 'base.framework.ipam.view']
 
-ADMIN_ALL: dict[str, list[str]] = {str(ADMIN_GROUP_ID): ['CREATE', 'READ', 'UPDATE', 'DELETE']}
-HIDDEN_ACL: dict[str, Any] = {'activated': True, 'groups': {'includes': ADMIN_ALL}}
+ALL_OPERATIONS: list[ScopeOperation] = list(ScopeOperation)
 
 TYPE_IDS: list[int] = [SUBNET_TYPE_ID, OPEN_CARRIER_TYPE_ID, HIDDEN_CARRIER_TYPE_ID]
 OBJECT_IDS: list[int] = [MIXED_SUBNET_ID, HIDDEN_ONLY_SUBNET_ID, *OPEN_CARRIER_IDS, *HIDDEN_CARRIER_IDS,
@@ -96,7 +96,7 @@ def _carrier(public_id: int, type_id: int, subnet_id: int, ip_address: str) -> d
 def _seed(database_manager: MongoDatabaseManager, database_name: str,
           monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """
-    The subnets, their carriers, the hidden carrier type (with the access rules its ACL translates to) and the writer;
+    The subnets, their carriers, the hidden carrier type (restricted to the admin group by access rules) and the writer;
     IPAM licensed; removed again
     """
     monkeypatch.setattr(LicenseService, 'has_feature', lambda _self, feature: feature == LicenseFeature.IPAM)
@@ -109,12 +109,10 @@ def _seed(database_manager: MongoDatabaseManager, database_name: str,
         collection(CmdbUser.COLLECTION).delete_many({'public_id': WRITER_ID})
 
     _purge()
-    hidden_type: dict[str, Any] = make_type_doc(HIDDEN_CARRIER_TYPE_ID, 'fn-hidden-carrier')
-    hidden_type['acl'] = HIDDEN_ACL
     collection(CmdbType.COLLECTION).insert_many([
         make_type_doc(SUBNET_TYPE_ID, 'fn-hidden-subnet', SpecialType.SUBNET),
         make_type_doc(OPEN_CARRIER_TYPE_ID, 'fn-open-carrier'),
-        hidden_type,
+        make_type_doc(HIDDEN_CARRIER_TYPE_ID, 'fn-hidden-carrier'),
     ])
     collection(CmdbObject.COLLECTION).insert_many([
         make_object_doc(MIXED_SUBNET_ID, SUBNET_TYPE_ID, [make_field(SubnetField.NETWORK_RANGE, NETWORK_RANGE)]),
@@ -131,7 +129,8 @@ def _seed(database_manager: MongoDatabaseManager, database_name: str,
     collection(CmdbUser.COLLECTION).insert_one(
         {'public_id': WRITER_ID, 'user_name': WRITER_NAME, 'active': True, 'group_ids': [WRITER_GROUP_ID],
          'registration_time': datetime.now(timezone.utc)})
-    access: SeededAccess = store_type_access(database_manager.connector.client[database_name], TYPE_IDS)
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
+                                            [HIDDEN_CARRIER_TYPE_ID], ALL_OPERATIONS)
     yield
     remove_type_access(database_manager.connector.client[database_name], access)
     _purge()

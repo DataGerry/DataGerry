@@ -21,7 +21,7 @@ HTTP status codes, schema validation, the uniqueness guard returning 400 on a
 duplicate name, the 404 on a missing id, the JSON envelope returned by GET-list,
 the PUT round-trip, and the DELETE 200 + follow-up 404. The CRUD behavior itself
 is asserted at the manager layer; these tests only verify the route wraps it
-correctly. A seeded type ACL is also stored as the access rules it translates to
+correctly. A Type the listings must hide is restricted by seeded access rules
 """
 import json
 from datetime import datetime, timezone
@@ -32,6 +32,7 @@ import pytest
 
 from cmdb.database import MongoDatabaseManager
 from cmdb.manager import TypesManager, ObjectsManager
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.type_model import CmdbType, TypeSchemaKey
 from cmdb.models.type_model.section_type_enum import SectionType
 from cmdb.models.special_type_model.special_type_enum import SpecialType
@@ -61,7 +62,7 @@ from cmdb.errors.manager.types_manager import (
 )
 from cmdb.errors.manager.objects_manager import ObjectsManagerGetError
 from tests.utils.type_access_seed import (
-    SeededAccess, remove_type_access, remove_type_access_of_types, store_type_access,
+    SeededAccess, remove_type_access, remove_type_access_of_types, seed_type_access,
 )
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -142,7 +143,6 @@ def _type_payload(public_id: int, label: str) -> dict[str, Any]:
             'sections': [{'type': 'section', 'name': 'main', 'label': 'Main', 'fields': [NAME_FIELD]}],
             'summary': {'fields': [NAME_FIELD]},
         },
-        'acl': {'activated': False, 'groups': {'includes': None}},
         'version': SEED_VERSION,
     }
 
@@ -548,7 +548,7 @@ class TestDeleteTypeRelationSides:
             {'public_id': RELATION_ID_SHARED_SIDE})
         assert stored['parent_type_ids'] == [TYPE_ID_RELATION_PARTNER]
 
-    def test_a_failed_relation_read_is_a_400(self, rest_api, monkeypatch) -> None:
+    def test_a_failed_relation_read_is_a_500(self, rest_api, monkeypatch) -> None:
         """The delete cannot tell whether it would empty a side - it is refused with its own message"""
         monkeypatch.setattr(
             RelationsManager, 'find_relations_left_without_types',
@@ -557,7 +557,7 @@ class TestDeleteTypeRelationSides:
 
         response = rest_api.delete(f'{ROUTE_URL}/{TYPE_ID_LAST_RELATION_TYPE}')
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.get_json()['message'] == RELATION_LAST_TYPE_CHECK_FAILED_MESSAGE.format(
             public_id=TYPE_ID_LAST_RELATION_TYPE)
 
@@ -750,13 +750,13 @@ class TestTypeErrorMapping:
 
         assert response.status_code == HTTPStatus.BAD_REQUEST
 
-    def test_insert_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A TypesManagerGetError raised during the uniqueness check maps POST to 400."""
+    def test_insert_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A TypesManagerGetError raised during the uniqueness check maps POST to 500."""
         monkeypatch.setattr(TypesManager, 'get_type', _raiser(TypesManagerGetError('boom')))
 
         response = rest_api.post(f'{ROUTE_URL}/', json=_type_payload(TYPE_ID_FOR_CREATE, ORIGINAL_LABEL))
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_insert_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error from insert_type maps POST to 500."""
@@ -767,17 +767,17 @@ class TestTypeErrorMapping:
         assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     # ---- READ ---- #
-    def test_list_iteration_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A TypesManagerIterationError from iterate maps the list route to 400."""
+    def test_list_iteration_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A TypesManagerIterationError from iterate maps the list route to 500."""
         monkeypatch.setattr(TypesManager, 'iterate', _raiser(TypesManagerIterationError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_overview_iteration_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A TypesManagerIterationError maps the overview route to 400."""
+    def test_overview_iteration_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A TypesManagerIterationError maps the overview route to 500."""
         monkeypatch.setattr(TypesManager, 'iterate', _raiser(TypesManagerIterationError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/overview').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/overview').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_overview_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error maps the overview route to 500."""
@@ -785,11 +785,11 @@ class TestTypeErrorMapping:
 
         assert rest_api.get(f'{ROUTE_URL}/overview').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_get_single_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A TypesManagerGetError from get_type maps the single-get route to 400."""
+    def test_get_single_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A TypesManagerGetError from get_type maps the single-get route to 500."""
         monkeypatch.setattr(TypesManager, 'get_type', _raiser(TypesManagerGetError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/{MISSING_TYPE_ID}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/{MISSING_TYPE_ID}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_get_single_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error from get_type maps the single-get route to 500."""
@@ -797,11 +797,11 @@ class TestTypeErrorMapping:
 
         assert rest_api.get(f'{ROUTE_URL}/{MISSING_TYPE_ID}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_count_objects_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """An ObjectsManagerGetError from count_documents maps the count route to 400."""
+    def test_count_objects_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """An ObjectsManagerGetError from count_documents maps the count route to 500."""
         monkeypatch.setattr(ObjectsManager, 'count_documents', _raiser(ObjectsManagerGetError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/count_objects/{MISSING_TYPE_ID}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/count_objects/{MISSING_TYPE_ID}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_count_objects_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error from count_documents maps the count route to 500."""
@@ -810,19 +810,19 @@ class TestTypeErrorMapping:
         assert rest_api.get(f'{ROUTE_URL}/count_objects/{MISSING_TYPE_ID}').status_code \
             == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_location_field_usage_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A TypesManagerGetError while resolving the type maps the usage route to 400."""
+    def test_location_field_usage_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A TypesManagerGetError while resolving the type maps the usage route to 500."""
         monkeypatch.setattr(TypesManager, 'get_type_instance', _raiser(TypesManagerGetError('boom')))
 
         assert rest_api.get(f'{ROUTE_URL}/location_field_usage/{MISSING_TYPE_ID}').status_code \
-            == HTTPStatus.BAD_REQUEST
+            == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_referenced_section_usage_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A TypesManagerGetError while resolving the type maps the reference-usage route to 400."""
+    def test_referenced_section_usage_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A TypesManagerGetError while resolving the type maps the reference-usage route to 500."""
         monkeypatch.setattr(TypesManager, 'get_type_instance', _raiser(TypesManagerGetError('boom')))
 
         assert rest_api.get(f'{ROUTE_URL}/referenced_section_usage/{MISSING_TYPE_ID}').status_code \
-            == HTTPStatus.BAD_REQUEST
+            == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_referenced_section_usage_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """Any other failure while resolving the type is a 500, not a masked 400."""
@@ -832,13 +832,13 @@ class TestTypeErrorMapping:
             == HTTPStatus.INTERNAL_SERVER_ERROR
 
     # ---- UPDATE ---- #
-    def test_update_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A TypesManagerGetError from the update lookup maps PUT to 400."""
+    def test_update_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A TypesManagerGetError from the update lookup maps PUT to 500."""
         monkeypatch.setattr(TypesManager, 'get_type_instance', _raiser(TypesManagerGetError('boom')))
 
         response = rest_api.put(f'{ROUTE_URL}/{MISSING_TYPE_ID}', json=_type_payload(MISSING_TYPE_ID, UPDATED_LABEL))
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.get_json()['message'] == TYPE_UPDATE_TYPE_READ_FAILED_MESSAGE.format(public_id=MISSING_TYPE_ID)
 
     def test_update_update_error_returns_400(self, rest_api, monkeypatch, database_manager, database_name) -> None:
@@ -870,8 +870,8 @@ class TestTypeErrorMapping:
         finally:
             _drop_type(database_manager, database_name, TYPE_ID_FOR_UPDATE)
 
-    def test_a_guard_read_failure_returns_400(self, rest_api, monkeypatch, database_manager, database_name) -> None:
-        """A read the guards need fails before anything is written: 400 naming the Objects, the Type unchanged"""
+    def test_a_guard_read_failure_returns_500(self, rest_api, monkeypatch, database_manager, database_name) -> None:
+        """A read the guards need fails before anything is written: 500 naming the Objects, the Type unchanged"""
         _insert_type_doc(database_manager, database_name, TYPE_ID_FOR_UPDATE, ORIGINAL_LABEL)
         monkeypatch.setattr(types_update_helper, 'guard_location_field_removal', _raiser(ObjectsManagerGetError('boom')))
 
@@ -879,7 +879,7 @@ class TestTypeErrorMapping:
             response = rest_api.put(
                 f'{ROUTE_URL}/{TYPE_ID_FOR_UPDATE}', json=_type_payload(TYPE_ID_FOR_UPDATE, UPDATED_LABEL)
             )
-            assert response.status_code == HTTPStatus.BAD_REQUEST
+            assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
             assert response.get_json()['message'] == TYPE_UPDATE_OBJECTS_READ_FAILED_MESSAGE.format(
                 public_id=TYPE_ID_FOR_UPDATE,
             )
@@ -915,11 +915,11 @@ class TestTypeErrorMapping:
             _drop_type(database_manager, database_name, TYPE_ID_FOR_UPDATE)
 
     # ---- DELETE ---- #
-    def test_delete_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A TypesManagerGetError from the delete lookup maps DELETE to 400."""
+    def test_delete_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A TypesManagerGetError from the delete lookup maps DELETE to 500."""
         monkeypatch.setattr(TypesManager, 'get_type', _raiser(TypesManagerGetError('boom')))
 
-        assert rest_api.delete(f'{ROUTE_URL}/{MISSING_TYPE_ID}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.delete(f'{ROUTE_URL}/{MISSING_TYPE_ID}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_delete_delete_error_returns_400(self, rest_api, monkeypatch, database_manager, database_name) -> None:
         """A TypesManagerDeleteError maps DELETE to 400."""
@@ -931,15 +931,15 @@ class TestTypeErrorMapping:
         finally:
             _drop_type(database_manager, database_name, TYPE_ID_FOR_DELETE)
 
-    def test_delete_object_count_error_returns_400(
+    def test_delete_object_count_error_returns_500(
         self, rest_api, monkeypatch, database_manager, database_name,
     ) -> None:
-        """An ObjectsManagerGetError while checking deletability maps DELETE to 400."""
+        """An ObjectsManagerGetError while checking deletability maps DELETE to 500."""
         _insert_type_doc(database_manager, database_name, TYPE_ID_FOR_DELETE, ORIGINAL_LABEL)
         monkeypatch.setattr(ObjectsManager, 'count_documents', _raiser(ObjectsManagerGetError('boom')))
 
         try:
-            assert rest_api.delete(f'{ROUTE_URL}/{TYPE_ID_FOR_DELETE}').status_code == HTTPStatus.BAD_REQUEST
+            assert rest_api.delete(f'{ROUTE_URL}/{TYPE_ID_FOR_DELETE}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         finally:
             _drop_type(database_manager, database_name, TYPE_ID_FOR_DELETE)
 
@@ -1142,9 +1142,9 @@ class TestReferencedSectionGuard:
 # -------------------------------------------------------------------------------------------------------------------- #
 #                                             LISTING FILTERS AND ACCESS CONTROL                                       #
 # -------------------------------------------------------------------------------------------------------------------- #
-def _denied_acl() -> dict[str, Any]:
-    """An activated ACL granting the admin group everything except READ."""
-    return {'activated': True, 'groups': {'includes': {str(ADMIN_GROUP_ID): ['CREATE', 'UPDATE', 'DELETE']}}}
+# The admin group holds everything except VIEW on the denied type, and CREATE + EDIT only on the create-only one
+ALL_BUT_VIEW: list[ScopeOperation] = [ScopeOperation.CREATE, ScopeOperation.EDIT, ScopeOperation.DELETE]
+CREATE_AND_EDIT: list[ScopeOperation] = [ScopeOperation.CREATE, ScopeOperation.EDIT]
 
 
 class TestListingFilterEcho:
@@ -1371,24 +1371,22 @@ class TestListingCategoryFilters:
 
 
 class TestListingAccessControl:
-    """Both listings are restricted to the types the requesting user's group may READ."""
+    """Both listings are restricted to the types the requesting user's group may VIEW."""
 
     @pytest.fixture(autouse=True)
     def _seed(self, database_manager: MongoDatabaseManager, database_name: str):
         """One type the admin group may read and one it may not."""
         types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
-        denied = _type_doc(TYPE_ID_ACL_DENIED, ORIGINAL_LABEL)
-        denied['acl'] = _denied_acl()
-
         types.insert_one(_type_doc(TYPE_ID_UNCATEGORIZED, ORIGINAL_LABEL))
-        types.insert_one(denied)
-        access: SeededAccess = store_type_access(database_manager.connector.client[database_name], [TYPE_ID_ACL_DENIED])
+        types.insert_one(_type_doc(TYPE_ID_ACL_DENIED, ORIGINAL_LABEL))
+        access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
+                                                [TYPE_ID_ACL_DENIED], ALL_BUT_VIEW)
         yield
         remove_type_access(database_manager.connector.client[database_name], access)
         types.delete_many({'public_id': {'$in': [TYPE_ID_UNCATEGORIZED, TYPE_ID_ACL_DENIED]}})
 
     def test_a_denied_type_is_absent_from_the_listing(self, rest_api) -> None:
-        """The route enforces the ACL itself - no client-supplied filter is involved."""
+        """The route enforces the access rules itself - no client-supplied filter is involved."""
         response = rest_api.get(f'{ROUTE_URL}/?limit=0')
 
         listed = [result['public_id'] for result in response.get_json()['results']]
@@ -1430,115 +1428,16 @@ class TestListingAccessControl:
         assert response.status_code == HTTPStatus.OK
         assert response.get_json()['results'] == []
 
-    def test_a_deactivated_acl_is_listed(
+    def test_an_unrestricted_type_is_listed(
         self, rest_api, database_manager: MongoDatabaseManager, database_name: str
     ) -> None:
-        """Access control is opt-in: a switched-off ACL restricts nothing."""
-        types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
-        types.update_one(
-            {'public_id': TYPE_ID_ACL_DENIED},
-            {'$set': {'acl': {'activated': False, 'groups': {'includes': {}}}}},
-        )
+        """Access control is opt-in: a Type no role names is not restricted."""
         remove_type_access_of_types(database_manager.connector.client[database_name], [TYPE_ID_ACL_DENIED])
-        store_type_access(database_manager.connector.client[database_name], [TYPE_ID_ACL_DENIED])
 
         response = rest_api.get(f'{ROUTE_URL}/?limit=0')
         listed = [result['public_id'] for result in response.get_json()['results']]
 
         assert TYPE_ID_ACL_DENIED in listed
-
-
-class TestCreateNormalisesTheAcl:
-    """
-    ``POST /types/`` stores the default ``acl`` block - access is managed through the access rules
-
-    A block meaning the default (absent, switched off, partial) is accepted and the complete default stored; an
-    activated one is refused (``test_functional_type_acl_contract.py`` pins the rest of the contract)
-    """
-
-    @staticmethod
-    def _stored_acl(database_manager: MongoDatabaseManager, database_name: str) -> dict[str, Any]:
-        """
-        The acl block as it actually landed in the collection
-
-        Found by the type NAME: the payload cannot choose the id (it is server-owned), and the name
-        is unique.
-        """
-        stored = database_manager.get_collection(CmdbType.COLLECTION, database_name).find_one(
-            {'name': TYPE_NAME_FOR_CREATE}
-        )
-
-        return stored['acl']
-
-    @pytest.fixture(autouse=True)
-    def _cleanup(self, database_manager: MongoDatabaseManager, database_name: str):
-        """Removes the created type after each test."""
-        yield
-        database_manager.get_collection(CmdbType.COLLECTION, database_name)\
-            .delete_many({'name': TYPE_NAME_FOR_CREATE})
-
-    def test_a_payload_without_an_acl_stores_the_default(
-        self, rest_api, database_manager: MongoDatabaseManager, database_name: str
-    ) -> None:
-        """The deactivated, group-less block - access control is opt-in."""
-        payload = _type_payload(TYPE_ID_FOR_CREATE, ORIGINAL_LABEL)
-        del payload['acl']
-
-        response = rest_api.post(f'{ROUTE_URL}/', json=payload)
-
-        assert response.status_code == HTTPStatus.CREATED
-        assert self._stored_acl(database_manager, database_name) == {
-            'activated': False, 'groups': {'includes': {}},
-        }
-
-    def test_a_partial_acl_stores_the_default(
-        self, rest_api, database_manager: MongoDatabaseManager, database_name: str
-    ) -> None:
-        """Groups without the flag mean the default (switched off) - accepted; the default block is stored."""
-        payload = _type_payload(TYPE_ID_FOR_CREATE, ORIGINAL_LABEL)
-        payload['acl'] = {'groups': {'includes': {str(ADMIN_GROUP_ID): ['READ']}}}
-
-        response = rest_api.post(f'{ROUTE_URL}/', json=payload)
-
-        assert response.status_code == HTTPStatus.CREATED
-        assert self._stored_acl(database_manager, database_name) == {'activated': False, 'groups': {'includes': {}}}
-
-    def test_an_activated_acl_is_refused(
-        self, rest_api, database_manager: MongoDatabaseManager, database_name: str
-    ) -> None:
-        """Access is managed through the access rules - nothing stored"""
-        payload = _type_payload(TYPE_ID_FOR_CREATE, ORIGINAL_LABEL)
-        payload['acl'] = {'activated': True, 'groups': {'includes': {str(ADMIN_GROUP_ID): ['READ']}}}
-
-        response = rest_api.post(f'{ROUTE_URL}/', json=payload)
-
-        assert response.status_code == HTTPStatus.BAD_REQUEST
-        assert database_manager.get_collection(CmdbType.COLLECTION, database_name).count_documents(
-            {'name': TYPE_NAME_FOR_CREATE}) == 0
-
-    def test_a_null_groups_does_not_become_a_500(
-        self, rest_api, database_manager: MongoDatabaseManager, database_name: str
-    ) -> None:
-        """``GroupACL.from_data`` must not raise on a null groups, and the create path must not inherit one."""
-        payload = _type_payload(TYPE_ID_FOR_CREATE, ORIGINAL_LABEL)
-        payload['acl'] = {'activated': False, 'groups': None}
-
-        response = rest_api.post(f'{ROUTE_URL}/', json=payload)
-
-        assert response.status_code == HTTPStatus.CREATED
-        assert self._stored_acl(database_manager, database_name) == {
-            'activated': False, 'groups': {'includes': {}},
-        }
-
-    def test_the_created_type_reads_back_with_the_same_acl(self, rest_api) -> None:
-        """The response and the stored document agree, so no client sees a different shape."""
-        payload = _type_payload(TYPE_ID_FOR_CREATE, ORIGINAL_LABEL)
-        del payload['acl']
-        created = rest_api.post(f'{ROUTE_URL}/', json=payload)
-
-        body = rest_api.get(f"{ROUTE_URL}/{created.get_json()['result_id']}").get_json()
-
-        assert body['result']['acl'] == {'activated': False, 'groups': {'includes': {}}}
 
 
 class TestListingAclParameter:
@@ -1548,16 +1447,10 @@ class TestListingAclParameter:
     def _seed(self, database_manager: MongoDatabaseManager, database_name: str):
         """One readable type and one the admin group may CREATE but not READ."""
         types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
-        create_only = _type_doc(TYPE_ID_ACL_CREATE_ONLY, ORIGINAL_LABEL)
-        create_only['acl'] = {
-            'activated': True,
-            'groups': {'includes': {str(ADMIN_GROUP_ID): ['CREATE', 'UPDATE']}},
-        }
-
         types.insert_one(_type_doc(TYPE_ID_UNCATEGORIZED, ORIGINAL_LABEL))
-        types.insert_one(create_only)
-        access: SeededAccess = store_type_access(database_manager.connector.client[database_name],
-                                                 [TYPE_ID_ACL_CREATE_ONLY])
+        types.insert_one(_type_doc(TYPE_ID_ACL_CREATE_ONLY, ORIGINAL_LABEL))
+        access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
+                                                [TYPE_ID_ACL_CREATE_ONLY], CREATE_AND_EDIT)
         yield
         remove_type_access(database_manager.connector.client[database_name], access)
         types.delete_many({'public_id': {'$in': [TYPE_ID_UNCATEGORIZED, TYPE_ID_ACL_CREATE_ONLY]}})

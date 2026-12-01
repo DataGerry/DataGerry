@@ -63,6 +63,7 @@ from cmdb.manager import (
 )
 
 from cmdb.models.user_model import CmdbUser
+from cmdb.framework.object_edit import PlannedEdit
 from cmdb.interface.route_utils import (
     abort_if_too_large,
     handle_route_errors,
@@ -75,7 +76,8 @@ from cmdb.interface.blueprints import APIBlueprint
 from cmdb.interface.rest_api.responses import DefaultResponse
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_read_scope import (
     abort_unless_location_readable,
-    read_denied_type_ids,
+    LocationReadScope,
+    read_location_scope,
 )
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_helper import (
     build_location_forest,
@@ -86,12 +88,18 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_hel
     move_object_location,
     PlacementTarget,
 )
+from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.placement_rules import (
+    plan_target_placement_rules,
+    write_placement_rules,
+)
+from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_constants import ObjectLogComment
 from cmdb.interface.rest_api.routes.rack_routes.rack_location_target import RackLocationTarget
 from cmdb.interface.rest_api.routes.rack_routes.rack_object_hooks import (
     guard_rack_location_change,
     reconcile_object_rack_membership,
     resolve_rack_location_target,
 )
+from cmdb.interface.iteration_error_answer import abort_on_iteration_error, abort_on_manager_error
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_constants import (
     BULK_MOVE_OBJECT_IDS_KEY,
     LocationRight,
@@ -142,15 +150,15 @@ def get_cmdb_location_tree_roots(request_user: CmdbUser) -> Response:
     try:
         locations_manager: LocationsManager = ManagerProvider.get_manager(ManagerType.LOCATIONS, request_user)
 
-        denied_type_ids: list[int] = read_denied_type_ids(request_user)
+        visibility: LocationReadScope = read_location_scope(request_user)
         children: list[dict[str, Any]] = locations_manager.get_child_location_documents(
-            RootLocationDefault.PUBLIC_ID, denied_type_ids,
+            RootLocationDefault.PUBLIC_ID, visibility,
         )
 
-        return DefaultResponse(build_location_level(children, locations_manager, denied_type_ids)).make_response()
+        return DefaultResponse(build_location_level(children, locations_manager, visibility)).make_response()
     except LocationsManagerGetError as err:
         LOGGER.error("[get_cmdb_location_tree_roots] LocationsManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the root Locations from the database!")
+        abort_on_manager_error(err, "Failed to retrieve the root Locations from the database!")
 
 
 @location_blueprint.route('/tree/search', methods=['GET', 'HEAD'])
@@ -191,14 +199,14 @@ def search_cmdb_location_tree(request_user: CmdbUser) -> Response:
         locations_manager: LocationsManager = ManagerProvider.get_manager(ManagerType.LOCATIONS, request_user)
 
         # A match the reader may not see - itself or an ancestor hidden - is dropped with its chain
-        denied_type_ids: list[int] = read_denied_type_ids(request_user)
+        visibility: LocationReadScope = read_location_scope(request_user)
         matches_and_ancestors: list[dict[str, Any]] = locations_manager.search_locations_with_ancestors(
-            query, denied_type_ids,
+            query, visibility,
         )
 
         # has_children reflects the reader's direct children (some may be pruned out of the search result)
         node_ids: list[int] = [location[LocationKey.PUBLIC_ID.value] for location in matches_and_ancestors]
-        parents_with_children: set[int] = locations_manager.get_parents_with_children(node_ids, denied_type_ids)
+        parents_with_children: set[int] = locations_manager.get_parents_with_children(node_ids, visibility)
 
         forest: list[dict[str, Any]] = build_location_forest(matches_and_ancestors, parents_with_children)
 
@@ -207,10 +215,10 @@ def search_cmdb_location_tree(request_user: CmdbUser) -> Response:
         # A search the server stopped on its time budget answers the one 503 every route gives
         abort_if_query_too_slow(err)
         LOGGER.error("[search_cmdb_location_tree] LocationsManagerIterationError: %s", err, exc_info=True)
-        abort(400, "Failed to search the Location tree!")
+        abort_on_iteration_error(err, "Failed to search the Location tree!")
     except LocationsManagerGetError as err:
         LOGGER.error("[search_cmdb_location_tree] LocationsManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to search the Location tree!")
+        abort_on_manager_error(err, "Failed to search the Location tree!")
 
 
 @location_blueprint.route('/tree/path/<int:public_id>', methods=['GET', 'HEAD'])
@@ -250,24 +258,24 @@ def get_cmdb_location_tree_path(public_id: int, request_user: CmdbUser) -> Respo
         locations_manager: LocationsManager = ManagerProvider.get_manager(ManagerType.LOCATIONS, request_user)
 
         # A path through a node the reader may not see is not opened - 403
-        denied_type_ids: list[int] = read_denied_type_ids(request_user)
-        abort_unless_location_readable(locations_manager, public_id, denied_type_ids)
+        visibility: LocationReadScope = read_location_scope(request_user)
+        abort_unless_location_readable(locations_manager, public_id, visibility)
 
-        path_locations: list[dict[str, Any]] = locations_manager.get_locations_on_path_to(public_id, denied_type_ids)
+        path_locations: list[dict[str, Any]] = locations_manager.get_locations_on_path_to(public_id, visibility)
 
         if not path_locations:
             abort(404, f"The Location with ID:{public_id} was not found!")
 
         # has_children reflects the reader's direct children in the full tree (deeper levels are not fetched)
         node_ids: list[int] = [location[LocationKey.PUBLIC_ID.value] for location in path_locations]
-        parents_with_children: set[int] = locations_manager.get_parents_with_children(node_ids, denied_type_ids)
+        parents_with_children: set[int] = locations_manager.get_parents_with_children(node_ids, visibility)
 
         forest: list[dict[str, Any]] = build_location_forest(path_locations, parents_with_children)
 
         return DefaultResponse(forest).make_response()
     except LocationsManagerGetError as err:
         LOGGER.error("[get_cmdb_location_tree_path] LocationsManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the Location tree path to Location with ID:{public_id}!")
+        abort_on_manager_error(err, f"Failed to retrieve the Location tree path to Location with ID:{public_id}!")
 
 
 @location_blueprint.route('/tree/<int:public_id>/children', methods=['GET', 'HEAD'])
@@ -302,15 +310,15 @@ def get_cmdb_location_tree_children(public_id: int, request_user: CmdbUser) -> R
         locations_manager: LocationsManager = ManagerProvider.get_manager(ManagerType.LOCATIONS, request_user)
 
         # The children of a node the reader may not see are not listed - 403
-        denied_type_ids: list[int] = read_denied_type_ids(request_user)
-        abort_unless_location_readable(locations_manager, public_id, denied_type_ids)
+        visibility: LocationReadScope = read_location_scope(request_user)
+        abort_unless_location_readable(locations_manager, public_id, visibility)
 
-        children: list[dict[str, Any]] = locations_manager.get_child_location_documents(public_id, denied_type_ids)
+        children: list[dict[str, Any]] = locations_manager.get_child_location_documents(public_id, visibility)
 
-        return DefaultResponse(build_location_level(children, locations_manager, denied_type_ids)).make_response()
+        return DefaultResponse(build_location_level(children, locations_manager, visibility)).make_response()
     except LocationsManagerGetError as err:
         LOGGER.error("[get_cmdb_location_tree_children] LocationsManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the child Locations of Location with ID:{public_id}!")
+        abort_on_manager_error(err, f"Failed to retrieve the child Locations of Location with ID:{public_id}!")
 
 
 @location_blueprint.route('/<int:public_id>', methods=['GET'])
@@ -339,7 +347,7 @@ def get_cmdb_location(public_id: int, request_user: CmdbUser) -> Response:
     try:
         locations_manager: LocationsManager = ManagerProvider.get_manager(ManagerType.LOCATIONS, request_user)
 
-        abort_unless_location_readable(locations_manager, public_id, read_denied_type_ids(request_user))
+        abort_unless_location_readable(locations_manager, public_id, read_location_scope(request_user))
 
         requested_location = locations_manager.get_location(public_id)
 
@@ -349,7 +357,7 @@ def get_cmdb_location(public_id: int, request_user: CmdbUser) -> Response:
         return DefaultResponse(requested_location).make_response()
     except LocationsManagerGetError as err:
         LOGGER.error("[get_cmdb_location] LocationsManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the Location with ID: {public_id} from the database!")
+        abort_on_manager_error(err, f"Failed to retrieve the Location with ID: {public_id} from the database!")
 
 
 @location_blueprint.route('/<int:object_id>/object', methods=['GET'])
@@ -385,13 +393,15 @@ def get_cmdb_location_for_object(object_id: int, request_user: CmdbUser) -> Resp
 
         # The object's node, judged with the nodes above it
         abort_unless_location_readable(
-            locations_manager, requested_location.get(LocationKey.PUBLIC_ID.value), read_denied_type_ids(request_user),
+            locations_manager, requested_location.get(LocationKey.PUBLIC_ID.value), read_location_scope(request_user),
         )
 
         return DefaultResponse(requested_location).make_response()
     except LocationsManagerGetError as err:
         LOGGER.error("[get_cmdb_location_for_object] LocationsManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the Location for Object with ID: {object_id} from the database!")
+        abort_on_manager_error(
+            err, f"Failed to retrieve the Location for Object with ID: {object_id} from the database!",
+        )
 
 
 @location_blueprint.route('/<int:object_id>/parent', methods=['GET'])
@@ -433,7 +443,7 @@ def get_cmdb_location_parent(object_id: int, request_user: CmdbUser) -> Response
             # The node's chain holds its parent - a hidden one refuses the read
             abort_unless_location_readable(
                 locations_manager, current_location.get(LocationKey.PUBLIC_ID.value),
-                read_denied_type_ids(request_user),
+                read_location_scope(request_user),
             )
             parent = locations_manager.get_location(current_location[LocationKey.PARENT.value])
 
@@ -447,7 +457,9 @@ def get_cmdb_location_parent(object_id: int, request_user: CmdbUser) -> Response
         return DefaultResponse(parent).make_response()
     except LocationsManagerGetError as err:
         LOGGER.error("[get_cmdb_location_parent] LocationsManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the parent Location for Object with ID: {object_id} from the database!")
+        abort_on_manager_error(
+            err, f"Failed to retrieve the parent Location for Object with ID: {object_id} from the database!",
+        )
 
 
 @location_blueprint.route('/<int:object_id>/children', methods=['GET'])
@@ -488,18 +500,18 @@ def get_cmdb_children(object_id: int, request_user: CmdbUser) -> Response:
         current_location = locations_manager.get_location_for_object(object_id)
 
         if current_location:
-            denied_type_ids: list[int] = read_denied_type_ids(request_user)
+            visibility: LocationReadScope = read_location_scope(request_user)
             abort_unless_location_readable(
-                locations_manager, current_location.get(LocationKey.PUBLIC_ID.value), denied_type_ids,
+                locations_manager, current_location.get(LocationKey.PUBLIC_ID.value), visibility,
             )
             children = locations_manager.get_child_location_documents(
-                current_location[LocationKey.PUBLIC_ID.value], denied_type_ids,
+                current_location[LocationKey.PUBLIC_ID.value], visibility,
             )
 
         return DefaultResponse(children).make_response()
     except LocationsManagerGetError as err:
         LOGGER.error("[get_cmdb_children] LocationsManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve Location for Object with ID: {object_id} from the database!")
+        abort_on_manager_error(err, f"Failed to retrieve Location for Object with ID: {object_id} from the database!")
 
 # ---------------------------------------------- CRUD - MOVE (drag & drop) ------------------------------------------- #
 
@@ -519,7 +531,9 @@ def move_cmdb_location_for_object(object_id: int, request_user: CmdbUser) -> Res
     is selectable-as-parent, no cycle) and mirrored to both the object's location field and its CmdbLocation
     node; an invalid drop is rejected 400 so the frontend can revert it. A drop onto a Rack's node joins that
     Rack and a drag off it leaves it, so the caller also needs READ and UPDATE on the Rack
-    (``guard_rack_location_change``)
+    (``guard_rack_location_change``). The Field Rules run on the move before it is written: a value they set is
+    written after it with a version bump, an EDIT change-log entry and the UPDATE webhook; an invalid one refuses the
+    move (400 naming the rule)
 
     Requires the ``base.framework.location.edit`` right
 
@@ -530,8 +544,8 @@ def move_cmdb_location_for_object(object_id: int, request_user: CmdbUser) -> Res
     Raises:
         HTTPException: 403 when the user lacks the right, may not read or change the CmdbObject or a Rack it
             joins or leaves, its Type is deactivated, or the new parent is hidden from the user; 404 when the
-            CmdbObject does not exist; 400 when the drop target is invalid, a Rack rule refuses the move or the
-            write fails; 500 on an unexpected error
+            CmdbObject does not exist; 400 when the drop target is invalid, a Rack rule refuses the move, a Field Rule's
+            value would be invalid or the write fails; 500 on an unexpected error
 
     Returns:
         Response: Echo of the applied move ({object_id, parent}) (DefaultResponse)
@@ -556,7 +570,12 @@ def move_cmdb_location_for_object(object_id: int, request_user: CmdbUser) -> Res
             request_user, object_id, parent, locations_manager,
         )
 
+        # The Field Rules of the move, before anything is written: an invalid value refuses it
+        rule_plan: PlannedEdit | None = plan_target_placement_rules(request_user, target, parent)
+
         move_object_location(object_id, parent, request_user, objects_manager, locations_manager, target)
+        write_placement_rules(objects_manager, request_user, object_id, rule_plan, target.object_type,
+                              ObjectLogComment.LOCATION_MOVED.value)
 
         # Dropping an object onto a Rack's node makes it a member of that Rack, and dragging it off ends
         # the membership - the tree and the rack say the same thing either way
@@ -570,11 +589,11 @@ def move_cmdb_location_for_object(object_id: int, request_user: CmdbUser) -> Res
     except (ObjectsManagerGetError, ObjectsManagerUpdateError) as err:
         abort_if_too_large(err)
         LOGGER.error("[move_cmdb_location_for_object] ObjectsManager error: %s", err, exc_info=True)
-        abort(400, f"Failed to move the Location of Object with ID:{object_id}!")
+        abort_on_manager_error(err, f"Failed to move the Location of Object with ID:{object_id}!")
     except (LocationsManagerGetError, LocationsManagerUpdateError) as err:
         abort_if_too_large(err)
         LOGGER.error("[move_cmdb_location_for_object] LocationsManager error: %s", err, exc_info=True)
-        abort(400, f"Failed to move the Location of Object with ID:{object_id}!")
+        abort_on_manager_error(err, f"Failed to move the Location of Object with ID:{object_id}!")
 
 
 @location_blueprint.route('/parents', methods=['PATCH'])
@@ -591,7 +610,9 @@ def move_cmdb_locations(request_user: CmdbUser) -> Response:
     type is active), then validated (it has a location field, the parent exists, sits in a branch the caller can
     see, is selectable-as-parent, no cycle); if any target is denied (403) or invalid (400) the whole batch is
     rejected and nothing is written. Otherwise every placement is moved and mirrored. ``parent`` null /
-    non-positive removes the placement from each listed object
+    non-positive removes the placement from each listed object. The Field Rules of every move run before the first
+    one is written - one invalid value refuses the batch; a value they set is written with its object's move and
+    recorded like an edit
 
     Requires the ``base.framework.location.edit`` right
 
@@ -607,7 +628,8 @@ def move_cmdb_locations(request_user: CmdbUser) -> Response:
         HTTPException: 403 when the user lacks the right, may not read or change a listed CmdbObject or a Rack
             one of them joins or leaves, its Type is deactivated, or the parent is hidden from the user; 404 when a
             listed CmdbObject does not exist; 400 when ``object_ids`` is not a non-empty list of integers, a
-            target is invalid, a Rack rule refuses a move or a write fails; 500 on an unexpected error
+            target is invalid, a Rack rule refuses a move, a Field Rule's value would be invalid or a write fails; 500
+            on an unexpected error
 
     Returns:
         Response: Echo of the applied moves ({object_ids, parent}) (DefaultResponse)
@@ -645,10 +667,18 @@ def move_cmdb_locations(request_user: CmdbUser) -> Response:
         for object_id in object_ids:
             guard_rack_location_change(request_user, object_id, parent, locations_manager, target=rack_target)
 
+        # The Field Rules of every move before anything moves: one invalid value refuses the whole batch
+        rule_plans: dict[int, PlannedEdit | None] = {
+            object_id: plan_target_placement_rules(request_user, validated_targets[object_id], parent)
+            for object_id in object_ids
+        }
+
         for object_id in object_ids:
             move_object_location(
                 object_id, parent, request_user, objects_manager, locations_manager, validated_targets[object_id]
             )
+            write_placement_rules(objects_manager, request_user, object_id, rule_plans[object_id],
+                                  validated_targets[object_id].object_type, ObjectLogComment.LOCATION_MOVED.value)
             reconcile_object_rack_membership(
                 request_user, object_id, parent, objects_manager, types_manager, locations_manager,
                 target=rack_target,
@@ -660,8 +690,8 @@ def move_cmdb_locations(request_user: CmdbUser) -> Response:
     except (ObjectsManagerGetError, ObjectsManagerUpdateError) as err:
         abort_if_too_large(err)
         LOGGER.error("[move_cmdb_locations] ObjectsManager error: %s", err, exc_info=True)
-        abort(400, "Failed to move the Locations of the requested Objects!")
+        abort_on_manager_error(err, "Failed to move the Locations of the requested Objects!")
     except (LocationsManagerGetError, LocationsManagerUpdateError) as err:
         abort_if_too_large(err)
         LOGGER.error("[move_cmdb_locations] LocationsManager error: %s", err, exc_info=True)
-        abort(400, "Failed to move the Locations of the requested Objects!")
+        abort_on_manager_error(err, "Failed to move the Locations of the requested Objects!")

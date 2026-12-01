@@ -33,6 +33,7 @@ import pytest
 
 from cmdb.framework.person_selector.person_selector_constants import PersonSelectorWriteError
 from cmdb.framework.person_selector.selector_write_rule import SelectorRefusal, check_person_selector_values
+from cmdb.framework.ipam.reference_disclosure import hidden_types_from
 # -------------------------------------------------------------------------------------------------------------------- #
 
 PERSON_TYPE: int = 31
@@ -86,8 +87,8 @@ def _check(candidate: dict[str, Any], previous: dict[str, Any] | None = None, hi
            object_type: Any = None) -> tuple[SelectorRefusal | None, MagicMock, MagicMock]:
     """Runs the rule with stub managers; the writer is denied the given types"""
     objects, types = _managers()
-    refusal = check_person_selector_values(objects, types, lambda: hidden, candidate, (object_type or _type()).fields,
-                                           previous)
+    refusal = check_person_selector_values(objects, types, hidden_types_from(hidden), candidate,
+                                           (object_type or _type()).fields, previous)
 
     return refusal, objects, types
 

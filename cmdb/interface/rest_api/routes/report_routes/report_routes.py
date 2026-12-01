@@ -56,7 +56,7 @@ from cmdb.manager import (
 from cmdb.models.user_model import CmdbUser
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.reports_model.cmdb_report import CmdbReport
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 from cmdb.interface.blueprints import APIBlueprint
 from cmdb.interface.route_utils import (
     abort_if_query_too_slow,
@@ -75,16 +75,20 @@ from cmdb.interface.rest_api.routes.report_routes.report_constants import (
     PREVIEW_LIMIT,
     PREVIEW_PARAM,
     REPORT_CONDITIONS_INVALID_MSG,
+    REPORT_COUNT_TYPE_MISSING_MSG,
     REPORT_ENTITY_LABEL,
     REPORT_RETRIEVE_FAILED_MSG,
     ReportRight,
 )
 from cmdb.interface.rest_api.routes.report_routes.report_helper import (
     abort_unless_report_readable,
+    abort_unless_type_id_reachable,
     build_report_create_payload,
     build_report_update_payload,
     load_report_or_404,
+    readable_reports_filter,
     resolve_report_query,
+    read_report_type_document,
 )
 
 from cmdb.errors.manager import BaseManagerGetError
@@ -96,6 +100,7 @@ from cmdb.errors.manager.reports_manager import (
     ReportsManagerUpdateError,
     ReportsManagerDeleteError,
 )
+from cmdb.interface.iteration_error_answer import abort_on_iteration_error, abort_on_manager_error
 from cmdb.interface.rest_api.routes.routes_helper import (
     build_searchable_builder_params,
     read_boolean_query_param,
@@ -199,7 +204,7 @@ def get_cmdb_report(public_id: int, request_user: CmdbUser) -> Response:
         return DefaultResponse(requested_report).make_response()
     except ReportsManagerGetError as err:
         LOGGER.error("[get_cmdb_report] ReportsManagerGetError: %s", err, exc_info=True)
-        abort(400, REPORT_RETRIEVE_FAILED_MSG.format(public_id=public_id))
+        abort_on_manager_error(err, REPORT_RETRIEVE_FAILED_MSG.format(public_id=public_id))
 
 
 @reports_blueprint.route('/', methods=['GET', 'HEAD'])
@@ -212,7 +217,8 @@ def get_cmdb_reports(params: CollectionParameters, request_user: CmdbUser) -> Re
     """
     Returns all CmdbReports based on the params
 
-    Read through the caller's READ ACL on each report's CmdbType, ahead of the paging
+    A report is listed when the caller reaches its CmdbType on some objects (``readable_reports_filter``), ahead of
+    the paging
 
     Args:
         params (CollectionParameters): Parameters to identify documents in database
@@ -229,10 +235,13 @@ def get_cmdb_reports(params: CollectionParameters, request_user: CmdbUser) -> Re
 
         builder_params: BuilderParameters = build_searchable_builder_params(params, REPORT_SEARCHABLE_FIELDS)
 
-        # Through the type ACL: a report over a type the caller may not read is neither listed nor counted
-        iteration_result: IterationResult[CmdbReport] = reports_manager.iterate_items(
-            builder_params, request_user, AccessControlPermission.READ,
-        )
+        # A report over a type the caller reaches no object of is neither listed nor counted
+        readable_criteria: dict[str, Any] = readable_reports_filter(request_user)
+
+        if readable_criteria:
+            builder_params.add_criteria(readable_criteria)
+
+        iteration_result: IterationResult[CmdbReport] = reports_manager.iterate_items(builder_params)
         report_list: list[dict[str, Any]] = [CmdbReport.to_json(report_) for report_ in iteration_result.results]
 
         api_response = GetMultiResponse(report_list,
@@ -245,7 +254,7 @@ def get_cmdb_reports(params: CollectionParameters, request_user: CmdbUser) -> Re
     except ReportsManagerIterationError as err:
         abort_if_query_too_slow(err)
         LOGGER.error("[get_cmdb_reports] ReportsManagerIterationError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve Reports from the database!")
+        abort_on_iteration_error(err, "Failed to retrieve Reports from the database!")
 
 
 @reports_blueprint.route('/<int:type_id>/count_reports_of_type', methods=['GET'])
@@ -272,22 +281,28 @@ def count_cmdb_reports_of_type(type_id: int, request_user: CmdbUser) -> Response
         DefaultResponse: Number of CmdbReports for the CmdbType
 
     Raises:
-        HTTPException: 400 on a failed count, 500 on an unexpected failure. A database outage is answered by the
-            app's handlers (503 / 423)
+        HTTPException: 404 when no CmdbType carries the id, 403 when the caller may read no object of it, 500 when
+            the Type, the access rules or the count could not be read (400 for a query MongoDB refused) or on an
+            unexpected failure. A database outage is answered by the app's handlers (503 / 423)
     """
     try:
         reports_manager: ReportsManager = ManagerProvider.get_manager(ManagerType.REPORTS, request_user)
 
+        # A missing Type first - the answer GET /types/<id> gives - so an id is no probe; then the reach. The count
+        # itself stays unfiltered: it is the type-delete pre-check, which has to see every report the guard refuses on
+        if read_report_type_document(reports_manager, type_id) is None:
+            abort(404, REPORT_COUNT_TYPE_MISSING_MSG.format(type_id=type_id))
+
+        abort_unless_type_id_reachable(type_id, request_user)
+
         reports_count: int = reports_manager.count_documents({ReportKey.TYPE_ID: type_id})
 
         return DefaultResponse(reports_count).make_response()
-    # No HTTPException re-raise arm here: nothing inside the try aborts (the route neither loads a
-    # document nor validates a payload), so such an arm would be dead code
-    # count_documents is a BaseManager primitive, so a failure arrives as BaseManagerGetError - the
-    # manager-specific error is never raised here (the same arm delete_cmdb_type uses for this count)
+    # The Type read, the access rules and count_documents are BaseManager primitives / engine reads, so a failure
+    # arrives as BaseManagerGetError - the manager-specific error is never raised here
     except BaseManagerGetError as err:
         LOGGER.error("[count_cmdb_reports_of_type] BaseManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the number of Reports for Type with ID: {type_id}!")
+        abort_on_manager_error(err, f"Failed to retrieve the number of Reports for Type with ID: {type_id}!")
 
 
 @reports_blueprint.route('/run/<int:public_id>', methods=['GET'])
@@ -352,7 +367,7 @@ def run_cmdb_report_query(public_id: int, request_user: CmdbUser) -> Response:
         return DefaultResponse(result).make_response()
     except ReportsManagerGetError as err:
         LOGGER.error("[run_cmdb_report_query] ReportsManagerGetError: %s", err, exc_info=True)
-        abort(400, REPORT_RETRIEVE_FAILED_MSG.format(public_id=public_id))
+        abort_on_manager_error(err, REPORT_RETRIEVE_FAILED_MSG.format(public_id=public_id))
 
 # --------------------------------------------------- CRUD - UPDATE -------------------------------------------------- #
 
@@ -410,7 +425,7 @@ def update_cmdb_report(public_id: int, params: dict[str, Any], request_user: Cmd
         abort(400, REPORT_CONDITIONS_INVALID_MSG.format(reason=err))
     except ReportsManagerGetError as err:
         LOGGER.error("[update_cmdb_report] ReportsManagerGetError: %s", err, exc_info=True)
-        abort(400, REPORT_RETRIEVE_FAILED_MSG.format(public_id=public_id))
+        abort_on_manager_error(err, REPORT_RETRIEVE_FAILED_MSG.format(public_id=public_id))
     except ReportsManagerUpdateError as err:
         abort_if_too_large(err)
         LOGGER.error("[update_cmdb_report] ReportsManagerUpdateError: %s", err, exc_info=True)
@@ -452,7 +467,7 @@ def delete_cmdb_report(public_id: int, request_user: CmdbUser) -> Response:
         return DefaultResponse(ack).make_response()
     except ReportsManagerGetError as err:
         LOGGER.error("[delete_cmdb_report] ReportsManagerGetError: %s", err, exc_info=True)
-        abort(400, REPORT_RETRIEVE_FAILED_MSG.format(public_id=public_id))
+        abort_on_manager_error(err, REPORT_RETRIEVE_FAILED_MSG.format(public_id=public_id))
     except ReportsManagerDeleteError as err:
         LOGGER.error("[delete_cmdb_report] ReportsManagerDeleteError: %s", err, exc_info=True)
         abort(400, f"Failed to delete the Report with ID: {public_id}!")

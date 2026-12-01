@@ -24,10 +24,9 @@ Type is gone is denied too. Several operations asked at once must all be granted
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from cmdb.models.access_model import ScopeOperation
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
 from cmdb.models.object_model.cmdb_object_key_enum import CmdbObjectKey
 from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
-from cmdb.security.acl.permission import AccessControlPermission
 from cmdb.framework.access_engine.access_engine_constants import PERMISSION_OPERATIONS
 from cmdb.framework.access_engine.access_grants import AccessGrants
 from cmdb.framework.access_engine.access_type_set import TypeSet
@@ -137,6 +136,20 @@ def permission_operations(permissions: AccessControlPermission | Iterable[Access
     return operation_list(PERMISSION_OPERATIONS[permission] for permission in listed)
 
 
+def optional_permission_operations(permission: AccessControlPermission | None) -> list[ScopeOperation] | None:
+    """
+    ``permission_operations`` for a caller whose permission is optional - none means an internal caller nothing is
+    checked for
+
+    Args:
+        permission (AccessControlPermission | None): The permission, or None
+
+    Returns:
+        list[ScopeOperation] | None: The operations; None without a permission
+    """
+    return permission_operations(permission) if permission else None
+
+
 def denied_for(grants: AccessGrants, operation: ScopeOperation, reachable: bool = False) -> DeniedTypes:
     """
     The Types the grants deny one operation on: restricted and not granted
@@ -233,6 +246,21 @@ def id_criteria(key: str, denied: DeniedTypes) -> dict[str, dict[str, list[int]]
         return {key: {'$nin': sorted(denied.ids)}}
 
     return {}
+
+
+def excluded_type_ids_criteria(denied_type_ids: list[int]) -> dict[str, dict[str, list[int]]]:
+    """
+    The CmdbObject filter excluding an already-read list of denied Type ids (``denied_type_ids``) - as a filter
+    document, so a caller can put it where its query needs it: its own ``$match`` stage, merged into a criteria, or
+    ``$and``-ed onto one
+
+    Args:
+        denied_type_ids (list[int]): The denied Type ids, as given
+
+    Returns:
+        dict[str, dict[str, list[int]]]: ``type_id $nin`` the ids - also for an empty list
+    """
+    return {CmdbObjectKey.TYPE_ID.value: {'$nin': denied_type_ids}}
 
 
 def no_object_criteria() -> dict[str, dict[str, list[int]]]:

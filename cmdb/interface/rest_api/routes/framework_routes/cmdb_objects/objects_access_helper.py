@@ -30,11 +30,10 @@ from flask import abort
 
 from cmdb.manager import ObjectsManager
 from cmdb.framework.access_engine import AccessDecision, can, classes_of_fields, refusal_message
-from cmdb.framework.field_rules import RuleApplication, run_field_rules
-from cmdb.models.access_model import ScopeOperation
+from cmdb.framework.field_rules import apply_field_rules_or_refuse
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
 from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
-from cmdb.security.acl.permission import AccessControlPermission
 
 from cmdb.errors.security import AccessDeniedError
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -120,10 +119,4 @@ def apply_object_field_rules(request_user: CmdbUser, before: dict[str, Any] | No
     Returns:
         list[dict[str, Any]]: What the rules changed - the object log records it
     """
-    application: RuleApplication = run_field_rules(request_user, before, after, object_type.get_fields() or [],
-                                                   object_type.get_all_mds_fields())
-
-    if application.problems:
-        abort(400, ' '.join(application.problems))
-
-    return application.changes
+    return apply_field_rules_or_refuse(request_user, before, after, object_type)

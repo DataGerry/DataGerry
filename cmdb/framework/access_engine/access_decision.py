@@ -38,6 +38,7 @@ from cmdb.models.object_model.cmdb_object_key_enum import CmdbObjectKey
 from cmdb.models.type_model.field_key_enum import FieldKey
 from cmdb.models.user_model import CmdbUser
 from cmdb.framework.access_engine.field_class_lookup import classes_of_fields, type_field_classes
+from cmdb.framework.access_engine.engine_read_errors import as_manager_read_error
 from cmdb.framework.access_engine.access_engine_constants import (
     FieldAccess,
     FIELD_WRITING_OPERATIONS,
@@ -270,6 +271,7 @@ def refusal_message(decision: AccessDecision) -> str | None:
     return OPERATION_REFUSED_MESSAGE.format(operation=decision.operation.value, type_id=decision.type_id)
 
 
+@as_manager_read_error
 def can(user: CmdbUser, operation: ScopeOperation, before: Mapping[str, Any] | None = None,
         after: Mapping[str, Any] | None = None, trace: bool = False,
         field_classes: Mapping[str, str] | None = None) -> AccessDecision:
@@ -289,8 +291,7 @@ def can(user: CmdbUser, operation: ScopeOperation, before: Mapping[str, Any] | N
 
     Raises:
         ValueError: When a state the operation is judged on is not given
-        AccessAssignmentsManagerGetError | ScopeRolesManagerGetError: When the grants could not be read
-        ScopeResolutionError: When a conditional assignment could not be evaluated
+        BaseManagerGetError: When the grants or a conditional assignment's references could not be read
 
     Returns:
         AccessDecision: The decision

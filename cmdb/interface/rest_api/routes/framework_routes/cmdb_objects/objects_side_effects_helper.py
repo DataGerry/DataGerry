@@ -701,7 +701,7 @@ def build_object_write_emitter(request_user: CmdbUser, comment: str) -> ObjectWr
 
         emit_object_update_events(
             request_user, resolved[0], write.before, write.after, write.after, write.changes, comment,
-            shared_lookups=shared_lookups,
+            shared_lookups=shared_lookups, rule_changes=write.rule_changes,
         )
 
     return emit

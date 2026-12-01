@@ -38,6 +38,7 @@ from cmdb.framework.person_selector.selector_delete import (
 )
 from cmdb.framework.person_selector.selector_picker import PickerQuery, find_person_choices
 from cmdb.models.special_type_model.special_type_enum import SpecialType
+from cmdb.framework.ipam.reference_disclosure import NO_HIDDEN_OBJECTS, hidden_types_from
 # -------------------------------------------------------------------------------------------------------------------- #
 
 PERSON_TYPE: int = 31
@@ -105,7 +106,7 @@ class TestRender:
         objects, types = _managers()
         result = _result(HIDDEN, [GROUP, HIDDEN, PERSON, GONE], [HIDDEN, PERSON])
 
-        apply_person_selector_render([(result, _selector_type())], objects, types, lambda: frozenset({HIDDEN_TYPE}))
+        apply_person_selector_render([(result, _selector_type())], objects, types, hidden_types_from({HIDDEN_TYPE}))
 
         owner, members = result.fields
         assert (owner['value'], owner['persons']) == (None, [])
@@ -124,8 +125,8 @@ class TestRender:
         objects, types = _managers()
         plain = RenderResult()
 
-        apply_person_selector_render([(plain, SimpleNamespace(fields=[]))], objects, types, frozenset)
-        apply_person_selector_render([(_result(None, [], []), _selector_type())], objects, types, frozenset)
+        apply_person_selector_render([(plain, SimpleNamespace(fields=[]))], objects, types, NO_HIDDEN_OBJECTS)
+        apply_person_selector_render([(_result(None, [], []), _selector_type())], objects, types, NO_HIDDEN_OBJECTS)
 
         objects.find.assert_not_called()
 
@@ -136,9 +137,9 @@ class TestRender:
         first = _result(HIDDEN, [PERSON, HIDDEN], [])
         second = _result(PERSON, [PERSON, HIDDEN], [])
 
-        apply_person_selector_render([(first, _selector_type())], objects, types, lambda: frozenset({HIDDEN_TYPE}),
+        apply_person_selector_render([(first, _selector_type())], objects, types, hidden_types_from({HIDDEN_TYPE}),
                                      known)
-        apply_person_selector_render([(second, _selector_type())], objects, types, lambda: frozenset({HIDDEN_TYPE}),
+        apply_person_selector_render([(second, _selector_type())], objects, types, hidden_types_from({HIDDEN_TYPE}),
                                      known)
 
         assert objects.find.call_count == 1
@@ -151,7 +152,7 @@ class TestRender:
 
         for _ in range(2):
             apply_person_selector_render([(_result(None, [PERSON], []), _selector_type())], objects, types,
-                                         frozenset)
+                                         NO_HIDDEN_OBJECTS)
 
         assert objects.find.call_count == 2
 
@@ -204,14 +205,15 @@ class TestPicker:
         objects.count_documents.return_value = 1
         objects.find.return_value = [OBJECT_DOCUMENTS[PERSON]]
 
-        return find_person_choices(objects, types, lambda: hidden, query), objects
+        return find_person_choices(objects, types, hidden_types_from(hidden), query), objects
 
     def test_browsing_asks_for_active_objects_of_visible_types(self) -> None:
         """The search is escaped and matched on each kind's label field"""
         query = PickerQuery([SpecialType.PERSON, SpecialType.PERSON_GROUP], 'a.b', None, 2, 10)
         (results, total), objects = self._run(query, hidden=frozenset({HIDDEN_TYPE}))
 
-        criteria = objects.find.call_args.args[0]
+        criteria, visible = objects.find.call_args.args[0]['$and']
+        assert visible == {'type_id': {'$nin': [HIDDEN_TYPE]}}
         assert criteria['type_id'] == {'$in': [PERSON_TYPE, GROUP_TYPE]}
         assert criteria['active'] is True
         assert criteria['$or'][0]['fields']['$elemMatch'] == {
@@ -235,7 +237,7 @@ class TestPicker:
         objects.count_documents.return_value = 1
         objects.find.return_value = [{**OBJECT_DOCUMENTS[PERSON], 'active': False}]
 
-        (results, _), _ = find_person_choices(objects, types, frozenset,
+        (results, _), _ = find_person_choices(objects, types, NO_HIDDEN_OBJECTS,
                                               PickerQuery([SpecialType.PERSON], None, [PERSON], 1, 25)), objects
 
         assert (results[0]['label'], results[0]['active'], results[0]['system_ref']) == ('Ada', False, SYNCED_LINK)

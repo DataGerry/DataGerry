@@ -42,7 +42,7 @@ summary line), ``objects_propagation_helper`` (the field statements a Type edit 
 ``risk_assessment_cascade_helper`` (the ISMS cascade, shared with ``ObjectGroupsManager``)
 """
 from logging import Logger, getLogger
-from typing import Any, Collection
+from typing import Any
 
 from pymongo.results import UpdateResult
 
@@ -67,12 +67,13 @@ from cmdb.models.object_group_model import ObjectReferenceType
 from cmdb.models.type_model import CmdbType
 from cmdb.models.type_model.field_type_enum import FieldType
 from cmdb.models.user_model import CmdbUser
-from cmdb.security.acl.builder import build_denied_types_condition, build_scope_criteria, resolve_denied_type_ids
-from cmdb.security.acl.helpers import verify_object_access, verify_type_reach
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.manager.access_engine_reach import access_engine
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
 from cmdb.framework.results import IterationResult
 from cmdb.manager.objects_reference_helper import (
+    MdsReferenceScope,
     build_mds_reference_pipeline,
+    reference_scope,
     filter_mds_results_referencing,
     merge_reference_ids,
     build_reference_id_criteria,
@@ -147,8 +148,8 @@ class ObjectsManager(BaseManager):
     per-type grouping and counting, batched type/object lookups used to avoid N+1 access checks,
     summary-line composition, and the delete-time cascades that scrub object references and remove
     dependent ISMS RiskAssessments / ControlMeasureAssignments. Access control is enforced per object
-    (``verify_object_access`` - the object's scope conditions judged) on reads, and on writes per Type before ``can()``
-    judges the object (``verify_type_reach``); every failure is surfaced as a typed ``ObjectsManager*Error``
+    (``verify_object_allowed`` - its scope conditions judged) on reads, and on writes per Type before ``can()``
+    judges the object (``verify_type_reachable``); every failure is surfaced as a typed ``ObjectsManager*Error``
 
     Extends: BaseManager
     """
@@ -184,7 +185,7 @@ class ObjectsManager(BaseManager):
         active, and the user's ACL has to grant the permission. Every write method calls it; a caller
         that has side effects of its own before the write calls it first as well, so a refused write
         changes nothing. With the stored ``document`` the object itself is judged too - its scope conditions
-        (``verify_object_access``): a delete passes the object it removes, which no later ``can()`` judges
+        (``verify_object_allowed``): a delete passes the object it removes, which no later ``can()`` judges
 
         Args:
             type_id (int): public_id of the object's CmdbType
@@ -217,10 +218,11 @@ class ObjectsManager(BaseManager):
             )
 
         # Type level: the user may write some objects of the Type - can() judges the object itself
-        verify_type_reach(object_type, user, permission)
+        operations: list[ScopeOperation] | None = access_engine().optional_permission_operations(permission)
+        access_engine().verify_type_reachable(user, operations, object_type.public_id)
 
         if document is not None:
-            verify_object_access(document, user, permission)
+            access_engine().verify_object_allowed(user, operations, document)
 
         return object_type
 
@@ -348,7 +350,8 @@ class ObjectsManager(BaseManager):
                 requested_object = CmdbObject.from_data(stored_document)
 
                 # The object itself is judged - its scope conditions included
-                verify_object_access(stored_document, user, permission)
+                access_engine().verify_object_allowed(
+                    user, access_engine().optional_permission_operations(permission), stored_document)
 
                 return CmdbObject.to_json(requested_object) if as_dict else requested_object
 
@@ -427,19 +430,19 @@ class ObjectsManager(BaseManager):
     def iterate_documents(
         self,
         builder_params: BuilderParameters,
-        denied_type_ids: Collection[int] = (),
+        scope_criteria: dict[str, Any] | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
         """
         Retrieves a page of CmdbObjects as their raw documents, with the total match count
 
-        For a caller that only reads a few keys per row (the pickers): no CmdbObject is built per row. The
-        denied types are passed in already resolved, so a caller that needs them again - to mask a name in
-        the rows, say - reads them once; they go into the criteria, so the rows and the total are narrowed
-        alike. An empty collection narrows nothing
+        For a caller that only reads a few keys per row (the pickers): no CmdbObject is built per row. The caller's
+        object filter is passed in already worked out, so a caller that needs the reader again - to mask a name in
+        the rows, say - works it out once; it goes into the criteria, so the rows and the total are narrowed alike.
+        None or empty narrows nothing
 
         Args:
             builder_params (BuilderParameters): Filter, sort and pagination for the read, narrowed in place
-            denied_type_ids (Collection[int]): public_ids of the CmdbTypes whose objects are left out
+            scope_criteria (dict[str, Any] | None): The filter of the objects the caller may read
 
         Raises:
             ObjectsManagerIterationError: When the read failed - wrapping a DocumentQueryTimeLimitError when it ran
@@ -448,8 +451,8 @@ class ObjectsManager(BaseManager):
         Returns:
             tuple[list[dict[str, Any]], int]: The raw documents of the page, and the total number of matches
         """
-        if denied_type_ids:
-            builder_params.add_criteria(build_denied_types_condition(sorted(denied_type_ids)))
+        if scope_criteria:
+            builder_params.add_criteria(scope_criteria)
 
         try:
             return self.iterate_query(builder_params)
@@ -498,6 +501,7 @@ class ObjectsManager(BaseManager):
             types_lookup: dict[int, CmdbType] = self._load_types_lookup(
                 list({cur_object.type_id for cur_object in cmdb_objects})
             )
+            operations: list[ScopeOperation] | None = access_engine().optional_permission_operations(permission)
 
             for cur_object in cmdb_objects:
                 cur_type = types_lookup.get(cur_object.type_id)
@@ -508,7 +512,7 @@ class ObjectsManager(BaseManager):
                     raise ObjectsManagerGetError(missing_type_message(cur_object))
 
                 try:
-                    verify_object_access(CmdbObject.to_json(cur_object), user, permission)
+                    access_engine().verify_object_allowed(user, operations, CmdbObject.to_json(cur_object))
                     valid_objects.append(cur_object)
                 except AccessDeniedError:
                     # Skip objects the user does not have access to (other errors propagate)
@@ -601,7 +605,7 @@ class ObjectsManager(BaseManager):
         Narrows a find criteria to the CmdbTypes the user's groups may access
 
         An ACL lives on the CmdbType, so the filter is an exclusion of denied `type_id`s (see
-        `cmdb.security.acl.builder`). It is combined with `$and` rather than merged: most callers
+        `access_engine.excluded_type_ids_criteria`). It is combined with `$and` rather than merged: most callers
         already filter on `type_id` themselves, and a merge would silently replace their filter with
         this one.
 
@@ -613,37 +617,10 @@ class ObjectsManager(BaseManager):
         Returns:
             dict[str, Any]: The criteria, narrowed when scoping applies and unchanged otherwise
         """
-        if user is None or permission is None:
-            return criteria
-
-        scope_criteria: dict[str, Any] = build_scope_criteria(user, permission)
+        scope_criteria: dict[str, Any] = {} if user is None or permission is None else access_engine().scope_filter(
+            user, access_engine().permission_operations(permission))
 
         return {'$and': [criteria, scope_criteria]} if scope_criteria else criteria
-
-
-    @staticmethod
-    def narrow_criteria_by_denied_types(
-            criteria: dict[str, Any],
-            denied_type_ids: list[int] | None) -> dict[str, Any]:
-        """
-        Narrows a find criteria to exclude an already-resolved set of denied CmdbTypes
-
-        The half of the ACL that needs no database access, so a caller performing several reads for
-        one request resolves the denied types once (`resolve_denied_type_ids`) and narrows each query
-        with the result, instead of paying that lookup per query
-
-        Args:
-            criteria (dict[str, Any]): The caller's filter
-            denied_type_ids (list[int] | None): public_ids of the denied CmdbTypes, or None/empty
-                when nothing is denied
-
-        Returns:
-            dict[str, Any]: The criteria, narrowed when something is denied and unchanged otherwise
-        """
-        if not denied_type_ids:
-            return criteria
-
-        return {'$and': [criteria, build_denied_types_condition(denied_type_ids)]}
 
 
     def find_objects(
@@ -867,12 +844,12 @@ class ObjectsManager(BaseManager):
             referenced_object: CmdbObject,
             query_filter: dict[str, Any] | list[dict[str, Any]] | None,
             time_limit_ms: int = QUERY_TIME_LIMIT_MS,
-            denied_type_ids: list[int] | None = None) -> list[dict[str, Any]]:
+            scope: MdsReferenceScope | None = None) -> list[dict[str, Any]]:
         """
         Retrieves the CmdbObjects whose multi-data sections (MDS) reference a given object
 
-        Runs ``build_mds_reference_pipeline`` on the Types: the Types with a ref field naming the referenced Type,
-        minus the denied ones, join their objects that hold the referenced id in some row, and the caller's stages
+        Runs ``build_mds_reference_pipeline`` on the Types: the Types with a ref field naming the referenced Type and
+        reached by the caller join their objects holding the referenced id in some row and readable, and the stages
         run on those objects. Each candidate is then confirmed row by row against its Type's ref fields. The join
         runs batch by batch under the caller's time budget: past it the server stops the read, a later batch
         included
@@ -882,8 +859,8 @@ class ObjectsManager(BaseManager):
             query_filter (dict[str, Any] | list[dict[str, Any]] | None): The caller's filter / search stages, one
                 stage or a list of them, applied to the objects; None for no filter
             time_limit_ms (int): The server-side time budget, in milliseconds. Defaults to QUERY_TIME_LIMIT_MS
-            denied_type_ids (list[int] | None): public_ids of the CmdbTypes whose objects are left out (resolved by
-                the caller); None or empty reads unscoped
+            scope (MdsReferenceScope | None): The caller's object filter and reached Types (worked out by the
+                caller); None reads unscoped
 
         Raises:
             ObjectsManagerIterationError: If the iteration fails - wrapping a DocumentQueryTimeLimitError when it ran
@@ -894,7 +871,7 @@ class ObjectsManager(BaseManager):
         """
         try:
             results: list[dict[str, Any]] = self.aggregate_within_time_limit(
-                build_mds_reference_pipeline(referenced_object, query_filter, denied_type_ids or []),
+                build_mds_reference_pipeline(referenced_object, query_filter, scope or MdsReferenceScope()),
                 time_limit_ms,
                 collection=CmdbType.COLLECTION,
             )
@@ -959,9 +936,9 @@ class ObjectsManager(BaseManager):
         Two reads find the referencing objects: a `ref` field or a ref-section of their type pointing at it (only
         the ids are read), and a ref field inside a multi-data-section row (``get_mds_references_for_object``).
         The union of both is then sorted, paged and read in ONE aggregation, so only the page's documents are
-        loaded; the total is the size of the union. With a ``user`` and a ``permission`` all three reads are
-        scoped alike by the denied Types, resolved once: the field half narrowed ahead of the caller's stages, the
-        MDS half at its Type stage, the page read by the same exclusion
+        loaded; the total is the size of the union. With a ``user`` and a ``permission`` all three reads are scoped by
+        the caller's object filter (``reference_scope``, once): the field half ahead of the caller's stages, the MDS
+        half inside its join, the page read by the same filter - so the total counts what the pages show
 
         Args:
             object_ (CmdbObject): The CmdbObject whose references are being retrieved
@@ -982,10 +959,8 @@ class ObjectsManager(BaseManager):
             IterationResult[CmdbObject]: A paginated and sorted collection of CmdbObjects
             that reference the given object
         """
-        # The id list serves the multi-data and page reads below; this query takes the engine's own filter
-        denied_type_ids: list[int] = (
-            resolve_denied_type_ids(user, permission) if user is not None and permission is not None else []
-        )
+        # One object filter for all three reads, and the reached Types for the multi-data half's Type stage
+        scope: MdsReferenceScope = reference_scope(user, permission)
         builder_params = BuilderParameters(criteria=build_reference_id_criteria(object_, criteria))
         self._apply_acl_to_builder_params(builder_params, user, permission)
 
@@ -1000,14 +975,14 @@ class ObjectsManager(BaseManager):
 
         referenced_ids: list[int] = merge_reference_ids(
             field_ref_rows,
-            self.get_mds_references_for_object(object_, criteria, builder_params.time_limit_ms, denied_type_ids),
+            self.get_mds_references_for_object(object_, criteria, builder_params.time_limit_ms, scope),
         )
 
         try:
             return IterationResult(
                 self.aggregate_objects_within_time_limit(
                     build_reference_page_query(
-                        self.query_builder, referenced_ids, limit, skip, sort, order, denied_type_ids,
+                        self.query_builder, referenced_ids, limit, skip, sort, order, scope.object_criteria,
                     ),
                     builder_params.time_limit_ms,
                 ),
@@ -1019,23 +994,23 @@ class ObjectsManager(BaseManager):
 
 
     def get_objects_lookup(
-            self, public_ids: list[int], denied_type_ids: list[int] | None = None) -> dict[int, CmdbObject]:
+            self, public_ids: list[int], scope_criteria: dict[str, Any] | None = None) -> dict[int, CmdbObject]:
         """
         Batch-loads the CmdbObjects for the given public_ids and returns them keyed by public_id
 
         Issues a single query over all ids instead of one lookup per id. The ACL is opt-in, as in `find_objects`,
-        and takes the denied types already resolved once by the caller (`resolve_denied_type_ids`)
+        and takes the caller's object filter already worked out once (``scope_filter``)
 
         Args:
             public_ids (list[int]): The CmdbObject public_ids to load
-            denied_type_ids (list[int] | None): public_ids of the CmdbTypes left out; None or empty reads unscoped
+            scope_criteria (dict[str, Any] | None): The objects the caller may read; None or empty reads unscoped
 
         Returns:
             dict[int, CmdbObject]: Mapping of public_id to its CmdbObject for every id that resolved
         """
-        criteria: dict[str, Any] = self.narrow_criteria_by_denied_types(
-            {CmdbObjectKey.PUBLIC_ID.value: {"$in": public_ids}}, denied_type_ids)
-        all_objects: list[CmdbObject] = self.find_objects(criteria=criteria)
+        criteria: dict[str, Any] = {CmdbObjectKey.PUBLIC_ID.value: {"$in": public_ids}}
+        all_objects: list[CmdbObject] = self.find_objects(
+            criteria={'$and': [criteria, scope_criteria]} if scope_criteria else criteria)
 
         return {obj.public_id: obj for obj in all_objects}
 

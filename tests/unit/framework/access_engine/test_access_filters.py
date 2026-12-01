@@ -35,6 +35,7 @@ from cmdb.framework.access_engine import (
     operations_on_types,
     permitted_types_criteria,
     scope_filter,
+    scope_match_stages,
     type_allows,
 )
 from cmdb.manager.manager_provider_model import ManagerType
@@ -118,6 +119,14 @@ class TestScopeFilter:
         assert not scope_filter(USER, VIEW, SERVER_TYPE_ID)
         assert scope_filter(USER, VIEW, ROUTER_TYPE_ID) == {'type_id': {'$in': []}}
         assert scope_filter(USER, [VIEW, EDIT], SERVER_TYPE_ID) == {'type_id': {'$in': []}}
+
+    def test_as_pipeline_stages(self, engine: dict[str, Any]) -> None:
+        """One $match of the filter; none when nothing is denied - an empty list, not a falsy stand-in"""
+        assert scope_match_stages(USER, VIEW) == [{'$match': {'type_id': {'$nin': [ROUTER_TYPE_ID]}}}]
+        engine['grants'] = COMPLEMENT_GRANTS
+        assert scope_match_stages(USER, VIEW) == [{'$match': {'type_id': {'$in': [SERVER_TYPE_ID]}}}]
+        engine['grants'] = build_grants([], [], [USER_GROUP_ID])
+        assert scope_match_stages(USER, VIEW) == []  # pylint: disable=use-implicit-booleaness-not-comparison
 
 
 @pytest.mark.usefixtures('engine')

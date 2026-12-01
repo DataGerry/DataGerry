@@ -41,7 +41,7 @@ from cmdb.models.group_model import CmdbUserGroup
 from cmdb.models.security_models.auth_settings_constants import AUTH_SETTINGS_ID
 from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser, CmdbUserKey
-from cmdb.security.acl.acl_groups import granting_group_ids
+from cmdb.framework.access_engine.legacy_type_acl import granting_group_ids
 from cmdb.security.auth.providers.ldap_auth_config import LdapAuthenticationProviderConfig
 from cmdb.security.auth.providers.ldap_constants import LDAP_PROVIDER_CLASS_NAME, LdapConfigKey
 from cmdb.security.auth.providers.ldap_group_references import as_group_id, ldap_group_references

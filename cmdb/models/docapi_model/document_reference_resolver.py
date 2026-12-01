@@ -44,7 +44,7 @@ from cmdb.framework.rendering.cmdb_multi_render import CmdbMultiRender
 from cmdb.framework.rendering.render_constants import RenderedFieldKey, RenderObjectInfoKey
 from cmdb.framework.rendering.render_result import RenderResult
 from cmdb.framework.person_selector.selector_values import ids_of
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 from cmdb.utils import Builder
 
 from cmdb.errors.manager.objects_manager import ObjectsManagerGetError

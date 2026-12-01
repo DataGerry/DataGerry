@@ -18,10 +18,10 @@ Functional tests: `GET /objects/count/<type_id>`, `GET /objects/count` and the d
 `GET /objects/group/type_id`
 
 The per-type count is a route on one Type, so it follows the Type's READ rule like `GET /types/count_objects/<id>`: a
-caller whose group the Type's ACL denies READ is refused (403) and learns no number; a missing Type has no objects
-(0); a readable Type's count is what the caller may read of it (a conditional grant counts the matching objects),
-narrowed to active objects when the active-only cookie asks for it. Both count routes answer a failed read 400 and an
-unexpected error 500 through `handle_route_errors`.
+caller whose group the Type's access rules deny view is refused (403) and learns no number; a missing Type has no
+objects (0); a readable Type's count is what the caller may read of it (a conditional grant counts the matching
+objects), narrowed to active objects when the active-only cookie asks for it. Both count routes answer a failed read
+400 and an unexpected error 500 through `handle_route_errors`.
 
 The chart counts per type in one aggregation: a viewer gets no group for a type it may not READ, an object whose
 type is gone no longer fails the chart (its group is left out), and every group is `{_id, count, label, type_color}`
@@ -38,7 +38,7 @@ from cmdb.manager import ObjectsManager, TypesManager
 from cmdb.errors.manager import BaseManagerGetError
 from cmdb.errors.manager.objects_manager import ObjectsManagerGetError
 from cmdb.errors.manager.types_manager import TypesManagerGetError
-from cmdb.models.access_model import CmdbAccessAssignment, CmdbScopeRole
+from cmdb.models.access_model import CmdbAccessAssignment, CmdbScopeRole, ScopeOperation
 from cmdb.models.group_model import CmdbUserGroup
 from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
 from cmdb.models.object_model import CmdbObject
@@ -47,12 +47,12 @@ from cmdb.models.type_model import CmdbType
 from cmdb.models.type_model.field_type_enum import FieldType
 from cmdb.models.type_model.section_type_enum import SectionType
 from cmdb.models.user_model import CmdbUser
-from tests.utils.type_access_seed import SeededAccess, remove_type_access, store_type_access
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 ROUTE_URL: str = '/objects'
 
-#: Readable by every group (ACL off) and readable by the admin group only
+#: Readable by every group (unrestricted) and readable by the admin group only
 OPEN_TYPE_ID: int = 86101
 GUARDED_TYPE_ID: int = 86102
 #: A Type id nothing carries
@@ -72,11 +72,12 @@ VIEWER_ID: int = 86122
 VIEWER_NAME: str = 'object-count-viewer'
 
 NAME_FIELD: str = 'name'
+OPEN_ACL: dict[str, Any] = {'activated': False, 'groups': {'includes': None}}
 ACTIVE_ONLY_QUERY: str = '?onlyActiveObjCookie=true'
 
 
-def _type_doc(type_id: int, acl: dict[str, Any]) -> dict[str, Any]:
-    """A one-field Type with the given ACL"""
+def _type_doc(type_id: int) -> dict[str, Any]:
+    """A one-field Type - its access is the seeded rules'"""
     return {
         'public_id': type_id, 'name': f'object-count-{type_id}', 'label': f'Counted {type_id}',
         'author_id': 1, 'creation_time': datetime.now(timezone.utc), 'active': True, 'version': '1.0.0',
@@ -85,7 +86,7 @@ def _type_doc(type_id: int, acl: dict[str, Any]) -> dict[str, Any]:
             'icon': 'fa-cube', 'summary': {'fields': [NAME_FIELD]}, 'externals': [],
             'sections': [{'type': SectionType.SECTION.value, 'name': 'main', 'label': 'Main', 'fields': [NAME_FIELD]}],
         },
-        'acl': acl,
+        'acl': OPEN_ACL,
     }
 
 
@@ -99,7 +100,7 @@ def _object_doc(public_id: int, type_id: int, active: bool) -> dict[str, Any]:
 
 
 def _viewer() -> CmdbUser:
-    """A member of a group holding the object view right alone - the guarded Type's ACL grants it nothing"""
+    """A member of a group holding the object view right alone - no seeded role grants it the guarded Type"""
     return CmdbUser(public_id=VIEWER_ID, user_name=VIEWER_NAME, active=True, group_ids=[VIEWER_GROUP_ID])
 
 
@@ -111,8 +112,8 @@ def _count(rest_api, type_id: int, query: str = '', **user: Any) -> Any:
 @pytest.fixture(autouse=True)
 def _seed(database_manager: MongoDatabaseManager, database_name: str):
     """
-    Both Types with their objects and the access rules their ACLs translate to, the viewer group and user; everything
-    removed afterwards
+    Both Types with their objects, the guarded one restricted to the admin group's view by access rules, the viewer
+    group and user; everything removed afterwards
     """
     types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
     objects = database_manager.get_collection(CmdbObject.COLLECTION, database_name)
@@ -127,8 +128,8 @@ def _seed(database_manager: MongoDatabaseManager, database_name: str):
 
     _purge()
     types.insert_many([
-        _type_doc(OPEN_TYPE_ID, {'activated': False, 'groups': {'includes': None}}),
-        _type_doc(GUARDED_TYPE_ID, {'activated': True, 'groups': {'includes': {str(ADMIN_GROUP_ID): ['READ']}}}),
+        _type_doc(OPEN_TYPE_ID),
+        _type_doc(GUARDED_TYPE_ID),
     ])
     objects.insert_many([
         _object_doc(OPEN_ACTIVE_ID, OPEN_TYPE_ID, True),
@@ -140,8 +141,8 @@ def _seed(database_manager: MongoDatabaseManager, database_name: str):
                        'rights': [ObjectRightName.VIEW.value]})
     users.insert_one({'public_id': VIEWER_ID, 'user_name': VIEWER_NAME, 'active': True, 'group_ids': [VIEWER_GROUP_ID],
                       'registration_time': datetime.now(timezone.utc)})
-    access: SeededAccess = store_type_access(database_manager.connector.client[database_name],
-                                             [OPEN_TYPE_ID, GUARDED_TYPE_ID])
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
+                                            [GUARDED_TYPE_ID], [ScopeOperation.VIEW])
     yield
     remove_type_access(database_manager.connector.client[database_name], access)
     _purge()
@@ -157,14 +158,14 @@ class TestTheTypesReadRule:
         assert response.status_code == HTTPStatus.FORBIDDEN
         assert str(GUARDED_TYPE_ID) in response.get_json()['message']
 
-    def test_a_group_the_acl_grants_gets_the_count(self, rest_api) -> None:
+    def test_a_group_the_role_grants_gets_the_count(self, rest_api) -> None:
         """The admin group reads the guarded Type"""
         response = _count(rest_api, GUARDED_TYPE_ID)
 
         assert response.status_code == HTTPStatus.OK
         assert response.get_json() == 1
 
-    def test_a_type_without_an_acl_is_counted_for_the_viewer(self, rest_api) -> None:
+    def test_an_unrestricted_type_is_counted_for_the_viewer(self, rest_api) -> None:
         """The same viewer, an open Type: both objects"""
         response = _count(rest_api, OPEN_TYPE_ID, user=_viewer())
 
@@ -226,37 +227,37 @@ class TestTheActiveOnlyCookie:
 class TestTheErrorAnswers:
     """Both count routes, through handle_route_errors"""
 
-    def test_a_failed_type_read_is_a_400(self, rest_api, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_a_failed_type_read_is_a_500(self, rest_api, monkeypatch: pytest.MonkeyPatch) -> None:
         """The per-type route reads the Type first"""
         def _fail(*_args: Any, **_kwargs: Any) -> None:
             raise TypesManagerGetError('lost')
 
         monkeypatch.setattr(TypesManager, 'get_type', _fail)
 
-        assert _count(rest_api, OPEN_TYPE_ID).status_code == HTTPStatus.BAD_REQUEST
+        assert _count(rest_api, OPEN_TYPE_ID).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     @pytest.mark.parametrize('url', [f'{ROUTE_URL}/count', f'{ROUTE_URL}/count/{OPEN_TYPE_ID}'],
                              ids=['tenant', 'per-type'])
-    def test_a_failed_count_is_a_400(self, rest_api, monkeypatch: pytest.MonkeyPatch, url: str) -> None:
+    def test_a_failed_count_is_a_500(self, rest_api, monkeypatch: pytest.MonkeyPatch, url: str) -> None:
         """count_objects wraps the database failure as ObjectsManagerGetError"""
         def _fail(*_args: Any, **_kwargs: Any) -> int:
             raise ObjectsManagerGetError('lost')
 
         monkeypatch.setattr(ObjectsManager, 'count_objects', _fail)
 
-        assert rest_api.get(url).status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(url).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     @pytest.mark.parametrize('url', [f'{ROUTE_URL}/count', f'{ROUTE_URL}/count/{OPEN_TYPE_ID}'],
                              ids=['tenant', 'per-type'])
-    def test_a_database_failure_below_the_manager_is_a_400_too(self, rest_api, monkeypatch: pytest.MonkeyPatch,
+    def test_a_database_failure_below_the_manager_is_a_500_too(self, rest_api, monkeypatch: pytest.MonkeyPatch,
                                                                url: str) -> None:
-        """The raw count's own error is wrapped by count_objects, so it reaches the 400 branch"""
+        """The raw count's own error is wrapped by count_objects, so it reaches the 500 branch"""
         def _fail(*_args: Any, **_kwargs: Any) -> int:
             raise BaseManagerGetError('lost')
 
         monkeypatch.setattr(ObjectsManager, 'count_documents', _fail)
 
-        assert rest_api.get(url).status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(url).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
 
 GROUP_URL: str = f'{ROUTE_URL}/group/type_id'
@@ -305,7 +306,7 @@ class TestTheDashboardChart:
         assert OPEN_TYPE_ID in groups
 
     def test_the_admin_group_gets_the_guarded_type(self, rest_api) -> None:
-        """The ACL grants it READ"""
+        """The seeded role grants it view"""
         assert _groups(rest_api)[GUARDED_TYPE_ID]['count'] == 1
 
     def test_the_active_only_cookie_narrows_the_counts(self, rest_api) -> None:

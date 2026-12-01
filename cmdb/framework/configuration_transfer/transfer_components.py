@@ -28,13 +28,12 @@ here
 from typing import Any
 
 from cmdb.manager.manager_provider_model.manager_type_enum import ManagerType
-from cmdb.models.type_model import CmdbType
+from cmdb.models.type_model import LEGACY_ACL_KEY, CmdbType
 from cmdb.models.category_model import CmdbCategory
 from cmdb.models.relation_model import CmdbRelation
 from cmdb.models.section_template_model.cmdb_section_template import CmdbSectionTemplate
 from cmdb.models.section_template_model.section_template_constants import SectionTemplateKey
 from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
-from cmdb.security.acl.access_control_list import AccessControlList
 from cmdb.framework.configuration_transfer.configuration_transfer_constants import (
     NOT_PREDEFINED,
     TransferComponentName,
@@ -51,7 +50,7 @@ class SectionTemplateComponent(TransferComponent):
 
 
 class TypeComponent(TransferComponent):
-    """Every CmdbType - stored with the importing system's default ACL and the importing user as its author"""
+    """Every CmdbType - stored without an ACL and with the importing user as its author"""
     NAME = TransferComponentName.TYPES
     DEPENDS_ON = (TransferComponentName.SECTION_TEMPLATES,)
     MANAGER_TYPE = ManagerType.TYPES
@@ -60,10 +59,9 @@ class TypeComponent(TransferComponent):
 
     def prepare_item(self, item: dict[str, Any], author_id: int) -> dict[str, Any]:
         """
-        Replaces what the exporting system owned: the ACL (its groups are not this system's) and the authorship
-
-        The ACL becomes the default - switched off, so the type is governed by the rights alone. The author becomes
-        the importing user, and so does the editor of a type that had one
+        Replaces what the exporting system owned: an ``acl`` an older file carries is dropped (a CmdbType carries none,
+        access is set under the access rules), the author becomes the importing user, and so does the editor of a
+        type that had one
 
         Args:
             item (dict[str, Any]): The type entry
@@ -73,7 +71,7 @@ class TypeComponent(TransferComponent):
             dict[str, Any]: The type document to store
         """
         document: dict[str, Any] = dict(item)
-        document[TypeSchemaKey.ACL.value] = AccessControlList.default_json()
+        document.pop(LEGACY_ACL_KEY, None)
         document[TypeSchemaKey.AUTHOR_ID.value] = author_id
 
         if document.get(TypeSchemaKey.EDITOR_ID.value) is not None:

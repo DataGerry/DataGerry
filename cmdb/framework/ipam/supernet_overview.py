@@ -57,7 +57,7 @@ from cmdb.models.object_model import (
     extract_field_value,
 )
 from cmdb.framework.ipam.pagination import clamp_page
-from cmdb.framework.ipam.read_scope import resolve_read_scope
+from cmdb.framework.ipam.read_scope import IpamReadScope, UNSCOPED_READ, resolve_read_scope
 from cmdb.models.user_model import CmdbUser
 from cmdb.framework.ipam.references import (
     field_value_expr,
@@ -689,7 +689,7 @@ def load_supernet_object(
     objects_manager: ObjectsManager,
     types_manager: TypesManager,
     public_id: int,
-    denied_type_ids: list[int] | None = None,
+    read_scope: IpamReadScope | None = None,
 ) -> dict[str, Any]:
     """
     Loads the SUPERNET CmdbObject by public_id, aborting with a structured HTTP error when
@@ -711,7 +711,8 @@ def load_supernet_object(
         abort(400, "No SUPERNET CmdbType is defined; cannot build supernet overview!")
 
     candidates: list[dict[str, Any]] = objects_manager.find_objects(
-        ObjectsManager.narrow_criteria_by_denied_types({CmdbObjectKey.PUBLIC_ID: public_id}, denied_type_ids),
+        # Untyped - see read_scope
+        (read_scope or UNSCOPED_READ).narrow({CmdbObjectKey.PUBLIC_ID: public_id}),
         as_dict=True,
         projection=IPAM_OBJECT_CHECK_PROJECTION,
     )
@@ -754,7 +755,7 @@ def load_subnets_for_supernet(
     types_manager: TypesManager,
     supernet_public_id: int,
     projection: dict[str, Any] | None = None,
-    denied_type_ids: list[int] | None = None,
+    read_scope: IpamReadScope | None = None,
 ) -> list[dict[str, Any]]:
     """
     Returns every SUBNET CmdbObject whose 'dg-supernet-ref' points at the given supernet
@@ -790,7 +791,7 @@ def load_subnets_for_supernet(
     }
 
     return objects_manager.find_objects(
-        ObjectsManager.narrow_criteria_by_denied_types(criteria, denied_type_ids),
+        (read_scope or UNSCOPED_READ).narrow(criteria, subnet_type_id),
         as_dict=True,
         projection=projection,
     )
@@ -908,7 +909,7 @@ def _build_linked_subnet_rows(
     objects_manager: ObjectsManager,
     types_manager: TypesManager,
     supernet_public_id: int,
-    denied_type_ids: list[int] | None = None,
+    read_scope: IpamReadScope | None = None,
 ) -> list[dict[str, Any]]:
     """
     Loads every SUBNET under the supernet, shapes overview rows and links parents by CIDR
@@ -922,17 +923,21 @@ def _build_linked_subnet_rows(
         objects_manager (ObjectsManager): db interface for CmdbObjects
         types_manager (TypesManager): db interface for CmdbTypes
         supernet_public_id (int): public_id of the supernet to load subnets for
+        read_scope (IpamReadScope | None): The reader's scope; it narrows the subnets and their VLANs. None reads
+            unscoped
 
     Returns:
         list[dict[str, Any]]: Subnet rows sorted by ascending CIDR with ``parent_id`` set and
             ``vlans`` populated; rows with unparsable CIDRs trail the sorted block
     """
     ordered: list[dict[str, Any]] = load_subnet_usage_rows(
-        objects_manager, types_manager, supernet_public_id, denied_type_ids,
+        objects_manager, types_manager, supernet_public_id, read_scope,
     )
     subnet_ids: list[int] = _collect_row_ids(ordered)
 
-    _attach_vlans_to_rows(ordered, load_vlans_by_subnets(objects_manager, types_manager, subnet_ids))
+    _attach_vlans_to_rows(ordered, load_vlans_by_subnets(
+        objects_manager, types_manager, subnet_ids, read_scope or UNSCOPED_READ,
+    ))
 
     return ordered
 
@@ -941,7 +946,7 @@ def _build_linked_rows_skeleton(
     objects_manager: ObjectsManager,
     types_manager: TypesManager,
     supernet_public_id: int,
-    denied_type_ids: list[int] | None = None,
+    read_scope: IpamReadScope | None = None,
 ) -> list[dict[str, Any]]:
     """
     Loads every SUBNET under the supernet and links parents by CIDR, WITHOUT usage / VLAN data
@@ -964,7 +969,7 @@ def _build_linked_rows_skeleton(
             usage figures zeroed, no VLANs attached
     """
     subnet_objs: list[dict[str, Any]] = load_subnets_for_supernet(
-        objects_manager, types_manager, supernet_public_id, SUBNET_ROW_PROJECTION, denied_type_ids,
+        objects_manager, types_manager, supernet_public_id, SUBNET_ROW_PROJECTION, read_scope,
     )
 
     return sort_and_link_subnets([compute_subnet_row(s, 0) for s in subnet_objs])
@@ -1027,7 +1032,7 @@ def load_subnet_usage_rows(
     objects_manager: ObjectsManager,
     types_manager: TypesManager,
     supernet_public_id: int,
-    denied_type_ids: list[int] | None = None,
+    read_scope: IpamReadScope | None = None,
 ) -> list[dict[str, Any]]:
     """
     Returns every subnet of a supernet as an overview row with its usage figures, without pagination
@@ -1045,15 +1050,14 @@ def load_subnet_usage_rows(
         objects_manager (ObjectsManager): db interface for CmdbObjects
         types_manager (TypesManager): db interface for CmdbTypes
         supernet_public_id (int): public_id of the SUPERNET whose subnets are returned
-        denied_type_ids (list[int] | None): CmdbType ids the caller may not read; their objects are
-            left out. None leaves nothing out
+        read_scope (IpamReadScope | None): The reader's scope (``resolve_read_scope``); None reads unscoped
 
     Returns:
         list[dict[str, Any]]: Subnet rows (see compute_subnet_row) with ``parent_id`` and usage figures;
             rows with unparsable CIDRs trail the sorted block
     """
     ordered: list[dict[str, Any]] = _build_linked_rows_skeleton(
-        objects_manager, types_manager, supernet_public_id, denied_type_ids,
+        objects_manager, types_manager, supernet_public_id, read_scope,
     )
 
     _annotate_usage(ordered, _count_used_ips_per_subnet(objects_manager, _collect_row_ids(ordered)))
@@ -1065,7 +1069,7 @@ def resolve_supernet_family(
     objects_manager: ObjectsManager,
     types_manager: TypesManager,
     supernet_public_id: int,
-    denied_type_ids: list[int] | None = None,
+    read_scope: IpamReadScope | None = None,
 ) -> str:
     """
     Returns the address family ('ipv4' / 'ipv6') of a SUPERNET, loading and validating it first
@@ -1084,7 +1088,7 @@ def resolve_supernet_family(
         str: IpAddressFamily.IPV6 or IpAddressFamily.IPV4
     """
     supernet_obj: dict[str, Any] = load_supernet_object(
-        objects_manager, types_manager, supernet_public_id, denied_type_ids,
+        objects_manager, types_manager, supernet_public_id, read_scope,
     )
 
     return supernet_family(supernet_obj)
@@ -1123,7 +1127,7 @@ def _prepare_supernet_view(
     objects_manager: ObjectsManager,
     types_manager: TypesManager,
     public_id: int,
-    denied_type_ids: list[int] | None = None,
+    read_scope: IpamReadScope | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], dict[str, Any], int]:
     """
     Loads the supernet and builds the fully-annotated subnet row list shared by the
@@ -1147,12 +1151,12 @@ def _prepare_supernet_view(
             (supernet CmdbObject document, annotated rows in CIDR order, KPI summary dict,
             total number of invalid rows across the full row set)
     """
-    supernet_obj: dict[str, Any] = load_supernet_object(objects_manager, types_manager, public_id, denied_type_ids)
+    supernet_obj: dict[str, Any] = load_supernet_object(objects_manager, types_manager, public_id, read_scope)
     supernet_network: Network | None = _parse_supernet_cidr(supernet_obj)
     family: str = supernet_family(supernet_obj)
 
     ordered_subnets: list[dict[str, Any]] = _build_linked_subnet_rows(
-        objects_manager, types_manager, public_id, denied_type_ids,
+        objects_manager, types_manager, public_id, read_scope,
     )
     _annotate_has_children(ordered_subnets, _index_children_by_parent(ordered_subnets))
     _annotate_is_valid(ordered_subnets, supernet_network)
@@ -1280,16 +1284,16 @@ def build_supernet_subnet_children(
         dict[str, Any]: {'parent': {'public_id': subnet_public_id}, 'rows': [child_row, ...], 'total': n},
             plus 'page' and 'page_size' (the clamped values) when ``paging`` was given
     """
-    denied_type_ids: list[int] = resolve_read_scope(request_user)
+    read_scope: IpamReadScope = resolve_read_scope(request_user)
 
     supernet_obj: dict[str, Any] = load_supernet_object(
-        objects_manager, types_manager, supernet_public_id, denied_type_ids,
+        objects_manager, types_manager, supernet_public_id, read_scope,
     )
 
     # The CIDR-containment linking needs the full sibling set, but the expensive enrichment
     # (interface-IP counting, VLAN loading) is scoped to the returned children only
     ordered_subnets: list[dict[str, Any]] = _build_linked_rows_skeleton(
-        objects_manager, types_manager, supernet_public_id, denied_type_ids,
+        objects_manager, types_manager, supernet_public_id, read_scope,
     )
 
     parent_present: bool = any(
@@ -1313,7 +1317,7 @@ def build_supernet_subnet_children(
     child_ids: list[int] = _collect_row_ids(children)
 
     _annotate_usage(children, _count_used_ips_per_subnet(objects_manager, child_ids))
-    _attach_vlans_to_rows(children, load_vlans_by_subnets(objects_manager, types_manager, child_ids))
+    _attach_vlans_to_rows(children, load_vlans_by_subnets(objects_manager, types_manager, child_ids, read_scope))
 
     payload[IpamOverviewKey.ROWS] = children
 

@@ -345,7 +345,7 @@ class TestTheOffer:
         assert response.get_json() == {'show': False, 'available': False, 'reset_required': False,
                                        'can_import': False}
 
-    def test_a_failed_read_is_a_400(self, rest_api, monkeypatch, users) -> None:
+    def test_a_failed_read_is_a_500(self, rest_api, monkeypatch, users) -> None:
         """The decision read failing on an empty installation"""
         def _failing(*_args: Any, **_kwargs: Any) -> None:
             raise DocumentGetError('settings gone')
@@ -355,7 +355,7 @@ class TestTheOffer:
 
         response = rest_api.get(OFFER_URL, user=users['both'])
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert _message(response) == DECISION_READ_FAILED_MESSAGE
 
 

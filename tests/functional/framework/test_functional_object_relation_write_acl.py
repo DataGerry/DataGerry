@@ -229,7 +229,7 @@ class TestUpdate:
 
     def test_the_denied_types_are_resolved_once(self, rest_api, monkeypatch: pytest.MonkeyPatch) -> None:
         """One read for the stored relation and the new endpoints together"""
-        original = relations_helper.resolve_denied_type_ids
+        original = relations_helper.access_engine.unreachable_type_ids
         calls: list[Any] = []
 
         def _counting(*args: Any) -> list[int]:
@@ -237,7 +237,7 @@ class TestUpdate:
 
             return original(*args)
 
-        monkeypatch.setattr(relations_helper, 'resolve_denied_type_ids', _counting)
+        monkeypatch.setattr(relations_helper.access_engine, 'unreachable_type_ids', _counting)
 
         response = rest_api.put(SINGLE_URL.format(public_id=READABLE_ID), json=_body(READABLE_ID), **_caller())
 
@@ -354,13 +354,13 @@ class TestBulkDelete:
         assert _stored_ids(relations) == set(ALL_RELATION_IDS)
         assert not _logs(database_manager, database_name, READABLE_ID)
 
-    def test_a_failed_selection_read_is_a_400(self, rest_api, relations, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_a_failed_selection_read_is_a_500(self, rest_api, relations, monkeypatch: pytest.MonkeyPatch) -> None:
         """Nothing is deleted"""
         monkeypatch.setattr(ObjectRelationsManager, 'find', _fail)
 
         response = rest_api.post(BULK_URL, json={'target_ids': [READABLE_ID]}, **_caller())
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.get_json()['message'] == OBJECT_RELATION_BULK_SELECTION_LOOKUP_FAILED_MESSAGE
         assert _stored_ids(relations) == set(ALL_RELATION_IDS)
 
@@ -380,13 +380,13 @@ class TestBulkDelete:
     lambda api: api.delete(SINGLE_URL.format(public_id=READABLE_ID), **_caller()),
     lambda api: api.post(BULK_URL, json={'target_ids': [READABLE_ID]}, **_caller()),
 ], ids=['update', 'delete', 'bulk-delete'])
-def test_a_failed_type_acl_read_is_a_400_and_changes_nothing(rest_api, relations, monkeypatch: pytest.MonkeyPatch,
+def test_a_failed_type_acl_read_is_a_500_and_changes_nothing(rest_api, relations, monkeypatch: pytest.MonkeyPatch,
                                                               call: Any) -> None:
     """Never read as "nothing denied" """
-    monkeypatch.setattr(relations_helper, 'resolve_denied_type_ids', _fail)
+    monkeypatch.setattr(relations_helper.access_engine, 'unreachable_type_ids', _fail)
 
     response = call(rest_api)
 
-    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
     assert response.get_json()['message'] == OBJECT_RELATION_ACL_LOOKUP_FAILED_MESSAGE
     assert _stored_value(relations, READABLE_ID) == STORED_VALUE

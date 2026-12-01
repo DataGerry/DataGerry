@@ -30,7 +30,7 @@ from cmdb.manager import ObjectsManager, TypesManager
 from cmdb.models.object_model.cmdb_object_key_enum import CmdbObjectKey, CmdbObjectFieldKey
 from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
 from cmdb.models.special_type_model.special_type_enum import SpecialType
-from cmdb.framework.ipam.reference_disclosure import HiddenTypeIds
+from cmdb.framework.ipam.reference_disclosure import HiddenObjects
 from cmdb.framework.person_selector.person_selector_constants import LABEL_FIELD_BY_KIND
 from cmdb.framework.person_selector.selector_render import selection_entry
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -64,7 +64,7 @@ def _label_matches(type_ids_by_kind: dict[SpecialType, list[int]], search: str) 
 
 def find_person_choices(objects_manager: ObjectsManager,
                         types_manager: TypesManager,
-                        hidden_types: HiddenTypeIds,
+                        hidden_types: HiddenObjects,
                         query: PickerQuery) -> tuple[list[dict[str, Any]], int]:
     """
     One page of the persons and groups the caller may select
@@ -72,7 +72,7 @@ def find_person_choices(objects_manager: ObjectsManager,
     Args:
         objects_manager (ObjectsManager): db interface for CmdbObjects
         types_manager (TypesManager): db interface for CmdbTypes
-        hidden_types (HiddenTypeIds): The caller's denied Types
+        hidden_types (HiddenObjects): The objects the caller may not see
         query (PickerQuery): The kinds, the search or the ids, and the page
 
     Raises:
@@ -88,7 +88,7 @@ def find_person_choices(objects_manager: ObjectsManager,
             projection={MONGO_ID: 0, TypeSchemaKey.PUBLIC_ID.value: 1, TypeSchemaKey.LABEL.value: 1,
                         TypeSchemaKey.SPECIAL_TYPE.value: 1},
         )
-        if document[TypeSchemaKey.PUBLIC_ID.value] not in hidden_types()
+        if not hidden_types.hides_type(document[TypeSchemaKey.PUBLIC_ID.value])
     }
 
     if not types:
@@ -108,6 +108,12 @@ def find_person_choices(objects_manager: ObjectsManager,
 
         if query.search:
             criteria.update(_label_matches(type_ids_by_kind, query.search))
+
+    # A Type held only conditionally is listed; its objects are narrowed to those the caller may see
+    visible_criteria: dict[str, Any] = hidden_types.object_criteria()
+
+    if visible_criteria:
+        criteria = {'$and': [criteria, visible_criteria]}
 
     total: int = objects_manager.count_documents(criteria)
     documents: list[dict[str, Any]] = objects_manager.find(

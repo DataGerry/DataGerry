@@ -16,6 +16,7 @@
 """
 This module contains the implementation of the ObjectRelationsManager
 """
+from collections.abc import Collection
 from typing import Any
 
 from cmdb.database import MongoDatabaseManager
@@ -32,6 +33,7 @@ from cmdb.models.object_relation_model import (
     RelationTabKey,
 )
 from cmdb.models.relation_model import CmdbRelation, RelationKey, RelationDiffKey
+from cmdb.models.object_model.cmdb_object import CmdbObject
 
 from cmdb.framework.results import IterationResult
 
@@ -53,29 +55,81 @@ from cmdb.errors.manager.object_relations_manager import (
 # Temporary field name for the joined relation definition inside the pipeline
 _DEFINITION_FIELD: str = 'definition'
 
+# The collection the endpoint joins read, and their temporary markers
+OBJECTS_COLLECTION: str = CmdbObject.COLLECTION
+READABLE_PARENT_MARKER: str = '_readable_parent'
+READABLE_CHILD_MARKER: str = '_readable_child'
 
-def build_readable_endpoints_condition(denied_type_ids: list[int] | None) -> dict[str, Any]:
+# The keys a counterpart judgement reads of a relation
+ENDPOINT_KEYS_PROJECTION: dict[str, int] = {
+    '_id': 0,
+    ObjectRelationKey.RELATION_PARENT_ID.value: 1,
+    ObjectRelationKey.RELATION_PARENT_TYPE_ID.value: 1,
+    ObjectRelationKey.RELATION_CHILD_ID.value: 1,
+    ObjectRelationKey.RELATION_CHILD_TYPE_ID.value: 1,
+}
+
+
+def build_readable_endpoints_condition(denied_type_ids: list[int] | None,
+                                       hidden_object_ids: Collection[int] = ()) -> dict[str, Any]:
     """
     Builds the condition keeping only the CmdbObjectRelations whose two objects the caller may read
 
     **A relation is as readable as the less readable of its two objects.** Both ends are judged by the type ids
-    stamped on the relation, so no object is read. A relation with no type stamped on a side is not refused for it -
-    the same rule the type ACL stage applies to a document without a type
+    stamped on the relation (the Types the caller reaches no object of), so no object is read; and, for a Type held
+    only through a conditional assignment, by the endpoint ids judged hidden beforehand. A relation with no type
+    stamped on a side is not refused for it
 
     Args:
-        denied_type_ids (list[int] | None): public_ids of the CmdbTypes the caller may not read, or None/empty
-            when nothing is denied
+        denied_type_ids (list[int] | None): The Types the caller reaches no object of, or None/empty for none
+        hidden_object_ids (Collection[int]): The endpoint objects judged hidden; empty for none
 
     Returns:
         dict[str, Any]: The condition, or an empty one when nothing is denied
     """
-    if not denied_type_ids:
-        return {}
+    condition: dict[str, Any] = {}
 
-    return {
-        ObjectRelationKey.RELATION_PARENT_TYPE_ID.value: {'$nin': denied_type_ids},
-        ObjectRelationKey.RELATION_CHILD_TYPE_ID.value: {'$nin': denied_type_ids},
+    if denied_type_ids:
+        condition[ObjectRelationKey.RELATION_PARENT_TYPE_ID.value] = {'$nin': denied_type_ids}
+        condition[ObjectRelationKey.RELATION_CHILD_TYPE_ID.value] = {'$nin': denied_type_ids}
+
+    if hidden_object_ids:
+        hidden: list[int] = sorted(hidden_object_ids)
+        condition[ObjectRelationKey.RELATION_PARENT_ID.value] = {'$nin': hidden}
+        condition[ObjectRelationKey.RELATION_CHILD_ID.value] = {'$nin': hidden}
+
+    return condition
+
+
+def readable_endpoint_join_stages(object_filter: dict[str, Any]) -> list[dict[str, Any]]:
+    """
+    The stages keeping a listing of CmdbObjectRelations to those whose two objects pass the caller's object filter -
+    one join per endpoint, its filter inside, then the two joined markers dropped
+
+    For the listing over the whole collection, where no small set of endpoints is known up front; added only when the
+    caller holds a conditional assignment
+
+    Args:
+        object_filter (dict[str, Any]): The access engine's filter of the objects the caller may read
+
+    Returns:
+        list[dict[str, Any]]: The stages
+    """
+    stages: list[dict[str, Any]] = []
+    markers: dict[str, str] = {
+        READABLE_PARENT_MARKER: ObjectRelationKey.RELATION_PARENT_ID.value,
+        READABLE_CHILD_MARKER: ObjectRelationKey.RELATION_CHILD_ID.value,
     }
+
+    for marker, endpoint_key in markers.items():
+        stages.append(Builder.lookup_(from_collection=OBJECTS_COLLECTION, local_field=endpoint_key,
+                                      foreign_field=ObjectRelationKey.PUBLIC_ID.value, as_field=marker,
+                                      pipeline=[Builder.match_(object_filter), Builder.project_({'_id': 1})]))
+
+    stages.append(Builder.match_({marker: {'$ne': []} for marker in markers}))
+    stages.append(Builder.project_({marker: 0 for marker in markers}))
+
+    return stages
 
 
 def build_unreadable_endpoints_condition(denied_type_ids: list[int]) -> dict[str, Any]:
@@ -98,7 +152,8 @@ def build_unreadable_endpoints_condition(denied_type_ids: list[int]) -> dict[str
     ])
 
 
-def build_relation_tabs_pipeline(object_id: int, denied_type_ids: list[int] | None = None) -> list[dict[str, Any]]:
+def build_relation_tabs_pipeline(object_id: int, denied_type_ids: list[int] | None = None,
+                                 hidden_object_ids: Collection[int] = ()) -> list[dict[str, Any]]:
     """
     Builds the aggregation pipeline that summarises an object's relations into tab descriptors
 
@@ -112,8 +167,9 @@ def build_relation_tabs_pipeline(object_id: int, denied_type_ids: list[int] | No
 
     Args:
         object_id (int): public_id of the CmdbObject whose relation tabs are summarised
-        denied_type_ids (list[int] | None): public_ids of the CmdbTypes the caller may not read, or None to
-            count every relation. Defaults to None
+        denied_type_ids (list[int] | None): The Types the caller reaches no object of, or None to count every relation.
+            Defaults to None
+        hidden_object_ids (Collection[int]): The counterpart objects judged hidden. Defaults to none
 
     Returns:
         list[dict[str, Any]]: The MongoDB aggregation pipeline
@@ -133,7 +189,7 @@ def build_relation_tabs_pipeline(object_id: int, denied_type_ids: list[int] | No
                 {parent_id_field: object_id},
                 {child_id_field: object_id},
             ]),
-            **build_readable_endpoints_condition(denied_type_ids),
+            **build_readable_endpoints_condition(denied_type_ids, hidden_object_ids),
         }),
         # An instance places the object on the parent side, the child side, or (self-relation) both
         Builder.add_fields_({'roles': {'$concatArrays': [
@@ -232,6 +288,7 @@ class ObjectRelationsManager(GenericManager):
         self,
         builder_params: BuilderParameters,
         denied_type_ids: list[int] | None = None,
+        endpoint_filter: dict[str, Any] | None = None,
     ) -> IterationResult[CmdbObjectRelation]:
         """
         Retrieves multiple CmdbObjectRelations
@@ -242,8 +299,11 @@ class ObjectRelationsManager(GenericManager):
 
         Args:
             builder_params (BuilderParameters): Filter for which CmdbObjectRelations should be retrieved
-            denied_type_ids (list[int] | None): public_ids of the CmdbTypes the caller may not read, or None to
-                read every relation. Defaults to None
+            denied_type_ids (list[int] | None): The Types the caller reaches no object of, or None to read every
+                relation. Defaults to None
+            endpoint_filter (dict[str, Any] | None): The caller's object filter, when an endpoint has to be judged
+                by its object (a conditional assignment) - joined per endpoint ahead of the caller's own stages
+                (``readable_endpoint_join_stages``), so the rows and the total stay alike. Defaults to None
 
         Raises:
             ObjectRelationsManagerIterationError: When the iteration failed
@@ -256,10 +316,17 @@ class ObjectRelationsManager(GenericManager):
         if readable_condition:
             builder_params.add_criteria(readable_condition)
 
+        if endpoint_filter:
+            criteria: Any = builder_params.criteria
+            client_stages: list[dict[str, Any]] = criteria if isinstance(criteria, list) else (
+                [Builder.match_(criteria)] if criteria else [])
+            builder_params.criteria = [*readable_endpoint_join_stages(endpoint_filter), *client_stages]
+
         return self.iterate_items(builder_params)
 
 
-    def get_relation_tabs(self, object_id: int, denied_type_ids: list[int] | None = None) -> list[dict[str, Any]]:
+    def get_relation_tabs(self, object_id: int, denied_type_ids: list[int] | None = None,
+                          hidden_object_ids: Collection[int] = ()) -> list[dict[str, Any]]:
         """
         Summarises the object's relations into tab descriptors without loading any instances
 
@@ -270,8 +337,10 @@ class ObjectRelationsManager(GenericManager):
 
         Args:
             object_id (int): public_id of the CmdbObject whose relation tabs are requested
-            denied_type_ids (list[int] | None): public_ids of the CmdbTypes the caller may not read, or None
-                to count every relation. Defaults to None
+            denied_type_ids (list[int] | None): The Types the caller reaches no object of, or None to count every
+                relation. Defaults to None
+            hidden_object_ids (Collection[int]): The counterpart objects judged hidden (``get_relation_endpoints``).
+                Defaults to none
 
         Raises:
             ObjectRelationsManagerIterationError: When the aggregation fails
@@ -280,12 +349,12 @@ class ObjectRelationsManager(GenericManager):
             list[dict[str, Any]]: One descriptor per (relation_id, role) group
         """
         try:
-            return self.aggregate_all(build_relation_tabs_pipeline(object_id, denied_type_ids))
+            return self.aggregate_all(build_relation_tabs_pipeline(object_id, denied_type_ids, hidden_object_ids))
         except BaseManagerIterationError as err:
             raise ObjectRelationsManagerIterationError(err) from err
 
 
-    def get_relation_tab_instances(
+    def get_relation_tab_instances(  # pylint: disable=too-many-arguments
         self,
         object_id: int,
         relation_id: int,
@@ -294,7 +363,9 @@ class ObjectRelationsManager(GenericManager):
         skip: int = 0,
         sort: str = ObjectRelationKey.PUBLIC_ID.value,
         order: int = 1,
+        *,
         denied_type_ids: list[int] | None = None,
+        hidden_object_ids: Collection[int] = (),
     ) -> tuple[list[dict[str, Any]], int]:
         """
         Retrieves one page of a relation tab's instances plus the group's total
@@ -321,8 +392,9 @@ class ObjectRelationsManager(GenericManager):
             skip (int): Number of documents to skip. Defaults to 0
             sort (str): Field to sort by. Defaults to public_id
             order (int): Sort direction, 1 ascending / -1 descending. Defaults to 1
-            denied_type_ids (list[int] | None): public_ids of the CmdbTypes the caller may not read, or None
-                to read every relation. Defaults to None
+            denied_type_ids (list[int] | None): The Types the caller reaches no object of, or None to read every
+                relation. Defaults to None
+            hidden_object_ids (Collection[int]): The counterpart objects judged hidden. Defaults to none
 
         Raises:
             ObjectRelationsManagerIterationError: When the role is not a valid ObjectRelationRole, or
@@ -342,7 +414,7 @@ class ObjectRelationsManager(GenericManager):
         criteria: dict[str, Any] = {
             ObjectRelationKey.RELATION_ID.value: relation_id,
             side_field: object_id,
-            **build_readable_endpoints_condition(denied_type_ids),
+            **build_readable_endpoints_condition(denied_type_ids, hidden_object_ids),
         }
 
         try:
@@ -356,6 +428,30 @@ class ObjectRelationsManager(GenericManager):
         return instances, total
 
 # --------------------------------------------------- CRUD - UPDATE -------------------------------------------------- #
+
+    def get_counterpart_endpoints(self, object_id: int) -> list[dict[str, Any]]:
+        """
+        Retrieves the endpoints of every CmdbObjectRelation the CmdbObject takes part in, on either side - the input
+        of judging the counterparts by their objects
+
+        Args:
+            object_id (int): public_id of the CmdbObject
+
+        Raises:
+            ObjectRelationsManagerIterationError: When the read fails
+
+        Returns:
+            list[dict[str, Any]]: The parent and child ids and type ids of each relation
+        """
+        criteria: dict[str, Any] = {'$or': [
+            {ObjectRelationKey.RELATION_PARENT_ID.value: object_id},
+            {ObjectRelationKey.RELATION_CHILD_ID.value: object_id},
+        ]}
+
+        try:
+            return list(self.find(criteria=criteria, projection=ENDPOINT_KEYS_PROJECTION))
+        except BaseManagerGetError as err:
+            raise ObjectRelationsManagerIterationError(err) from err
 
     def update_object_relation(self, public_id: int, data: dict[str, Any] | CmdbObjectRelation) -> None:
         """

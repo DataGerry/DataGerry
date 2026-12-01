@@ -29,9 +29,10 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from flask import Flask
-from werkzeug.exceptions import HTTPException
+from werkzeug.exceptions import BadRequest, HTTPException
 
 from cmdb.manager.manager_provider_model import ManagerType
+from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_constants import ObjectLogComment
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_routes import (
     get_cmdb_location_tree_roots,
     get_cmdb_location_tree_children,
@@ -55,18 +56,19 @@ from cmdb.errors.manager.locations_manager import (
     LocationsManagerIterationError,
     LocationsManagerUpdateError,
 )
-from tests.utils.type_acl_engine_stub import decide_by_type_acls
+from tests.utils.type_acl_engine_stub import decide_by_type_access
+from cmdb.models.location_model import EVERY_NODE_VISIBLE, TypeVisibility
 # -------------------------------------------------------------------------------------------------------------------- #
 
-# What read_denied_type_ids answers in these tests: no Type carries an ACL (the engine is stubbed), so none is denied
-NO_DENIAL: list[int] = []
+# What read_location_scope answers in these tests: the reader sees every node
+NO_DENIAL: TypeVisibility = EVERY_NODE_VISIBLE
 
 ROUTE_PATH: str = 'cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_routes'
 
 LOCATION_PUBLIC_ID: int = 7
 OBJECT_ID: int = 42
 OBJECT_TYPE_ID: int = 5
-# The request user's groups - what the stubbed access engine reads (no Type carries an ACL here)
+# The request user's groups - what the stubbed access engine reads (no Type is restricted here)
 REQUEST_USER_GROUP_IDS: list[int] = [2]
 PARENT_ID: int = 3
 MISSING_OBJECT_ID: int = 9999
@@ -105,8 +107,25 @@ def fixture_flask_app() -> Flask:
 
 @pytest.fixture(autouse=True)
 def fixture_no_type_restricted(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The access engine answers from no Type ACL at all - every Type unrestricted, no database read"""
-    decide_by_type_acls(monkeypatch, [])
+    """The access engine answers from no access rule at all - every Type unrestricted, no database read; the reader
+    sees every node"""
+    decide_by_type_access(monkeypatch, {})
+    monkeypatch.setattr(f'{ROUTE_PATH}.read_location_scope', lambda _user: NO_DENIAL)
+    monkeypatch.setattr('cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_helper.'
+                        'read_location_scope', lambda _user: NO_DENIAL)
+
+
+@pytest.fixture(name='placement_rules')
+def fixture_placement_rules() -> Any:
+    """
+    The Field Rules of a move replaced: the planner answers one sentinel plan per call, the writer records its calls
+
+    Yields:
+        tuple[MagicMock, MagicMock]: (the planner, the writer)
+    """
+    with patch(f'{ROUTE_PATH}.plan_target_placement_rules', side_effect=lambda *_: MagicMock(name='plan')) as plan, \
+         patch(f'{ROUTE_PATH}.write_placement_rules') as write:
+        yield plan, write
 
 
 @pytest.fixture(name='managers')
@@ -186,17 +205,17 @@ class TestGetCmdbLocation:
 
         assert excinfo.value.code == HTTP_NOT_FOUND
 
-    def test_get_error_maps_to_400(
+    def test_get_error_maps_to_500(
         self, flask_app: Flask, managers: dict[ManagerType, MagicMock], patched_provider: Any,
     ) -> None:
-        """A ``LocationsManagerGetError`` is translated to HTTP 400."""
+        """A ``LocationsManagerGetError`` is translated to HTTP 500."""
         del patched_provider
         managers[ManagerType.LOCATIONS].get_location.side_effect = LocationsManagerGetError('lookup failed')
 
         with pytest.raises(HTTPException) as excinfo:
             self._call(flask_app, LOCATION_PUBLIC_ID)
 
-        assert excinfo.value.code == HTTP_BAD_REQUEST
+        assert excinfo.value.code == HTTP_SERVER_ERROR
 
     def test_unexpected_error_maps_to_500(
         self, flask_app: Flask, managers: dict[ManagerType, MagicMock], patched_provider: Any,
@@ -250,17 +269,17 @@ class TestGetCmdbLocationForObject:
 
         assert excinfo.value.code == HTTP_NOT_FOUND
 
-    def test_get_error_maps_to_400(
+    def test_get_error_maps_to_500(
         self, flask_app: Flask, managers: dict[ManagerType, MagicMock], patched_provider: Any,
     ) -> None:
-        """A ``LocationsManagerGetError`` is translated to HTTP 400."""
+        """A ``LocationsManagerGetError`` is translated to HTTP 500."""
         del patched_provider
         managers[ManagerType.LOCATIONS].get_location_for_object.side_effect = LocationsManagerGetError('boom')
 
         with pytest.raises(HTTPException) as excinfo:
             self._call(flask_app, OBJECT_ID)
 
-        assert excinfo.value.code == HTTP_BAD_REQUEST
+        assert excinfo.value.code == HTTP_SERVER_ERROR
 
     def test_unexpected_error_maps_to_500(
         self, flask_app: Flask, managers: dict[ManagerType, MagicMock], patched_provider: Any,
@@ -333,17 +352,17 @@ class TestGetCmdbLocationParent:
 
         response_ctor.assert_called_once_with(None)
 
-    def test_get_error_maps_to_400(
+    def test_get_error_maps_to_500(
         self, flask_app: Flask, managers: dict[ManagerType, MagicMock], patched_provider: Any,
     ) -> None:
-        """A ``LocationsManagerGetError`` is translated to HTTP 400."""
+        """A ``LocationsManagerGetError`` is translated to HTTP 500."""
         del patched_provider
         managers[ManagerType.LOCATIONS].get_location_for_object.side_effect = LocationsManagerGetError('boom')
 
         with pytest.raises(HTTPException) as excinfo:
             self._call(flask_app, OBJECT_ID)
 
-        assert excinfo.value.code == HTTP_BAD_REQUEST
+        assert excinfo.value.code == HTTP_SERVER_ERROR
 
     def test_unexpected_error_maps_to_500(
         self, flask_app: Flask, managers: dict[ManagerType, MagicMock], patched_provider: Any,
@@ -401,17 +420,17 @@ class TestGetCmdbChildren:
         response_ctor.assert_called_once_with([])
         managers[ManagerType.LOCATIONS].get_child_location_documents.assert_not_called()
 
-    def test_get_error_maps_to_400(
+    def test_get_error_maps_to_500(
         self, flask_app: Flask, managers: dict[ManagerType, MagicMock], patched_provider: Any,
     ) -> None:
-        """A ``LocationsManagerGetError`` is translated to HTTP 400."""
+        """A ``LocationsManagerGetError`` is translated to HTTP 500."""
         del patched_provider
         managers[ManagerType.LOCATIONS].get_location_for_object.side_effect = LocationsManagerGetError('boom')
 
         with pytest.raises(HTTPException) as excinfo:
             self._call(flask_app, OBJECT_ID)
 
-        assert excinfo.value.code == HTTP_BAD_REQUEST
+        assert excinfo.value.code == HTTP_SERVER_ERROR
 
     def test_unexpected_error_maps_to_500(
         self, flask_app: Flask, managers: dict[ManagerType, MagicMock], patched_provider: Any,
@@ -458,17 +477,17 @@ class TestGetCmdbLocationTreeRoots:
         response_ctor.assert_called_once_with(['node1', 'node2'])
         assert result is sentinel_response
 
-    def test_get_error_maps_to_400(
+    def test_get_error_maps_to_500(
         self, flask_app: Flask, managers: dict[ManagerType, MagicMock], patched_provider: Any,
     ) -> None:
-        """A ``LocationsManagerGetError`` is translated to HTTP 400."""
+        """A ``LocationsManagerGetError`` is translated to HTTP 500."""
         del patched_provider
         managers[ManagerType.LOCATIONS].get_child_location_documents.side_effect = LocationsManagerGetError('boom')
 
         with pytest.raises(HTTPException) as excinfo:
             self._call(flask_app)
 
-        assert excinfo.value.code == HTTP_BAD_REQUEST
+        assert excinfo.value.code == HTTP_SERVER_ERROR
 
     def test_unexpected_error_maps_to_500(
         self, flask_app: Flask, managers: dict[ManagerType, MagicMock], patched_provider: Any,
@@ -514,17 +533,17 @@ class TestGetCmdbLocationTreeChildren:
         response_ctor.assert_called_once_with(['node1'])
         assert result is sentinel_response
 
-    def test_get_error_maps_to_400(
+    def test_get_error_maps_to_500(
         self, flask_app: Flask, managers: dict[ManagerType, MagicMock], patched_provider: Any,
     ) -> None:
-        """A ``LocationsManagerGetError`` is translated to HTTP 400."""
+        """A ``LocationsManagerGetError`` is translated to HTTP 500."""
         del patched_provider
         managers[ManagerType.LOCATIONS].get_child_location_documents.side_effect = LocationsManagerGetError('boom')
 
         with pytest.raises(HTTPException) as excinfo:
             self._call(flask_app, LOCATION_PUBLIC_ID)
 
-        assert excinfo.value.code == HTTP_BAD_REQUEST
+        assert excinfo.value.code == HTTP_SERVER_ERROR
 
     def test_unexpected_error_maps_to_500(
         self, flask_app: Flask, managers: dict[ManagerType, MagicMock], patched_provider: Any,
@@ -571,10 +590,10 @@ class TestSearchCmdbLocationTree:
         forest.assert_called_once_with(matches, {5})
         response_cls.assert_called_once_with([{'public_id': 5}])
 
-    def test_search_error_maps_to_400(
+    def test_search_error_maps_to_500(
         self, flask_app: Flask, managers: dict[ManagerType, MagicMock], patched_provider: Any,
     ) -> None:
-        """A ``LocationsManagerIterationError`` from the search is translated to HTTP 400."""
+        """A ``LocationsManagerIterationError`` without MongoDB refusing the query is a server fault: HTTP 500."""
         del patched_provider
         managers[ManagerType.LOCATIONS].search_locations_with_ancestors.side_effect = \
             LocationsManagerIterationError('search failed')
@@ -582,7 +601,7 @@ class TestSearchCmdbLocationTree:
         with pytest.raises(HTTPException) as excinfo:
             self._call(flask_app, 'rack')
 
-        assert excinfo.value.code == HTTP_BAD_REQUEST
+        assert excinfo.value.code == HTTP_SERVER_ERROR
 
     def test_a_search_stopped_on_its_budget_answers_the_slow_query_503(
         self, flask_app: Flask, managers: dict[ManagerType, MagicMock], patched_provider: Any,
@@ -601,10 +620,10 @@ class TestSearchCmdbLocationTree:
         assert excinfo.value.description == QUERY_TIME_LIMIT_RESPONSE_MESSAGE.format(
             seconds=QUERY_TIME_LIMIT_MS // MILLISECONDS_PER_SECOND)
 
-    def test_a_failed_children_read_maps_to_400(
+    def test_a_failed_children_read_maps_to_500(
         self, flask_app: Flask, managers: dict[ManagerType, MagicMock], patched_provider: Any,
     ) -> None:
-        """The has-children read after the search fails with a ``LocationsManagerGetError``: 400"""
+        """The has-children read after the search fails with a ``LocationsManagerGetError``: 500"""
         del patched_provider
         managers[ManagerType.LOCATIONS].search_locations_with_ancestors.return_value = []
         managers[ManagerType.LOCATIONS].get_parents_with_children.side_effect = LocationsManagerGetError('down')
@@ -612,7 +631,7 @@ class TestSearchCmdbLocationTree:
         with pytest.raises(HTTPException) as excinfo:
             self._call(flask_app, 'rack')
 
-        assert excinfo.value.code == HTTP_BAD_REQUEST
+        assert excinfo.value.code == HTTP_SERVER_ERROR
 
 
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -662,10 +681,10 @@ class TestGetCmdbLocationTreePath:
         assert excinfo.value.code == HTTP_NOT_FOUND
         forest.assert_not_called()
 
-    def test_get_error_maps_to_400(
+    def test_get_error_maps_to_500(
         self, flask_app: Flask, managers: dict[ManagerType, MagicMock], patched_provider: Any,
     ) -> None:
-        """A ``LocationsManagerGetError`` from the path lookup is translated to HTTP 400."""
+        """A ``LocationsManagerGetError`` from the path lookup is translated to HTTP 500."""
         del patched_provider
         managers[ManagerType.LOCATIONS].get_locations_on_path_to.side_effect = \
             LocationsManagerGetError('path failed')
@@ -673,7 +692,7 @@ class TestGetCmdbLocationTreePath:
         with pytest.raises(HTTPException) as excinfo:
             self._call(flask_app, LOCATION_PUBLIC_ID)
 
-        assert excinfo.value.code == HTTP_BAD_REQUEST
+        assert excinfo.value.code == HTTP_SERVER_ERROR
 
     def test_unexpected_error_maps_to_500(
         self, flask_app: Flask, managers: dict[ManagerType, MagicMock], patched_provider: Any,
@@ -692,6 +711,7 @@ class TestGetCmdbLocationTreePath:
 #                                          move_cmdb_location_for_object                                              #
 # -------------------------------------------------------------------------------------------------------------------- #
 @pytest.mark.usefixtures('no_move_judgement')
+@pytest.mark.usefixtures('placement_rules')
 class TestMoveCmdbLocationForObject:
     """``move_cmdb_location_for_object`` normalizes the parent then delegates to move_object_location."""
 
@@ -743,10 +763,52 @@ class TestMoveCmdbLocationForObject:
 
         assert excinfo.value.code == HTTP_BAD_REQUEST
 
+    def test_the_rules_are_planned_before_the_move_and_written_after_it(
+        self, flask_app: Flask, managers: dict[ManagerType, MagicMock], patched_provider: Any, placement_rules: Any,
+    ) -> None:
+        """The validated object and the new parent reach the planner; its plan reaches the writer after the move"""
+        del patched_provider
+        plan, write = placement_rules
+        planned: MagicMock = MagicMock(name='planned')
+        plan.side_effect = None
+        plan.return_value = planned
+        order: MagicMock = MagicMock()
+        order.attach_mock(plan, 'plan')
+        order.attach_mock(write, 'write')
+        target = MagicMock(name='target')
+
+        with patch(f'{ROUTE_PATH}.DefaultResponse'), \
+             patch(f'{ROUTE_PATH}.validate_object_location_move', return_value=target), \
+             patch(f'{ROUTE_PATH}.move_object_location') as move:
+            order.attach_mock(move, 'move')
+            self._call(flask_app, OBJECT_ID, {'parent': PARENT_ID})
+
+        assert [call[0] for call in order.mock_calls] == ['plan', 'move', 'write']
+        assert plan.call_args.args[1:] == (target, PARENT_ID)
+        assert write.call_args.args[0] is managers[ManagerType.OBJECTS]
+        assert write.call_args.args[2:] == (OBJECT_ID, planned, target.object_type,
+                                            ObjectLogComment.LOCATION_MOVED.value)
+
+    def test_a_refused_rule_moves_nothing(
+        self, flask_app: Flask, managers: dict[ManagerType, MagicMock], patched_provider: Any, placement_rules: Any,
+    ) -> None:
+        """The planner's 400 ends the request before the move is written"""
+        del managers, patched_provider
+        plan, write = placement_rules
+        plan.side_effect = BadRequest('rule refused')
+
+        with patch(f'{ROUTE_PATH}.validate_object_location_move'), \
+             patch(f'{ROUTE_PATH}.move_object_location') as move:
+            with pytest.raises(HTTPException) as excinfo:
+                self._call(flask_app, OBJECT_ID, {'parent': PARENT_ID})
+
+        assert (excinfo.value.code, move.called, write.called) == (HTTP_BAD_REQUEST, False, False)
+
 
 # -------------------------------------------------------------------------------------------------------------------- #
 #                                               move_cmdb_locations                                                  #
 # -------------------------------------------------------------------------------------------------------------------- #
+@pytest.mark.usefixtures('placement_rules')
 class TestMoveCmdbLocations:
     """``move_cmdb_locations`` guards the id list, validates every target, then moves each."""
 
@@ -824,6 +886,43 @@ class TestMoveCmdbLocations:
             self._call(flask_app, {'object_ids': [1, 2], 'parent': PARENT_ID})
 
         assert [call.args[-1] for call in move.call_args_list] == [first_type, second_type]
+
+    def test_every_rule_is_planned_before_the_first_move(
+        self, flask_app: Flask, patched_provider: Any, placement_rules: Any,
+    ) -> None:
+        """One refused value refuses the whole batch, so all plans come first; each plan reaches its own write"""
+        del patched_provider
+        plan, write = placement_rules
+        order: MagicMock = MagicMock()
+        order.attach_mock(plan, 'plan')
+        order.attach_mock(write, 'write')
+        validated = {1: MagicMock(name='target-1'), 2: MagicMock(name='target-2')}
+
+        with patch(f'{ROUTE_PATH}.DefaultResponse'), \
+             patch(f'{ROUTE_PATH}.validate_object_location_moves', return_value=validated), \
+             patch(f'{ROUTE_PATH}.move_object_location') as move:
+            order.attach_mock(move, 'move')
+            self._call(flask_app, {'object_ids': [1, 2], 'parent': PARENT_ID})
+
+        assert [call[0] for call in order.mock_calls] == ['plan', 'plan', 'move', 'write', 'move', 'write']
+        assert [call.args[1] for call in plan.call_args_list] == [validated[1], validated[2]]
+        assert [call.args[2] for call in write.call_args_list] == [1, 2]
+        assert [call.args[4] for call in write.call_args_list] == [validated[1].object_type, validated[2].object_type]
+
+    def test_a_refused_rule_in_the_batch_moves_nothing(
+        self, flask_app: Flask, patched_provider: Any, placement_rules: Any,
+    ) -> None:
+        """The second object's refusal comes before the first object moves"""
+        del patched_provider
+        plan, write = placement_rules
+        plan.side_effect = [MagicMock(name='plan-1'), BadRequest('rule refused')]
+
+        with patch(f'{ROUTE_PATH}.validate_object_location_moves', return_value={1: MagicMock(), 2: MagicMock()}), \
+             patch(f'{ROUTE_PATH}.move_object_location') as move:
+            with pytest.raises(HTTPException) as excinfo:
+                self._call(flask_app, {'object_ids': [1, 2], 'parent': PARENT_ID})
+
+        assert (excinfo.value.code, move.called, write.called) == (HTTP_BAD_REQUEST, False, False)
 
 
 # -------------------------------------------------------------------------------------------------------------------- #

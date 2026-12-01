@@ -74,13 +74,14 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_logs.logs_constants im
     OBJECT_LOGS_ACCESS_DENIED_MSG,
 )
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_access_helper import read_object_or_abort
+from cmdb.interface.iteration_error_answer import abort_on_iteration_error, abort_on_manager_error
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_logs.logs_helper import (
     abort_unless_log_readable,
     build_object_log_existence_query,
     build_object_logs_response,
     serialize_object_log,
 )
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 
 from cmdb.errors.manager import BaseManagerIterationError, BaseManagerGetError, BaseManagerDeleteError
 from cmdb.errors.manager.objects_manager import ObjectsManagerGetError
@@ -128,7 +129,7 @@ def get_log(public_id: int, request_user: CmdbUser) -> Response:
         return DefaultResponse(serialize_object_log(requested_log)).make_response()
     except BaseManagerGetError as err:
         LOGGER.error("[get_log] BaseManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the requested log from database!")
+        abort_on_manager_error(err, "Failed to retrieve the requested log from database!")
 
 
 @logs_blueprint.route('/object/exists', methods=['GET', 'HEAD'])
@@ -164,7 +165,7 @@ def get_logs_with_existing_objects(params: CollectionParameters, request_user: C
     except BaseManagerIterationError as err:
         abort_if_query_too_slow(err)
         LOGGER.error("[get_logs_with_existing_objects] BaseManagerIterationError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve existing ObjectLogs from database!")
+        abort_on_iteration_error(err, "Failed to retrieve existing ObjectLogs from database!")
 
 
 @logs_blueprint.route('/object/notexists', methods=['GET', 'HEAD'])
@@ -200,7 +201,7 @@ def get_logs_with_deleted_objects(params: CollectionParameters, request_user: Cm
     except BaseManagerIterationError as err:
         abort_if_query_too_slow(err)
         LOGGER.error("[get_logs_with_deleted_objects] BaseManagerIterationError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve Logs of deleted Objects from database!")
+        abort_on_iteration_error(err, "Failed to retrieve Logs of deleted Objects from database!")
 
 
 @logs_blueprint.route('/object/deleted', methods=['GET', 'HEAD'])
@@ -237,7 +238,7 @@ def get_object_delete_logs(params: CollectionParameters, request_user: CmdbUser)
     except BaseManagerIterationError as err:
         abort_if_query_too_slow(err)
         LOGGER.error("[get_object_delete_logs] BaseManagerIterationError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the deleted object logs from database!")
+        abort_on_iteration_error(err, "Failed to retrieve the deleted object logs from database!")
 
 
 @logs_blueprint.route('/object/<int:object_id>', methods=['GET', 'HEAD'])
@@ -281,10 +282,10 @@ def get_logs_by_object(object_id: int, params: CollectionParameters, request_use
     except BaseManagerIterationError as err:
         abort_if_query_too_slow(err)
         LOGGER.error("[get_logs_by_object] BaseManagerIterationError: %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve logs for Object with ID:{object_id}!")
+        abort_on_iteration_error(err, f"Failed to retrieve logs for Object with ID:{object_id}!")
     except ObjectsManagerGetError as err:
         LOGGER.error("[get_logs_by_object] ObjectsManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the Object with ID:{object_id} whose logs are requested!")
+        abort_on_manager_error(err, f"Failed to retrieve the Object with ID:{object_id} whose logs are requested!")
 
 
 @logs_blueprint.route('/<int:public_id>/corresponding', methods=['GET', 'HEAD'])
@@ -346,11 +347,11 @@ def get_corresponding_object_log(public_id: int, request_user: CmdbUser) -> Resp
         return DefaultResponse(corresponding_logs).make_response()
     except BaseManagerGetError as err:
         LOGGER.error("[get_corresponding_object_logs] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, f"Failed to retrieve corresponding logs for ID:{public_id}!")
+        abort_on_manager_error(err, f"Failed to retrieve corresponding logs for ID:{public_id}!")
     except BaseManagerIterationError as err:
         abort_if_query_too_slow(err)
         LOGGER.error("[get_corresponding_object_logs] BaseManagerIterationError: %s", err, exc_info=True)
-        abort(400, f"Failed to iterate corresponding logs for ID:{public_id}!")
+        abort_on_iteration_error(err, f"Failed to iterate corresponding logs for ID:{public_id}!")
 
 # --------------------------------------------------- CRUD - DELETE -------------------------------------------------- #
 
@@ -393,7 +394,7 @@ def delete_log(public_id: int, request_user: CmdbUser) -> Response:
         return DefaultResponse(deleted).make_response()
     except BaseManagerGetError as err:
         LOGGER.error("[delete_log] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, f"Failed to retrieve the log with ID:{public_id} from database!")
+        abort_on_manager_error(err, f"Failed to retrieve the log with ID:{public_id} from database!")
     except BaseManagerDeleteError as err:
         LOGGER.error("[delete_log] BaseManagerDeleteError: %s", err, exc_info=True)
         abort(400, f"Failed to delete the log with the ID:{public_id}!")

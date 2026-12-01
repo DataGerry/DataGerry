@@ -16,7 +16,7 @@
 """
 Functional tests: a person selector in an object's summary line shows only the persons the reader may see
 
-Seeds a visible person type (Ada) and one only the admin group may READ (Eve), an asset type whose summary is
+Seeds a visible person type (Ada) and one only the admin group may VIEW (Eve), an asset type whose summary is
 ``[name, owner]`` with ``owner`` a multiple person selector, two assets (owned by Ada + Eve / by Eve only) each with
 one IPAM interface row in a seeded subnet, a port on each asset, a rack holding both, ISMS assessments and
 assignments of both, and a ticket type whose ``ref`` field points at an asset. A reader whose group holds the view
@@ -40,6 +40,7 @@ import pytest
 
 from cmdb.database import MongoDatabaseManager
 from cmdb.manager.license_manager.license_service import LicenseService
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.group_model import CmdbUserGroup
 from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
 from cmdb.models.isms_model import IsmsControlMeasureAssignment, IsmsRisk, IsmsRiskAssessment
@@ -64,7 +65,7 @@ from cmdb.interface.rest_api.routes.ci_explorer_routes.ci_explorer_constants imp
 from cmdb.interface.rest_api.routes.ipam_routes.ipam_route_constants import IpamRight
 from cmdb.interface.rest_api.routes.port_routes.port_route_constants import PortRight
 from cmdb.interface.rest_api.routes.rack_routes.rack_route_constants import RackRight
-from tests.utils.type_access_seed import SeededAccess, remove_type_access, store_type_access
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 SUBNET_OVERVIEW_URL: str = '/ipam/subnet/overview'
@@ -122,7 +123,7 @@ SHARED_NAME: str = 'srv-x'
 EVE_NAME: str = 'srv-y'
 NAME_SEARCH: str = 'srv-'
 ASSET_LABEL: str = 'Fn-Sumline-Asset'
-ADMIN_PERMISSIONS: list[str] = ['CREATE', 'READ', 'UPDATE', 'DELETE']
+ALL_OPERATIONS: list[ScopeOperation] = list(ScopeOperation)
 
 SUBNET_RANGE: str = '10.86.0.0/24'
 ASSET_IPS: dict[int, str] = {SHARED_ASSET: '10.86.0.5', EVE_ASSET: '10.86.0.6'}
@@ -143,7 +144,7 @@ CMA_TYPE_SUFFIX: str = f' ({ASSET_LABEL})'
 
 
 def _type(public_id: int, name: str, fields: list[dict[str, Any]], sections: list[dict[str, Any]],
-          marker: str = '', admin_only: bool = False, summary: list[str] | None = None,
+          marker: str = '', summary: list[str] | None = None,
           **extra: Any) -> dict[str, Any]:
     """A type document"""
     return {
@@ -151,8 +152,7 @@ def _type(public_id: int, name: str, fields: list[dict[str, Any]], sections: lis
         'creation_time': datetime.now(timezone.utc), 'version': '1.0.0', 'special_type': marker, 'fields': fields,
         'render_meta': {'icon': 'fa-cube', 'summary': {'fields': summary or []}, 'sections': sections,
                         'externals': []},
-        'acl': {'activated': True, 'groups': {'includes': {str(ADMIN_GROUP_ID): ADMIN_PERMISSIONS}}}
-        if admin_only else {'activated': False, 'groups': {'includes': None}},
+        'acl': {'activated': False, 'groups': {'includes': None}},
         **extra,
     }
 
@@ -167,10 +167,10 @@ def _text(name: str) -> dict[str, Any]:
     return {'type': 'text', 'name': name, 'label': name.title()}
 
 
-def _person_type(public_id: int, name: str, admin_only: bool = False) -> dict[str, Any]:
+def _person_type(public_id: int, name: str) -> dict[str, Any]:
     """A PERSON type labelled by display_name"""
     return _type(public_id, name, [_text(LABEL_FIELD)], [_section('main', [LABEL_FIELD])],
-                 marker=SpecialType.PERSON.value, admin_only=admin_only)
+                 marker=SpecialType.PERSON.value)
 
 
 def _types() -> list[dict[str, Any]]:
@@ -191,7 +191,7 @@ def _types() -> list[dict[str, Any]]:
 
     return [
         _person_type(PERSON_TYPE, 'fn-sumline-person'),
-        _person_type(HIDDEN_TYPE, 'fn-sumline-hidden', admin_only=True),
+        _person_type(HIDDEN_TYPE, 'fn-sumline-hidden'),
         _type(ASSET_TYPE, 'fn-sumline-asset', asset_fields, [_section('main', [NAME, OWNER]), interface_section],
               summary=[NAME, OWNER], uses_ports=True),
         _type(TICKET_TYPE, 'fn-sumline-ticket', ticket_fields, [_section('main', [ASSET_FIELD])]),
@@ -280,7 +280,7 @@ def _licensed(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def _seeded(database_manager: MongoDatabaseManager, database_name: str) -> Iterator[None]:
-    """Every seeded document, and the access rules the seeded type ACLs translate to; purged before and after"""
+    """Every seeded document, and the access rules restricting the hidden type; purged before and after"""
     collection = partial(database_manager.get_collection, db_name=database_name)
     seeds: dict[str, list[dict[str, Any]]] = _seeds()
 
@@ -291,7 +291,8 @@ def _seeded(database_manager: MongoDatabaseManager, database_name: str) -> Itera
     _purge()
     for name, docs in seeds.items():
         collection(name).insert_many(docs)
-    access: SeededAccess = store_type_access(database_manager.connector.client[database_name], TYPE_IDS)
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
+                                            [HIDDEN_TYPE], ALL_OPERATIONS)
 
     yield
 

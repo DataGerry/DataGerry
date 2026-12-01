@@ -18,13 +18,13 @@ Functional coverage of the authorization order on the two object delete routes
 
 A delete removes more than the object: its location node (with the children promoted), its rack and
 port state, and - on the bulk route - its risk assessments, before the object itself goes. None of
-that is undone when the type's ACL or its deactivation refuses the delete, so both routes authorize
+that is undone when the type's access rules or its deactivation refuse the delete, so both routes authorize
 EVERY target first. What is pinned: a refused delete answers 403 and leaves the object, its location
 node and its risk assessment in place; a bulk selection with one refused target deletes nothing; a
 permitted delete still deletes. Also the group-by route's field whitelist.
 
 The caller is the default test client, an administrator holding ``base.framework.object.delete`` - so
-the refusal can only come from the type. The Types' ACLs are also stored as the access rules they translate to
+the refusal can only come from the type. Two Types are restricted by seeded access rules
 """
 from datetime import datetime, timezone
 from http import HTTPStatus
@@ -39,15 +39,15 @@ from cmdb.models.location_model.cmdb_location import CmdbLocation
 from cmdb.models.isms_model import IsmsRiskAssessment
 from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
 from cmdb.models.location_model.location_constants import RootLocationDefault
-from cmdb.security.acl.permission import AccessControlPermission
-from tests.utils.type_access_seed import SeededAccess, remove_type_access, store_type_access
+from cmdb.models.access_model import ScopeOperation
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 ROUTE_URL: str = '/objects'
 
-DENYING_TYPE_ID: int = 96810      # ACL grants the admin group READ only
-PERMITTING_TYPE_ID: int = 96811   # ACL grants READ and DELETE
-DEACTIVATED_TYPE_ID: int = 96812  # no ACL, but deactivated
+DENYING_TYPE_ID: int = 96810      # the seeded role grants the admin group VIEW only
+PERMITTING_TYPE_ID: int = 96811   # the seeded role grants VIEW and DELETE
+DEACTIVATED_TYPE_ID: int = 96812  # no access rule, but deactivated
 TYPE_IDS: list[int] = [DENYING_TYPE_ID, PERMITTING_TYPE_ID, DEACTIVATED_TYPE_ID]
 
 DENIED_OBJECT_ID: int = 96813
@@ -60,9 +60,12 @@ MISSING_OBJECT_ID: int = 96816
 LOCATION_OFFSET: int = 100
 RISK_ASSESSMENT_OFFSET: int = 200
 
+# The switched-off acl block every seeded Type carries - it decides nothing
+SWITCHED_OFF_ACL: dict[str, Any] = {'activated': False, 'groups': {'includes': {}}}
 
-def _type_doc(public_id: int, acl: dict[str, Any], active: bool = True) -> dict[str, Any]:
-    """A field-less CmdbType with the given ACL."""
+
+def _type_doc(public_id: int, active: bool = True) -> dict[str, Any]:
+    """A field-less CmdbType."""
     return {
         'public_id': public_id,
         'name': f'delete-authorization-{public_id}',
@@ -72,14 +75,9 @@ def _type_doc(public_id: int, acl: dict[str, Any], active: bool = True) -> dict[
         'active': active,
         'fields': [],
         'render_meta': {'icon': '', 'sections': [], 'summary': {'fields': []}},
-        'acl': acl,
+        'acl': SWITCHED_OFF_ACL,
         'version': '1.0.0',
     }
-
-
-def _acl(*permissions: AccessControlPermission) -> dict[str, Any]:
-    """An activated ACL granting the admin group exactly the given permissions."""
-    return {'activated': True, 'groups': {'includes': {str(ADMIN_GROUP_ID): [p.value for p in permissions]}}}
 
 
 def _seed_object(database_manager: MongoDatabaseManager, database_name: str, object_id: int, type_id: int) -> None:
@@ -108,16 +106,19 @@ def fixture_seeded(database_manager: MongoDatabaseManager, database_name: str):
 
     _clean(collection)
     collection(CmdbType.COLLECTION).insert_many([
-        _type_doc(DENYING_TYPE_ID, _acl(AccessControlPermission.READ)),
-        _type_doc(PERMITTING_TYPE_ID, _acl(AccessControlPermission.READ, AccessControlPermission.DELETE)),
-        _type_doc(DEACTIVATED_TYPE_ID, {'activated': False, 'groups': {'includes': None}}, active=False),
+        _type_doc(DENYING_TYPE_ID),
+        _type_doc(PERMITTING_TYPE_ID),
+        _type_doc(DEACTIVATED_TYPE_ID, active=False),
     ])
     _seed_object(database_manager, database_name, DENIED_OBJECT_ID, DENYING_TYPE_ID)
     _seed_object(database_manager, database_name, PERMITTED_OBJECT_ID, PERMITTING_TYPE_ID)
     _seed_object(database_manager, database_name, DEACTIVATED_OBJECT_ID, DEACTIVATED_TYPE_ID)
-    access: SeededAccess = store_type_access(database_manager.connector.client[database_name], TYPE_IDS)
+    database = database_manager.connector.client[database_name]
+    access: SeededAccess = seed_type_access(database, ADMIN_GROUP_ID, [DENYING_TYPE_ID], [ScopeOperation.VIEW]).merged(
+        seed_type_access(database, ADMIN_GROUP_ID, [PERMITTING_TYPE_ID],
+                         [ScopeOperation.VIEW, ScopeOperation.DELETE]))
     yield collection
-    remove_type_access(database_manager.connector.client[database_name], access)
+    remove_type_access(database, access)
     _clean(collection)
 
 
@@ -146,14 +147,14 @@ class TestSingleDelete:
 
     @pytest.mark.parametrize('object_id', [DENIED_OBJECT_ID, DEACTIVATED_OBJECT_ID])
     def test_a_refused_delete_changes_nothing(self, rest_api, seeded, object_id: int) -> None:
-        """An ACL without DELETE, or a deactivated type: 403, and the location node survives too"""
+        """A role without DELETE, or a deactivated type: 403, and the location node survives too"""
         response = rest_api.delete(f'{ROUTE_URL}/{object_id}')
 
         assert response.status_code == HTTPStatus.FORBIDDEN
         assert _untouched(seeded, object_id)
 
     def test_a_permitted_delete_still_deletes(self, rest_api, seeded) -> None:
-        """The guard lets a DELETE-granting ACL through; object and location node are gone"""
+        """The guard lets a DELETE-granting role through; object and location node are gone"""
         response = rest_api.delete(f'{ROUTE_URL}/{PERMITTED_OBJECT_ID}')
 
         assert response.status_code == HTTPStatus.OK

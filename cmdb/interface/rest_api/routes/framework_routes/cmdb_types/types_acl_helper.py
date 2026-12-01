@@ -14,106 +14,40 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-A type write may carry its ``acl`` only unchanged - access is managed through the access rules; and its fields' class
-and audit flag only as stored - the Field Protection routes set them (``guard_field_protection``)
+A type write may carry no ``acl`` - access is managed through the access rules; and its fields' class and audit flag
+only as stored - the Field Protection routes set them (``guard_field_protection``)
 
-The stored ``acl`` decides nothing since the access engine does, and every answer shows the block the access rules
-decide (``types_operations_helper.with_synthesised_acl``). A client sending a Type back (the type builder sends the
-whole document) is accepted when its ``acl`` means what that answer meant: on a create the default block, on an update
-the synthesised one. Any other ``acl`` is refused (400) - it would change nothing and say otherwise. What is stored is
-the server's: a new Type stores the default block, an updated one keeps its stored block (written back as the model
-normalises it)
-
-Two blocks mean the same when both are switched off, or both are switched on and each group holds the same
-permissions - the order of the permissions, a group listed with none, and the groups of a switched-off block do not
-count
+A CmdbType carries no ``acl``: the access engine decides on the scope roles and assignments, and no Type answer shows
+a block. A write sending one is refused (400) - it would change nothing and say otherwise. The write schemas name the
+key (``TYPE_ACL_REFUSED_RULE``) only so the validator keeps it for this refusal instead of dropping it unseen
 """
 from typing import Any
 
 from flask import abort
 
-from cmdb.framework.access_engine import synthesised_acl_values
 from cmdb.framework.access_rules.field_protection_rules import protection_problems, template_owned_field_names
-from cmdb.models.type_model import CmdbType
+from cmdb.models.type_model import LEGACY_ACL_KEY, CmdbType
 from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
-from cmdb.models.user_model import CmdbUser
-from cmdb.security.acl.access_control_list import AccessControlList
-from cmdb.security.acl.acl_constants import AclKey
-from cmdb.security.acl.acl_groups import group_permissions
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_constants import (
     TYPE_ACL_MANAGED_ELSEWHERE_MESSAGE,
 )
 # -------------------------------------------------------------------------------------------------------------------- #
 
-__all__ = ['acl_meaning', 'guard_created_acl', 'guard_updated_acl', 'guard_field_protection']
-
-AclMeaning = tuple[bool, dict[int, frozenset[str]]]
+__all__ = ['abort_if_acl_sent', 'guard_field_protection']
 
 
-def acl_meaning(acl: Any) -> AclMeaning:
+def abort_if_acl_sent(data: dict[str, Any]) -> None:
     """
-    What an ``acl`` block means: whether it is switched on and, when it is, what each group holds
+    Refuses a type write sending an ``acl`` - whatever its value, also the old switched-off default
 
     Args:
-        acl (Any): The block as sent or answered
-
-    Returns:
-        AclMeaning: ``(activated, {group: permissions})`` - only groups holding a permission, nothing when switched off
-    """
-    if not isinstance(acl, dict) or acl.get(AclKey.ACTIVATED.value) is not True:
-        return False, {}
-
-    return True, {group_id: frozenset(values) for group_id, values in group_permissions(acl).items() if values}
-
-
-def abort_if_acl_changed(data: dict[str, Any], answered: dict[str, Any]) -> None:
-    """
-    Refuses a payload whose ``acl`` means something else than the block its Type answers with
-
-    Args:
-        data (dict[str, Any]): The type payload; no ``acl`` sends nothing to judge
-        answered (dict[str, Any]): The block the Type answers with
+        data (dict[str, Any]): The type payload
 
     Raises:
-        HTTPException: 400 when the meanings differ
+        HTTPException: 400 when the payload carries the key
     """
-    if TypeSchemaKey.ACL.value in data and acl_meaning(data[TypeSchemaKey.ACL.value]) != acl_meaning(answered):
+    if LEGACY_ACL_KEY in data:
         abort(400, TYPE_ACL_MANAGED_ELSEWHERE_MESSAGE)
-
-
-def guard_created_acl(data: dict[str, Any]) -> None:
-    """
-    Accepts a new Type's ``acl`` only when it means the default, then stores the default block
-
-    Args:
-        data (dict[str, Any]): The create payload, changed in place
-
-    Raises:
-        HTTPException: 400 when the payload's ``acl`` means something else
-    """
-    default: dict[str, Any] = AccessControlList.default_json()
-    abort_if_acl_changed(data, default)
-    data[TypeSchemaKey.ACL.value] = default
-
-
-def guard_updated_acl(data: dict[str, Any], old_type: CmdbType, request_user: CmdbUser) -> None:
-    """
-    Accepts an update's ``acl`` only when it means the block the Type answers with, then keeps the stored block
-
-    Args:
-        data (dict[str, Any]): The update payload, changed in place
-        old_type (CmdbType): The stored Type
-        request_user (CmdbUser): The caller - it names the tenant whose access rules decide
-
-    Raises:
-        HTTPException: 400 when the payload's ``acl`` means something else
-        AccessAssignmentsManagerGetError | ScopeRolesManagerGetError: When the access rules could not be read
-    """
-    if TypeSchemaKey.ACL.value in data:
-        answered: dict[str, Any] = synthesised_acl_values(request_user, [old_type.public_id])[old_type.public_id]
-        abort_if_acl_changed(data, answered)
-
-    data[TypeSchemaKey.ACL.value] = AccessControlList.to_json(old_type.acl)
 
 
 def guard_field_protection(data: dict[str, Any], old_type: CmdbType | None = None) -> None:

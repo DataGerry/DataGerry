@@ -24,7 +24,7 @@ and validated by `exporter_helper.resolve_export_format`, then dynamically loade
 
 The template route is the one export that reads no CmdbObject at all: it answers a CSV holding only the
 self-describing header row a user fills in (see `export_template_helper`), so its column layout comes
-from the CmdbType rather than from exported data.
+from the CmdbType rather than from exported data - and it is as readable as that CmdbType (403 otherwise).
 """
 from logging import Logger, getLogger
 from flask import abort, current_app
@@ -56,8 +56,10 @@ from cmdb.interface.route_utils import (
 from cmdb.interface.blueprints import APIBlueprint
 from cmdb.interface.rest_api.routes.exporter_routes.exporter_helper import resolve_export_format
 from cmdb.interface.rest_api.routes.exporter_routes.exporter_constants import ExporterRight
+from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_helper import abort_unless_type_readable
+from cmdb.interface.iteration_error_answer import abort_on_iteration_error, abort_on_manager_error
 from cmdb.utils import load_class, CONTENT_DISPOSITION_HEADER, attachment_disposition
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 
 from cmdb.errors.security import AccessDeniedError
 from cmdb.errors.exporter import ExporterError
@@ -143,7 +145,7 @@ def export_objects(params: CollectionParameters, request_user: CmdbUser) -> Resp
     except ObjectsManagerIterationError as err:
         abort_if_query_too_slow(err)
         LOGGER.error("[export_objects] ObjectsManagerIterationError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the Objects to export!")
+        abort_on_iteration_error(err, "Failed to retrieve the Objects to export!")
     except ExporterError as err:
         # The export cannot be produced as asked for (mixed types in a CSV, an unusable metadata
         # override, a value XML cannot carry, colliding column names)
@@ -175,8 +177,8 @@ def export_object_import_template(type_id: int, request_user: CmdbUser) -> Respo
         Response: The template as a CSV file download
 
     Raises:
-        HTTPException: 404 when the CmdbType does not exist, 400 when it declares no field to fill in or
-                       could not be retrieved, 500 on an unexpected failure
+        HTTPException: 404 when the CmdbType does not exist, 403 when the caller may not read it, 400 when it
+                       declares no field to fill in or could not be retrieved, 500 on an unexpected failure
     """
     try:
         types_manager: TypesManager = ManagerProvider.get_manager(ManagerType.TYPES, request_user)
@@ -185,6 +187,9 @@ def export_object_import_template(type_id: int, request_user: CmdbUser) -> Respo
 
         if not type_instance:
             abort(404, f"The Type with ID:{type_id} was not found!")
+
+        # The header is the Type's field layout, so it is as readable as the Type itself
+        abort_unless_type_readable(type_instance, request_user)
 
         # A type may legitimately declare no field at all - a `uses_ports` Type whose whole content is
         # its ports is the known case - and then the template would hold nothing but the two identity
@@ -209,4 +214,4 @@ def export_object_import_template(type_id: int, request_user: CmdbUser) -> Respo
         )
     except TypesManagerGetError as err:
         LOGGER.error("[export_object_import_template] TypesManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the Type with ID: {type_id} from the database!")
+        abort_on_manager_error(err, f"Failed to retrieve the Type with ID: {type_id} from the database!")

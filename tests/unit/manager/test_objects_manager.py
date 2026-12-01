@@ -47,9 +47,8 @@ from cmdb.errors.manager import (
 )
 from cmdb.errors.models.cmdb_object import CmdbObjectInitFromDataError
 from cmdb.errors.models.cmdb_type import CmdbTypeInitFromDataError
-from cmdb.security.acl.builder import build_denied_types_condition
 from cmdb.errors.security import AccessDeniedError
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
 from cmdb.manager.objects_manager import ObjectsManager
 from cmdb.manager.objects_config_item_helper import config_item_criteria
 from cmdb.manager.objects_propagation_helper import RawUpdate
@@ -59,6 +58,7 @@ from cmdb.models.type_model.field_type_enum import FieldType
 from cmdb.models.type_model.cmdb_type import CmdbType
 from cmdb.database.database_constants import QUERY_TIME_LIMIT_MS
 from cmdb.models.object_group_model import ObjectReferenceType
+from cmdb.manager.objects_reference_helper import MdsReferenceScope
 # -------------------------------------------------------------------------------------------------------------------- #
 
 
@@ -69,10 +69,14 @@ OTHER_OWNER_OBJECT_ID: int = 701
 OTHER_OWNER_TYPE_ID: int = 51
 
 PATH: str = 'cmdb.manager.objects_manager'
+ENGINE_PATH: str = 'cmdb.framework.access_engine'
 # A budget no constant has, to tell a passed-on value from the default
 MDS_TIME_LIMIT_MS: int = 4321
 # The Types a reference listing's reader may not read
 REFERENCE_DENIED_TYPE_IDS: list[int] = [81, 82]
+# A caller's object filter and reached-Types filter, as the engine answers them for a reference listing
+REFERENCE_SCOPE: dict[str, Any] = {'type_id': {'$nin': REFERENCE_DENIED_TYPE_IDS}}
+REFERENCE_TYPES: dict[str, Any] = {'public_id': {'$nin': [REFERENCE_DENIED_TYPE_IDS[0]]}}
 
 
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -357,33 +361,32 @@ DENIED_TYPE_IDS: list[int] = [7, 8]
 
 
 def _lookup_self(found: list[CmdbObject]) -> MagicMock:
-    """A MagicMock self whose find_objects answers `found`, with the real criteria narrowing."""
+    """A MagicMock self whose find_objects answers `found`."""
     mock_self = MagicMock()
     mock_self.find_objects.return_value = found
-    mock_self.narrow_criteria_by_denied_types = ObjectsManager.narrow_criteria_by_denied_types
 
     return mock_self
 
 
-@pytest.mark.parametrize('denied_type_ids', [None, []], ids=['none', 'empty'])
-def test_get_objects_lookup_without_denied_types_reads_unscoped(denied_type_ids: list[int] | None) -> None:
-    """No denied types: the criteria is the id match alone"""
+@pytest.mark.parametrize('scope_criteria', [None, {}], ids=['none', 'empty'])
+def test_get_objects_lookup_without_a_filter_reads_unscoped(scope_criteria: dict[str, Any] | None) -> None:
+    """No object filter: the criteria is the id match alone"""
     mock_self = _lookup_self([])
 
-    ObjectsManager.get_objects_lookup(mock_self, LOOKUP_IDS, denied_type_ids)
+    ObjectsManager.get_objects_lookup(mock_self, LOOKUP_IDS, scope_criteria)
 
     mock_self.find_objects.assert_called_once_with(criteria={'public_id': {'$in': LOOKUP_IDS}})
 
 
-def test_get_objects_lookup_leaves_out_the_denied_types() -> None:
-    """Denied types narrow the id match with the type exclusion, combined by $and"""
+def test_get_objects_lookup_is_narrowed_by_the_object_filter() -> None:
+    """The caller's object filter joins the id match by $and"""
     mock_self = _lookup_self([])
+    scope_criteria: dict[str, Any] = {'type_id': {'$nin': DENIED_TYPE_IDS}}
 
-    ObjectsManager.get_objects_lookup(mock_self, LOOKUP_IDS, DENIED_TYPE_IDS)
+    ObjectsManager.get_objects_lookup(mock_self, LOOKUP_IDS, scope_criteria)
 
-    mock_self.find_objects.assert_called_once_with(criteria=ObjectsManager.narrow_criteria_by_denied_types(
-        {'public_id': {'$in': LOOKUP_IDS}}, DENIED_TYPE_IDS,
-    ))
+    mock_self.find_objects.assert_called_once_with(criteria={'$and': [{'public_id': {'$in': LOOKUP_IDS}},
+                                                                      scope_criteria]})
 
 
 def test_get_objects_lookup_keys_by_public_id() -> None:
@@ -608,7 +611,7 @@ def test_get_objects_by_batches_types_and_skips_access_denied() -> None:
 
     with patch(f'{PATH}.CmdbObject.from_data', side_effect=[obj_a, obj_b]), \
          patch(f'{PATH}.CmdbObject.to_json', side_effect=lambda obj: {'type_id': obj.type_id}), \
-         patch(f'{PATH}.verify_object_access', side_effect=[None, AccessDeniedError('nope')]):
+         patch(f'{ENGINE_PATH}.verify_object_allowed', side_effect=[None, AccessDeniedError('nope')]):
         result = ObjectsManager.get_objects_by(mock_self)
 
     assert result == [obj_a]
@@ -686,7 +689,7 @@ def test_update_object_partial_writes_only_the_given_keys() -> None:
     mock_self.update.return_value.matched_count = 1
     mock_self.get_one.return_value = {'public_id': OWNER_OBJECT_ID, 'type_id': OWNER_TYPE_ID, 'fields': []}
 
-    with patch(f'{PATH}.verify_type_reach'):
+    with patch(f'{ENGINE_PATH}.verify_type_reachable'):
         ObjectsManager.update_object(mock_self, OWNER_OBJECT_ID, {'ci_explorer_tooltip': 'hint'}, partial=True)
 
     assert mock_self.guard_writable_type.call_args.args[0] == OWNER_TYPE_ID
@@ -699,7 +702,7 @@ def test_update_object_expected_values_join_the_filter_and_report_a_miss() -> No
     mock_self.update.return_value.matched_count = 0
     mock_self.get_one.return_value = {'public_id': OWNER_OBJECT_ID, 'type_id': OWNER_TYPE_ID}
 
-    with patch(f'{PATH}.verify_type_reach'):
+    with patch(f'{ENGINE_PATH}.verify_type_reachable'):
         landed = ObjectsManager.update_object(mock_self, OWNER_OBJECT_ID, {'version': '1.0.1'}, partial=True,
                                               expected={'version': '1.0.0'})
 
@@ -866,13 +869,13 @@ def test_get_object_with_a_user_and_permission_judges_the_stored_object() -> Non
     stored: dict[str, Any] = {'public_id': OWNER_OBJECT_ID, 'type_id': OWNER_TYPE_ID, 'author_id': 1,
                               'version': '1.0.0', 'fields': []}
     mock_self.get_one.return_value = stored
-    user, permission = MagicMock(), MagicMock()
+    user = MagicMock()
 
-    with patch(f'{PATH}.verify_object_access') as verify:
-        ObjectsManager.get_object(mock_self, OWNER_OBJECT_ID, user, permission)
+    with patch(f'{ENGINE_PATH}.verify_object_allowed') as verify:
+        ObjectsManager.get_object(mock_self, OWNER_OBJECT_ID, user, AccessControlPermission.READ)
 
     mock_self.get_object_type.assert_not_called()
-    verify.assert_called_once_with(stored, user, permission)
+    verify.assert_called_once_with(user, [ScopeOperation.VIEW], stored)
 
 
 def test_iterate_wraps_failure_as_iteration_error() -> None:
@@ -1167,35 +1170,39 @@ def test_references_reads_only_ids_then_one_page() -> None:
     mock_self = _references_self([{'public_id': 3}], [{'public_id': 4}, {'public_id': 3}])
 
     with patch(f'{PATH}.build_reference_page_query', return_value=['page']) as page_query, \
-            patch(f'{PATH}.resolve_denied_type_ids', return_value=REFERENCE_DENIED_TYPE_IDS):
+            patch(f'{ENGINE_PATH}.scope_filter', return_value=REFERENCE_SCOPE), \
+            patch(f'{ENGINE_PATH}.permitted_types_criteria', return_value=REFERENCE_TYPES):
         result = ObjectsManager.references(mock_self, MagicMock(public_id=1, type_id=5), {}, 10, 20, 'author_id',
-                                           -1, user, 'READ')
+                                           -1, user, AccessControlPermission.READ)
 
     assert mock_self.query_builder.build.call_args.args[1:] == ()
     assert mock_self.query_builder.build.return_value[-1] == {'$project': {'public_id': 1, '_id': 0}}
-    page_query.assert_called_once_with(mock_self.query_builder, [3, 4], 10, 20, 'author_id', -1,
-                                       REFERENCE_DENIED_TYPE_IDS)
+    page_query.assert_called_once_with(mock_self.query_builder, [3, 4], 10, 20, 'author_id', -1, REFERENCE_SCOPE)
     assert mock_self.aggregate_objects_within_time_limit.call_args.args[0] == ['page']
     assert result.total == 2
 
 
-def test_references_resolves_the_denied_types_once_for_all_three_reads() -> None:
-    """The field half narrowed by the engine's object filter (the base manager's ACL step); the MDS half and the page
-    read handed the denied ids, resolved once"""
+def test_references_scopes_all_three_reads_by_the_object_filter() -> None:
+    """The field half narrowed by the engine's object filter (the base manager's ACL step); the MDS half handed the
+    object filter and the reached Types, the page read the object filter - worked out once"""
     user = MagicMock()
     mock_self = _references_self()
     referenced = MagicMock(public_id=1, type_id=5)
 
-    with patch(f'{PATH}.resolve_denied_type_ids', return_value=REFERENCE_DENIED_TYPE_IDS) as resolve, \
+    with patch(f'{ENGINE_PATH}.scope_filter', return_value=REFERENCE_SCOPE) as scope, \
+            patch(f'{ENGINE_PATH}.permitted_types_criteria', return_value=REFERENCE_TYPES) as reached, \
             patch(f'{PATH}.build_reference_page_query', return_value=[]) as page_query:
-        ObjectsManager.references(mock_self, referenced, [{'$match': {'a': 1}}], 0, 0, 'public_id', 1, user, 'READ')
+        ObjectsManager.references(mock_self, referenced, [{'$match': {'a': 1}}], 0, 0, 'public_id', 1, user,
+                                  AccessControlPermission.READ)
 
-    resolve.assert_called_once_with(user, 'READ')
+    scope.assert_called_once_with(user, [ScopeOperation.VIEW])
+    reached.assert_called_once_with(user, [ScopeOperation.VIEW])
     id_params = mock_self.query_builder.build.call_args.args[0]
-    mock_self._apply_acl_to_builder_params.assert_called_once_with(id_params, user, 'READ')
+    mock_self._apply_acl_to_builder_params.assert_called_once_with(id_params, user, AccessControlPermission.READ)
     assert id_params.criteria[0] == {'$match': {'a': 1}}
-    assert mock_self.get_mds_references_for_object.call_args.args[3] == REFERENCE_DENIED_TYPE_IDS
-    assert page_query.call_args.args[6] == REFERENCE_DENIED_TYPE_IDS
+    assert mock_self.get_mds_references_for_object.call_args.args[3] == MdsReferenceScope(REFERENCE_SCOPE,
+                                                                                         REFERENCE_TYPES)
+    assert page_query.call_args.args[6] == REFERENCE_SCOPE
 
 
 @pytest.mark.parametrize('user, permission', [(None, 'READ'), (MagicMock(), None), (None, None)],
@@ -1204,31 +1211,32 @@ def test_references_without_a_user_and_a_permission_reads_unscoped(user: Any, pe
     """No ACL asked for: nothing resolved, nothing narrowed"""
     mock_self = _references_self()
 
-    with patch(f'{PATH}.resolve_denied_type_ids') as resolve, \
+    with patch(f'{ENGINE_PATH}.scope_filter') as scope, \
             patch(f'{PATH}.build_reference_page_query', return_value=[]) as page_query:
         ObjectsManager.references(mock_self, MagicMock(public_id=1, type_id=5), [], 0, 0, 'public_id', 1,
                                   user, permission)
 
-    resolve.assert_not_called()
+    scope.assert_not_called()
     assert '$nin' not in str(mock_self.query_builder.build.call_args.args[0].criteria)
-    assert mock_self.get_mds_references_for_object.call_args.args[3] == []
-    assert page_query.call_args.args[6] == []
+    assert mock_self.get_mds_references_for_object.call_args.args[3] == MdsReferenceScope({}, None)
+    assert page_query.call_args.args[6] == {}
 
 
 def test_references_with_nothing_denied_does_not_narrow_the_field_half() -> None:
     """An empty exclusion is no stage"""
     mock_self = _references_self()
 
-    with patch(f'{PATH}.resolve_denied_type_ids', return_value=[]), \
+    with patch(f'{ENGINE_PATH}.scope_filter', return_value={}), \
+            patch(f'{ENGINE_PATH}.permitted_types_criteria', return_value={}), \
             patch(f'{PATH}.build_reference_page_query', return_value=[]):
         ObjectsManager.references(mock_self, MagicMock(public_id=1, type_id=5), [], 0, 0, 'public_id', 1,
-                                  MagicMock(), 'READ')
+                                  MagicMock(), AccessControlPermission.READ)
 
     assert '$nin' not in str(mock_self.query_builder.build.call_args.args[0].criteria)
 
 
-def test_the_mds_half_builds_its_pipeline_from_the_denied_types() -> None:
-    """The referenced object, the caller's stages and the denied Types reach the builder; None is no exclusion"""
+def test_the_mds_half_builds_its_pipeline_from_the_scope() -> None:
+    """The referenced object, the caller's stages and the scope reach the builder; None is an empty scope"""
     mock_self = MagicMock()
     mock_self.aggregate_within_time_limit.return_value = []
     referenced = MagicMock(type_id=OWNER_TYPE_ID)
@@ -1236,11 +1244,12 @@ def test_the_mds_half_builds_its_pipeline_from_the_denied_types() -> None:
 
     with patch(f'{PATH}.build_mds_reference_pipeline', return_value=['mds']) as pipeline:
         ObjectsManager.get_mds_references_for_object(mock_self, referenced, criteria, MDS_TIME_LIMIT_MS,
-                                                     REFERENCE_DENIED_TYPE_IDS)
+                                                     MdsReferenceScope(REFERENCE_SCOPE, REFERENCE_TYPES))
         ObjectsManager.get_mds_references_for_object(mock_self, referenced, criteria)
 
-    assert pipeline.call_args_list[0].args == (referenced, criteria, REFERENCE_DENIED_TYPE_IDS)
-    assert pipeline.call_args_list[1].args == (referenced, criteria, [])
+    assert pipeline.call_args_list[0].args == (referenced, criteria, MdsReferenceScope(REFERENCE_SCOPE,
+                                                                                       REFERENCE_TYPES))
+    assert pipeline.call_args_list[1].args == (referenced, criteria, MdsReferenceScope())
     assert mock_self.aggregate_within_time_limit.call_args.args[0] == ['mds']
 
 
@@ -1271,7 +1280,7 @@ class TestGuardWritableType:
         object_type = MagicMock(active=True)
         mock_self.get_object_type.return_value = object_type
 
-        with patch(f'{PATH}.verify_type_reach'):
+        with patch(f'{ENGINE_PATH}.verify_type_reachable'):
             resolved = ObjectsManager.guard_writable_type(
                 mock_self, OWNER_TYPE_ID, None, None, ObjectsManagerDeleteError, 'removed',
             )
@@ -1288,7 +1297,7 @@ class TestGuardWritableType:
         mock_self = MagicMock()
         object_type = MagicMock(active=True)
 
-        with patch(f'{PATH}.verify_type_reach'):
+        with patch(f'{ENGINE_PATH}.verify_type_reachable'):
             ObjectsManager.guard_writable_type(
                 mock_self, OWNER_TYPE_ID, None, None, ObjectsManagerDeleteError, 'removed', object_type,
             )
@@ -1328,13 +1337,13 @@ class TestGuardWritableType:
         mock_self.get_object_type.return_value = object_type
         user = MagicMock()
 
-        with patch(f'{PATH}.verify_type_reach') as verify:
+        with patch(f'{ENGINE_PATH}.verify_type_reachable') as verify:
             ObjectsManager.guard_writable_type(
                 mock_self, OWNER_TYPE_ID, user, AccessControlPermission.DELETE,
                 ObjectsManagerDeleteError, 'removed',
             )
 
-        verify.assert_called_once_with(object_type, user, AccessControlPermission.DELETE)
+        verify.assert_called_once_with(user, [ScopeOperation.DELETE], object_type.public_id)
 
     def test_a_stored_document_is_judged_with_its_conditions(self) -> None:
         """A delete hands the object it removes: the object is judged too, after the Type"""
@@ -1343,20 +1352,20 @@ class TestGuardWritableType:
         user = MagicMock()
         document: dict[str, Any] = {'public_id': OWNER_OBJECT_ID, 'type_id': OWNER_TYPE_ID, 'fields': []}
 
-        with patch(f'{PATH}.verify_type_reach'), patch(f'{PATH}.verify_object_access') as judged:
+        with patch(f'{ENGINE_PATH}.verify_type_reachable'), patch(f'{ENGINE_PATH}.verify_object_allowed') as judged:
             ObjectsManager.guard_writable_type(
                 mock_self, OWNER_TYPE_ID, user, AccessControlPermission.DELETE,
                 ObjectsManagerDeleteError, 'removed', object_type, document,
             )
 
-        judged.assert_called_once_with(document, user, AccessControlPermission.DELETE)
+        judged.assert_called_once_with(user, [ScopeOperation.DELETE], document)
 
     def test_an_object_outside_the_scope_is_refused(self) -> None:
         """The object judge's refusal is the guard's"""
         mock_self = MagicMock()
 
-        with patch(f'{PATH}.verify_type_reach'), \
-                patch(f'{PATH}.verify_object_access', side_effect=AccessDeniedError('outside')), \
+        with patch(f'{ENGINE_PATH}.verify_type_reachable'), \
+                patch(f'{ENGINE_PATH}.verify_object_allowed', side_effect=AccessDeniedError('outside')), \
                 pytest.raises(AccessDeniedError):
             ObjectsManager.guard_writable_type(
                 mock_self, OWNER_TYPE_ID, MagicMock(), AccessControlPermission.DELETE,
@@ -1367,7 +1376,7 @@ class TestGuardWritableType:
         """A create or an update judges its states with can() - the guard judges no object for them"""
         mock_self = MagicMock()
 
-        with patch(f'{PATH}.verify_type_reach'), patch(f'{PATH}.verify_object_access') as judged:
+        with patch(f'{ENGINE_PATH}.verify_type_reachable'), patch(f'{ENGINE_PATH}.verify_object_allowed') as judged:
             ObjectsManager.guard_writable_type(
                 mock_self, OWNER_TYPE_ID, MagicMock(), AccessControlPermission.UPDATE,
                 ObjectsManagerUpdateError, 'updated', MagicMock(active=True),
@@ -1557,9 +1566,9 @@ class TestAccessDeniedTravelsUnwrapped:
         mock_self.get_one.return_value = {'public_id': OWNER_OBJECT_ID, 'type_id': OWNER_TYPE_ID}
 
         with patch(f'{PATH}.CmdbObject.from_data', return_value=MagicMock(type_id=OWNER_TYPE_ID)), \
-             patch(f'{PATH}.verify_object_access', side_effect=AccessDeniedError('denied')):
+             patch(f'{ENGINE_PATH}.verify_object_allowed', side_effect=AccessDeniedError('denied')):
             with pytest.raises(AccessDeniedError):
-                ObjectsManager.get_object(mock_self, OWNER_OBJECT_ID, MagicMock(), 'READ')
+                ObjectsManager.get_object(mock_self, OWNER_OBJECT_ID, MagicMock(), AccessControlPermission.READ)
 
     def test_a_denial_raised_outside_the_per_object_loop_propagates(self) -> None:
         """
@@ -1571,7 +1580,7 @@ class TestAccessDeniedTravelsUnwrapped:
         mock_self.get_many.side_effect = AccessDeniedError('denied')
 
         with pytest.raises(AccessDeniedError):
-            ObjectsManager.get_objects_by(mock_self, user=MagicMock(), permission='READ')
+            ObjectsManager.get_objects_by(mock_self, user=MagicMock(), permission=AccessControlPermission.READ)
 
 
 class TestListReadsSkipWhatTheCallerMayNotSee:
@@ -1587,14 +1596,14 @@ class TestListReadsSkipWhatTheCallerMayNotSee:
         mock_self.get_many.return_value = [{'type_id': 1}, {'type_id': 2}]
         mock_self._load_types_lookup.return_value = {1: 'allowed-type', 2: 'denied-type'}
 
-        def _verify(document: dict[str, Any], *_args: Any) -> None:
+        def _verify(_user: Any, _operations: Any, document: dict[str, Any]) -> None:
             if document['type_id'] == 2:
                 raise AccessDeniedError('denied')
 
         with patch(f'{PATH}.CmdbObject.from_data', side_effect=lambda doc: MagicMock(type_id=doc['type_id'])), \
              patch(f'{PATH}.CmdbObject.to_json', side_effect=lambda obj: {'type_id': obj.type_id}), \
-             patch(f'{PATH}.verify_object_access', side_effect=_verify):
-            result = ObjectsManager.get_objects_by(mock_self, user=MagicMock(), permission='READ')
+             patch(f'{ENGINE_PATH}.verify_object_allowed', side_effect=_verify):
+            result = ObjectsManager.get_objects_by(mock_self, user=MagicMock(), permission=AccessControlPermission.READ)
 
         assert [item.type_id for item in result] == [1]
 
@@ -1605,7 +1614,7 @@ class TestListReadsSkipWhatTheCallerMayNotSee:
         So a count shown to a restricted user is their count, not the total, and no type is read per group
         """
         mock_self = MagicMock()
-        user, permission = MagicMock(), 'READ'
+        user, permission = MagicMock(), AccessControlPermission.READ
         narrowed = {'active': True, 'type_id': {'$nin': [2]}}
         mock_self.apply_acl_to_criteria.return_value = narrowed
         mock_self.aggregate_objects.return_value = [{'_id': 1, 'count': 3}]
@@ -1825,7 +1834,7 @@ def test_get_objects_by_refuses_an_object_whose_type_is_gone() -> None:
 
     with patch(f'{PATH}.CmdbObject.from_data', return_value=MagicMock(type_id=5, public_id=1)):
         with pytest.raises(ObjectsManagerGetError, match='does not exist'):
-            ObjectsManager.get_objects_by(mock_self, user=MagicMock(), permission=MagicMock())
+            ObjectsManager.get_objects_by(mock_self, user=MagicMock(), permission=AccessControlPermission.READ)
 
 
 def test_count_objects_by_type_returns_a_group_whose_type_is_gone() -> None:
@@ -1924,15 +1933,16 @@ def test_iterate_documents_answers_the_raw_rows_and_the_total() -> None:
     mock_self.iterate_query.assert_called_once_with(builder_params)
 
 
-def test_iterate_documents_narrows_the_criteria_by_the_denied_types() -> None:
-    """Into the criteria, so the rows and the total are narrowed alike - sorted, so the query is stable"""
+def test_iterate_documents_narrows_the_criteria_by_the_object_filter() -> None:
+    """Into the criteria, so the rows and the total are narrowed alike"""
     mock_self = MagicMock()
     mock_self.iterate_query.return_value = ([], 0)
     builder_params = MagicMock()
+    scope_criteria: dict[str, Any] = {'type_id': {'$nin': DENIED_TYPE_IDS}}
 
-    ObjectsManager.iterate_documents(mock_self, builder_params, DENIED_TYPE_IDS)
+    ObjectsManager.iterate_documents(mock_self, builder_params, scope_criteria)
 
-    builder_params.add_criteria.assert_called_once_with(build_denied_types_condition(sorted(DENIED_TYPE_IDS)))
+    builder_params.add_criteria.assert_called_once_with(scope_criteria)
 
 
 def test_iterate_documents_without_denied_types_narrows_nothing() -> None:

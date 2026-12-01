@@ -26,7 +26,7 @@ They also pin the stage ORDER of the built query: the ACL filter must run before
 pagination silently drops rows a restricted user is allowed to see.
 
 ``build_denied_types_criteria`` is the type ACL's own frozen reading. The access decisions - the built query's
-filter, ``build_permitted_types_criteria`` and ``has_type_document_access`` - are the access engine's, fed the access
+filter, ``permitted_types_criteria`` and ``type_document_allows`` - are the access engine's, fed the access
 rules the seeded ACLs translate to; they are pinned against the same matrix and against the frozen reading.
 """
 from typing import Any
@@ -38,12 +38,11 @@ from cmdb.manager.query_builder.base_query_builder import BaseQueryBuilder
 from cmdb.manager.query_builder.builder_parameters import BuilderParameters
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.type_model import CmdbType
-from cmdb.security.acl.builder import build_denied_types_criteria, build_permitted_types_criteria
-from cmdb.security.acl.helpers import has_type_document_access
-from cmdb.security.acl.helpers import acl_grants_access
-from cmdb.security.acl.access_control_list import AccessControlList
-from cmdb.security.acl.permission import AccessControlPermission
-from tests.utils.type_access_seed import SeededAccess, remove_type_access, store_type_access
+from cmdb.framework.access_engine import permission_operations, permitted_types_criteria, type_document_allows
+from cmdb.framework.access_engine.legacy_type_acl import build_denied_types_criteria
+from cmdb.framework.access_engine.legacy_type_acl import acl_grants_access
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, store_translated_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 # The engine reads the stored access rules through the ManagerProvider - it needs the REST app's context
@@ -113,7 +112,7 @@ def fixture_seed_acl_types(database_manager: MongoDatabaseManager, database_name
 
     objects.insert_one({'public_id': ORPHAN_OBJECT_ID, 'type_id': ORPHAN_TYPE_ID})
     database = database_manager.connector.client[database_name]
-    access: SeededAccess = store_type_access(database, ALL_TYPE_IDS)
+    access: SeededAccess = store_translated_type_access(database, ALL_TYPE_IDS)
     yield
     remove_type_access(database, access)
     _purge()
@@ -173,7 +172,7 @@ class TestDeniedTypesResolution:
 
         96008's ACL names only the *other* group, which under an activated ACL would deny - it is
         granted here purely because the flag is absent. This is the model's reading
-        (`AccessControlList.from_data` defaults it to False) and the query builder follows it, so
+        (the frozen reading defaults it to False) and the query builder follows it, so
         `GET /objects/<id>` and `GET /objects/` agree on this document.
         """
         denied = _denied_ids(database_manager, database_name, GROUP_ID)
@@ -292,7 +291,7 @@ class TestPermittedTypesCriteria:
         criteria = {
             '$and': [
                 {'public_id': {'$in': ALL_TYPE_IDS}},
-                build_permitted_types_criteria(_User(group_id), AccessControlPermission.READ),
+                permitted_types_criteria(_User(group_id), ScopeOperation.VIEW),
             ]
         }
 
@@ -330,7 +329,7 @@ class TestPermittedTypesCriteria:
     ) -> None:
         """It is one filter on framework.types itself - no id resolution round trip."""
         types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
-        criteria = build_permitted_types_criteria(_User(GROUP_ID), AccessControlPermission.READ)
+        criteria = permitted_types_criteria(_User(GROUP_ID), ScopeOperation.VIEW)
 
         explained = types.find(criteria).explain()
 
@@ -359,7 +358,7 @@ class TestPermittedTypesCriteriaOverSeveralPermissions:
         criteria = {
             '$and': [
                 {'public_id': {'$in': ALL_TYPE_IDS}},
-                build_permitted_types_criteria(_User(GROUP_ID), permission),
+                permitted_types_criteria(_User(GROUP_ID), permission_operations(permission)),
             ]
         }
 
@@ -442,8 +441,8 @@ class TestTheQueryAgreesWithTheModel:
     """
     The single-document and the listing decision, asked about the same documents
 
-    The access engine decides for one loaded document (``has_type_document_access``, every ``get_object`` path) and
-    for a whole query (``build_permitted_types_criteria``, every listing). Disagreeing would make
+    The access engine decides for one loaded document (``type_document_allows``, every ``get_object`` path) and
+    for a whole query (``permitted_types_criteria``, every listing). Disagreeing would make
     ``GET /objects/<id>`` and ``GET /objects/`` answer differently for the same type. This is the guard that keeps
     them together - and both with the type ACL's own reading of the stored shape (``acl_grants_access``), a stored
     ``acl`` carrying no ``activated`` key included.
@@ -455,7 +454,7 @@ class TestTheQueryAgreesWithTheModel:
         criteria = {
             '$and': [
                 {'public_id': type_id},
-                build_permitted_types_criteria(_User(GROUP_ID), permission),
+                permitted_types_criteria(_User(GROUP_ID), permission_operations(permission)),
             ]
         }
 
@@ -471,8 +470,8 @@ class TestTheQueryAgreesWithTheModel:
         types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
         document = types.find_one({'public_id': type_id})
 
-        model_grants = has_type_document_access(document, _User(GROUP_ID), permission)
+        model_grants = type_document_allows(_User(GROUP_ID), permission_operations(permission), document)
         query_permits = self._query_permits(types, type_id, permission)
-        acl_grants = acl_grants_access(AccessControlList.from_data(document.get('acl') or {}), [GROUP_ID], permission)
+        acl_grants = acl_grants_access(document.get('acl'), [GROUP_ID], permission)
 
         assert model_grants == query_permits == acl_grants

@@ -73,7 +73,7 @@ def _joined(db: Any, local_field: str, marker: SpecialType) -> list[dict[str, An
     """The assessment's joined objects for one field, the hidden Type denied"""
     return list(db[IsmsRiskAssessment.COLLECTION].aggregate([
         {'$match': {'public_id': RA_ID}},
-        marked_object_lookup(local_field, 'joined', marker, [HIDDEN_TYPE]),
+        marked_object_lookup(local_field, 'joined', marker, {'type_id': {'$nin': [HIDDEN_TYPE]}}),
     ]))[0]['joined']
 
 
@@ -95,10 +95,10 @@ def test_the_lookup_asks_the_marker(db) -> None:
 
 
 def test_the_names_skip_the_hidden_person(database_manager: MongoDatabaseManager, db) -> None:
-    """One read, the denied Type left out"""
+    """One read, the objects outside the reader's filter left out"""
     del db
     names = marked_object_names(ObjectsManager(database_manager), SpecialType.PERSON, {ADA, HIDDEN, TEAM},
-                                [HIDDEN_TYPE])
+                                {'type_id': {'$nin': [HIDDEN_TYPE]}})
 
     assert names == {ADA: 'Ada'}
 

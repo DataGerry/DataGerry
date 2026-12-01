@@ -40,7 +40,7 @@ from typing import Any, Self
 
 from cmdb.interface.rest_api.responses.response_parameters.collection_parameters import CollectionParameters
 from cmdb.interface.rest_api.responses.response_parameters.response_parameters_constants import ParameterKey
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 from cmdb.utils import str_to_bool
 # -------------------------------------------------------------------------------------------------------------------- #
 

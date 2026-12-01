@@ -24,14 +24,14 @@ from cmdb.manager.query_builder import BuilderParameters
 from cmdb.utils import Builder
 from cmdb.manager.generic_manager import GenericManager
 
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
 from cmdb.models.category_model import CategoryKey, CmdbCategory, CategoryTree, readable_type_ids
 from cmdb.models.user_model import CmdbUser
 from cmdb.models.type_model import CmdbType
 from cmdb.models.object_model import CmdbObjectKey
 
 from cmdb.framework.results import IterationResult
-from cmdb.security.acl.builder import build_permitted_types_criteria
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.manager.access_engine_reach import access_engine
 
 from cmdb.errors.manager import (
     BaseManagerGetError,
@@ -92,7 +92,7 @@ class CategoriesManager(GenericManager):
         try:
             types = self.get_many_from_other_collection(
                 CmdbType.COLLECTION,
-                criteria=build_permitted_types_criteria(user, AccessControlPermission.READ),
+                criteria=access_engine().permitted_types_criteria(user, ScopeOperation.VIEW),
             )
             cmdb_types: list[CmdbType] = [CmdbType.from_data(a_type) for a_type in types]
 

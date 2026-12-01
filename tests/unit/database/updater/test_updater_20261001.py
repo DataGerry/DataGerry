@@ -33,6 +33,7 @@ from cmdb.database.updater.versions.updater_20261001 import (
     ids_by_reading,
 )
 from cmdb.database.database_services.database_updater import DatabaseUpdater
+from cmdb.framework.access_engine.legacy_type_acl import ACL_FIELD
 from cmdb.models.type_model import TypeSchemaKey
 from tests.unit.database.updater.test_updater_version_bump_contract import build_stubbed_updater
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -43,7 +44,7 @@ PUBLIC_ID_KEY: str = TypeSchemaKey.PUBLIC_ID.value
 
 def _stored(public_id: int, activated: Any) -> dict[str, Any]:
     """A selected type, projected the way the updater reads it"""
-    return {PUBLIC_ID_KEY: public_id, TypeSchemaKey.ACL.value: {'activated': activated}}
+    return {PUBLIC_ID_KEY: public_id, ACL_FIELD: {'activated': activated}}
 
 
 def _updater(documents: list[dict[str, Any]]) -> Any:

@@ -102,7 +102,6 @@ def _port_type_doc() -> dict[str, Any]:
                           'fields': [NAME_FIELD]}],
             'summary': {'fields': [NAME_FIELD]},
         },
-        'acl': {'activated': False, 'groups': {'includes': None}},
     }
 
 
@@ -235,7 +234,6 @@ def _cable_type_payload() -> dict[str, Any]:
             }],
             'summary': {'fields': [CableField.NAME.value]},
         },
-        'acl': {'activated': False, 'groups': {'includes': None}},
     }
 
 

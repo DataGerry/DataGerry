@@ -16,7 +16,7 @@
 """
 Functional tests for the person selector on the CmdbObject routes
 
-Seeds a person type, a group type, a person type only the admin group may READ, an owning type with ``owner`` (one
+Seeds a person type, a group type, a person type only the admin group may VIEW, an owning type with ``owner`` (one
 person, required) and ``members`` (several persons and groups), and an editor whose group holds the object rights.
 Pinned:
 
@@ -35,6 +35,7 @@ from typing import Any, Iterator
 import pytest
 
 from cmdb.database import MongoDatabaseManager
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.group_model import CmdbUserGroup
 from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
 from cmdb.models.object_model import CmdbObject
@@ -46,7 +47,7 @@ from cmdb.framework.person_selector.person_selector_constants import (
     PersonPickerError,
     PersonSelectorWriteError,
 )
-from tests.utils.type_access_seed import SeededAccess, remove_type_access, store_type_access
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 OBJECTS_URL: str = '/objects'
@@ -70,10 +71,10 @@ EDITOR_GROUP: int = 48431
 EDITOR: int = 48432
 OWNER: str = 'owner'
 MEMBERS: str = 'members'
+ALL_OPERATIONS: list[ScopeOperation] = list(ScopeOperation)
 
 
-def _type(public_id: int, name: str, marker: str = '', fields: list[dict[str, Any]] | None = None,
-          admin_only: bool = False) -> dict[str, Any]:
+def _type(public_id: int, name: str, marker: str = '', fields: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """A type document; a person or group type labels by its base field"""
     fields = fields or [{'type': 'text', 'name': 'display_name' if marker == 'PERSON' else 'name', 'label': 'Label'}]
 
@@ -83,10 +84,7 @@ def _type(public_id: int, name: str, marker: str = '', fields: list[dict[str, An
         'render_meta': {'icon': 'fa-cube', 'summary': {'fields': []}, 'sections': [
             {'type': 'section', 'name': 'main', 'label': 'Main', 'fields': [field['name'] for field in fields]},
         ]},
-        'acl': {'activated': True, 'groups': {'includes': {
-            str(ADMIN_GROUP_ID): ['CREATE', 'READ', 'UPDATE', 'DELETE'],
-        }}}
-        if admin_only else {'activated': False, 'groups': {'includes': None}},
+        'acl': {'activated': False, 'groups': {'includes': None}},
     }
 
 
@@ -108,7 +106,7 @@ def _owning(public_id: int, owner: Any, members: Any) -> dict[str, Any]:
 
 @pytest.fixture(name='seeded')
 def fixture_seeded(database_manager: MongoDatabaseManager, database_name: str) -> Iterator[Any]:
-    """The types (with the access rules their ACLs translate to), the persons, a holder and the editor; purged before
+    """The types (the hidden one restricted to the admin group), the persons, a holder and the editor; purged before
     and after"""
     collections = {kind: database_manager.get_collection(kind.COLLECTION, database_name)
                    for kind in (CmdbType, CmdbObject, CmdbUserGroup, CmdbUser)}
@@ -128,7 +126,7 @@ def fixture_seeded(database_manager: MongoDatabaseManager, database_name: str) -
     ]
     collections[CmdbType].insert_many([
         _type(PERSON_TYPE, 'fn-person', 'PERSON'), _type(GROUP_TYPE, 'fn-group', 'PERSON_GROUP'),
-        _type(HIDDEN_TYPE, 'fn-hidden', 'PERSON', admin_only=True), _type(OWNING_TYPE, 'fn-owning', fields=selectors),
+        _type(HIDDEN_TYPE, 'fn-hidden', 'PERSON'), _type(OWNING_TYPE, 'fn-owning', fields=selectors),
     ])
     collections[CmdbObject].insert_many([
         _labelled(ADA, PERSON_TYPE, 'Ada'), _labelled(BOB, PERSON_TYPE, 'Bob'), _labelled(OPS, GROUP_TYPE, 'Ops'),
@@ -139,7 +137,8 @@ def fixture_seeded(database_manager: MongoDatabaseManager, database_name: str) -
                                            'rights': [right.value for right in ObjectRightName]})
     collections[CmdbUser].insert_one({'public_id': EDITOR, 'user_name': 'fn-editor', 'active': True,
                                       'group_ids': [EDITOR_GROUP], 'registration_time': datetime.now(timezone.utc)})
-    access: SeededAccess = store_type_access(database_manager.connector.client[database_name], TYPE_IDS)
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
+                                            [HIDDEN_TYPE], ALL_OPERATIONS)
     yield collections[CmdbObject]
     remove_type_access(database_manager.connector.client[database_name], access)
     _purge()

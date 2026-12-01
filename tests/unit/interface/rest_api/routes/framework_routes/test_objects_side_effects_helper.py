@@ -821,9 +821,20 @@ class TestBuildObjectWriteEmitter:
 
         emit.assert_called_once_with(
             request_user, provider.get_manager.return_value, write.before, write.after, write.after, write.changes,
-            EMITTER_COMMENT, shared_lookups=emit.call_args.kwargs['shared_lookups'],
+            EMITTER_COMMENT, shared_lookups=emit.call_args.kwargs['shared_lookups'], rule_changes=None,
         )
         assert isinstance(emit.call_args.kwargs['shared_lookups'], RenderLookups)
+
+    def test_what_the_field_rules_changed_reaches_the_edit_log(self) -> None:
+        """A write a Field Rule changed hands its rule changes on"""
+        rule_changes = [{'rule_id': 1, 'rule_name': 'mark', 'field': 'ref', 'before': 7, 'after': None}]
+        write = _object_write()._replace(rule_changes=rule_changes)
+
+        with patch(f'{HELPER_PATH}.ManagerProvider'), \
+             patch(f'{HELPER_PATH}.emit_object_update_events') as emit:
+            build_object_write_emitter(MagicMock(), EMITTER_COMMENT)(write)
+
+        assert emit.call_args.kwargs['rule_changes'] == rule_changes
 
     def test_every_write_of_the_emitter_shares_one_render_lookup(self) -> None:
         """An IPAM batch renders N edit logs; they read the type and the users once"""

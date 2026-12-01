@@ -30,7 +30,7 @@ from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
 from cmdb.models.object_model.cmdb_object_key_enum import CmdbObjectKey
 from cmdb.models.type_model.cmdb_type import CmdbType
 from cmdb.models.user_model.cmdb_user import CmdbUser
-from cmdb.framework.ipam.reference_disclosure import HiddenTypeIds, hidden_types_of
+from cmdb.framework.ipam.reference_disclosure import hidden_types_of
 from cmdb.framework.special_type_marker import read_special_type_marker
 from cmdb.models.special_type_model.special_type_enum import SpecialType
 from cmdb.utils import coerce_whole_number
@@ -58,6 +58,7 @@ from cmdb.framework.person_selector.person_selector_constants import (
 from cmdb.framework.person_selector.selector_picker import PickerQuery, find_person_choices
 from cmdb.framework.person_selector.selector_delete import find_required_selector_blockers, scrub_person_selectors
 from cmdb.framework.person_selector.selector_write_rule import SelectorRefusal, check_person_selector_values
+from cmdb.interface.iteration_error_answer import abort_on_manager_error
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LOGGER: Logger = getLogger(__name__)
@@ -150,8 +151,8 @@ def guard_person_selector_delete(request_user: CmdbUser,
     if not blockers:
         return
 
-    hidden: HiddenTypeIds = hidden_types_of(request_user)
-    readable: list[int] = [object_id for object_id, type_id in blockers if type_id not in hidden()]
+    hidden: frozenset[int] = hidden_types_of(request_user).hidden_ids(dict(blockers))
+    readable: list[int] = [object_id for object_id, _type_id in blockers if object_id not in hidden]
 
     abort(400, PERSON_SELECTOR_REQUIRED_DELETE_MESSAGE.format(
         object_ids=readable[:SELECTOR_DELETE_OBJECT_ID_LIMIT], hidden=len(blockers) - len(readable),
@@ -276,7 +277,7 @@ def guard_person_risk_owner_delete(objects_manager: ObjectsManager, target_objec
         owned: int = count_owned_risk_assessments(objects_manager, targets)
     except BaseManagerGetError as err:
         LOGGER.error("[guard_person_risk_owner_delete] BaseManagerGetError: %s", err, exc_info=True)
-        abort(400, RISK_OWNER_OBJECT_CHECK_FAILED_MESSAGE.format(ids=ids))
+        abort_on_manager_error(err, RISK_OWNER_OBJECT_CHECK_FAILED_MESSAGE.format(ids=ids))
 
     if owned:
         abort(400, RISK_OWNER_OBJECT_DELETE_MESSAGE.format(ids=ids, count=owned))

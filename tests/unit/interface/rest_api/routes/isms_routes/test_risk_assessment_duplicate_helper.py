@@ -221,14 +221,14 @@ class TestReadSourceAssignments:
             IsmsControlMeasureAssignment.COLLECTION, criteria={RISK_ASSESSMENT_KEY: SOURCE_ID},
         )
 
-    def test_a_failed_read_is_its_own_400(self) -> None:
+    def test_a_failed_read_is_its_own_500(self) -> None:
         """Not the generic 500"""
         manager = MagicMock(spec=RiskAssessmentManager)
         manager.get_many_from_other_collection.side_effect = BaseManagerGetError('down')
 
         refusal: HTTPException = _refusal(read_source_assignments, manager, SOURCE_ID)
 
-        assert (refusal.code, refusal.description) == (HTTPStatus.BAD_REQUEST, DUPLICATE_SOURCE_ASSIGNMENTS_READ_MSG)
+        assert (refusal.code, refusal.description) == (HTTPStatus.INTERNAL_SERVER_ERROR, DUPLICATE_SOURCE_ASSIGNMENTS_READ_MSG)
 
 
 # -------------------------------------------------------------------------------------------------------------------- #

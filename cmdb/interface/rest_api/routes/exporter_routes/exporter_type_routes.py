@@ -33,8 +33,8 @@ from cmdb.models.cmdb_dao import CmdbDAO
 from cmdb.models.type_model import CmdbType
 from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
 from cmdb.models.user_model import CmdbUser
-from cmdb.security.acl.builder import build_permitted_types_criteria
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.framework.access_engine import permitted_types_criteria
+from cmdb.models.access_model import ScopeOperation
 from cmdb.interface.rest_api.api_level_enum import ApiLevel
 from cmdb.interface.route_utils import handle_route_errors, insert_request_user, verify_api_access
 from cmdb.interface.blueprints import APIBlueprint
@@ -43,6 +43,7 @@ from cmdb.interface.rest_api.routes.exporter_routes.exporter_helper import build
 from cmdb.interface.rest_api.routes.exporter_routes.exporter_constants import ExporterRight
 from cmdb.interface.rest_api.routes.exporter_routes.exporter_type_constants import TYPE_EXPORT_ACCESS_DENIED_MESSAGE
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_helper import is_type_readable
+from cmdb.interface.iteration_error_answer import abort_on_manager_error
 
 from cmdb.errors.models.cmdb_type import CmdbTypeToJsonError
 from cmdb.errors.manager.types_manager import TypesManagerGetError
@@ -88,13 +89,13 @@ def export_cmdb_types(request_user: CmdbUser) -> Response:
         types: list[CmdbType] = types_manager.get_types_by(
             sort=TypeSchemaKey.PUBLIC_ID.value,
             direction=CmdbDAO.DAO_ASCENDING,
-            criteria=build_permitted_types_criteria(request_user, AccessControlPermission.READ),
+            criteria=permitted_types_criteria(request_user, ScopeOperation.VIEW),
         )
 
         return build_types_json_export_response(types)
     except TypesManagerGetError as err:
         LOGGER.error("[export_cmdb_types] TypesManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the Types to export!")
+        abort_on_manager_error(err, "Failed to retrieve the Types to export!")
     except CmdbTypeToJsonError as err:
         # A stored Type that cannot be serialized is a data-integrity problem, not a bad request -
         # and the whole export fails rather than silently shipping a short file
@@ -150,7 +151,7 @@ def export_cmdb_types_by_ids(public_ids: str, request_user: CmdbUser) -> Respons
         return build_types_json_export_response(types)
     except TypesManagerGetError as err:
         LOGGER.error("[export_cmdb_types_by_ids] TypesManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the Types to export!")
+        abort_on_manager_error(err, "Failed to retrieve the Types to export!")
     except CmdbTypeToJsonError as err:
         # A stored Type that cannot be serialized is a data-integrity problem, not a bad request -
         # and the whole export fails rather than silently shipping a short file

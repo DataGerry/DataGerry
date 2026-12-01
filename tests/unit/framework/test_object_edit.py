@@ -277,6 +277,45 @@ def test_plan_object_edit_leaves_the_callers_documents_as_they_were() -> None:
     assert after == after_copy
 
 
+RULE_CHANGE: dict[str, Any] = {'rule_id': 3, 'rule_name': 'stamp', 'field': 'second', 'before': 'b', 'after': 'r'}
+
+
+def test_plan_object_edit_without_rule_changes_carries_neither_record() -> None:
+    """No rule changed anything (None or empty): nothing for the log, nothing extra to write."""
+    for rule_changes in (None, []):
+        plan = plan_object_edit(_doc(), _doc(value='changed'), rule_changes)
+
+        assert (plan.rule_changes, plan.rule_fields) == (None, None)
+
+
+def test_plan_object_edit_with_rule_changes_carries_them_and_the_edited_fields() -> None:
+    """The log gets what the rules changed; a partial write gets the edited state's fields."""
+    after = _doc(value='changed')
+
+    plan = plan_object_edit(_doc(), after, [RULE_CHANGE])
+
+    assert plan.rule_changes == [RULE_CHANGE]
+    assert plan.rule_fields == [_field('first', 'changed'), _field('second', 'b')]
+
+
+def test_plan_object_edit_rule_fields_are_a_copy() -> None:
+    """A later change of the caller's state reaches neither the plan nor, through it, the write."""
+    after = _doc(value='changed')
+
+    plan = plan_object_edit(_doc(), after, [RULE_CHANGE])
+    after[CmdbObjectKey.FIELDS.value][0][CmdbObjectFieldKey.VALUE.value] = 'later'
+
+    assert plan.rule_fields[0][CmdbObjectFieldKey.VALUE.value] == 'changed'
+
+
+def test_plan_object_edit_with_rule_changes_and_no_fields_writes_an_empty_list() -> None:
+    """A state without fields still names what to write - nothing."""
+    after = _doc(value='changed')
+    after.pop(CmdbObjectKey.FIELDS.value)
+
+    assert plan_object_edit(_doc(), after, [RULE_CHANGE]).rule_fields == []
+
+
 # -------------------------------------------------------------------------------------------------------------------- #
 #                                                  build_edit_stamp                                                    #
 # -------------------------------------------------------------------------------------------------------------------- #

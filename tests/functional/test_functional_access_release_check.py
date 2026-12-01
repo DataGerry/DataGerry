@@ -21,9 +21,10 @@ Seeded as a database from before the switch: user groups, users in one or two of
 and no scope role or assignment. What each user may do is read first by the type ACL's own frozen rule
 (``acl_grants_access``) - the answers before the upgrade. Then the migration ``updater_20261125`` runs, exactly as at
 boot, and the REST app - deciding through the access engine only - is asked for each user and Type: the Type by id
-(200 / 403), its ``allowed_operations`` and the ``acl`` it answers, the Type listing under READ and under CREATE, the
-object by id (200 / 403). Every answer must be the one before. The report must name the Types and the dropped group.
-Then ``updater_20261127`` runs, as at boot after it: the group that could set a type ACL (``base.framework.type.edit``)
+(200 / 403), its ``allowed_operations`` (and no ``acl`` - a Type carries none), the Type listing under READ and under
+CREATE, the object by id (200 / 403). Every answer must be the one before. The report must name the Types and the
+dropped group. Then ``updater_20261127`` and ``updater_20261201`` run, as at boot after it: the stored blocks are
+removed, and the group that could set a type ACL (``base.framework.type.edit``)
 may view the access rules - its member opens the migration report, which names it under ``rights`` - and no other
 group gains a right.
 
@@ -38,8 +39,10 @@ import pytest
 from cmdb.database import MongoDatabaseManager
 from cmdb.database.updater.versions.updater_20261125 import Update20261125
 from cmdb.database.updater.versions.updater_20261127 import Update20261127
+from cmdb.database.updater.versions.updater_20261201 import Update20261201
 from cmdb.framework.access_engine import PERMISSION_OPERATIONS, acl_allows
 from cmdb.models.access_model import (
+    AccessControlPermission,
     MIGRATION_REPORT_COLLECTION,
     TYPE_ACL_MIGRATION_REPORT_ID,
     CmdbAccessAssignment,
@@ -48,11 +51,9 @@ from cmdb.models.access_model import (
 from cmdb.models.group_model import CmdbUserGroup
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.right_model.right_constants import ObjectRightName
-from cmdb.models.type_model import CmdbType
+from cmdb.models.type_model import LEGACY_ACL_KEY, CmdbType
 from cmdb.models.type_model.type_constants import TypeRight
 from cmdb.models.user_model import CmdbUser
-from cmdb.security.acl.permission import AccessControlPermission
-from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_acl_helper import acl_meaning
 # -------------------------------------------------------------------------------------------------------------------- #
 
 SETTINGS: str = 'settings.conf'
@@ -151,6 +152,8 @@ def fixture_migrated(database_manager: MongoDatabaseManager, database_name: str)
     Update20261125(database_manager, database_name).start_update()
     report: dict[str, Any] = database[MIGRATION_REPORT_COLLECTION].find_one({'_id': TYPE_ACL_MIGRATION_REPORT_ID})
     Update20261127(database_manager, database_name).start_update()
+    # As at boot: the stored blocks go after the migration translated them
+    Update20261201(database_manager, database_name).start_update()
 
     yield {'before': before, 'report': report}
 
@@ -177,7 +180,7 @@ def _allowed(before: dict[Any, bool], user_id: int, type_id: int) -> list[str]:
 
 @pytest.mark.parametrize('user_id', list(USERS))
 def test_each_type_by_id_answers_as_before(rest_api, migrated: dict[str, Any], user_id: int) -> None:
-    """200 exactly where READ was granted; there the operations and the acl the stored ACL meant"""
+    """200 exactly where READ was granted; there the operations the stored ACL meant, and no acl"""
     before = migrated['before']
 
     for type_id in TYPE_IDS:
@@ -190,10 +193,7 @@ def test_each_type_by_id_answers_as_before(rest_api, migrated: dict[str, Any], u
             result: dict[str, Any] = response.get_json()['result']
             expected_operations = _allowed(before, user_id, type_id)
             assert sorted(result['allowed_operations']) == sorted(expected_operations), (user_id, type_id)
-            stored_meaning = acl_meaning(STORED_ACLS[type_id])
-            existing_only = (stored_meaning[0], {group: values for group, values in stored_meaning[1].items()
-                                                 if group != GONE})
-            assert acl_meaning(result['acl']) == existing_only, (user_id, type_id)
+            assert LEGACY_ACL_KEY not in result, (user_id, type_id)
 
 
 @pytest.mark.parametrize('user_id', list(USERS))

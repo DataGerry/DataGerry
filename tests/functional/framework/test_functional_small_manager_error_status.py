@@ -18,8 +18,10 @@ Functional coverage for what the routes of the small narrowed managers answer wh
 
 The user-settings, docapi-template, extendable-option, logs and section-template managers catch only the failures
 their calls raise. A database failure - the ``BaseManager*Error`` of the call - is still the manager's own error and
-the route's 400. A programming error is not dressed up as that 400: it reaches the route's generic tail and answers
-500. Each case patches the delegate the route's read goes through, on the manager class the route builds
+the route's 400 (a list read's iteration failure its 500, unless the shared decorator answers the route -
+``tests.utils.failure_status``). A programming error is not dressed up as that 400: it reaches the route's generic
+tail and answers 500. Each case patches the delegate the route's read goes through, on the manager class the route
+builds
 """
 from http import HTTPStatus
 from typing import Any
@@ -41,6 +43,7 @@ from cmdb.models.settings_model import CmdbUserSetting
 from cmdb.models.type_model import SectionType
 from cmdb.errors.manager import BaseManagerGetError, BaseManagerIterationError
 from cmdb.errors.manager.types_manager import TypesManagerGetError
+from tests.utils.failure_status import status_of_a_failure
 # -------------------------------------------------------------------------------------------------------------------- #
 
 ADMIN_USER_ID: int = 1
@@ -131,15 +134,16 @@ def test_a_programming_error_answers_500(rest_api, url: str, manager: type, dele
 
 
 @pytest.mark.parametrize('url, manager, delegate, typed', CASES, ids=CASE_IDS)
-def test_a_database_failure_still_answers_400(rest_api, url: str, manager: type, delegate: str,
-                                              typed: type[Exception]) -> None:
-    """The call's own failure is the manager's error, which the route answers 400 with its message"""
+def test_a_database_failure_answers_its_status(rest_api, url: str, manager: type, delegate: str,
+                                                typed: type[Exception]) -> None:
+    """The call's own failure is the manager's error, which the route answers with its message - 400, or 500 for a
+    list read's failure MongoDB did not refuse as a malformed query"""
     with patch.object(manager, delegate, side_effect=typed(DB_FAILURE)):
         response = rest_api.get(url)
 
     body: dict[str, Any] = response.get_json()
 
-    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert response.status_code == status_of_a_failure(typed)
     assert body['message']
 
 
@@ -183,13 +187,14 @@ def fixture_created_purged(database_manager: MongoDatabaseManager, database_name
 
 
 @pytest.mark.parametrize('kind, body, manager', CREATE_CASES, ids=CREATE_IDS)
-def test_a_failed_id_reservation_answers_400_and_creates_nothing(rest_api, created_purged, kind: str,
+def test_a_failed_id_reservation_answers_500_and_creates_nothing(rest_api, created_purged, kind: str,
                                                                   body: dict[str, Any], manager: type) -> None:
-    """The counter read ahead of the insert is the manager's typed failure: a 400, and no template is written"""
+    """The counter read ahead of the insert failing is the server's: a 500 with the route's message, no template"""
     with patch.object(manager, 'get_next_public_id', side_effect=BaseManagerGetError(DB_FAILURE)):
         response = _post_create(rest_api, kind, body)
 
-    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+    assert response.get_json()['message']
     assert all(collection.count_documents({'name': CREATED_NAME}) == 0 for collection in created_purged)
 
 
@@ -205,12 +210,13 @@ def test_a_programming_error_in_the_id_reservation_answers_500(rest_api, created
     assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
 
-def test_a_failed_option_label_read_answers_the_soa_report_400(rest_api) -> None:
-    """The SOA report's option-label read failing is the report's 400, like its control-measure read"""
+def test_a_failed_option_label_read_answers_the_soa_report_500(rest_api) -> None:
+    """The SOA report's option-label read failing is the server's: a 500 with the report's message"""
     with patch.object(ExtendableOptionsManager, 'find', side_effect=BaseManagerGetError(DB_FAILURE)):
         response = rest_api.get(SOA_REPORT_URL)
 
-    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+    assert response.get_json()['message']
 
 
 def test_a_programming_error_in_the_option_label_read_answers_the_soa_report_500(rest_api) -> None:

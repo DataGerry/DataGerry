@@ -33,6 +33,7 @@ import pytest
 from werkzeug.exceptions import HTTPException
 
 from cmdb.manager.manager_provider_model import ManagerType
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.type_model import SectionType, TypeSchemaKey
 from cmdb.models.type_model.section_key_enum import SectionKey
 from cmdb.models.type_model.section_reference_key_enum import SectionReferenceKey
@@ -53,7 +54,7 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_reference_
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_constants import (
     ReferencedSectionUsageKey,
 )
-from tests.utils.type_acl_engine_stub import decide_by_type_acls
+from tests.utils.type_acl_engine_stub import decide_by_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 PATH: str = 'cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_reference_section_helper'
@@ -392,8 +393,8 @@ class TestBuildReferencedSectionUsagePayload:
 
     @pytest.fixture(autouse=True)
     def no_type_restricted(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """The access engine answers from no Type ACL - a test judging dependents registers them"""
-        decide_by_type_acls(monkeypatch, [])
+        """The access engine answers from no access rule - a test judging dependents registers them"""
+        decide_by_type_access(monkeypatch, {})
 
     def test_reports_the_referencing_types_and_the_blocked_sections(self) -> None:
         """
@@ -478,8 +479,7 @@ class TestBuildReferencedSectionUsagePayload:
         """
         target = _type_with_sections(_section(REFERENCED_SECTION))
         hidden = _dependent_doc([], public_id=HIDDEN_DEPENDENT_TYPE_ID)
-        hidden[TypeSchemaKey.ACL.value] = _acl_granting(OTHER_GROUP_ID)
-        decide_by_type_acls(monkeypatch, [hidden])
+        decide_by_type_access(monkeypatch, _readable_by(HIDDEN_DEPENDENT_TYPE_ID, OTHER_GROUP_ID))
 
         with _patch_managers_by_type({ManagerType.TYPES: _types_manager([hidden])}):
             payload = build_referenced_section_usage_payload(_caller(), target)
@@ -493,10 +493,8 @@ class TestBuildReferencedSectionUsagePayload:
         """Only the hidden one is left out of the names; both count"""
         target = _type_with_sections(_section(REFERENCED_SECTION))
         readable = _dependent_doc([])
-        readable[TypeSchemaKey.ACL.value] = _acl_granting(CALLER_GROUP_ID)
         hidden = _dependent_doc([], public_id=HIDDEN_DEPENDENT_TYPE_ID)
-        hidden[TypeSchemaKey.ACL.value] = _acl_granting(OTHER_GROUP_ID)
-        decide_by_type_acls(monkeypatch, [hidden])
+        decide_by_type_access(monkeypatch, _readable_by(HIDDEN_DEPENDENT_TYPE_ID, OTHER_GROUP_ID))
 
         with _patch_managers_by_type({ManagerType.TYPES: _types_manager([readable, hidden])}):
             payload = build_referenced_section_usage_payload(_caller(), target)
@@ -529,9 +527,9 @@ def _caller() -> SimpleNamespace:
     return SimpleNamespace(group_ids=[CALLER_GROUP_ID])
 
 
-def _acl_granting(group_id: int) -> dict[str, Any]:
-    """An activated ACL granting READ to that group alone."""
-    return {'activated': True, 'groups': {'includes': {str(group_id): ['READ']}}}
+def _readable_by(type_id: int, group_id: int) -> dict[int, dict[int, list[ScopeOperation]]]:
+    """Access rules restricting the type, granting READ to that group alone."""
+    return {type_id: {group_id: [ScopeOperation.VIEW]}}
 
 
 # -------------------------------------- referenced-section EMPTYING guard (C) --------------------------------------- #

@@ -30,15 +30,15 @@ import pytest
 from cmdb.database import MongoDatabaseManager
 from cmdb.database.database_constants import QUERY_TIME_LIMIT_MS
 from cmdb.manager import ObjectsManager
-from cmdb.manager.objects_reference_helper import build_mds_reference_pipeline
+from cmdb.manager.objects_reference_helper import MdsReferenceScope, build_mds_reference_pipeline
 from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.type_model import CmdbType
 from cmdb.models.type_model.field_type_enum import FieldType
 from cmdb.models.type_model.section_type_enum import SectionType
 from cmdb.models.user_model import CmdbUser
-from cmdb.security.acl.permission import AccessControlPermission
-from tests.utils.type_access_seed import SeededAccess, remove_type_access, store_type_access
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 REFERENCED_TYPE_ID: int = 89801
@@ -65,27 +65,23 @@ MDS_SECTION: str = 'rows'
 DENIED: list[int] = [HIDDEN_MDS_TYPE_ID]
 
 
-def _type(public_id: int, fields: list[dict[str, Any]], sections: list[dict[str, Any]],
-          admin_only: bool = False) -> dict[str, Any]:
-    """A stored CmdbType; `admin_only` grants READ to the admin group alone."""
-    acl: dict[str, Any] = {'activated': admin_only, 'groups': {'includes': (
-        {str(ADMIN_GROUP_ID): ['READ']} if admin_only else {}
-    )}}
-
+def _type(public_id: int, fields: list[dict[str, Any]], sections: list[dict[str, Any]]) -> dict[str, Any]:
+    """A stored CmdbType."""
     return {
         'public_id': public_id, 'name': f'refs-scope-{public_id}', 'label': f'Refs {public_id}', 'author_id': 1,
         'creation_time': datetime.now(timezone.utc), 'active': True, 'version': '1.0.0', 'fields': fields,
-        'render_meta': {'icon': '', 'sections': sections, 'summary': {'fields': []}, 'externals': []}, 'acl': acl,
+        'render_meta': {'icon': '', 'sections': sections, 'summary': {'fields': []}, 'externals': []},
+        'acl': {'activated': False, 'groups': {'includes': {}}},
     }
 
 
-def _mds_type(public_id: int, admin_only: bool = False) -> dict[str, Any]:
+def _mds_type(public_id: int) -> dict[str, Any]:
     """A Type whose multi-data section holds a ref field to the referenced Type and a text field."""
     return _type(public_id, [
         {'type': FieldType.REFERENCE.value, 'name': REF_FIELD, 'label': 'Ref', 'ref_types': [REFERENCED_TYPE_ID]},
         {'type': FieldType.TEXT.value, 'name': NOTE_FIELD, 'label': 'Note'},
     ], [{'type': SectionType.MDS_SECTION.value, 'name': MDS_SECTION, 'label': 'Rows',
-         'fields': [REF_FIELD, NOTE_FIELD]}], admin_only)
+         'fields': [REF_FIELD, NOTE_FIELD]}])
 
 
 def _object(public_id: int, type_id: int, fields: list[dict[str, Any]] | None = None,
@@ -101,7 +97,7 @@ def _object(public_id: int, type_id: int, fields: list[dict[str, Any]] | None = 
 
 @pytest.fixture(name='objects_manager')
 def fixture_objects_manager(database_manager: MongoDatabaseManager, database_name: str):
-    """The seeded Types (with the access rules their ACLs translate to) and objects - removed after"""
+    """The seeded Types (the hidden MDS Type restricted, VIEW granted the admin group alone) and objects - removed"""
     types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
     objects = database_manager.get_collection(CmdbObject.COLLECTION, database_name)
 
@@ -112,7 +108,7 @@ def fixture_objects_manager(database_manager: MongoDatabaseManager, database_nam
     purge()
     types.insert_many([
         _type(REFERENCED_TYPE_ID, [], []),
-        _mds_type(HIDDEN_MDS_TYPE_ID, admin_only=True),
+        _mds_type(HIDDEN_MDS_TYPE_ID),
         _mds_type(VISIBLE_MDS_TYPE_ID),
         _type(FIELD_REF_TYPE_ID, [{'type': FieldType.REFERENCE.value, 'name': FIELD_REF, 'label': 'Ref',
                                    'ref_types': [REFERENCED_TYPE_ID]}],
@@ -127,7 +123,8 @@ def fixture_objects_manager(database_manager: MongoDatabaseManager, database_nam
         _object(OTHER_ROW_ID, VISIBLE_MDS_TYPE_ID, row=(REF_FIELD, OTHER_ROW_ID)),
         _object(FIELD_REFERRER_ID, FIELD_REF_TYPE_ID, fields=[{'name': FIELD_REF, 'value': REFERENCED_ID}]),
     ])
-    access: SeededAccess = store_type_access(database_manager.connector.client[database_name], TYPE_IDS)
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
+                                            [HIDDEN_MDS_TYPE_ID], [ScopeOperation.VIEW])
     yield ObjectsManager(database_manager, database_name)
     remove_type_access(database_manager.connector.client[database_name], access)
     purge()
@@ -144,12 +141,16 @@ def _ids(rows: list[Any]) -> set[int]:
 
 
 def test_the_mds_half_leaves_the_denied_types_out(objects_manager: ObjectsManager) -> None:
-    """With the hidden Type denied its referrer is gone; the decoy and the other row never count"""
+    """With the hidden Type out (at the Type stage, or by the object filter in the join) its referrer is gone; the decoy
+    and the other row never count"""
     referenced = _referenced(objects_manager)
+    by_type = MdsReferenceScope(type_criteria={'public_id': {'$nin': DENIED}})
+    by_object = MdsReferenceScope(object_criteria={'type_id': {'$nin': DENIED}})
 
-    assert _ids(objects_manager.get_mds_references_for_object(referenced, None, QUERY_TIME_LIMIT_MS, DENIED)) == {
-        VISIBLE_MDS_ID, INACTIVE_MDS_ID,
-    }
+    for scope in (by_type, by_object):
+        assert _ids(objects_manager.get_mds_references_for_object(referenced, None, QUERY_TIME_LIMIT_MS, scope)) == {
+            VISIBLE_MDS_ID, INACTIVE_MDS_ID,
+        }
     assert _ids(objects_manager.get_mds_references_for_object(referenced, None)) == {
         HIDDEN_MDS_ID, VISIBLE_MDS_ID, INACTIVE_MDS_ID,
     }
@@ -158,7 +159,7 @@ def test_the_mds_half_leaves_the_denied_types_out(objects_manager: ObjectsManage
 def test_the_join_loads_only_the_holders_of_the_id(objects_manager: ObjectsManager) -> None:
     """Before the row confirmation: the decoy holds the id and comes back, the other row's object does not"""
     rows = objects_manager.aggregate_within_time_limit(
-        build_mds_reference_pipeline(_referenced(objects_manager), None, []), QUERY_TIME_LIMIT_MS,
+        build_mds_reference_pipeline(_referenced(objects_manager), None, MdsReferenceScope()), QUERY_TIME_LIMIT_MS,
         collection=CmdbType.COLLECTION,
     )
 

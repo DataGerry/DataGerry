@@ -17,8 +17,8 @@
 Functional coverage of how a list route answers a failed read now that BaseManager wraps only database errors
 
 BaseManager's iteration catches only what the database layer raises - the time-limit error, an aggregation failure,
-a failed read of the denied types - and passes each on once. These pin that the routes still answer each of them as
-before: the time budget as the shared 503, the rest as the route's own 400
+a failed read of the denied types - and passes each on once. These pin how the routes answer each of them: the time
+budget as the shared 503, the rest - no query MongoDB refused as malformed - as a 500 with the route's own message
 """
 from http import HTTPStatus
 
@@ -27,7 +27,7 @@ import pytest
 from cmdb.database import MongoDatabaseManager
 from cmdb.errors.database import DocumentAggregationError, DocumentQueryTimeLimitError
 from cmdb.errors.manager import BaseManagerGetError
-from cmdb.manager import base_manager
+from cmdb.framework import access_engine
 # -------------------------------------------------------------------------------------------------------------------- #
 
 CATEGORIES_URL: str = '/categories/?limit=10'
@@ -54,25 +54,26 @@ def test_a_query_past_its_time_budget_still_answers_503(rest_api, monkeypatch: p
     assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE
 
 
-def test_a_failed_aggregation_still_answers_the_routes_400(rest_api, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A database failure is still the manager's iteration error, which the route answers itself"""
+def test_a_failed_aggregation_answers_the_routes_500(rest_api, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A database failure is still the manager's iteration error, which the route answers itself - a fault, not a
+    refused query, so a 500 with the route's message"""
     _fail_every_aggregation(monkeypatch, DocumentAggregationError('down'))
 
     response = rest_api.get(CATEGORIES_URL)
 
-    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
     assert response.get_json()['message'] == CATEGORIES_FAILED_MSG
 
 
-def test_a_failed_read_of_the_denied_types_still_answers_the_routes_400(
+def test_a_failed_read_of_the_denied_types_answers_the_routes_500(
         rest_api, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The access-control read is a database read too: wrapped as the iteration error, not let through"""
+    """The access-control read is a database read too: wrapped as the iteration error, not let through - a 500"""
     def _unreadable(*_args, **_kwargs):
         raise BaseManagerGetError('types unreadable')
 
-    monkeypatch.setattr(base_manager, 'build_scope_criteria', _unreadable)
+    monkeypatch.setattr(access_engine, 'scope_filter', _unreadable)
 
     response = rest_api.get(OBJECTS_URL)
 
-    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
     assert response.get_json()['message'] == OBJECTS_FAILED_MSG

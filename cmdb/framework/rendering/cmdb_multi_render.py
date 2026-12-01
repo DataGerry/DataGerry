@@ -105,7 +105,6 @@ from cmdb.framework.access_engine import (
     allowed_operation_values,
     object_field_access,
     object_operation_values,
-    synthesised_acl_values,
 )
 from cmdb.framework.rendering.render_constants import (
     ANONYMOUS_NAME,
@@ -349,9 +348,6 @@ class CmdbMultiRender:
             RenderTypeInfoKey.ICON.value: icon,
             RenderTypeInfoKey.ACTIVE.value: type_instance.active,
             RenderTypeInfoKey.VERSION.value: type_instance.version,
-            # The block the access rules decide - the stored one decides nothing
-            RenderTypeInfoKey.ACL.value: synthesised_acl_values(
-                self.render_user, [type_instance.public_id])[type_instance.public_id],
             RenderTypeInfoKey.ALLOWED_OPERATIONS.value: allowed_operation_values(
                 self.render_user, [type_instance.public_id])[type_instance.public_id],
             # Answered per object by the render (object_field_access) - none on the Type alone

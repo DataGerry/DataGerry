@@ -70,7 +70,7 @@ def _type_doc(public_id: int, fields: list[dict[str, Any]], summary_fields: list
                           'fields': [field['name'] for field in fields]}],
             'summary': {'fields': summary_fields},
         },
-        'acl': {'activated': False, 'groups': {'includes': None}}, 'version': '1.0.0',
+        'version': '1.0.0',
     }
 
 
@@ -247,7 +247,6 @@ def fixture_route_written_type(rest_api, database_manager: MongoDatabaseManager,
         'render_meta': {'icon': 'fa-cube', 'externals': [], 'summary': {'fields': []},
                         'sections': [{'type': 'section', 'name': 'main', 'label': 'Main',
                                       'fields': [STATIC_REF_FIELD]}]},
-        'acl': {'activated': False, 'groups': {'includes': None}},
     }
     response = rest_api.post('/types/', json=payload)
     assert response.status_code == HTTPStatus.CREATED

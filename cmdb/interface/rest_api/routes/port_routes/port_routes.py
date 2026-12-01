@@ -56,7 +56,7 @@ from cmdb.class_schema.port_model import get_cmdb_port_write_schema
 from cmdb.models.port_model import PortKey
 from cmdb.models.user_model import CmdbUser
 
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 
 from cmdb.errors.security import AccessDeniedError
 from cmdb.errors.manager.ports_manager import (

@@ -75,11 +75,11 @@ class TestErrorMapping:
     """Each route maps its manager exceptions to the documented HTTP status codes."""
 
     # ---- READ ---- #
-    def test_list_iteration_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """An ObjectsManagerIterationError from iterate maps the list route to 400."""
+    def test_list_iteration_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """An ObjectsManagerIterationError from iterate maps the list route to 500."""
         monkeypatch.setattr(ObjectsManager, 'iterate', _raiser(ObjectsManagerIterationError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_list_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error from iterate maps the list route to 500."""
@@ -87,11 +87,11 @@ class TestErrorMapping:
 
         assert rest_api.get(f'{ROUTE_URL}/').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_count_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """An ObjectsManagerGetError from count_documents maps the count route to 400."""
+    def test_count_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """An ObjectsManagerGetError from count_documents maps the count route to 500."""
         monkeypatch.setattr(ObjectsManager, 'count_documents', _raiser(ObjectsManagerGetError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/count').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/count').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_count_for_type_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error from count_documents maps the count-for-type route to 500."""
@@ -105,23 +105,23 @@ class TestErrorMapping:
 
         assert rest_api.get(f'{ROUTE_URL}/{MISSING_OBJECT_ID}').status_code == HTTPStatus.FORBIDDEN
 
-    def test_native_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """An ObjectsManagerGetError from get_object maps the native route to 400."""
+    def test_native_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """An ObjectsManagerGetError from get_object maps the native route to 500."""
         monkeypatch.setattr(ObjectsManager, 'get_object', _raiser(ObjectsManagerGetError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/native/{MISSING_OBJECT_ID}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/native/{MISSING_OBJECT_ID}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_state_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """An ObjectsManagerGetError from get_object maps the state-get route to 400."""
+    def test_state_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """An ObjectsManagerGetError from get_object maps the state-get route to 500."""
         monkeypatch.setattr(ObjectsManager, 'get_object', _raiser(ObjectsManagerGetError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/state/{MISSING_OBJECT_ID}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/state/{MISSING_OBJECT_ID}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_references_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """An ObjectsManagerGetError while resolving the referenced object maps to 400."""
+    def test_references_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """An ObjectsManagerGetError while resolving the referenced object maps to 500."""
         monkeypatch.setattr(ObjectsManager, 'get_object', _raiser(ObjectsManagerGetError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/references/{MISSING_OBJECT_ID}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/references/{MISSING_OBJECT_ID}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_mds_reference_access_denied_returns_403(self, rest_api, monkeypatch) -> None:
         """An AccessDeniedError from get_object maps the single MDS-reference route to 403."""
@@ -130,35 +130,35 @@ class TestErrorMapping:
         assert rest_api.get(f'{ROUTE_URL}/{MISSING_OBJECT_ID}/mds_reference').status_code == HTTPStatus.FORBIDDEN
 
     # ---- GROUP ---- #
-    def test_group_iteration_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """An ObjectsManagerIterationError from count_objects_by_type maps the group route to 400."""
+    def test_group_iteration_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """An ObjectsManagerIterationError from count_objects_by_type maps the group route to 500."""
         monkeypatch.setattr(ObjectsManager, 'count_objects_by_type', _raiser(ObjectsManagerIterationError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/group/type_id').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/group/type_id').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_group_types_lookup_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A TypesManagerGetError while resolving the groups' types maps the group route to 400."""
+    def test_group_types_lookup_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A TypesManagerGetError while resolving the groups' types maps the group route to 500."""
         monkeypatch.setattr(
             ObjectsManager, 'count_objects_by_type', lambda *_a, **_k: [{'_id': TYPE_ID, 'count': 1}]
         )
         monkeypatch.setattr(TypesManager, 'get_types_lookup', _raiser(TypesManagerGetError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/group/type_id').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/group/type_id').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     # ---- WRITE / DELETE ---- #
-    def test_update_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A failed read of the update's target (the database's own error) maps PUT to 400."""
+    def test_update_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A failed read of the update's target (the database's own error) maps PUT to 500."""
         monkeypatch.setattr(ObjectsManager, 'get_one', _raiser(BaseManagerGetError('boom')))
 
         response = rest_api.put(f'{ROUTE_URL}/{MISSING_OBJECT_ID}', json=object_payload(MISSING_OBJECT_ID, 'x'))
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_delete_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """An ObjectsManagerGetError from the delete target lookup maps DELETE to 400."""
+    def test_delete_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """An ObjectsManagerGetError from the delete target lookup maps DELETE to 500."""
         monkeypatch.setattr(ObjectsManager, 'get_object', _raiser(ObjectsManagerGetError('boom')))
 
-        assert rest_api.delete(f'{ROUTE_URL}/{MISSING_OBJECT_ID}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.delete(f'{ROUTE_URL}/{MISSING_OBJECT_ID}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_delete_many_delete_error_returns_500(self, rest_api, monkeypatch, database_manager, database_name) -> None:
         """An ObjectsManagerDeleteError during a bulk delete maps to 500."""
@@ -205,13 +205,13 @@ class TestErrorMappingWriteAndDelete:
         assert rest_api.get(f'{ROUTE_URL}/references/{MISSING_OBJECT_ID}').status_code \
             == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_patch_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """An ObjectsManagerGetError from the patch object lookup maps PATCH to 400."""
+    def test_patch_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """An ObjectsManagerGetError from the patch object lookup maps PATCH to 500."""
         monkeypatch.setattr(ObjectsManager, 'get_object', _raiser(ObjectsManagerGetError('boom')))
 
         response = rest_api.patch(f'{ROUTE_URL}/{MISSING_OBJECT_ID}', json={'fields': [{'name': 'a', 'value': 1}]})
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_patch_access_denied_returns_403(self, rest_api, monkeypatch) -> None:
         """An AccessDeniedError during patch maps PATCH to 403."""
@@ -249,11 +249,11 @@ class TestReadRouteErrorMapping:
         yield
         drop_object(database_manager, database_name, OBJECT_ID_FOR_GET)
 
-    def test_rendered_get_read_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """An ObjectsManagerGetError while reading maps the rendered GET to 400."""
+    def test_rendered_get_read_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """An ObjectsManagerGetError while reading maps the rendered GET to 500."""
         monkeypatch.setattr(ObjectsManager, 'get_object', _raiser(ObjectsManagerGetError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/{OBJECT_ID_FOR_GET}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/{OBJECT_ID_FOR_GET}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_rendered_get_render_failure_returns_500(self, rest_api, monkeypatch) -> None:
         """A renderer failure is reported as 'could not be rendered', not as a missing object."""
@@ -271,11 +271,11 @@ class TestReadRouteErrorMapping:
 
         assert rest_api.get(f'{ROUTE_URL}/').status_code == HTTPStatus.IM_A_TEAPOT
 
-    def test_total_count_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """An ObjectsManagerGetError from count_documents maps GET /count to 400."""
+    def test_total_count_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """An ObjectsManagerGetError from count_documents maps GET /count to 500."""
         monkeypatch.setattr(ObjectsManager, 'count_documents', _raiser(ObjectsManagerGetError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/count').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/count').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_total_count_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error from count_documents maps GET /count to 500."""
@@ -289,11 +289,11 @@ class TestReadRouteErrorMapping:
 
         assert rest_api.get(f'{ROUTE_URL}/count').status_code == HTTPStatus.IM_A_TEAPOT
 
-    def test_type_count_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """An ObjectsManagerGetError maps GET /count/<type_id> to 400."""
+    def test_type_count_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """An ObjectsManagerGetError maps GET /count/<type_id> to 500."""
         monkeypatch.setattr(ObjectsManager, 'count_documents', _raiser(ObjectsManagerGetError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/count/{TYPE_ID}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/count/{TYPE_ID}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_type_count_passes_an_http_exception_through(self, rest_api, monkeypatch) -> None:
         """The per-type count route re-raises an HTTPException too."""
@@ -320,12 +320,12 @@ class TestReadRouteErrorMapping:
 
         assert rest_api.get(f'{ROUTE_URL}/group/type_id').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_mds_reference_read_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """An ObjectsManagerGetError maps the single MDS reference route to 400."""
+    def test_mds_reference_read_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """An ObjectsManagerGetError maps the single MDS reference route to 500."""
         monkeypatch.setattr(ObjectsManager, 'get_object', _raiser(ObjectsManagerGetError('boom')))
 
         assert rest_api.get(f'{ROUTE_URL}/{OBJECT_ID_FOR_GET}/mds_reference').status_code \
-            == HTTPStatus.BAD_REQUEST
+            == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_mds_reference_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error maps the single MDS reference route to 500."""
@@ -334,12 +334,12 @@ class TestReadRouteErrorMapping:
         assert rest_api.get(f'{ROUTE_URL}/{OBJECT_ID_FOR_GET}/mds_reference').status_code \
             == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_references_iteration_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """An ObjectsManagerIterationError from references() maps the route to 400."""
+    def test_references_iteration_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """An ObjectsManagerIterationError from references() maps the route to 500."""
         monkeypatch.setattr(ObjectsManager, 'references', _raiser(ObjectsManagerIterationError('boom')))
 
         assert rest_api.get(f'{ROUTE_URL}/references/{OBJECT_ID_FOR_GET}').status_code \
-            == HTTPStatus.BAD_REQUEST
+            == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_references_access_denied_returns_403(self, rest_api, monkeypatch) -> None:
         """An ACL denial on the reference route is a 403."""
@@ -382,14 +382,14 @@ class TestWriteAndDeleteErrorMapping:
         return object_payload(OBJECT_ID_FOR_UPDATE, UPDATED_VALUE)
 
     # ---- insert ---- #
-    def test_insert_read_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """An ObjectsManagerGetError while normalising the payload maps POST to 400."""
+    def test_insert_read_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """An ObjectsManagerGetError while normalising the payload maps POST to 500."""
         monkeypatch.setattr(ObjectsManager, 'get_new_object_public_id', _raiser(ObjectsManagerGetError('boom')))
 
         payload = object_payload(MISSING_OBJECT_ID, 'x')
         del payload['public_id']
 
-        assert rest_api.post(f'{ROUTE_URL}/', json=payload).status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.post(f'{ROUTE_URL}/', json=payload).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_insert_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error maps POST to 500."""
@@ -461,7 +461,7 @@ class TestWriteAndDeleteErrorMapping:
 
     # ---- bulk patch ---- #
     @pytest.mark.parametrize('method, error, status', [
-        ('get_one', BaseManagerGetError('boom'), HTTPStatus.BAD_REQUEST),
+        ('get_one', BaseManagerGetError('boom'), HTTPStatus.INTERNAL_SERVER_ERROR),
         ('update_object', ObjectsManagerUpdateError('boom'), HTTPStatus.BAD_REQUEST),
         ('update_object', AccessDeniedError('nope'), HTTPStatus.FORBIDDEN),
         ('update_object', RuntimeError('boom'), HTTPStatus.INTERNAL_SERVER_ERROR),
@@ -485,12 +485,12 @@ class TestWriteAndDeleteErrorMapping:
         assert rest_api.put(f'{ROUTE_URL}/state/{MISSING_OBJECT_ID}', json=False).status_code \
             == HTTPStatus.NOT_FOUND
 
-    def test_state_put_read_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """An ObjectsManagerGetError maps the state toggle to 400."""
+    def test_state_put_read_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """An ObjectsManagerGetError maps the state toggle to 500."""
         monkeypatch.setattr(ObjectsManager, 'get_object', _raiser(ObjectsManagerGetError('boom')))
 
         assert rest_api.put(f'{ROUTE_URL}/state/{OBJECT_ID_FOR_UPDATE}', json=False).status_code \
-            == HTTPStatus.BAD_REQUEST
+            == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_state_put_access_denied_returns_403(self, rest_api, monkeypatch) -> None:
         """An ACL denial maps the state toggle to 403."""
@@ -540,12 +540,12 @@ class TestWriteAndDeleteErrorMapping:
         assert rest_api.delete(f'{ROUTE_URL}/delete/{OBJECT_ID_FOR_UPDATE}').status_code \
             == HTTPStatus.FORBIDDEN
 
-    def test_delete_many_read_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """An ObjectsManagerGetError while reading the targets maps the bulk delete to 400."""
+    def test_delete_many_read_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """An ObjectsManagerGetError while reading the targets maps the bulk delete to 500."""
         monkeypatch.setattr(ObjectsManager, 'find', _raiser(ObjectsManagerGetError('boom')))
 
         assert rest_api.delete(f'{ROUTE_URL}/delete/{OBJECT_ID_FOR_UPDATE}').status_code \
-            == HTTPStatus.BAD_REQUEST
+            == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_delete_many_manager_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An ObjectsManagerDeleteError maps the bulk delete to 500."""
@@ -575,15 +575,17 @@ class TestTheReferencesUnderANarrowedManager:
         """The control"""
         assert rest_api.get(f'{ROUTE_URL}/references/{OBJECT_ID_FOR_GET}').status_code == HTTPStatus.OK
 
-    def test_a_database_failure_is_a_400(self, rest_api, monkeypatch) -> None:
-        """The id read's failure is the manager's iteration error, the route's 400"""
+    def test_a_database_failure_is_a_500(self, rest_api, monkeypatch) -> None:
+        """The id read's failure is the manager's iteration error, the route's 500"""
         monkeypatch.setattr(ObjectsManager, 'aggregate_within_time_limit',
                             _raiser(BaseManagerIterationError('the read failed')))
 
-        assert rest_api.get(f'{ROUTE_URL}/references/{OBJECT_ID_FOR_GET}').status_code == HTTPStatus.BAD_REQUEST
+        response = rest_api.get(f'{ROUTE_URL}/references/{OBJECT_ID_FOR_GET}')
+
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_a_programming_error_is_a_500(self, rest_api, monkeypatch) -> None:
-        """Not dressed up as the 400 a failed read gets"""
+        """Not wrapped into the read failure: the generic tail answers it"""
         monkeypatch.setattr(ObjectsManager, 'aggregate_within_time_limit', _raiser(TypeError('a programming error')))
 
         assert rest_api.get(f'{ROUTE_URL}/references/{OBJECT_ID_FOR_GET}').status_code \

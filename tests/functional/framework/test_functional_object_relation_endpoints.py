@@ -35,13 +35,14 @@ from cmdb.errors.manager import BaseManagerGetError
 from cmdb.interface.rest_api.routes.relation_routes.relation_constants import (
     OBJECT_RELATION_ENDPOINT_LOOKUP_FAILED_MESSAGE,
 )
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.object_relation_model import CmdbObjectRelation
 from cmdb.models.relation_model import CmdbRelation
 from cmdb.models.type_model import CmdbType
 
 from tests.utils.ipam_doc_builders import make_object_doc, make_type_doc
-from tests.utils.type_access_seed import SeededAccess, remove_type_access, store_type_access
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 ROUTE_URL: str = '/object_relations'
@@ -50,7 +51,7 @@ RELATION_ID: int = 97901
 PARENT_TYPE_ID: int = 97911
 CHILD_TYPE_ID: int = 97912
 OTHER_TYPE_ID: int = 97913
-# A child type the relation allows, whose ACL grants the test user's group nothing
+# A child type the relation allows, restricted by access rules that grant the test user's group nothing
 PROTECTED_TYPE_ID: int = 97914
 
 PARENT_ID: int = 97921
@@ -64,8 +65,8 @@ FORGED_TYPE_ID: int = 97998
 STORED_RELATION_INSTANCE_ID: int = 97931
 DECLARED_FIELD: str = 'cable'
 UNDECLARED_FIELD: str = 'colour'
-# A group the protected type's ACL grants READ - not the test user's
-OTHER_GROUP_ID: str = '2'
+# A group the seeded role grants view on the protected type - not the test user's
+OTHER_GROUP_ID: int = 2
 
 ALL_TYPE_IDS: list[int] = [PARENT_TYPE_ID, CHILD_TYPE_ID, OTHER_TYPE_ID, PROTECTED_TYPE_ID]
 ALL_OBJECTS: dict[int, int] = {
@@ -77,7 +78,7 @@ ALL_OBJECTS: dict[int, int] = {
 @pytest.fixture(name='instances', autouse=True)
 def fixture_instances(database_manager: MongoDatabaseManager, database_name: str):
     """
-    The relation, its types (with the access rules their ACLs translate to) and objects; the object relations the
+    The relation, its types (the protected one restricted by access rules) and objects; the object relations the
     tests write are purged after
     """
     types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
@@ -93,13 +94,7 @@ def fixture_instances(database_manager: MongoDatabaseManager, database_name: str
 
     _purge()
 
-    for type_id in ALL_TYPE_IDS:
-        type_doc = make_type_doc(type_id, f'relation-endpoint-type-{type_id}')
-
-        if type_id == PROTECTED_TYPE_ID:
-            type_doc['acl'] = {'activated': True, 'groups': {'includes': {OTHER_GROUP_ID: ['READ']}}}
-
-        types.insert_one(type_doc)
+    types.insert_many([make_type_doc(type_id, f'relation-endpoint-type-{type_id}') for type_id in ALL_TYPE_IDS])
 
     objects.insert_many([make_object_doc(object_id, type_id, []) for object_id, type_id in ALL_OBJECTS.items()])
     relations.insert_one({
@@ -109,7 +104,8 @@ def fixture_instances(database_manager: MongoDatabaseManager, database_name: str
         'child_type_ids': [CHILD_TYPE_ID, PROTECTED_TYPE_ID],
         'fields': [{'type': 'text', 'name': DECLARED_FIELD, 'label': 'Cable'}],
     })
-    access: SeededAccess = store_type_access(database_manager.connector.client[database_name], ALL_TYPE_IDS)
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], OTHER_GROUP_ID,
+                                            [PROTECTED_TYPE_ID], [ScopeOperation.VIEW])
     yield instances
     remove_type_access(database_manager.connector.client[database_name], access)
     _purge()
@@ -180,7 +176,7 @@ class TestCreate:
         assert instances.count_documents({'relation_id': RELATION_ID}) == 0
 
     def test_an_unreadable_endpoint_is_answered_like_a_missing_one(self, rest_api, instances) -> None:
-        """The protected type's ACL grants the caller's group nothing"""
+        """The seeded role on the protected type grants the caller's group nothing"""
         unreadable = rest_api.post(f'{ROUTE_URL}/', json=_payload(child_id=PROTECTED_ID))
         missing = rest_api.post(f'{ROUTE_URL}/', json=_payload(child_id=MISSING_ID))
 
@@ -255,7 +251,7 @@ class TestTheEndpointLookupFailing:
         """No instance is stored"""
         response = rest_api.post(f'{ROUTE_URL}/', json=_payload())
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.get_json()['message'] == OBJECT_RELATION_ENDPOINT_LOOKUP_FAILED_MESSAGE
         assert instances.count_documents({'relation_id': RELATION_ID}) == 0
 
@@ -267,7 +263,7 @@ class TestTheEndpointLookupFailing:
             **body, 'relation_child_id': SECOND_CHILD_ID,
         })
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.get_json()['message'] == OBJECT_RELATION_ENDPOINT_LOOKUP_FAILED_MESSAGE
         assert instances.find_one({'public_id': STORED_RELATION_INSTANCE_ID})['relation_child_id'] == CHILD_ID
 

@@ -40,6 +40,7 @@ from cmdb.manager.isms_manager.risk_assessment_manager import RiskAssessmentMana
 
 from cmdb.models.isms_model.risk_calculation_constants import RISK_CALCULATION_MATRIX_KEYS, RiskCalculationKey
 from cmdb.errors.manager import BaseManagerGetError
+from cmdb.interface.iteration_error_answer import abort_on_manager_error
 from cmdb.interface.rest_api.routes.isms_routes.isms_routes_constants import (
     DUPLICATE_IMPACT_CATEGORIES_MSG,
     IMPACT_CATEGORY_LOOKUP_FAILED_MSG,
@@ -258,7 +259,7 @@ def read_missing_impact_categories(risk_assessment_manager: RiskAssessmentManage
         return risk_assessment_manager.get_missing_impact_category_ids(category_ids)
     except BaseManagerGetError as err:
         LOGGER.error("[read_missing_impact_categories] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, IMPACT_CATEGORY_LOOKUP_FAILED_MSG)
+        abort_on_manager_error(err, IMPACT_CATEGORY_LOOKUP_FAILED_MSG)
 
 
 def check_risk_calculation_references(

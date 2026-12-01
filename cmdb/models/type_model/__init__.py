@@ -33,6 +33,7 @@ from .type_reference_key_enum import TypeReferenceKey
 from .type_schema_key_enum import TypeSchemaKey
 from .type_constants import (
     DG_LOCATION_FIELD_NAME,
+    LEGACY_ACL_KEY,
     DEFAULT_PORT_SECTION_INDEX,
     MIN_PORT_SECTION_INDEX,
     TEXT_VALUE_MAX_LENGTH,
@@ -58,6 +59,7 @@ __all__: list[str] = [
     'TypeReferenceKey',
     'TypeSchemaKey',
     'DG_LOCATION_FIELD_NAME',
+    'LEGACY_ACL_KEY',
     'DEFAULT_PORT_SECTION_INDEX',
     'MIN_PORT_SECTION_INDEX',
     'TEXT_VALUE_MAX_LENGTH',

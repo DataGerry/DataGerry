@@ -42,7 +42,7 @@ __all__: list[str] = [
     'BULK_PATCH_ACTIVE_NOT_BOOLEAN_MESSAGE',
     'OBJECT_UPDATE_SERVER_OWNED_KEYS',
     'OBJECT_COMMENT_RULE',
-    'DENIED_TYPE_IDS_CACHE_KEY',
+    'LOCATION_SCOPE_CACHE_KEY',
     'OBJECT_UPDATE_SCHEMA',
     'PUT_DROPS_STORED_FIELDS_MESSAGE',
     'PUT_PATH_ID_NOT_LISTED_MESSAGE',
@@ -101,8 +101,9 @@ BULK_UPDATE_RESIDUE_MESSAGE: str = (
 )
 # The bulk PATCH (`PATCH /objects/?objectIDs=`) has no path id to fall back on
 OBJECT_IDS_REQUIRED_MESSAGE: str = "A bulk change must name its Objects in 'objectIDs'!"
-# The key of the caller's denied type ids in ObjectWriteContext.read_scope_cache - resolved once per request
-DENIED_TYPE_IDS_CACHE_KEY: str = 'denied_type_ids'
+# The key of the caller's view of the location tree in ObjectWriteContext.read_scope_cache - worked out once per
+# request
+LOCATION_SCOPE_CACHE_KEY: str = 'location_scope'
 # The keys a PUT body may carry but the server always takes from the stored object (or stamps itself). Dropped from
 # the update schema, so the validator purges them; public_id stays, the route pins it
 OBJECT_UPDATE_SERVER_OWNED_KEYS: frozenset[str] = frozenset({
@@ -150,6 +151,9 @@ class ObjectLogComment(BaseStrEnum):
     IMPORTED = 'Object was imported'
     SUBNET_UNASSIGNED_FROM_SUPERNET = 'Subnet unassigned from its supernet'
     IPS_UNASSIGNED_FROM_SUBNET = 'Interface unassigned from a subnet'
+    LOCATION_MOVED = 'Moved in the location tree'
+    MOUNTED_INTO_RACK = 'Mounted into a rack'
+    REMOVED_FROM_RACK = 'Removed from a rack'
     SYNCED_FROM_USER_MANAGEMENT = 'Synced from user management'
     UNLINKED_FROM_USER_MANAGEMENT = 'Unlinked from user management'
 

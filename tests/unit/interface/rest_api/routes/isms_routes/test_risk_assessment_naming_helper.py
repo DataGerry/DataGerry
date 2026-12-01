@@ -34,7 +34,7 @@ from cmdb.models.object_group_model.object_reference_type_enum import ObjectRefe
 from cmdb.models.object_model import CmdbObjectKey
 from cmdb.models.person_group_model.person_reference_type_enum import PersonReferenceType
 from cmdb.models.special_type_model.special_type_enum import SpecialType
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
 from cmdb.utils import Builder
 
 from cmdb.interface.rest_api.routes.isms_routes.isms_routes_constants import (
@@ -59,7 +59,7 @@ from cmdb.interface.rest_api.routes.isms_routes.risk_assessment_naming_helper im
 
 HELPER_PATH: str = 'cmdb.interface.rest_api.routes.isms_routes.risk_assessment_naming_helper'
 # The Types the reader may not READ
-DENIED: list[int] = [7]
+DENIED: dict[str, Any] = {'type_id': {'$nin': [7]}}
 
 OBJECT_ID_KEY: str = RiskAssessmentKey.OBJECT_ID.value
 REF_TYPE_KEY: str = RiskAssessmentKey.OBJECT_ID_REF_TYPE.value
@@ -344,7 +344,7 @@ class TestFetchNamingLookups:
     """The names of a page, one read per collection or marker it references"""
 
     def test_each_collection_is_read_for_its_own_ids(self, managers: dict[ManagerType, MagicMock]) -> None:
-        """Interviewed and responsible persons in ONE read of the person objects; the reader's denied Types apply"""
+        """Interviewed and responsible persons in ONE read of the person objects; the reader's object filter applies"""
         user = MagicMock()
         ids = RiskAssessmentNamingIds(
             risk_ids={RISK_ID}, object_group_ids={OBJECT_GROUP_ID}, object_ids={OBJECT_ID},
@@ -353,7 +353,7 @@ class TestFetchNamingLookups:
         )
 
         with patch(f'{HELPER_PATH}.name_lookup', side_effect=lambda _m, public_ids, key: (key, public_ids)), \
-             patch(f'{HELPER_PATH}.resolve_denied_type_ids', return_value=DENIED) as denied, \
+             patch(f'{HELPER_PATH}.access_engine.scope_filter', return_value=DENIED) as denied, \
              patch(f'{HELPER_PATH}.marked_object_names',
                    side_effect=lambda _m, marker, public_ids, denied_ids: (marker, set(public_ids), denied_ids)):
             lookups = fetch_naming_lookups(ids, user)
@@ -362,17 +362,17 @@ class TestFetchNamingLookups:
         assert lookups.object_groups == (ObjectGroupKey.NAME.value, {OBJECT_GROUP_ID})
         assert lookups.persons == (SpecialType.PERSON, {*INTERVIEWED_IDS, RESPONSIBLE_PERSON_ID}, DENIED)
         assert lookups.person_groups == (SpecialType.PERSON_GROUP, {RESPONSIBLE_GROUP_ID}, DENIED)
-        denied.assert_called_once_with(user, AccessControlPermission.READ)
+        denied.assert_called_once_with(user, ScopeOperation.VIEW)
         assert lookups.object_summaries is managers[ManagerType.OBJECTS].get_summary_lines_lookup.return_value
         managers[ManagerType.OBJECTS].get_summary_lines_lookup.assert_called_once_with(
             [OBJECT_ID], user=user, permission=AccessControlPermission.READ, labeller=ANY,
         )
 
-    def test_a_page_naming_no_person_reads_no_denied_types(self, managers: dict[ManagerType, MagicMock]) -> None:
+    def test_a_page_naming_no_person_reads_no_filter(self, managers: dict[ManagerType, MagicMock]) -> None:
         """The reader's ACL is only read when a name could be masked"""
         del managers
 
-        with patch(f'{HELPER_PATH}.resolve_denied_type_ids') as denied:
+        with patch(f'{HELPER_PATH}.access_engine.scope_filter') as denied:
             lookups = fetch_naming_lookups(RiskAssessmentNamingIds(), MagicMock())
 
         assert lookups == RiskAssessmentNamingLookups()

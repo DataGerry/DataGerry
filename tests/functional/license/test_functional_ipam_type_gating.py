@@ -59,7 +59,6 @@ def _special_type_payload(public_id: int) -> dict[str, Any]:
             'sections': [{'type': 'section', 'name': 'main', 'label': 'Main', 'fields': [NAME_FIELD]}],
             'summary': {'fields': [NAME_FIELD]},
         },
-        'acl': {'activated': False, 'groups': {'includes': None}},
         'version': '1.0.0',
         'special_type': SpecialType.SUPERNET.value,
     }

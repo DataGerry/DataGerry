@@ -218,11 +218,11 @@ class TestErrorMapping:
 
         assert rest_api.post(f'{ROUTE_URL}/', json=_payload()).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_list_iteration_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A UsersManagerIterationError on list surfaces as 400."""
+    def test_list_iteration_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A UsersManagerIterationError on list surfaces as 500."""
         monkeypatch.setattr(UsersManager, 'iterate', _raiser(UsersManagerIterationError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_list_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error on list surfaces as 500."""
@@ -230,11 +230,11 @@ class TestErrorMapping:
 
         assert rest_api.get(f'{ROUTE_URL}/').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_get_single_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A UsersManagerGetError on get-single surfaces as 400."""
+    def test_get_single_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A UsersManagerGetError on get-single surfaces as 500."""
         _patch_target_get_user(monkeypatch, USER_ID, exc=UsersManagerGetError('boom'))
 
-        assert rest_api.get(f'{ROUTE_URL}/{USER_ID}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/{USER_ID}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_get_single_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error on get-single surfaces as 500."""
@@ -274,12 +274,12 @@ class TestErrorMapping:
         assert rest_api.patch(f'{ROUTE_URL}/{USER_ID}/password',
                               json={'password': 'x'}).status_code == HTTPStatus.BAD_REQUEST
 
-    def test_password_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A UsersManagerGetError on the password-change existence check surfaces as 400."""
+    def test_password_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A UsersManagerGetError on the password-change existence check surfaces as 500."""
         _patch_target_get_user(monkeypatch, USER_ID, exc=UsersManagerGetError('boom'))
 
         assert rest_api.patch(f'{ROUTE_URL}/{USER_ID}/password',
-                              json={'password': 'x'}).status_code == HTTPStatus.BAD_REQUEST
+                              json={'password': 'x'}).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_password_unexpected_error_returns_500(
         self, rest_api, monkeypatch, database_manager: MongoDatabaseManager, database_name: str
@@ -300,13 +300,13 @@ class TestErrorMapping:
 
         assert rest_api.delete(f'{ROUTE_URL}/{USER_ID}').status_code == HTTPStatus.BAD_REQUEST
 
-    def test_delete_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A UsersManagerGetError on the delete existence check is the read's 400 - never "not found"."""
+    def test_delete_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A UsersManagerGetError on the delete existence check is the read's 500 - never "not found"."""
         _patch_target_get_user(monkeypatch, USER_ID, exc=UsersManagerGetError('boom'))
 
         response = rest_api.delete(f'{ROUTE_URL}/{USER_ID}')
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.get_json()['message'] == USER_NOT_READABLE_MESSAGE.format(public_id=USER_ID)
 
     def test_delete_unexpected_error_returns_500(
@@ -341,21 +341,21 @@ class TestUnreadableStoredUser:
     """One answer on every route: the read's 400, the stored document untouched"""
 
     @pytest.mark.parametrize('method, suffix, body', USER_ROUTES, ids=USER_ROUTE_IDS)
-    def test_a_failed_read_is_the_same_400(self, rest_api, monkeypatch, method: str, suffix: str,
+    def test_a_failed_read_is_the_same_500(self, rest_api, monkeypatch, method: str, suffix: str,
                                            body: dict[str, Any] | None) -> None:
         """A UsersManagerGetError on the route's read of the user"""
         _patch_target_get_user(monkeypatch, USER_ID, exc=UsersManagerGetError('boom'))
 
         response = _call(rest_api, method, suffix, body, USER_ID)
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.get_json()['message'] == USER_NOT_READABLE_MESSAGE.format(public_id=USER_ID)
 
     @pytest.mark.parametrize('method, suffix, body', USER_ROUTES, ids=USER_ROUTE_IDS)
     def test_a_stored_document_the_model_refuses(self, rest_api, database_manager: MongoDatabaseManager,
                                                  database_name: str, method: str, suffix: str,
                                                  body: dict[str, Any] | None) -> None:
-        """A real stored user without its user_name: the same 400, nothing written or deleted"""
+        """A real stored user without its user_name: the same 500, nothing written or deleted"""
         _seed(database_manager, database_name, USER_ID)
         users = database_manager.get_collection(CmdbUser.COLLECTION, database_name)
         users.update_one({'public_id': USER_ID}, {'$unset': {'user_name': 1}})
@@ -363,7 +363,7 @@ class TestUnreadableStoredUser:
 
         response = _call(rest_api, method, suffix, body, USER_ID)
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.get_json()['message'] == USER_NOT_READABLE_MESSAGE.format(public_id=USER_ID)
         assert users.find_one({'public_id': USER_ID}) == stored_before
 
@@ -376,9 +376,9 @@ class TestUnreadableStoredUser:
         assert response.status_code == HTTPStatus.NOT_FOUND
         assert response.get_json()['message'] == USER_NOT_FOUND_MESSAGE.format(public_id=MISSING_USER_ID)
 
-    def test_the_deletes_administrator_count_shares_the_400(
+    def test_the_deletes_administrator_count_shares_the_500(
             self, rest_api, monkeypatch, database_manager: MongoDatabaseManager, database_name: str) -> None:
-        """The last-administrator rule's read of the other administrators fails: the read's 400, the user kept"""
+        """The last-administrator rule's read of the other administrators fails: the read's 500, the user kept"""
         _seed(database_manager, database_name, USER_ID)
         monkeypatch.setattr(
             'cmdb.interface.rest_api.routes.user_management_routes.users_routes.guard_last_administrator',
@@ -387,6 +387,6 @@ class TestUnreadableStoredUser:
 
         response = rest_api.delete(f'{ROUTE_URL}/{USER_ID}')
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.get_json()['message'] == USER_NOT_READABLE_MESSAGE.format(public_id=USER_ID)
         assert database_manager.get_collection(CmdbUser.COLLECTION, database_name).find_one({'public_id': USER_ID})

@@ -32,15 +32,16 @@ from cmdb.framework.access_engine import (
     build_grants,
     denied_for,
     denied_types_of,
+    excluded_type_ids_criteria,
     no_object_criteria,
     object_criteria,
     operation_list,
     operations_allowed,
+    optional_permission_operations,
     permission_operations,
     type_criteria,
 )
-from cmdb.models.access_model import ScopeOperation
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
 # -------------------------------------------------------------------------------------------------------------------- #
 
 SERVER_TYPE_ID: int = 11
@@ -139,6 +140,12 @@ class TestOperationList:
         with pytest.raises(ValueError, match=NO_OPERATION_MESSAGE):
             permission_operations([])
 
+    def test_an_optional_permission(self) -> None:
+        """Read as its operations; none - an internal caller - is None, not a refusal"""
+        assert optional_permission_operations(AccessControlPermission.DELETE) == [DELETE]
+        assert optional_permission_operations(AccessControlPermission.READ) == [VIEW]
+        assert optional_permission_operations(None) is None
+
 
 class TestDeniedFor:
     """denied_for + denied_types_of"""
@@ -196,6 +203,12 @@ class TestCriteria:
     def test_no_object_criteria(self) -> None:
         """An empty $in"""
         assert no_object_criteria() == {'type_id': {'$in': []}}
+
+    def test_a_list_of_ids_is_excluded_as_given(self) -> None:
+        """$nin the ids in their order - also an empty list, which excludes nothing"""
+        assert excluded_type_ids_criteria([ROUTER_TYPE_ID, SERVER_TYPE_ID]) == {
+            'type_id': {'$nin': [ROUTER_TYPE_ID, SERVER_TYPE_ID]}}
+        assert excluded_type_ids_criteria([]) == {'type_id': {'$nin': []}}
 
 
 def test_operations_allowed() -> None:

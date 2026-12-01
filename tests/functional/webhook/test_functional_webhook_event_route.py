@@ -147,17 +147,17 @@ def _raiser(exc: Exception):
 class TestErrorMapping:
     """The routes map manager failures to the documented HTTP statuses."""
 
-    def test_get_single_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A WebhooksEventManagerGetError on get-single surfaces as 400."""
+    def test_get_single_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A WebhooksEventManagerGetError on get-single surfaces as 500."""
         monkeypatch.setattr(WebhooksEventManager, 'get_item', _raiser(WebhooksEventManagerGetError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/{EVENT_ID_FOR_GET}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/{EVENT_ID_FOR_GET}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_list_iteration_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A WebhooksEventManagerIterationError on list surfaces as 400."""
+    def test_list_iteration_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A WebhooksEventManagerIterationError on list surfaces as 500."""
         monkeypatch.setattr(WebhooksEventManager, 'iterate_query', _raiser(WebhooksEventManagerIterationError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_list_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error on list surfaces as 500."""
@@ -182,7 +182,7 @@ class TestUnexpectedErrorMapping:
 
         assert rest_api.get(f'{ROUTE_URL}/{MISSING_EVENT_ID}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_delete_get_error_returns_400(self, rest_api, monkeypatch) -> None:
+    def test_delete_get_error_returns_500(self, rest_api, monkeypatch) -> None:
         """
         The delete route reads the event before removing it, so the read can fail there too
 
@@ -191,7 +191,7 @@ class TestUnexpectedErrorMapping:
         """
         monkeypatch.setattr(WebhooksEventManager, 'get_item', _raiser(WebhooksEventManagerGetError('boom')))
 
-        assert rest_api.delete(f'{ROUTE_URL}/{MISSING_EVENT_ID}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.delete(f'{ROUTE_URL}/{MISSING_EVENT_ID}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_delete_unexpected_error_returns_500(self, rest_api, monkeypatch,
                                                  database_manager: MongoDatabaseManager,

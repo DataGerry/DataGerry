@@ -18,6 +18,7 @@ The permission data model: field classes, scope roles and assignments - which us
 operation and write which field class on which objects - the history of their changes, and the saved scope filters
 """
 from .scope_operation_enum import ScopeOperation
+from .access_control_permission import AccessControlPermission
 from .access_constants import (
     FieldClassKey,
     FieldRuleKey,
@@ -86,6 +87,7 @@ __all__: list[str] = [
     'HistorySettingsKey',
     'CmdbAccessHistory',
     'ScopeOperation',
+    'AccessControlPermission',
     'CmdbFieldClass',
     'CmdbFieldRule',
     'FieldRuleKey',

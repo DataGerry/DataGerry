@@ -35,9 +35,7 @@ from cmdb.models.access_model import (
     ScopeRoleKey,
 )
 from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
-from cmdb.security.acl.access_control_list import AccessControlList
-from cmdb.security.acl.acl_groups import acl_group_ids
-from cmdb.security.acl.helpers import acl_grants_access
+from cmdb.framework.access_engine.legacy_type_acl import ACL_FIELD, acl_grants_access, acl_group_ids
 from cmdb.framework.access_engine.access_engine_constants import PERMISSION_OPERATIONS
 from cmdb.framework.access_engine.access_grants import AccessGrants, build_grants
 from cmdb.framework.access_engine.type_acl_translation import acl_is_activated
@@ -71,10 +69,7 @@ def acl_allows(type_document: Mapping[str, Any], group_ids: Collection[int], per
     Returns:
         bool: True when the ACL grants it
     """
-    stored: Any = type_document.get(TypeSchemaKey.ACL.value)
-    acl: AccessControlList = AccessControlList.from_data(stored if isinstance(stored, dict) else {})
-
-    return acl_grants_access(acl, group_ids, permission)
+    return acl_grants_access(type_document.get(ACL_FIELD), group_ids, permission)
 
 
 def acl_differences(type_documents: Iterable[Mapping[str, Any]], existing_group_ids: Collection[int],
@@ -141,13 +136,13 @@ def type_entries(type_documents: Iterable[Mapping[str, Any]], existing_group_ids
                                if type_id in role[ScopeRoleKey.TYPES.value]]
         entries.append({
             MigrationReportTypeKey.TYPE_ID.value: type_id,
-            MigrationReportTypeKey.ACL.value: document.get(TypeSchemaKey.ACL.value),
+            MigrationReportTypeKey.ACL.value: document.get(ACL_FIELD),
             MigrationReportTypeKey.ROLE_IDS.value: role_ids,
             MigrationReportTypeKey.ASSIGNMENT_IDS.value: [
                 assignment[AccessAssignmentKey.PUBLIC_ID.value] for assignment in assignments
                 if assignment[AccessAssignmentKey.ROLE_ID.value] in role_ids],
             MigrationReportTypeKey.DROPPED_GROUP_IDS.value: [
-                group_id for group_id in acl_group_ids(document.get(TypeSchemaKey.ACL.value))
+                group_id for group_id in acl_group_ids(document.get(ACL_FIELD))
                 if group_id not in existing],
         })
 

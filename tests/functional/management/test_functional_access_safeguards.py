@@ -19,7 +19,7 @@ Functional tests: the safeguards of the access rules and the user groups, throug
 Nobody gives a user group they are in more than they hold (403) - by an assignment or by changing a role assigned to
 it; for another group, or within reach, the write passes. Nobody grants a user group a right they do not hold (400);
 a right the group holds already may stay. A scope role naming a Type the caller may not read is refused like one
-naming a missing Type (no oracle) - the hidden Type's ACL also stored as the access rules it translates to
+naming a missing Type (no oracle) - the hidden Type is restricted and granted nobody
 """
 from datetime import datetime, timezone
 from http import HTTPStatus
@@ -39,7 +39,7 @@ from cmdb.interface.rest_api.routes.user_management_routes.cmdb_groups.groups_co
     GROUP_RIGHTS_NOT_HELD_MSG,
     GROUP_VIEW_RIGHT,
 )
-from tests.utils.type_access_seed import SeededAccess, remove_type_access, store_type_access
+from tests.utils.type_access_seed import SeededAccess, lock_types, remove_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 CALLER_GROUP_ID: int = 9861
@@ -84,14 +84,13 @@ def fixture_database(database_manager: MongoDatabaseManager, database_name: str)
                                               'registration_time': datetime.now(timezone.utc)})
     database[CmdbType.COLLECTION].insert_many([
         {'public_id': SERVER_TYPE_ID, 'name': 'safeguard-server', 'label': 'Server', 'fields': []},
-        {'public_id': HIDDEN_TYPE_ID, 'name': 'safeguard-hidden', 'label': 'Hidden', 'fields': [],
-         'acl': {'activated': True, 'groups': {'includes': {}}}},
+        {'public_id': HIDDEN_TYPE_ID, 'name': 'safeguard-hidden', 'label': 'Hidden', 'fields': []},
     ])
     database[CmdbScopeRole.COLLECTION].insert_many([_role(VIEW_ROLE_ID, ['view']),
                                                     _role(EDIT_ROLE_ID, ['view', 'edit'])])
     database[CmdbAccessAssignment.COLLECTION].insert_one({'public_id': 9869, 'group_id': CALLER_GROUP_ID,
                                                           'role_id': VIEW_ROLE_ID, 'scope': '*', 'description': ''})
-    access: SeededAccess = store_type_access(database, TYPE_IDS)
+    access: SeededAccess = lock_types(database, [HIDDEN_TYPE_ID])
 
     yield database
 
@@ -202,7 +201,7 @@ class TestGrantingRights:
 
 
 def test_a_type_the_caller_may_not_read_is_refused_like_a_missing_one(rest_api) -> None:
-    """The hidden Type's ACL grants nobody; the message is the missing Type's"""
+    """The hidden Type is granted nobody; the message is the missing Type's"""
     response = rest_api.post(ROLES_URL, json={'name': 'safeguard-hidden-role', 'types': [HIDDEN_TYPE_ID, 9899],
                                               'operations': ['view']}, user=_caller())
 

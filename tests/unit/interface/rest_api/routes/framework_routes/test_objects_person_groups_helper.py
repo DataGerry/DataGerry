@@ -28,6 +28,7 @@ import pytest
 from flask import Flask
 from werkzeug.exceptions import HTTPException
 
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.special_type_model.special_type_enum import SpecialType
 from cmdb.framework.person_types.person_object_references import MarkedObjects
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects import objects_person_groups_helper as module
@@ -35,6 +36,8 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_consta
     PERSON_GROUPS_RESIDUE_MESSAGE,
 )
 # -------------------------------------------------------------------------------------------------------------------- #
+
+EDIT_FILTER: dict[str, Any] = {'$or': [{'type_id': {'$nin': [99]}}, {'public_id': {'$in': [1]}}]}
 
 GROUP_TYPE: int = 7
 PERSON: int = 9
@@ -89,20 +92,20 @@ class TestTheMarkedRead:
 class TestTheJudge:
     """judge_group_changes"""
 
-    @pytest.mark.parametrize('marked, denied_update, status', [
-        (MarkedObjects(unknown=[JOINED], unreadable=[]), [], HTTPStatus.BAD_REQUEST),
-        (MarkedObjects(unknown=[], unreadable=[JOINED]), [], HTTPStatus.FORBIDDEN),
-        (MarkedObjects(unknown=[], unreadable=[]), [GROUP_TYPE], HTTPStatus.FORBIDDEN),
+    @pytest.mark.parametrize('marked, editable, status', [
+        (MarkedObjects(unknown=[JOINED], unreadable=[]), {JOINED: GROUP_TYPE}, HTTPStatus.BAD_REQUEST),
+        (MarkedObjects(unknown=[], unreadable=[JOINED]), {JOINED: GROUP_TYPE}, HTTPStatus.FORBIDDEN),
+        (MarkedObjects(unknown=[], unreadable=[]), {LEFT: GROUP_TYPE}, HTTPStatus.FORBIDDEN),
     ], ids=['none', 'unreadable', 'not-updatable'])
-    def test_a_group_is_refused(self, flask_app: Flask, marked: MarkedObjects, denied_update: list[int],
+    def test_a_group_is_refused(self, flask_app: Flask, marked: MarkedObjects, editable: dict[int, int],
                                 status: HTTPStatus) -> None:
-        """Each group named is asked"""
-        context = _context({JOINED: GROUP_TYPE})
+        """Each group named is asked; one outside the writer's EDIT filter is refused"""
+        context = _context(editable)
 
         with flask_app.app_context(), \
                 patch.object(module, 'resolve_marked_objects', return_value=marked) as resolve, \
                 patch.object(module, 'hidden_types_of'), \
-                patch.object(module, 'resolve_denied_type_ids', return_value=denied_update), \
+                patch.object(module, 'scope_filter', return_value=EDIT_FILTER), \
                 pytest.raises(HTTPException) as caught:
             module.judge_group_changes(context, {JOINED, LEFT})
 
@@ -110,15 +113,40 @@ class TestTheJudge:
         assert resolve.call_args.args[2] == {JOINED, LEFT}
 
     def test_updatable_groups_pass(self) -> None:
-        """A group of another Type than the denied one"""
+        """Every group named is inside the writer's EDIT filter - one read, the filter ANDed in"""
         context = _context({JOINED: GROUP_TYPE})
 
         with patch.object(module, 'resolve_marked_objects', return_value=MarkedObjects([], [])), \
                 patch.object(module, 'hidden_types_of'), \
-                patch.object(module, 'resolve_denied_type_ids', return_value=[GROUP_TYPE + 1]):
+                patch.object(module, 'scope_filter', return_value=EDIT_FILTER) as edit_filter:
             module.judge_group_changes(context, {JOINED})
 
-        context.objects_manager.find.assert_called_once()
+        assert context.objects_manager.find.call_args.args[0] == {
+            '$and': [{'public_id': {'$in': [JOINED]}}, EDIT_FILTER]}
+        assert edit_filter.call_args.args[1] == ScopeOperation.EDIT
+
+    def test_nothing_hidden_reads_nothing_more(self) -> None:
+        """An empty EDIT filter refuses nothing"""
+        context = _context()
+
+        with patch.object(module, 'resolve_marked_objects', return_value=MarkedObjects([], [])), \
+                patch.object(module, 'hidden_types_of'), \
+                patch.object(module, 'scope_filter', return_value={}):
+            module.judge_group_changes(context, {JOINED})
+
+        context.objects_manager.find.assert_not_called()
+
+
+def test_the_current_groups_are_the_ones_the_reader_may_see() -> None:
+    """The VIEW filter of the reader narrows the group read"""
+    reader = MagicMock()
+
+    with patch.object(module, 'scope_filter', return_value=EDIT_FILTER) as view_filter, \
+            patch.object(module, 'groups_of_persons', return_value={JOINED: [LEFT]}) as groups:
+        assert module._current_groups(MagicMock(), JOINED, reader) == [LEFT]  # pylint: disable=protected-access
+
+    view_filter.assert_called_once_with(reader, ScopeOperation.VIEW)
+    assert groups.call_args.args[2] == EDIT_FILTER
 
 
 class TestTheChange:

@@ -34,7 +34,7 @@ from cmdb.manager import ObjectsManager
 from cmdb.models.object_model.cmdb_object import CmdbObject
 from cmdb.models.object_model.cmdb_object_key_enum import CmdbObjectKey, CmdbObjectFieldKey
 from cmdb.models.special_type_model.special_type_enum import SpecialType
-from cmdb.framework.ipam.reference_disclosure import HiddenTypeIds
+from cmdb.framework.ipam.reference_disclosure import HiddenObjects
 from cmdb.framework.person_selector.person_selector_constants import LABEL_FIELD_BY_KIND
 from cmdb.framework.person_types.person_records import field_value_expression
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -62,7 +62,7 @@ class MarkedObjects(NamedTuple):
 
 
 def _marked_documents(objects_manager: ObjectsManager, marker: SpecialType, ids: Iterable[int],
-                      projection: dict[str, Any]) -> list[dict[str, Any]]:
+                      projection: dict[str, Any], object_filter: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """
     The objects of the marker among the ids - one projected ``$in`` read on the public_id index
 
@@ -71,6 +71,7 @@ def _marked_documents(objects_manager: ObjectsManager, marker: SpecialType, ids:
         marker (SpecialType): PERSON or PERSON_GROUP
         ids (Iterable[int]): The ids
         projection (dict[str, Any]): What to read of each
+        object_filter (dict[str, Any] | None): The reader's object filter ANDed in; None reads every object
 
     Raises:
         BaseManagerGetError: When the read fails
@@ -78,14 +79,17 @@ def _marked_documents(objects_manager: ObjectsManager, marker: SpecialType, ids:
     Returns:
         list[dict[str, Any]]: The objects found
     """
+    criteria: dict[str, Any] = {CmdbObjectKey.PUBLIC_ID.value: {'$in': sorted(set(ids))},
+                                CmdbObjectKey.SPECIAL_TYPE.value: marker.value}
+
     return objects_manager.find(
-        {CmdbObjectKey.PUBLIC_ID.value: {'$in': sorted(set(ids))}, CmdbObjectKey.SPECIAL_TYPE.value: marker.value},
+        {'$and': [criteria, object_filter]} if object_filter else criteria,
         projection={MONGO_ID: 0, CmdbObjectKey.PUBLIC_ID.value: 1, CmdbObjectKey.TYPE_ID.value: 1, **projection},
     )
 
 
 def resolve_marked_objects(objects_manager: ObjectsManager, marker: SpecialType, ids: Iterable[int],
-                           hidden_types: HiddenTypeIds) -> MarkedObjects:
+                           hidden_types: HiddenObjects) -> MarkedObjects:
     """
     Which ids name no object of the marker, and which name one the caller may not read
 
@@ -95,7 +99,7 @@ def resolve_marked_objects(objects_manager: ObjectsManager, marker: SpecialType,
         objects_manager (ObjectsManager): db interface for CmdbObjects
         marker (SpecialType): PERSON or PERSON_GROUP
         ids (Iterable[int]): The ids
-        hidden_types (HiddenTypeIds): The caller's denied Types
+        hidden_types (HiddenObjects): The objects the caller may not see
 
     Raises:
         BaseManagerGetError: When a read fails
@@ -115,7 +119,7 @@ def resolve_marked_objects(objects_manager: ObjectsManager, marker: SpecialType,
 
     return MarkedObjects(
         unknown=sorted(wanted - found.keys()),
-        unreadable=sorted(object_id for object_id, type_id in found.items() if type_id in hidden_types()),
+        unreadable=sorted(hidden_types.hidden_ids(found)),
     )
 
 
@@ -138,17 +142,17 @@ def label_of(document: dict[str, Any], marker: SpecialType) -> Any:
 
 
 def marked_object_names(objects_manager: ObjectsManager, marker: SpecialType, ids: Iterable[int],
-                        denied_type_ids: Iterable[int]) -> dict[int, Any]:
+                        object_filter: dict[str, Any]) -> dict[int, Any]:
     """
     The display name of each named object of the marker the reader may read
 
-    An object of a denied Type is left out - the reader sees no name for it
+    An object the reader may not see is left out by the read itself - the reader sees no name for it
 
     Args:
         objects_manager (ObjectsManager): db interface for CmdbObjects
         marker (SpecialType): PERSON or PERSON_GROUP
         ids (Iterable[int]): The ids
-        denied_type_ids (Iterable[int]): The Types the reader may not READ
+        object_filter (dict[str, Any]): The reader's object filter (``access_engine.scope_filter``)
 
     Raises:
         BaseManagerGetError: When the read fails
@@ -161,42 +165,38 @@ def marked_object_names(objects_manager: ObjectsManager, marker: SpecialType, id
     if not wanted:
         return {}
 
-    denied: set[int] = set(denied_type_ids)
-
     return {
         document[CmdbObjectKey.PUBLIC_ID.value]: label_of(document, marker)
-        for document in _marked_documents(objects_manager, marker, wanted, {CmdbObjectKey.FIELDS.value: 1})
-        if document.get(CmdbObjectKey.TYPE_ID.value) not in denied
+        for document in _marked_documents(objects_manager, marker, wanted, {CmdbObjectKey.FIELDS.value: 1},
+                                          object_filter)
     }
 
 
 def marked_object_lookup(local_field: str, alias: str, marker: SpecialType,
-                         denied_type_ids: Iterable[int]) -> dict[str, Any]:
+                         object_filter: dict[str, Any]) -> dict[str, Any]:
     """
     A ``$lookup`` joining the objects of the marker a field names, each as ``{public_id, <label field>: name}``
 
     The join is the index-backed equality on ``public_id`` (a list field joins every entry); the sub-pipeline keeps the
-    objects of the marker whose Type the reader may READ and projects the name under the label field's own key
+    objects of the marker the reader may see and projects the name under the label field's own key
     (``display_name`` / ``name``), so the stages reading the joined document read it as they read a person record
 
     Args:
         local_field (str): The field naming the ids
         alias (str): Where the joined objects go
         marker (SpecialType): PERSON or PERSON_GROUP
-        denied_type_ids (Iterable[int]): The Types the reader may not READ
+        object_filter (dict[str, Any]): The reader's object filter (``access_engine.scope_filter``)
 
     Returns:
         dict[str, Any]: The stage
     """
     label_field: str = LABEL_FIELD_BY_KIND[marker]
+    marked: dict[str, Any] = {CmdbObjectKey.SPECIAL_TYPE.value: marker.value}
 
     return Builder.lookup_(
         CmdbObject.COLLECTION, local_field, CmdbObjectKey.PUBLIC_ID.value, alias,
         pipeline=[
-            Builder.match_({
-                CmdbObjectKey.SPECIAL_TYPE.value: marker.value,
-                CmdbObjectKey.TYPE_ID.value: {'$nin': sorted(set(denied_type_ids))},
-            }),
+            Builder.match_({'$and': [marked, object_filter]} if object_filter else marked),
             Builder.project_({
                 MONGO_ID: 0,
                 CmdbObjectKey.PUBLIC_ID.value: 1,

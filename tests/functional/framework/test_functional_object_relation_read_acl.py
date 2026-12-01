@@ -234,8 +234,8 @@ class TestTheBaseObject:
         assert response.get_json()['message'] == OBJECT_RELATION_TABS_OBJECT_NOT_FOUND_MESSAGE.format(
             object_id=seed.MISSING_OBJECT_ID)
 
-    def test_a_failed_object_read_is_a_400(self, rest_api, monkeypatch) -> None:
-        """The read is part of the decision - its failure is named, not a 500"""
+    def test_a_failed_object_read_is_a_500(self, rest_api, monkeypatch) -> None:
+        """The read is part of the decision - its failure is named - the route's 500 with its own message"""
         def _fail(*_args: Any, **_kwargs: Any) -> None:
             raise ObjectsManagerGetError('down')
 
@@ -243,7 +243,7 @@ class TestTheBaseObject:
 
         response = _tabs(rest_api, seed.VISIBLE_ID, **_reader())
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.get_json()['message'] == OBJECT_RELATION_TABS_OBJECT_LOOKUP_FAILED_MESSAGE.format(
             object_id=seed.VISIBLE_ID)
 
@@ -282,16 +282,16 @@ class TestTheTabsOfAReadableObject:
         lambda api: api.get(LIST_URL, **_reader()),
         lambda api: api.get(f'/object_relations/{READABLE_ID}', **_reader()),
     ], ids=['tabs', 'instances', 'list', 'single'])
-    def test_a_failed_type_acl_read_is_a_400(self, rest_api, monkeypatch, call: Any) -> None:
+    def test_a_failed_type_acl_read_is_a_500(self, rest_api, monkeypatch, call: Any) -> None:
         """Never read as 'nothing denied'"""
         def _fail(*_args: Any, **_kwargs: Any) -> None:
             raise BaseManagerGetError('down')
 
-        monkeypatch.setattr(relations_helper, 'resolve_denied_type_ids', _fail)
+        monkeypatch.setattr(relations_helper.access_engine, 'unreachable_type_ids', _fail)
 
         response = call(rest_api)
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.get_json()['message'] == OBJECT_RELATION_ACL_LOOKUP_FAILED_MESSAGE
 
 

@@ -24,7 +24,7 @@ then one bulk write undone on failure), plus the RiskAssessment required-field g
 "name every missing field at once" behaviour is asserted, since through HTTP the Cerberus schema already
 rejects four of the five before the guard is reached.
 
-``abort_on_unknown_assessed_objects`` + ``readable_type_exclusions`` + ``assessed_object_changed`` - the assessed
+``abort_on_unknown_assessed_objects`` + ``readable_object_filter`` + ``assessed_object_changed`` - the assessed
 object of a RiskAssessment write: a missing and a hidden object the same 400, a group by existence, the types read
 only for an OBJECT, the update judging only a changed object.
 
@@ -50,7 +50,7 @@ from cmdb.models.extendable_option_model.option_type_enum import OptionType
 from cmdb.errors.manager.extendable_options_manager import ExtendableOptionsManagerGetError
 from cmdb.errors.manager import BaseManagerGetError, BaseManagerInitError
 from cmdb.models.object_group_model import ObjectReferenceType
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import ScopeOperation
 from cmdb.errors.manager.threat_manager import THREAT_MANAGER_ERRORS
 from cmdb.interface.rest_api.routes.isms_routes.isms_routes_constants import (
     ASSESSED_OBJECT_LOOKUP_FAILED_MSG,
@@ -84,7 +84,7 @@ from cmdb.interface.rest_api.routes.isms_routes.isms_routes_helper import (
     abort_on_unknown_options,
     abort_on_unknown_risks,
     assessed_object_changed,
-    readable_type_exclusions,
+    readable_object_filter,
     bulk_delete_reporting_in_use,
     duplicate_bulk_ids,
     extract_bulk_delete_ids,
@@ -174,7 +174,7 @@ class TestAbortIfIsmsCapReached:
 
         manager.count_documents.assert_called_once_with()
 
-    def test_a_failed_count_is_its_own_400(self) -> None:
+    def test_a_failed_count_is_its_own_500(self) -> None:
         """A failed database call, answered here - never the route's 500, never another step's message"""
         manager = MagicMock()
         manager.count_documents.side_effect = BaseManagerGetError('count failed')
@@ -182,7 +182,7 @@ class TestAbortIfIsmsCapReached:
         with pytest.raises(HTTPException) as exc_info:
             abort_if_isms_cap_reached(manager, MAX_ISMS_SCALE_ENTRIES, ISMS_LIKELIHOODS_LABEL)
 
-        assert exc_info.value.code == HTTPStatus.BAD_REQUEST
+        assert exc_info.value.code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert exc_info.value.description == IsmsManagerErrorMessage.CAP_CHECK.value.format(
             entities=ISMS_LIKELIHOODS_LABEL,
         )
@@ -714,7 +714,7 @@ class TestAbortOnUnknownControlMeasures:
         assert exc_info.value.code == HTTPStatus.BAD_REQUEST
         assert exc_info.value.description == UNKNOWN_CONTROL_MEASURES_MSG.format(unknown=[ID_A, ID_C])
 
-    def test_a_failed_read_is_its_own_400(self) -> None:
+    def test_a_failed_read_is_its_own_500(self) -> None:
         """The base read error - no route table could map it without misnaming another step"""
         manager = MagicMock()
         manager.get_missing_control_measure_ids.side_effect = BaseManagerGetError('down')
@@ -723,7 +723,7 @@ class TestAbortOnUnknownControlMeasures:
             abort_on_unknown_control_measures(manager, [{'control_measure_id': ID_A}])
 
         assert (exc_info.value.code, exc_info.value.description) == (
-            HTTPStatus.BAD_REQUEST, CONTROL_MEASURE_LOOKUP_FAILED_MSG,
+            HTTPStatus.INTERNAL_SERVER_ERROR, CONTROL_MEASURE_LOOKUP_FAILED_MSG,
         )
 
     def test_any_other_error_propagates(self) -> None:
@@ -757,7 +757,7 @@ class TestReadAssessmentAssignments:
         with pytest.raises(HTTPException) as exc_info:
             read_assessment_assignments(manager, ASSESSMENT_ID, CALLER_MESSAGE)
 
-        assert (exc_info.value.code, exc_info.value.description) == (HTTPStatus.BAD_REQUEST, CALLER_MESSAGE)
+        assert (exc_info.value.code, exc_info.value.description) == (HTTPStatus.INTERNAL_SERVER_ERROR, CALLER_MESSAGE)
 
     def test_any_other_error_propagates(self) -> None:
         """A bug is the route's 500"""
@@ -844,7 +844,7 @@ class TestAbortOnUnknownImplementationStates:
             unknown=[STATE_ID, MISSING_STATE_ID],
         )
 
-    def test_a_failed_read_is_its_own_400(self, options_manager: MagicMock) -> None:
+    def test_a_failed_read_is_its_own_500(self, options_manager: MagicMock) -> None:
         """Answered here, not in a route's error table"""
         options_manager.get_missing_option_ids.side_effect = ExtendableOptionsManagerGetError('down')
 
@@ -852,7 +852,7 @@ class TestAbortOnUnknownImplementationStates:
             abort_on_unknown_implementation_states([STATE_ID], MagicMock())
 
         assert (exc_info.value.code, exc_info.value.description) == (
-            HTTPStatus.BAD_REQUEST, IMPLEMENTATION_STATE_LOOKUP_FAILED_MSG,
+            HTTPStatus.INTERNAL_SERVER_ERROR, IMPLEMENTATION_STATE_LOOKUP_FAILED_MSG,
         )
 
     def test_a_bug_propagates(self, options_manager: MagicMock) -> None:
@@ -867,7 +867,7 @@ OBJECT: str = ObjectReferenceType.OBJECT.value
 OBJECT_GROUP: str = ObjectReferenceType.OBJECT_GROUP.value
 ASSESSED_ID: int = 51
 MISSING_ASSESSED_ID: int = 59
-DENIED_TYPE_ID: int = 61
+READER_FILTER: dict[str, Any] = {'$or': [{'type_id': {'$nin': [61]}}, {'public_id': {'$in': [7]}}]}
 
 
 class TestAssessedObjectChanged:
@@ -885,33 +885,33 @@ class TestAssessedObjectChanged:
         assert assessed_object_changed(data, stored) is changed
 
 
-class TestReadableTypeExclusions:
-    """readable_type_exclusions - the denied types, read only for an OBJECT"""
+class TestReadableObjectFilter:
+    """readable_object_filter - the caller's object filter, read only for an OBJECT"""
 
-    def test_an_object_reads_the_callers_denied_types(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """READ is the permission"""
+    def test_an_object_reads_the_callers_filter(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """VIEW is the operation"""
         calls: list[Any] = []
         user = MagicMock()
-        monkeypatch.setattr(isms_routes_helper, 'resolve_denied_type_ids',
-                            lambda caller, permission: calls.append((caller, permission)) or [DENIED_TYPE_ID])
+        monkeypatch.setattr(isms_routes_helper, 'scope_filter',
+                            lambda caller, operation: calls.append((caller, operation)) or READER_FILTER)
 
-        assert readable_type_exclusions(OBJECT, user) == [DENIED_TYPE_ID]
-        assert calls == [(user, AccessControlPermission.READ)]
+        assert readable_object_filter(OBJECT, user) == READER_FILTER
+        assert calls == [(user, ScopeOperation.VIEW)]
 
     def test_a_group_reads_nothing(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Groups carry no ACL"""
         resolve = MagicMock()
-        monkeypatch.setattr(isms_routes_helper, 'resolve_denied_type_ids', resolve)
+        monkeypatch.setattr(isms_routes_helper, 'scope_filter', resolve)
 
-        assert readable_type_exclusions(OBJECT_GROUP, MagicMock()) == []
+        assert readable_object_filter(OBJECT_GROUP, MagicMock()) == {}
         resolve.assert_not_called()
 
 
 @pytest.fixture(name='denied_types')
 def fixture_denied_types(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
-    """The caller's denied types: one"""
-    resolve = MagicMock(return_value=[DENIED_TYPE_ID])
-    monkeypatch.setattr(isms_routes_helper, 'resolve_denied_type_ids', resolve)
+    """The caller's object filter"""
+    resolve = MagicMock(return_value=READER_FILTER)
+    monkeypatch.setattr(isms_routes_helper, 'scope_filter', resolve)
 
     return resolve
 
@@ -919,15 +919,15 @@ def fixture_denied_types(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
 class TestAbortOnUnknownAssessedObjects:
     """abort_on_unknown_assessed_objects"""
 
-    def test_a_present_object_passes_with_the_denied_types_handed_on(self, denied_types: MagicMock) -> None:
-        """One read, the hidden types counting as missing"""
+    def test_a_present_object_passes_with_the_filter_handed_on(self, denied_types: MagicMock) -> None:
+        """One read, the hidden objects counting as missing"""
         manager = MagicMock()
         manager.get_missing_assessed_ids.return_value = set()
 
         abort_on_unknown_assessed_objects(manager, OBJECT, {ASSESSED_ID}, MagicMock())
 
         manager.get_missing_assessed_ids.assert_called_once_with(
-            ObjectReferenceType.OBJECT, {ASSESSED_ID}, [DENIED_TYPE_ID],
+            ObjectReferenceType.OBJECT, {ASSESSED_ID}, READER_FILTER,
         )
 
     def test_nothing_named_reads_nothing(self, denied_types: MagicMock) -> None:
@@ -955,28 +955,29 @@ class TestAbortOnUnknownAssessedObjects:
             HTTPStatus.BAD_REQUEST, template.format(unknown=[ASSESSED_ID, MISSING_ASSESSED_ID]),
         )
 
-    def test_a_group_hands_on_no_denied_types(self, denied_types: MagicMock) -> None:
-        """No types read"""
+    def test_a_group_hands_on_no_filter(self, denied_types: MagicMock) -> None:
+        """No grants read"""
         manager = MagicMock()
         manager.get_missing_assessed_ids.return_value = set()
 
         abort_on_unknown_assessed_objects(manager, OBJECT_GROUP, {ASSESSED_ID}, MagicMock())
 
-        manager.get_missing_assessed_ids.assert_called_once_with(ObjectReferenceType.OBJECT_GROUP, {ASSESSED_ID}, [])
+        manager.get_missing_assessed_ids.assert_called_once_with(ObjectReferenceType.OBJECT_GROUP, {ASSESSED_ID}, {})
         denied_types.assert_not_called()
 
-    @pytest.mark.parametrize('failure', [BaseManagerGetError('down'), BaseManagerInitError('no manager')],
-                             ids=['read', 'init'])
-    def test_a_failed_type_read_is_its_own_400(self, monkeypatch: pytest.MonkeyPatch, failure: Exception) -> None:
-        """Not the route's error table"""
-        monkeypatch.setattr(isms_routes_helper, 'resolve_denied_type_ids', MagicMock(side_effect=failure))
+    @pytest.mark.parametrize('failure, status', [
+        (BaseManagerGetError('down'), HTTPStatus.INTERNAL_SERVER_ERROR),
+        (BaseManagerInitError('no manager'), HTTPStatus.BAD_REQUEST),
+    ], ids=['read', 'init'])
+    def test_a_failed_type_read_is_its_own_answer(self, monkeypatch: pytest.MonkeyPatch, failure: Exception,
+                                                  status: HTTPStatus) -> None:
+        """Not the route's error table - a failed read the server's 500, a manager not built the 400"""
+        monkeypatch.setattr(isms_routes_helper, 'scope_filter', MagicMock(side_effect=failure))
 
         with pytest.raises(HTTPException) as exc_info:
             abort_on_unknown_assessed_objects(MagicMock(), OBJECT, {ASSESSED_ID}, MagicMock())
 
-        assert (exc_info.value.code, exc_info.value.description) == (
-            HTTPStatus.BAD_REQUEST, ASSESSED_OBJECT_LOOKUP_FAILED_MSG,
-        )
+        assert (exc_info.value.code, exc_info.value.description) == (status, ASSESSED_OBJECT_LOOKUP_FAILED_MSG)
 
     def test_a_failed_object_read_is_its_own_400(self, denied_types: MagicMock) -> None:
         """The same answer"""

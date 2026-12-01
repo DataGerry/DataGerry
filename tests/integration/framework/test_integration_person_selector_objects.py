@@ -38,6 +38,7 @@ from cmdb.models.special_type_model.special_type_enum import SpecialType
 from cmdb.framework.person_selector.selector_delete import find_required_selector_blockers, scrub_person_selectors
 from cmdb.framework.person_selector.selector_picker import PickerQuery, find_person_choices
 from cmdb.framework.person_selector.selector_write_rule import read_introduced_objects
+from cmdb.framework.ipam.reference_disclosure import hidden_types_from
 # -------------------------------------------------------------------------------------------------------------------- #
 
 PERSON_TYPE: int = 48301
@@ -181,7 +182,7 @@ def test_deleting_every_selection_blocks(database_manager: MongoDatabaseManager)
 
 def _labels(database_manager: MongoDatabaseManager, query: PickerQuery) -> tuple[list[Any], int]:
     """The picker's labels and total, the hidden type denied"""
-    results, total = find_person_choices(*_managers(database_manager), lambda: frozenset({HIDDEN_TYPE}), query)
+    results, total = find_person_choices(*_managers(database_manager), hidden_types_from({HIDDEN_TYPE}), query)
 
     return [result['label'] for result in results], total
 
@@ -227,7 +228,7 @@ def test_the_write_rule_reads_type_and_state_in_one_query(seeded: Any,
 @pytest.mark.usefixtures('seeded')
 def test_the_picker_carries_the_sync_link(database_manager: MongoDatabaseManager) -> None:
     """The stored link read through the projection; an object without one answers null"""
-    results, _ = find_person_choices(*_managers(database_manager), lambda: frozenset({HIDDEN_TYPE}),
+    results, _ = find_person_choices(*_managers(database_manager), hidden_types_from({HIDDEN_TYPE}),
                                      PickerQuery([SpecialType.PERSON], None, [ADA, BOB], 1, 25))
 
     assert {result['object_id']: result['system_ref'] for result in results} == {ADA: None, BOB: BOB_LINK}

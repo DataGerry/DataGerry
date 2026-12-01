@@ -39,8 +39,8 @@ from cmdb.models.object_model import CmdbObjectKey
 from cmdb.models.rack_model.rack_mount_constants import RackMountKey
 from cmdb.models.type_model.cmdb_type import CmdbType
 from cmdb.models.user_model import CmdbUser
-from cmdb.security.acl.helpers import verify_access, verify_object_access
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.framework.access_engine import verify_object_allowed
+from cmdb.models.access_model import ScopeOperation
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_constants import (
     LINKED_OBJECT_DENIED_MSG,
     LINKED_OBJECT_UPDATE_DENIED_MSG,
@@ -95,10 +95,10 @@ def object_scope_blocker(
 
     object_id: Any = cmdb_object.get(CmdbObjectKey.PUBLIC_ID.value)
 
-    for permission, message in ((AccessControlPermission.READ, read_denied_message),
-                                (AccessControlPermission.UPDATE, update_denied_message)):
+    for operation, message in ((ScopeOperation.VIEW, read_denied_message),
+                               (ScopeOperation.EDIT, update_denied_message)):
         try:
-            verify_object_access(cmdb_object, request_user, permission)
+            verify_object_allowed(request_user, operation, cmdb_object)
         except AccessDeniedError:
             return message.format(object_id=object_id)
 
@@ -136,8 +136,9 @@ def rack_access_blocker(
         ) or object_scope_blocker(rack, request_user, RackAccessError.RACK_READ_DENIED.value,
                                   RackAccessError.RACK_UPDATE_DENIED.value)
 
+    # The Rack itself is judged - a conditional grant reads exactly the Racks it matches
     try:
-        verify_access(rack_type, request_user, AccessControlPermission.READ)
+        verify_object_allowed(request_user, ScopeOperation.VIEW, rack)
     except AccessDeniedError:
         return RackAccessError.RACK_READ_DENIED.format(object_id=rack_id)
 
@@ -263,7 +264,7 @@ def authorize_object_read_or_abort(
         request_user (CmdbUser | None): The caller; None is an internal caller, which no ACL applies to
 
     Raises:
-        HTTPException: 403 when the object exists and its type does not grant READ
+        HTTPException: 403 when the object exists and the caller may not read it
     """
     cmdb_object: dict[str, Any] | None = objects_manager.get_object(object_id)
     object_type: CmdbType | None = resolve_object_type(cmdb_object, objects_manager) if cmdb_object else None
@@ -271,7 +272,8 @@ def authorize_object_read_or_abort(
     if object_type is None:
         return
 
+    # The object itself is judged - a conditional grant reads exactly the objects it matches
     try:
-        verify_access(object_type, request_user, AccessControlPermission.READ)
+        verify_object_allowed(request_user, ScopeOperation.VIEW, cmdb_object)
     except AccessDeniedError:
         abort(ACCESS_DENIED_STATUS, RackAccessError.OBJECT_READ_DENIED.format(object_id=object_id))

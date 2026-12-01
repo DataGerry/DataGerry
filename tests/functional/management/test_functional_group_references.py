@@ -214,15 +214,16 @@ class TestTypeAclGroups:
         assert stores['types'].count_documents({'name': f'{TYPE_NAME_PREFIX}{NEW_TYPE}'}) == 0
 
     def test_a_type_with_a_stale_stored_entry_stays_saveable(self, rest_api, stores) -> None:
-        """Sent back as answered, the update passes; the stored block keeps its content (lists written sorted)"""
+        """Sent back as answered - which carries no acl - the update passes; the stored block is left alone"""
         acl: dict[str, Any] = _acl({ADMIN_GROUP: ALL_PERMISSIONS, STALE_GROUP: READ})
         _store_type(stores, SHARED_TYPE, acl)
-        answered: dict[str, Any] = rest_api.get(f'{TYPES_URL}/{SHARED_TYPE}').get_json()['result']['acl']
+        payload: dict[str, Any] = _type_payload(SHARED_TYPE, acl)
+        payload.pop('acl')
 
-        response = rest_api.put(f'{TYPES_URL}/{SHARED_TYPE}', json=_type_payload(SHARED_TYPE, answered))
+        response = rest_api.put(f'{TYPES_URL}/{SHARED_TYPE}', json=payload)
 
         assert response.status_code == HTTPStatus.ACCEPTED
-        assert _stored_acl(stores, SHARED_TYPE) == _acl({ADMIN_GROUP: sorted(ALL_PERMISSIONS), STALE_GROUP: READ})
+        assert _stored_acl(stores, SHARED_TYPE) == acl
 
 
 # -------------------------------------------------------------------------------------------------------------------- #

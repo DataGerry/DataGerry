@@ -67,6 +67,7 @@ from cmdb.errors.manager.object_groups_manager import (
     ObjectGroupsManagerIterationError,
 )
 from cmdb.interface.rest_api.routes.routes_helper import request_wants_body, update_item_from_payload, pin_public_id
+from cmdb.interface.iteration_error_answer import abort_on_iteration_error, abort_on_manager_error
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LOGGER: Logger = getLogger(__name__)
@@ -116,7 +117,7 @@ def insert_cmdb_object_group(data: dict[str, Any], request_user: CmdbUser) -> Re
         abort(400, "Could not insert the new ObjectGroup in the database!")
     except ObjectGroupsManagerGetError as err:
         LOGGER.error("[insert_cmdb_object_group] ObjectGroupsManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the created ObjectGroup from the database!")
+        abort_on_manager_error(err, "Failed to retrieve the created ObjectGroup from the database!")
 
 # ---------------------------------------------------- CRUD - READ --------------------------------------------------- #
 
@@ -168,7 +169,7 @@ def get_cmdb_object_groups(params: CollectionParameters, request_user: CmdbUser)
     except ObjectGroupsManagerIterationError as err:
         abort_if_query_too_slow(err)
         LOGGER.error("[get_cmdb_object_groups] ObjectGroupsManagerIterationError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve ObjectGroups from the database!")
+        abort_on_iteration_error(err, "Failed to retrieve ObjectGroups from the database!")
 
 
 @object_group_blueprint.route('/<int:public_id>', methods=['GET', 'HEAD'])
@@ -205,7 +206,7 @@ def get_cmdb_object_group(public_id: int, request_user: CmdbUser) -> Response:
         return GetSingleResponse(requested_object_group, body=request_wants_body()).make_response()
     except ObjectGroupsManagerGetError as err:
         LOGGER.error("[get_cmdb_object_group] ObjectGroupsManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the ObjectGroup with ID: {public_id} from the database!")
+        abort_on_manager_error(err, f"Failed to retrieve the ObjectGroup with ID: {public_id} from the database!")
 
 # --------------------------------------------------- CRUD - UPDATE -------------------------------------------------- #
 
@@ -248,7 +249,7 @@ def update_cmdb_object_group(public_id: int, data: dict[str, Any], request_user:
         return UpdateSingleResponse(stored).make_response()
     except ObjectGroupsManagerGetError as err:
         LOGGER.error("[update_cmdb_object_group] ObjectGroupsManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the ObjectGroup with ID: {public_id} from the database!")
+        abort_on_manager_error(err, f"Failed to retrieve the ObjectGroup with ID: {public_id} from the database!")
     except ObjectGroupsManagerUpdateError as err:
         abort_if_too_large(err)
         LOGGER.error("[update_cmdb_object_group] ObjectGroupsManagerUpdateError: %s", err, exc_info=True)
@@ -296,4 +297,4 @@ def delete_cmdb_object_group(public_id: int, request_user: CmdbUser) -> Response
         abort(400, f"Failed to delete the ObjectGroup with ID:{public_id}!")
     except ObjectGroupsManagerGetError as err:
         LOGGER.error("[delete_cmdb_object_group] ObjectGroupsManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the ObjectGroup with ID:{public_id} from the database!")
+        abort_on_manager_error(err, f"Failed to retrieve the ObjectGroup with ID:{public_id} from the database!")

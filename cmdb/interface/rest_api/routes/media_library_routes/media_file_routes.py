@@ -77,6 +77,7 @@ from cmdb.interface.rest_api.routes.media_library_routes.media_file_route_utils 
 )
 from cmdb.interface.rest_api.responses.response_parameters import CollectionParameters
 from cmdb.interface.blueprints import APIBlueprint
+from cmdb.interface.iteration_error_answer import abort_on_manager_error
 from cmdb.interface.rest_api.responses import (
     InsertSingleResponse,
     GetMultiResponse,
@@ -150,7 +151,7 @@ def get_file_list(params: CollectionParameters, request_user: CmdbUser) -> Resp:
     except MediaFileManagerGetError as err:
         abort_if_query_too_slow(err)
         LOGGER.error("[get_file_list] MediaFileManagerGetError: %s", err, exc_info=True)
-        abort(400, FILE_LIST_READ_FAILED_MSG)
+        abort_on_manager_error(err, FILE_LIST_READ_FAILED_MSG)
 
 
 @media_file_blueprint.route('/', methods=['POST'])
@@ -206,7 +207,7 @@ def add_new_file(request_user: CmdbUser) -> Resp:
         return InsertSingleResponse(result, result[MediaFileKey.PUBLIC_ID.value]).make_response()
     except MediaFileManagerGetError as err:
         LOGGER.error("[add_new_file] MediaFileManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the File which would be replaced from the database!")
+        abort_on_manager_error(err, "Failed to retrieve the File which would be replaced from the database!")
     except MediaFileManagerInsertError as err:
         abort_if_too_large(err)
         abort_if_name_taken(err)
@@ -282,7 +283,7 @@ def update_file(request_user: CmdbUser) -> Resp:
         return DefaultResponse(data).make_response()
     except MediaFileManagerGetError as err:
         LOGGER.error("[update_file] MediaFileManagerGetError: %s", err, exc_info=True)
-        abort(400, READ_FAILED_MSG)
+        abort_on_manager_error(err, READ_FAILED_MSG)
     except MediaFileManagerUpdateError as err:
         abort_if_too_large(err)
         abort_if_name_taken(err)
@@ -419,7 +420,9 @@ def delete_file(public_id: int, request_user: CmdbUser) -> Resp:
         return DefaultResponse(file_to_delete).make_response()
     except MediaFileManagerGetError as err:
         LOGGER.error("[delete_file] MediaFileManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to read the File with ID: {public_id} and what it holds from the database!")
+        abort_on_manager_error(
+            err, f"Failed to read the File with ID: {public_id} and what it holds from the database!",
+        )
     except MediaFileManagerDeleteError as err:
         LOGGER.error("[delete_file] MediaFileManagerDeleteError: %s", err, exc_info=True)
         abort(400, f"Failed to delete the File with ID: {public_id} in the database!")

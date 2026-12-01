@@ -19,7 +19,7 @@ Functional tests for `GET /ports/object/<object_id>/overview`
 The wiring view of an object's ports, as opposed to the stored view `GET /ports/object/<object_id>`
 answers. What is asserted here is what the panel cannot get anywhere else: the row shape chosen by
 `device_kind`, the front/rear pairing read off the INTERNAL connection, the option labels resolved
-server-side, and the CI at the end of a cable - one hop, and withheld when its ACL says so.
+server-side, and the CI at the end of a cable - one hop, and withheld when its access rules say so.
 
 Documents are seeded directly rather than through the write routes: the overview is a read, and the
 states it has to render (a half-paired panel, a cable into another object) are quicker to state than
@@ -32,6 +32,7 @@ import pytest
 
 from cmdb.framework.port.name_syntax_constants import PortDeviceKind
 from cmdb.manager.license_manager.license_service import LicenseService
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.extendable_option_model import CmdbExtendableOption
 from cmdb.models.extendable_option_model.option_type_enum import OptionType
 from cmdb.models.object_model import CmdbObject
@@ -52,7 +53,7 @@ from cmdb.interface.rest_api.routes.port_routes.port_overview_constants import (
     PortOverviewOptionKey,
     PortOverviewRowKey,
 )
-from tests.utils.type_access_seed import SeededAccess, remove_type_access, store_type_access
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 ROUTE_URL: str = '/ports'
@@ -83,6 +84,9 @@ STATUS_LABEL: str = 'Up'
 NAME_FIELD: str = 'dg-name'
 
 ALL_TYPE_IDS: list[int] = [PORT_TYPE_ID, DENIED_TYPE_ID]
+
+# The only group the seeded role grants view on DENIED_TYPE_ID - the requesting admin is not in it
+DENIED_TYPE_READER_GROUP_ID: int = 99
 ALL_OBJECT_IDS: list[int] = [
     DEVICE_OBJECT_ID, PANEL_OBJECT_ID, PEER_OBJECT_ID, DENIED_OBJECT_ID, NO_PORTS_OBJECT_ID,
 ]
@@ -98,8 +102,8 @@ def _ipam_licensed(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(LicenseService, 'has_feature', lambda _self, feature: feature == LicenseFeature.IPAM)
 
 
-def _type_doc(public_id: int, acl: dict[str, Any] | None = None) -> dict[str, Any]:
-    """A port-bearing CmdbType, optionally carrying an ACL that denies the admin group."""
+def _type_doc(public_id: int) -> dict[str, Any]:
+    """A port-bearing CmdbType - its access is the seeded rules'."""
     return {
         'public_id': public_id,
         'name': f'overview-type-{public_id}',
@@ -118,7 +122,7 @@ def _type_doc(public_id: int, acl: dict[str, Any] | None = None) -> dict[str, An
                           'fields': [NAME_FIELD]}],
             'summary': {'fields': [NAME_FIELD]},
         },
-        'acl': acl or {'activated': False, 'groups': {'includes': None}},
+        'acl': {'activated': False, 'groups': {'includes': None}},
     }
 
 
@@ -169,16 +173,11 @@ def _connection_doc(public_id: int, endpoints: list[int], connection_type: Conne
     return document
 
 
-def _denied_acl() -> dict[str, Any]:
-    """An ACL that grants READ to a group the requesting admin is not in."""
-    return {'activated': True, 'groups': {'includes': {'99': ['READ']}}}
-
-
 @pytest.fixture(name='seeded', autouse=True)
 def fixture_seeded(database_manager: MongoDatabaseManager, database_name: str):
     """
-    Seeds a standard device, a patch panel, the CIs their cables reach and one option - and the access rules the denied
-    type's ACL translates to
+    Seeds a standard device, a patch panel, the CIs their cables reach and one option - the denied type restricted by
+    access rules to a group the requesting admin is not in
     """
     types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
     objects = database_manager.get_collection(CmdbObject.COLLECTION, database_name)
@@ -195,7 +194,7 @@ def fixture_seeded(database_manager: MongoDatabaseManager, database_name: str):
 
     _purge()
 
-    types.insert_many([_type_doc(PORT_TYPE_ID), _type_doc(DENIED_TYPE_ID, _denied_acl())])
+    types.insert_many([_type_doc(PORT_TYPE_ID), _type_doc(DENIED_TYPE_ID)])
     objects.insert_many([
         _object_doc(DEVICE_OBJECT_ID),
         _object_doc(PANEL_OBJECT_ID),
@@ -222,7 +221,8 @@ def fixture_seeded(database_manager: MongoDatabaseManager, database_name: str):
         _connection_doc(INTERNAL_CONNECTION_ID, [PANEL_FRONT_ID, PANEL_REAR_ID], ConnectionType.INTERNAL),
         _connection_doc(DENIED_CABLE_CONNECTION_ID, [PANEL_REAR_ID, DENIED_PORT_ID], ConnectionType.CABLE),
     ])
-    access: SeededAccess = store_type_access(database_manager.connector.client[database_name], ALL_TYPE_IDS)
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name],
+                                            DENIED_TYPE_READER_GROUP_ID, [DENIED_TYPE_ID], [ScopeOperation.VIEW])
 
     yield
 

@@ -52,6 +52,7 @@ from cmdb.interface.rest_api.routes.isms_routes.isms_person_reference_helper imp
     new_person_references,
 )
 from cmdb.interface.rest_api.routes.user_management_routes.person_constants import PERSON_GROUP_LABEL, PERSON_LABEL
+from cmdb.framework.ipam.reference_disclosure import hidden_types_from
 # -------------------------------------------------------------------------------------------------------------------- #
 
 PERSON: str = PersonReferenceType.PERSON.value
@@ -115,7 +116,7 @@ def _objects(stored: dict[int, tuple[str | None, int]]) -> MagicMock:
 
 def _hidden(*type_ids: int) -> Any:
     """The writer's denied Types, as the lazy call the check takes"""
-    return lambda: frozenset(type_ids)
+    return hidden_types_from(type_ids)
 
 
 def _markers_asked(manager: MagicMock) -> list[str]:
@@ -392,7 +393,7 @@ class TestCheckPersonReferences:
 
         resolved.assert_called_once_with(references, manager, hidden)
 
-    def test_a_failed_lookup_is_a_400(self, flask_app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_a_failed_lookup_is_a_500(self, flask_app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
         """Logged, answered with the lookup message"""
         monkeypatch.setattr(isms_person_reference_helper.ManagerProvider, 'get_manager', lambda *_args: MagicMock())
         monkeypatch.setattr(isms_person_reference_helper, 'hidden_types_of', lambda _user: _hidden())
@@ -402,4 +403,4 @@ class TestCheckPersonReferences:
         with flask_app.app_context(), pytest.raises(HTTPException) as caught:
             check_person_references([PersonReference(OWNER_KEY, OWNER_ID, PERSON)], MagicMock())
 
-        assert caught.value.code == HTTPStatus.BAD_REQUEST
+        assert caught.value.code == HTTPStatus.INTERNAL_SERVER_ERROR

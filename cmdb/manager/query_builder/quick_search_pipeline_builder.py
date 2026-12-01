@@ -33,8 +33,8 @@ from cmdb.models.object_model.cmdb_object_key_enum import CmdbObjectKey
 from cmdb.framework.search.search_constants import SEARCH_REGEX_FLAGS, SEARCH_VALUE_FIELD, QuickSearchCountKey
 from cmdb.framework.search.search_pattern import as_executable_pattern
 from cmdb.framework.search.search_reference_match import build_text_term_stages
-from cmdb.security.acl.permission import AccessControlPermission
-from cmdb.security.acl.builder import build_acl_pipeline
+from cmdb.models.access_model import AccessControlPermission
+from cmdb.manager.access_engine_reach import access_engine
 
 if TYPE_CHECKING:
     # Imported for type checking only - cmdb.manager imports the query builders, so a module-level
@@ -105,7 +105,8 @@ class QuickSearchPipelineBuilder(PipelineBuilder):
         )
 
         # Resolved once: the term's referenced objects are restricted by it as well as the hits
-        acl_stages: list[dict[str, Any]] = build_acl_pipeline(user, permission) if user and permission else []
+        acl_stages: list[dict[str, Any]] = access_engine().scope_match_stages(
+            user, access_engine().permission_operations(permission)) if user and permission else []
 
         self.pipeline = [*acl_stages]
 

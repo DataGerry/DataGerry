@@ -21,7 +21,6 @@ validate its geometry - so the routes read as the sequence they are and every st
 on its own. The helpers abort with HTTP 400 for a business-rule rejection (the convention in this
 codebase; 409 is not used) and 404 only for a mount or rack that does not exist
 """
-from collections.abc import Collection
 from logging import Logger, getLogger
 from typing import Any, NamedTuple
 
@@ -61,7 +60,7 @@ from cmdb.framework.rack.occupant_validator import (
 )
 from cmdb.framework.rack.assignable_objects import build_assignable_rows
 from cmdb.framework.rack.overview import mask_unreadable_members
-from cmdb.framework.ipam.reference_disclosure import hidden_types_from
+from cmdb.framework.ipam.reference_disclosure import HiddenObjects
 from cmdb.framework.person_selector.selector_labeller import person_labeller
 from cmdb.models.user_model import CmdbUser
 from cmdb.interface.rest_api.routes.rack_routes.rack_access_helper import (
@@ -798,20 +797,20 @@ def resolve_mounted_object_meta(
         objects_manager: ObjectsManager,
         types_manager: TypesManager,
         mounts: list[dict[str, Any]],
-        denied_type_ids: Collection[int]) -> tuple[dict[int, str], dict[int, dict[str, Any]], dict[int, int]]:
+        hidden: HiddenObjects) -> tuple[dict[int, str], dict[int, dict[str, Any]], dict[int, int]]:
     """
     Batch-resolves everything the overview needs about the mounted objects
 
     Three bulk reads for the whole rack regardless of how many objects it holds: the objects, their
     summary lines and their types. Resolving per mount would be an N+1 on the one route that is called
-    every time a rack is opened. A member of a type the caller may not READ is resolved too - its slot is
-    occupied - and then blanked (``mask_unreadable_members``): no summary line, no type label
+    every time a rack is opened. A member the caller may not READ is resolved too - its slot is occupied - and then
+    blanked (``mask_unreadable_members``): no summary line; its type label only when its Type is reached on no object
 
     Args:
         objects_manager (ObjectsManager): db interface for CmdbObjects
         types_manager (TypesManager): db interface for CmdbTypes
         mounts (list[dict[str, Any]]): The rack's mounts
-        denied_type_ids (Collection[int]): public_ids of the CmdbTypes the caller may not read
+        hidden (HiddenObjects): The objects the caller may not see (``hidden_types_of``)
 
     Returns:
         tuple: ({object_id: summary_line}, {type_id: {label, icon, color}}, {object_id: type_id})
@@ -838,11 +837,13 @@ def resolve_mounted_object_meta(
 
     summary_lines: dict[int, str] = objects_manager.get_summary_lines_lookup(
         object_ids, with_type=False, object_docs=object_docs,
-        labeller=person_labeller(objects_manager, types_manager, hidden_types_from(denied_type_ids)),
+        labeller=person_labeller(objects_manager, types_manager, hidden),
     )
+    type_meta: dict[int, dict[str, Any]] = build_type_meta(types_manager, list(object_types.values()))
 
     masked_lines, masked_meta = mask_unreadable_members(
-        summary_lines, build_type_meta(types_manager, list(object_types.values())), object_types, denied_type_ids,
+        summary_lines, type_meta, hidden.hidden_ids(object_types),
+        {type_id for type_id in type_meta if hidden.hides_type(type_id)},
     )
 
     return masked_lines, masked_meta, object_types
@@ -853,7 +854,7 @@ def shape_assignable_page(
         types_manager: TypesManager,
         rack_mounts_manager: RackMountsManager,
         object_docs: list[dict[str, Any]],
-        denied_type_ids: Collection[int]) -> list[dict[str, Any]]:
+        hidden: HiddenObjects) -> list[dict[str, Any]]:
     """
     Resolves one page of mount candidates into the rows the rack picker draws
 
@@ -868,8 +869,8 @@ def shape_assignable_page(
         rack_mounts_manager (RackMountsManager): db interface for CmdbRackMounts
         object_docs (list[dict[str, Any]]): The candidate CmdbObject documents of one page - already only the
             ones the caller may READ
-        denied_type_ids (Collection[int]): public_ids of the CmdbTypes the caller may not read; a holding rack
-            of such a type keeps its id in the hint and loses its name
+        hidden (HiddenObjects): The objects the caller may not see; a holding rack among them keeps its id in the
+            hint and loses its name
 
     Raises:
         ObjectsManagerGetError: If the summary lines' types or the holding racks could not be read
@@ -892,14 +893,14 @@ def shape_assignable_page(
 
     summary_lines: dict[int, str] = objects_manager.get_summary_lines_lookup(
         object_ids, with_type=False, object_docs=object_docs,
-        labeller=person_labeller(objects_manager, types_manager, hidden_types_from(denied_type_ids)),
+        labeller=person_labeller(objects_manager, types_manager, hidden),
     ) if object_ids else {}
 
     return build_assignable_rows(
         object_docs,
         summary_lines,
         build_type_meta(types_manager, type_ids),
-        resolve_assigned_racks(objects_manager, rack_mounts_manager, object_ids, denied_type_ids),
+        resolve_assigned_racks(objects_manager, rack_mounts_manager, object_ids, hidden),
     )
 
 
@@ -907,7 +908,7 @@ def resolve_assigned_racks(
         objects_manager: ObjectsManager,
         rack_mounts_manager: RackMountsManager,
         object_ids: list[int],
-        denied_type_ids: Collection[int]) -> dict[int, dict[str, Any]]:
+        hidden: HiddenObjects) -> dict[int, dict[str, Any]]:
     """
     Batch-resolves which rack each picker candidate is currently in
 
@@ -922,7 +923,7 @@ def resolve_assigned_racks(
         objects_manager (ObjectsManager): db interface for CmdbObjects
         rack_mounts_manager (RackMountsManager): db interface for CmdbRackMounts
         object_ids (list[int]): public_ids of the candidates on the page
-        denied_type_ids (Collection[int]): public_ids of the CmdbTypes the caller may not read
+        hidden (HiddenObjects): The objects the caller may not see
 
     Raises:
         RackMountsManagerGetError: If the mounts holding the candidates could not be read
@@ -947,10 +948,11 @@ def resolve_assigned_racks(
         as_dict=True,
     )
 
-    denied: set[int] = set(denied_type_ids)
+    hidden_racks: frozenset[int] = hidden.hidden_ids({doc.get(CmdbObjectKey.PUBLIC_ID.value):
+                                                      doc.get(CmdbObjectKey.TYPE_ID.value) for doc in rack_docs})
     rack_names: dict[int, str | None] = {
         doc[CmdbObjectKey.PUBLIC_ID.value]: (
-            None if doc.get(CmdbObjectKey.TYPE_ID.value) in denied else get_rack_display_name(doc)
+            None if doc[CmdbObjectKey.PUBLIC_ID.value] in hidden_racks else get_rack_display_name(doc)
         )
         for doc in rack_docs
         if isinstance(doc.get(CmdbObjectKey.PUBLIC_ID.value), int)

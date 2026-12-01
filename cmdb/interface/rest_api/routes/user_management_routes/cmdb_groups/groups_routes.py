@@ -127,6 +127,7 @@ from cmdb.interface.rest_api.routes.user_management_routes.cmdb_groups.groups_he
     redistribute_members,
 )
 from cmdb.interface.rest_api.routes.access_routes.access_change_guard import group_delete_effect, guard_group_delete
+from cmdb.interface.iteration_error_answer import abort_on_iteration_error, abort_on_manager_error
 from cmdb.interface.rest_api.routes.routes_helper import (
     abort_if_duplicate,
     abort_if_taken,
@@ -266,7 +267,7 @@ def get_cmdb_user_groups(params: CollectionParameters, request_user: CmdbUser) -
     except GroupsManagerIterationError as err:
         abort_if_query_too_slow(err)
         LOGGER.error("[get_cmdb_user_groups] %s", err, exc_info=True)
-        abort(400, "Failed to iterate the UserGroups!")
+        abort_on_iteration_error(err, "Failed to iterate the UserGroups!")
 
 
 @groups_blueprint.route(GROUP_ITEM_ROUTE, methods=['GET', 'HEAD'])
@@ -305,7 +306,7 @@ def get_cmdb_user_group(public_id: int, request_user: CmdbUser) -> Response:
         ).make_response()
     except GroupsManagerGetError as err:
         LOGGER.error("[get_cmdb_user_group] %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the UserGroup with ID:{public_id}!")
+        abort_on_manager_error(err, f"Failed to retrieve the UserGroup with ID:{public_id}!")
 
 @groups_blueprint.route(GROUP_USAGE_ROUTE, methods=['GET'])
 @insert_request_user
@@ -348,7 +349,7 @@ def get_cmdb_user_group_usage(public_id: int, request_user: CmdbUser) -> Respons
         return GetSingleResponse(usage.to_json()).make_response()
     except GroupsManagerGetError as err:
         LOGGER.error("[get_cmdb_user_group_usage] %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the UserGroup with ID:{public_id}!")
+        abort_on_manager_error(err, f"Failed to retrieve the UserGroup with ID:{public_id}!")
 
 
 def _usage_managers(request_user: CmdbUser) -> tuple[UsersManager, SettingsManager]:
@@ -455,7 +456,7 @@ def update_cmdb_user_group(public_id: int, data: dict[str, Any], request_user: C
         return UpdateSingleResponse(CmdbUserGroup.to_json(group)).make_response()
     except GroupsManagerGetError as err:
         LOGGER.error("[update_cmdb_user_group] %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the UserGroup with ID:{public_id}!")
+        abort_on_manager_error(err, f"Failed to retrieve the UserGroup with ID:{public_id}!")
 
 # --------------------------------------------------- CRUD - DELETE -------------------------------------------------- #
 
@@ -594,7 +595,7 @@ def delete_cmdb_user_group(public_id: int, params: GroupDeletionParameters, requ
         abort(400, GROUP_ADMIN_MEMBER_MSG)
     except UsersManagerGetError as err:
         LOGGER.error("[delete_cmdb_user_group] UsersManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve users which are in the UserGroup with ID: {public_id}!")
+        abort_on_manager_error(err, f"Failed to retrieve users which are in the UserGroup with ID: {public_id}!")
     except GroupsManagerGetError as err:
         LOGGER.error("[delete_cmdb_user_group] GroupsManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the UserGroup with ID:{public_id}!")
+        abort_on_manager_error(err, f"Failed to retrieve the UserGroup with ID:{public_id}!")

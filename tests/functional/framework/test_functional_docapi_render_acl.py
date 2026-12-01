@@ -16,7 +16,7 @@
 """
 What `GET /docapi/template/<id>/render/<object_id>` shows a caller whose group may not read an object
 
-The render reads its object through the caller's READ ACL - a hidden object is a 403, never a PDF -
+The render reads its object through the caller's view access - a hidden object is a 403, never a PDF -
 and so does everything the document pulls in: an object the template names by id renders blank for a
 caller who may not read it. What reaches the document is checked on the HTML the template engine
 produced, captured before it becomes a PDF, for the admin group (which may read the hidden type) and
@@ -31,6 +31,7 @@ import pytest
 from cmdb.database import MongoDatabaseManager
 from cmdb.framework.docapi.docapi_template.docapi_template import DocapiTemplate
 from cmdb.manager.license_manager.license_service import LicenseService
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.docapi_model.docapi_template_type_enum import DocapiTemplateType
 from cmdb.models.docapi_model.template_engine import TemplateEngine
 from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID, USER_GROUP_ID
@@ -41,7 +42,7 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_docapi_templates.docap
     RENDER_OBJECT_DENIED_MSG,
 )
 from tests.utils.ipam_doc_builders import make_type_doc
-from tests.utils.type_access_seed import SeededAccess, remove_type_access, store_type_access
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 RENDER_URL: str = '/docapi/template/{template_id}/render/{object_id}'
@@ -89,8 +90,8 @@ def fixture_rendered_html(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 @pytest.fixture(autouse=True)
 def _seed(database_manager: MongoDatabaseManager, database_name: str):
     """
-    A visible and a hidden object, a DEFAULT template naming the hidden one, and a default-group user - the type ACLs
-    also stored as the access rules they translate to
+    A visible and a hidden object, a DEFAULT template naming the hidden one, and a default-group user - the hidden
+    type restricted by access rules, the seeded role granting only the admin group view
     """
     types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
     objects = database_manager.get_collection(CmdbObject.COLLECTION, database_name)
@@ -108,7 +109,6 @@ def _seed(database_manager: MongoDatabaseManager, database_name: str):
     sections: list[dict[str, Any]] = [{'type': 'section', 'name': 'main', 'label': 'Main', 'fields': [NAME_FIELD]}]
     hidden_type: dict[str, Any] = make_type_doc(HIDDEN_TYPE_ID, 'docapi-render-hidden', fields=fields,
                                                 sections=sections)
-    hidden_type['acl'] = {'activated': True, 'groups': {'includes': {str(ADMIN_GROUP_ID): ['READ']}}}
     types.insert_many([
         make_type_doc(VISIBLE_TYPE_ID, 'docapi-render-visible', fields=fields, sections=sections), hidden_type,
     ])
@@ -126,8 +126,8 @@ def _seed(database_manager: MongoDatabaseManager, database_name: str):
     })
     users.insert_one({'public_id': USER_ID, 'user_name': 'docapi-render-acl', 'active': True,
                       'group_ids': [USER_GROUP_ID], 'registration_time': now})
-    access: SeededAccess = store_type_access(database_manager.connector.client[database_name],
-                                             [VISIBLE_TYPE_ID, HIDDEN_TYPE_ID])
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
+                                            [HIDDEN_TYPE_ID], [ScopeOperation.VIEW])
     yield
     remove_type_access(database_manager.connector.client[database_name], access)
     _purge()

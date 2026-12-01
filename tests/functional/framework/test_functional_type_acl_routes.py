@@ -14,14 +14,15 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Functional tests: a Type the caller's group may not READ under its ACL is hidden on every route, not just the listing
+Functional tests: a Type the caller's group may not VIEW under the access rules is hidden on every route, not just
+the listing
 
-The editor's group holds every type, export, import and category right, so only the Type's own ACL stands between it
-and the hidden Type. Pinned, through the real decorator chain:
+The editor's group holds every type, export, import and category right, so only the access rules restricting the Type
+stand between it and the hidden Type. Pinned, through the real decorator chain:
 
   - every route that addresses one Type by id answers 403 for the hidden Type - the read, the four pre-checks, the
-    update, the delete and the CI Explorer label-field write - and the update cannot rewrite the ACL that keeps
-    the editor out
+    update, the delete and the CI Explorer label-field write - and the update cannot rewrite the stored ``acl`` block
+    of the Type that keeps the editor out
   - the whole-catalogue export leaves the hidden Type out; a selected export naming it is refused
   - the import update reports the hidden Type as a failed entry and writes nothing
   - the category tree leaves the hidden Type out of its category
@@ -34,10 +35,11 @@ from typing import Any
 import pytest
 
 from cmdb.database import MongoDatabaseManager
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.category_model import CmdbCategory
 from cmdb.models.group_model import CmdbUserGroup
 from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
-from cmdb.models.type_model import CmdbType, TypeSchemaKey
+from cmdb.models.type_model import LEGACY_ACL_KEY, CmdbType, TypeSchemaKey
 from cmdb.models.type_model.section_type_enum import SectionType
 from cmdb.models.type_model.type_constants import TypeRight
 from cmdb.models.user_model import CmdbUser
@@ -48,7 +50,7 @@ from cmdb.interface.rest_api.routes.importer_routes.importer_constants import Im
 from cmdb.interface.rest_api.routes.importer_routes.importer_type_constants import TypeImportError
 from tests.utils.ipam_doc_builders import make_type_doc
 from tests.functional.framework.test_functional_importer_type_route import _errors, _upload_form
-from tests.utils.type_access_seed import SeededAccess, remove_type_access, store_type_access
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 HIDDEN_TYPE_ID: int = 89811
@@ -62,19 +64,19 @@ EDITOR_NAME: str = 'type-acl-editor'
 CATEGORY_ID: int = 89821
 
 REFERENCED_SECTION: str = 'information'
-ACL_KEY: str = TypeSchemaKey.ACL.value
+ACL_KEY: str = LEGACY_ACL_KEY
 
 EDITOR_RIGHTS: list[str] = [
     TypeRight.VIEW.value, TypeRight.EDIT.value, TypeRight.DELETE.value,
     ExporterRight.TYPE.value, ImporterRight.TYPE.value, CategoryRight.VIEW.value, CiExplorerRight.EDIT.value,
 ]
 
-# The admin group alone may read the hidden types; the open type grants the editor's group as well
+# The admin group alone may view the hidden types; the open type is viewable by the editor's group as well
+VIEW_ONLY: list[ScopeOperation] = [ScopeOperation.VIEW]
+EDITOR_VIEWABLE_TYPE_IDS: list[int] = [OPEN_TYPE_ID]
+# The acl block the hidden type is stored with - a write must leave it as it is
 ADMIN_ONLY_ACL: dict[str, Any] = {'activated': True, 'groups': {'includes': {str(ADMIN_GROUP_ID): ['READ']}}}
-OPEN_ACL: dict[str, Any] = {
-    'activated': True, 'groups': {'includes': {str(ADMIN_GROUP_ID): ['READ'], str(EDITOR_GROUP_ID): ['READ']}},
-}
-# What an editor kept out would like the hidden type's ACL to say
+# What an editor kept out would like the hidden type's acl block to say
 SELF_GRANTING_ACL: dict[str, Any] = {
     'activated': True,
     'groups': {'includes': {str(ADMIN_GROUP_ID): ['READ'], str(EDITOR_GROUP_ID): ['READ', 'UPDATE', 'DELETE']}},
@@ -96,17 +98,22 @@ LABEL_KEY: str = TypeSchemaKey.CI_EXPLORER_LABEL.value
 NAME_FIELD: str = 'dg-name'
 
 
-def _type(public_id: int, acl: dict[str, Any]) -> dict[str, Any]:
-    """A stored type carrying that ACL."""
-    doc = make_type_doc(public_id, f'type-acl-{public_id}')
-    doc[ACL_KEY] = acl
+def _type(public_id: int) -> dict[str, Any]:
+    """A stored type."""
+    return make_type_doc(public_id, f'type-acl-{public_id}')
+
+
+def _hidden_type() -> dict[str, Any]:
+    """The hidden type, stored with the acl block a refused write must leave as it is."""
+    doc = _type(HIDDEN_TYPE_ID)
+    doc[ACL_KEY] = ADMIN_ONLY_ACL
 
     return doc
 
 
 def _hidden_dependent() -> dict[str, Any]:
     """A hidden type pulling the open type's section through a reference section."""
-    doc = _type(HIDDEN_DEPENDENT_ID, ADMIN_ONLY_ACL)
+    doc = _type(HIDDEN_DEPENDENT_ID)
     doc['render_meta']['sections'].append({
         'type': SectionType.REF_SECTION.value, 'name': 'the-ref', 'label': 'The ref', 'fields': [],
         'reference': {'type_id': OPEN_TYPE_ID, 'section_name': REFERENCED_SECTION, 'selected_fields': []},
@@ -116,15 +123,15 @@ def _hidden_dependent() -> dict[str, Any]:
 
 
 def _editor() -> CmdbUser:
-    """A member of the group holding every right involved - the hidden types' ACL grants it nothing."""
+    """A member of the group holding every right involved - the access rules grant it nothing on the hidden types."""
     return CmdbUser(public_id=EDITOR_ID, user_name=EDITOR_NAME, active=True, group_ids=[EDITOR_GROUP_ID])
 
 
 @pytest.fixture(name='types')
 def fixture_types(database_manager: MongoDatabaseManager, database_name: str):
     """
-    Seeds the three types (with the access rules their ACLs translate to), the editor and its group, and a category
-    holding the hidden and the open type.
+    Seeds the three types (restricted by the access rules: the admin group views all three, the editor's group the
+    open one), the editor and its group, and a category holding the hidden and the open type.
     """
     types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
     groups = database_manager.get_collection(CmdbUserGroup.COLLECTION, database_name)
@@ -138,7 +145,7 @@ def fixture_types(database_manager: MongoDatabaseManager, database_name: str):
         categories.delete_many({'public_id': CATEGORY_ID})
 
     _purge()
-    types.insert_many([_type(HIDDEN_TYPE_ID, ADMIN_ONLY_ACL), _type(OPEN_TYPE_ID, OPEN_ACL), _hidden_dependent()])
+    types.insert_many([_hidden_type(), _type(OPEN_TYPE_ID), _hidden_dependent()])
     groups.insert_one({'public_id': EDITOR_GROUP_ID, 'name': EDITOR_NAME, 'label': EDITOR_NAME,
                        'rights': EDITOR_RIGHTS})
     users.insert_one({'public_id': EDITOR_ID, 'user_name': EDITOR_NAME, 'active': True, 'group_ids': [EDITOR_GROUP_ID],
@@ -146,9 +153,11 @@ def fixture_types(database_manager: MongoDatabaseManager, database_name: str):
     categories.insert_one({'public_id': CATEGORY_ID, 'name': 'type-acl-category', 'label': 'Type ACL',
                            'parent': None, 'types': [HIDDEN_TYPE_ID, OPEN_TYPE_ID],
                            'meta': {'icon': '', 'order': None}})
-    access: SeededAccess = store_type_access(database_manager.connector.client[database_name], TYPE_IDS)
+    database = database_manager.connector.client[database_name]
+    access: SeededAccess = seed_type_access(database, ADMIN_GROUP_ID, TYPE_IDS, VIEW_ONLY).merged(
+        seed_type_access(database, EDITOR_GROUP_ID, EDITOR_VIEWABLE_TYPE_IDS, VIEW_ONLY))
     yield types
-    remove_type_access(database_manager.connector.client[database_name], access)
+    remove_type_access(database, access)
     _purge()
 
 
@@ -170,20 +179,20 @@ class TestEveryRouteOnAHiddenTypeIsRefused:
         assert str(HIDDEN_TYPE_ID) in response.get_json()['message']
 
     @pytest.mark.parametrize('url', SINGLE_TYPE_READS)
-    def test_the_admin_group_the_acl_grants_reads_it(self, rest_api, types, url: str) -> None:
-        """The control: the same routes answer the group the ACL lets in"""
+    def test_the_admin_group_the_access_rules_grant_reads_it(self, rest_api, types, url: str) -> None:
+        """The control: the same routes answer the group the seeded role lets in"""
         del types
 
         assert rest_api.get(url).status_code == HTTPStatus.OK
 
     def test_the_open_type_is_readable_by_the_editor(self, rest_api, types) -> None:
-        """The control: the editor's rights are enough wherever the ACL grants its group"""
+        """The control: the editor's rights are enough wherever the seeded role grants its group"""
         del types
 
         assert rest_api.get(f'{TYPES_URL}/{OPEN_TYPE_ID}', user=_editor()).status_code == HTTPStatus.OK
 
     def test_the_update_cannot_rewrite_the_acl_that_keeps_the_editor_out(self, rest_api, types) -> None:
-        """Judged on the stored ACL: refused, and the stored type keeps its ACL"""
+        """Judged on the stored access rules: refused, and the stored type keeps its acl block"""
         body = _stored(types, HIDDEN_TYPE_ID)
         body[ACL_KEY] = SELF_GRANTING_ACL
         # server-owned: the identity is the URL's, the creation time is never the payload's
@@ -250,10 +259,10 @@ class TestTheExportLeavesAHiddenTypeOut:
 
 
 class TestTheImportUpdateRefusesAHiddenType:
-    """One failed entry; the stored type, its ACL included, is untouched."""
+    """One failed entry; the stored type, its acl block included, is untouched."""
 
     def test_an_upload_rewriting_the_acl_is_reported_and_not_written(self, rest_api, types) -> None:
-        """The uploaded ACL would let the editor in - the stored one decides"""
+        """The uploaded acl block would grant the editor - the stored access rules decide"""
         upload = _stored(types, HIDDEN_TYPE_ID)
         upload[ACL_KEY] = SELF_GRANTING_ACL
         upload['label'] = 'rewritten'

@@ -16,9 +16,8 @@
 """
 Unit tests for cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_operations_helper
 
-Every Type document of an answer gets the caller's allowed operations from one engine call, and the ``acl`` the access
-rules decide in place of the stored one from one more; a document without an integer public_id - or, for the ``acl``,
-without one - is left as it is; the category tree's Types are found at any depth, in tree order
+Every Type document of an answer gets the caller's allowed operations from one engine call; a document without an
+integer public_id is left as it is; the category tree's Types are found at any depth, in tree order
 """
 from typing import Any
 
@@ -28,7 +27,6 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_types import types_ope
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_operations_helper import (
     tree_types,
     with_allowed_operations,
-    with_synthesised_acl,
 )
 from cmdb.models.user_model import CmdbUser
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -79,37 +77,3 @@ def test_tree_types_at_any_depth_in_tree_order() -> None:
     ]
 
     assert [document['public_id'] for document in tree_types(tree)] == [SERVER_TYPE_ID, ROUTER_TYPE_ID, FREE_TYPE_ID]
-
-
-STORED_ACL: dict[str, Any] = {'activated': True, 'groups': {'includes': {'99': ['READ']}}}
-SYNTHESISED: dict[int, dict[str, Any]] = {
-    SERVER_TYPE_ID: {'activated': True, 'groups': {'includes': {'21': ['READ']}}},
-    ROUTER_TYPE_ID: {'activated': False, 'groups': {'includes': {}}},
-}
-
-
-def test_every_acl_is_replaced_by_the_synthesised_one(monkeypatch: pytest.MonkeyPatch) -> None:
-    """One call with the ids carrying an acl; each document its own block"""
-    asked: list[Any] = []
-    monkeypatch.setattr(types_operations_helper, 'synthesised_acl_values',
-                        lambda user, ids: asked.append((user, list(ids))) or SYNTHESISED)
-    documents: list[dict[str, Any]] = [{**_type(SERVER_TYPE_ID), 'acl': STORED_ACL},
-                                       {**_type(ROUTER_TYPE_ID), 'acl': STORED_ACL}]
-
-    with_synthesised_acl(documents, USER)
-
-    assert asked == [(USER, [SERVER_TYPE_ID, ROUTER_TYPE_ID])]
-    assert [document['acl'] for document in documents] == [SYNTHESISED[SERVER_TYPE_ID], SYNTHESISED[ROUTER_TYPE_ID]]
-
-
-def test_a_document_without_an_acl_or_an_int_id_is_left_alone(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A projection without the acl gets none; nothing to replace reads nothing"""
-    asked: list[Any] = []
-    monkeypatch.setattr(types_operations_helper, 'synthesised_acl_values',
-                        lambda user, ids: asked.append(ids) or {})
-    documents: list[dict[str, Any]] = [_type(SERVER_TYPE_ID), {'name': 'no-id', 'acl': STORED_ACL}]
-
-    with_synthesised_acl(documents, USER)
-
-    assert asked == []
-    assert 'acl' not in documents[0] and documents[1]['acl'] is STORED_ACL

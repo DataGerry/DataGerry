@@ -371,18 +371,18 @@ class TestErrorMapping:
 
         assert response.status_code == HTTPStatus.BAD_REQUEST
 
-    def test_list_iteration_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A ControlMeasureManagerIterationError on list surfaces as 400."""
+    def test_list_iteration_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A ControlMeasureManagerIterationError on list surfaces as 500."""
         monkeypatch.setattr(ControlMeasureManager, 'iterate_items',
                             _raiser(ControlMeasureManagerIterationError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_get_single_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A ControlMeasureManagerGetError on get-single surfaces as 400."""
+    def test_get_single_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A ControlMeasureManagerGetError on get-single surfaces as 500."""
         monkeypatch.setattr(ControlMeasureManager, 'get_item', _raiser(ControlMeasureManagerGetError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/{CM_ID_FOR_GET}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/{CM_ID_FOR_GET}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_update_error_returns_400(self, rest_api, monkeypatch,
                                      database_manager: MongoDatabaseManager, database_name: str) -> None:
@@ -415,13 +415,13 @@ class TestErrorMapping:
             CONTROL_MEASURE_LABEL, IsmsManagerErrorMessage.GET_CREATED,
         )
 
-    def test_insert_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A ManagerGetError while re-reading the created item surfaces as 400."""
+    def test_insert_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A ManagerGetError while re-reading the created item surfaces as 500."""
         monkeypatch.setattr(ControlMeasureManager, 'insert_item', lambda *_a, **_k: CM_ID_FOR_GET)
         monkeypatch.setattr(ControlMeasureManager, 'get_item', _raiser(ControlMeasureManagerGetError('boom')))
 
         response = rest_api.post(f'{ROUTE_URL}/', json=_control_measure_payload(CM_ID_FOR_GET))
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_insert_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error on create surfaces as 500."""
@@ -444,14 +444,14 @@ class TestErrorMapping:
 
         assert rest_api.get(f'{ROUTE_URL}/{CM_ID_FOR_GET}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_update_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A ManagerGetError during the update existence check surfaces as 400."""
+    def test_update_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A ManagerGetError during the update existence check surfaces as 500."""
         monkeypatch.setattr(ControlMeasureManager, 'get_item', _raiser(ControlMeasureManagerGetError('boom')))
 
         response = rest_api.put(
             f'{ROUTE_URL}/{CM_ID_FOR_UPDATE}', json=_control_measure_payload(CM_ID_FOR_UPDATE),
         )
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_update_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error while updating surfaces as 500."""
@@ -463,11 +463,11 @@ class TestErrorMapping:
         )
         assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_delete_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A ManagerGetError during the delete existence check surfaces as 400."""
+    def test_delete_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A ManagerGetError during the delete existence check surfaces as 500."""
         monkeypatch.setattr(ControlMeasureManager, 'get_item', _raiser(ControlMeasureManagerGetError('boom')))
 
-        assert rest_api.delete(f'{ROUTE_URL}/{CM_ID_FOR_DELETE}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.delete(f'{ROUTE_URL}/{CM_ID_FOR_DELETE}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_delete_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error while deleting surfaces as 500."""

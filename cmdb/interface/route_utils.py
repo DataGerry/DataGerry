@@ -72,6 +72,7 @@ from cmdb.errors.security import (
 )
 from cmdb.interface.request_limits_constants import DOCUMENT_TOO_LARGE_RESPONSE_MESSAGE
 from cmdb.interface.query_time_limit import abort_if_query_too_slow
+from cmdb.interface.iteration_error_answer import abort_on_manager_error
 from cmdb.interface.tenant_availability import abort_if_tenant_unavailable
 from cmdb.interface.cloud_user_helper import check_user_in_service_portal, retrieve_user, set_admin_user
 from cmdb.utils import find_cause, request_cache
@@ -461,16 +462,18 @@ def handle_manager_errors(
         failures: dict[type[Exception], str],
         refusals: dict[type[Exception], str] | None = None) -> Callable[..., Any]:
     """
-    Maps the manager errors a route names onto a 400 with that route's message
+    Maps the manager errors a route names onto an answer with that route's message
 
     The typed arms that sat between a route's body and its generic tail - ``except XxxManagerGetError:
     log; abort(400, "...")`` - are one table per route: an error class and what to say about it. This
     decorator holds that table, so the route states its rules without repeating how to answer them
 
-    ``failures`` are manager operations that went wrong; they are logged as errors with the traceback.
-    ``refusals`` are business rules a manager enforced (e.g. "still used by a Risk"): the request was
-    understood and declined, so they are logged as warnings without a traceback. Both answer 400. The
-    messages are templates over the route's arguments, filled like ``handle_route_errors``' message
+    ``failures`` are manager operations that went wrong; they are logged as errors with the traceback and answered
+    by ``abort_on_manager_error``: a failed read (a get or iteration error) is the server's 500 unless MongoDB refused
+    the client's query as malformed (400), a failed write the 400. ``refusals`` are business rules a manager enforced
+    (e.g. "still used by a Risk"): the request was understood and declined, so they are logged as warnings without a
+    traceback and answer 400. The messages are templates over the route's arguments, filled like
+    ``handle_route_errors``' message
 
     Stack it directly below ``handle_route_errors``: its aborts are HTTPExceptions, which that decorator
     hands through untouched, and every error it does not name still reaches that decorator's 500
@@ -520,15 +523,15 @@ def handle_manager_errors(
                 if error_class is None:
                     raise
 
+                message: str = format_route_message(signature, messages[error_class], args, kwargs)
+
                 if error_class in refusals:
                     LOGGER.warning("[%s] %s: %s", func.__name__, type(err).__name__, err)
-                else:
-                    LOGGER.error("[%s] %s: %s", func.__name__, type(err).__name__, err, exc_info=True)
+                    abort(HTTPStatus.BAD_REQUEST, message)
 
-                abort(
-                    HTTPStatus.BAD_REQUEST,
-                    format_route_message(signature, messages[error_class], args, kwargs),
-                )
+                LOGGER.error("[%s] %s: %s", func.__name__, type(err).__name__, err, exc_info=True)
+                # A failed read is the server's (500) unless MongoDB refused the client's query; a failed write the 400
+                abort_on_manager_error(err, message)
 
         _keep_route_signature(wrapper, signature)
 

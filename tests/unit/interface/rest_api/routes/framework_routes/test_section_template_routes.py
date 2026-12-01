@@ -261,10 +261,10 @@ def test_create_insert_error_maps_to_400(flask_app: Flask, mgr: MagicMock, patch
 
 
 @pytest.mark.parametrize('failing_step', ['get_section_template_by_name', 'get_new_section_template_public_id'])
-def test_create_name_check_or_id_reservation_failure_maps_to_400(
+def test_create_name_check_or_id_reservation_failure_maps_to_500(
     flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any, failing_step: str,
 ) -> None:
-    """A failed name check or id reservation is the manager's GetError: a 400, and nothing is inserted"""
+    """A failed name check or id reservation is the manager's GetError: a 500, and nothing is inserted"""
     del patched_manager_provider
     mgr.get_section_template_by_name.return_value = None
     mgr.get_new_section_template_public_id.return_value = TEMPLATE_PUBLIC_ID
@@ -273,7 +273,7 @@ def test_create_name_check_or_id_reservation_failure_maps_to_400(
     with pytest.raises(HTTPException) as excinfo:
         _call_create(flask_app, _create_params())
 
-    assert excinfo.value.code == HTTP_BAD_REQUEST
+    assert excinfo.value.code == HTTP_SERVER_ERROR
     mgr.insert_section_template.assert_not_called()
 
 
@@ -295,10 +295,10 @@ def test_get_all_returns_multi_response(flask_app: Flask, mgr: MagicMock, patche
     response_ctor.assert_called_once()
 
 
-def test_get_all_iteration_error_maps_to_400(
+def test_get_all_iteration_error_maps_to_500(
     flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any,
 ) -> None:
-    """A SectionTemplatesManagerIterationError is translated to HTTP 400 (a failed iterate operation)"""
+    """A SectionTemplatesManagerIterationError is translated to HTTP 500 (a failed iterate operation)"""
     del patched_manager_provider
     mgr.iterate.side_effect = SectionTemplatesManagerIterationError('boom')
 
@@ -308,7 +308,7 @@ def test_get_all_iteration_error_maps_to_400(
         with pytest.raises(HTTPException) as excinfo:
             _unwrap(get_all_section_templates)(params=MagicMock(), request_user=MagicMock())
 
-    assert excinfo.value.code == HTTP_BAD_REQUEST
+    assert excinfo.value.code == HTTP_SERVER_ERROR
 
 
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -338,8 +338,8 @@ def test_get_missing_template_maps_to_404(flask_app: Flask, mgr: MagicMock, patc
     assert excinfo.value.code == HTTP_NOT_FOUND
 
 
-def test_get_manager_error_maps_to_400(flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any) -> None:
-    """A SectionTemplatesManagerGetError is translated to HTTP 400 (a failed get operation)"""
+def test_get_manager_error_maps_to_500(flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any) -> None:
+    """A SectionTemplatesManagerGetError is translated to HTTP 500 (a failed get operation)"""
     del patched_manager_provider
     mgr.get_section_template.side_effect = SectionTemplatesManagerGetError('boom')
 
@@ -347,7 +347,7 @@ def test_get_manager_error_maps_to_400(flask_app: Flask, mgr: MagicMock, patched
         with pytest.raises(HTTPException) as excinfo:
             _unwrap(get_section_template)(public_id=TEMPLATE_PUBLIC_ID, request_user=MagicMock())
 
-    assert excinfo.value.code == HTTP_BAD_REQUEST
+    assert excinfo.value.code == HTTP_SERVER_ERROR
 
 
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -395,8 +395,8 @@ def test_count_missing_template_maps_to_404(flask_app: Flask, mgr: MagicMock, pa
     assert excinfo.value.code == HTTP_NOT_FOUND
 
 
-def test_count_read_failure_maps_to_400(flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any) -> None:
-    """A failed read of the consuming types or their objects is the manager's GetError: a 400, not a 500"""
+def test_count_read_failure_maps_to_500(flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any) -> None:
+    """A failed read of the consuming types or their objects is the manager's GetError: a 500 with the route's message, not the generic one"""
     del patched_manager_provider
     mgr.get_section_template.return_value = MagicMock(is_global=True)
     mgr.get_global_template_usage_count.side_effect = SectionTemplatesManagerGetError('boom')
@@ -405,7 +405,7 @@ def test_count_read_failure_maps_to_400(flask_app: Flask, mgr: MagicMock, patche
         with pytest.raises(HTTPException) as excinfo:
             _unwrap(get_global_section_template_count)(public_id=TEMPLATE_PUBLIC_ID, request_user=MagicMock())
 
-    assert excinfo.value.code == HTTP_BAD_REQUEST
+    assert excinfo.value.code == HTTP_SERVER_ERROR
 
 
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -796,9 +796,9 @@ def test_get_single_unexpected_error_maps_to_500(flask_app: Flask, mgr: MagicMoc
     assert excinfo.value.code == HTTP_SERVER_ERROR
 
 
-def test_count_manager_error_maps_to_400(flask_app: Flask, mgr: MagicMock,
+def test_count_manager_error_maps_to_500(flask_app: Flask, mgr: MagicMock,
                                          patched_manager_provider: Any) -> None:
-    """A failed read behind the count is a 400."""
+    """A failed read behind the count is a 500."""
     del patched_manager_provider
     mgr.get_section_template.side_effect = SectionTemplatesManagerGetError('boom')
 
@@ -806,7 +806,7 @@ def test_count_manager_error_maps_to_400(flask_app: Flask, mgr: MagicMock,
         with pytest.raises(HTTPException) as excinfo:
             _unwrap(get_global_section_template_count)(public_id=TEMPLATE_PUBLIC_ID, request_user=MagicMock())
 
-    assert excinfo.value.code == HTTP_BAD_REQUEST
+    assert excinfo.value.code == HTTP_SERVER_ERROR
 
 
 def test_count_unexpected_error_maps_to_500(flask_app: Flask, mgr: MagicMock,
@@ -823,16 +823,16 @@ def test_count_unexpected_error_maps_to_500(flask_app: Flask, mgr: MagicMock,
     assert excinfo.value.code == HTTP_SERVER_ERROR
 
 
-def test_update_read_error_maps_to_400(flask_app: Flask, mgr: MagicMock,
+def test_update_read_error_maps_to_500(flask_app: Flask, mgr: MagicMock,
                                        patched_manager_provider: Any) -> None:
-    """A failed read of the target template is a 400."""
+    """A failed read of the target template is a 500."""
     del patched_manager_provider
     mgr.get_section_template.side_effect = SectionTemplatesManagerGetError('boom')
 
     with pytest.raises(HTTPException) as excinfo:
         _call_update(flask_app, _update_params())
 
-    assert excinfo.value.code == HTTP_BAD_REQUEST
+    assert excinfo.value.code == HTTP_SERVER_ERROR
 
 
 def test_update_unexpected_error_maps_to_500(flask_app: Flask, mgr: MagicMock,
@@ -855,16 +855,16 @@ def test_update_unexpected_error_maps_to_500(flask_app: Flask, mgr: MagicMock,
     assert 'SectionTemplate' in excinfo.value.description
 
 
-def test_delete_read_error_maps_to_400(flask_app: Flask, mgr: MagicMock,
+def test_delete_read_error_maps_to_500(flask_app: Flask, mgr: MagicMock,
                                        patched_manager_provider: Any) -> None:
-    """A failed read of the target template is a 400."""
+    """A failed read of the target template is a 500."""
     del patched_manager_provider
     mgr.get_section_template.side_effect = SectionTemplatesManagerGetError('boom')
 
     with pytest.raises(HTTPException) as excinfo:
         _call_delete(flask_app)
 
-    assert excinfo.value.code == HTTP_BAD_REQUEST
+    assert excinfo.value.code == HTTP_SERVER_ERROR
 
 
 def test_delete_unexpected_error_maps_to_500(flask_app: Flask, mgr: MagicMock,

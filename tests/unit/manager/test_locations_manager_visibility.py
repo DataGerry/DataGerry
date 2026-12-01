@@ -28,6 +28,7 @@ import pytest
 from cmdb.manager.locations_manager import LocationsManager, visible_criteria
 from cmdb.errors.manager import BaseManagerIterationError
 from cmdb.errors.manager.locations_manager import LocationsManagerGetError
+from cmdb.models.location_model import TypeVisibility
 # -------------------------------------------------------------------------------------------------------------------- #
 
 DENIED_TYPE: int = 7
@@ -37,6 +38,7 @@ NODE_ID: int = 10
 HIDDEN_ANCESTOR_ID: int = 5
 VISIBLE_ID: int = 11
 DENIAL: dict[str, Any] = {'type_id': {'$nin': [DENIED_TYPE]}}
+DENYING: TypeVisibility = TypeVisibility([DENIED_TYPE])
 
 
 def _manager() -> MagicMock:
@@ -66,7 +68,7 @@ class TestScopedLevelReads:
         manager = _manager()
         manager.get_many.return_value = []
 
-        LocationsManager.get_child_location_documents(manager, PARENT_ID, [DENIED_TYPE])
+        LocationsManager.get_child_location_documents(manager, PARENT_ID, DENYING)
 
         manager.get_many.assert_called_once_with(criteria={'parent': PARENT_ID, **DENIAL})
 
@@ -75,7 +77,7 @@ class TestScopedLevelReads:
         manager = _manager()
         manager.aggregate_all.return_value = []
 
-        LocationsManager.get_parents_with_children(manager, [PARENT_ID], [DENIED_TYPE])
+        LocationsManager.get_parents_with_children(manager, [PARENT_ID], DENYING)
 
         assert manager.aggregate_all.call_args.args[0][0] == {'$match': {'parent': {'$in': [PARENT_ID]}, **DENIAL}}
 
@@ -85,7 +87,7 @@ class TestScopedLevelReads:
         manager.aggregate_all.return_value = [{'ancestors': [{'public_id': PARENT_ID}]}]
         manager.get_many.return_value = []
 
-        LocationsManager.get_locations_on_path_to(manager, NODE_ID, [DENIED_TYPE])
+        LocationsManager.get_locations_on_path_to(manager, NODE_ID, DENYING)
 
         criteria: dict[str, Any] = manager.get_many.call_args.kwargs['criteria']
         assert criteria['type_id'] == {'$nin': [DENIED_TYPE]}
@@ -104,7 +106,7 @@ class TestScopedSearch:
             {'public_id': VISIBLE_ID, 'name': 'srv-b', 'parent': 1, 'type_id': OTHER_TYPE, 'ancestors': []},
         ]
 
-        result = LocationsManager.search_locations_with_ancestors(manager, 'srv', [DENIED_TYPE])
+        result = LocationsManager.search_locations_with_ancestors(manager, 'srv', DENYING)
 
         assert [location['public_id'] for location in result] == [VISIBLE_ID]
 
@@ -114,7 +116,7 @@ class TestScopedSearch:
         manager.aggregate_within_time_limit.return_value = [
             {'public_id': NODE_ID, 'name': 'secret', 'parent': 1, 'type_id': DENIED_TYPE, 'ancestors': []}]
 
-        assert not LocationsManager.search_locations_with_ancestors(manager, 'secret', [DENIED_TYPE])
+        assert not LocationsManager.search_locations_with_ancestors(manager, 'secret', DENYING)
 
 
 class TestGetLocationChain:
@@ -131,8 +133,9 @@ class TestGetLocationChain:
         assert chain == [{'public_id': NODE_ID, 'type_id': OTHER_TYPE}, {'public_id': 1, 'type_id': 0}]
         pipeline = manager.aggregate_all.call_args.args[0]
         assert pipeline[0] == {'$match': {'public_id': NODE_ID}}
-        assert pipeline[-1]['$project'] == {'_id': 0, 'public_id': 1, 'type_id': 1,
-                                            'ancestors.public_id': 1, 'ancestors.type_id': 1}
+        assert pipeline[-1]['$project'] == {'_id': 0, 'public_id': 1, 'object_id': 1, 'type_id': 1,
+                                            'ancestors.public_id': 1, 'ancestors.object_id': 1,
+                                            'ancestors.type_id': 1}
 
     def test_a_missing_node_is_an_empty_chain(self) -> None:
         """Nothing to judge"""

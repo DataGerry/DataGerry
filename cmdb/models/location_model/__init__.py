@@ -24,10 +24,12 @@ from .location_utils import (
     to_location_document,
     validate_root_location,
 )
-from .location_visibility import chain_is_hidden, node_is_hidden
+from .location_visibility import EVERY_NODE_VISIBLE, TypeVisibility, chain_is_hidden, node_is_hidden
 # -------------------------------------------------------------------------------------------------------------------- #
 
 __all__: list[str] = [
+    'EVERY_NODE_VISIBLE',
+    'TypeVisibility',
     'chain_is_hidden',
     'coerce_type_icon',
     'coerce_type_selectable',

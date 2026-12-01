@@ -27,9 +27,9 @@ test module that imports the lower half directly.
 The modules pinned here are the ones that were reachable through the
 `cmdb.models.location_model` <-> `cmdb.database.predefined_data.cmdb_data` cycle (broken by
 deferring the model layer's reach UP into the database layer into `validate_root_location`), plus
-`cmdb.security.acl.builder`, whose own cycle with `base_query_builder` is gone since the ACL query
-builder was rewritten, `routes/connection.py`, which needed a live app context on import until its
-database manager moved from module level into the view, and the five `cmdb.open_celium` modules, which
+`cmdb.manager.access_engine_reach`, the managers' way to the access engine, which imports the engine only at the
+call because the engine imports the managers, `routes/connection.py`, which needed a live app context on import
+until its database manager moved from module level into the view, and the five `cmdb.open_celium` modules, which
 cycled with `cmdb.manager` until the connector's own manager imports moved into their methods (all
 the same rule), and the two `cmdb.framework.search` modules that cycled with `cmdb.manager` while
 `Builder` lived inside it. `cmdb/class_schema` has its own, wider tripwire.
@@ -71,8 +71,8 @@ MUST_IMPORT_FIRST: tuple[str, ...] = (
     # Its cloud-user half, which reaches the database services itself
     'cmdb.interface.cloud_user_helper',
     'cmdb.interface.rest_api.init_rest_api',
-    # Cycled with cmdb.manager.query_builder.base_query_builder until the ACL builder rewrite
-    'cmdb.security.acl.builder',
+    # The managers' way to the access engine - the engine imports the managers, so it imports the engine at the call
+    'cmdb.manager.access_engine_reach',
     # Needed a live app context on import until its database manager moved into the view
     'cmdb.interface.rest_api.routes.connection',
     # Cycled with cmdb.manager until the connector's two manager imports moved into their methods

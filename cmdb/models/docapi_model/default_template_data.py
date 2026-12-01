@@ -41,7 +41,7 @@ from cmdb.models.reports_model.mds_mode_enum import MdsMode
 from cmdb.models.reports_model.report_query import read_stored_report_query
 from cmdb.models.docapi_model.docapi_template_type_enum import DocapiTemplateType
 from cmdb.models.user_model import CmdbUser
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 from cmdb.models.docapi_model.object_template_data import ObjectTemplateData
 from cmdb.models.docapi_model.document_reference_resolver import DocumentReferenceResolver
 from cmdb.models.docapi_model.safe_object import SafeObject

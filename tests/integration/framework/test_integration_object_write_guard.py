@@ -17,8 +17,8 @@
 Integration tests for `ObjectsManager.guard_writable_type` against real stored CmdbTypes
 
 The guard the object delete routes run for every target before their first side effect. What only a
-real database shows: the ACL and the ``active`` flag are read from the stored type document, so a type
-whose ACL grants READ but not DELETE, a deactivated type, and a missing type are each refused the
+real database shows: the access rules and the ``active`` flag are read from the stored documents, so a type
+whose seeded role grants VIEW but not DELETE, a deactivated type, and a missing type are each refused the
 way the routes rely on - and a type granting DELETE passes and comes back resolved. With the stored object handed in
 (every delete does), the object is judged against the caller's scope conditions too: a conditional delete grant
 reaches only the objects its condition matches
@@ -31,18 +31,17 @@ import pytest
 
 from cmdb.database import MongoDatabaseManager
 from cmdb.manager import ObjectsManager
-from cmdb.models.access_model import CmdbAccessAssignment, CmdbScopeRole
+from cmdb.models.access_model import AccessControlPermission, CmdbAccessAssignment, CmdbScopeRole, ScopeOperation
 from cmdb.models.group_model import CmdbUserGroup
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
 from cmdb.models.object_model import ObjectWriteVerb
 from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
-from cmdb.security.acl.permission import AccessControlPermission
 
 from cmdb.errors.manager.objects_manager import ObjectsManagerDeleteError
 from cmdb.errors.security import AccessDeniedError
-from tests.utils.type_access_seed import SeededAccess, remove_type_access, store_type_access
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 # The access engine reads the stored access rules through the ManagerProvider - it needs the REST app's context
@@ -55,41 +54,40 @@ MISSING_TYPE_ID: int = 96919
 TYPE_IDS: list[int] = [READ_ONLY_TYPE_ID, DELETABLE_TYPE_ID, DEACTIVATED_TYPE_ID]
 
 
-def _type_document(public_id: int, permissions: list[str] | None, active: bool = True) -> dict[str, Any]:
-    """A stored CmdbType; `permissions` None means no ACL at all."""
-    acl: dict[str, Any] = (
-        {'activated': False, 'groups': {'includes': None}} if permissions is None
-        else {'activated': True, 'groups': {'includes': {str(ADMIN_GROUP_ID): permissions}}}
-    )
-
+def _type_document(public_id: int, active: bool = True) -> dict[str, Any]:
+    """A stored CmdbType."""
     return {
         'public_id': public_id, 'name': f'write-guard-{public_id}', 'label': f'Write Guard {public_id}',
         'author_id': 1, 'creation_time': datetime.now(timezone.utc), 'active': active, 'fields': [],
-        'render_meta': {'icon': '', 'sections': [], 'summary': {'fields': []}}, 'acl': acl, 'version': '1.0.0',
+        'render_meta': {'icon': '', 'sections': [], 'summary': {'fields': []}},
+        'acl': {'activated': False, 'groups': {'includes': None}}, 'version': '1.0.0',
     }
 
 
 @pytest.fixture(name='objects_manager')
 def fixture_objects_manager(database_manager: MongoDatabaseManager, database_name: str):
     """
-    Seeds the three types (with the access rules their ACLs translate to) and yields an ObjectsManager over the test
-    database.
+    Seeds the three types (read-only and deletable restricted by seeded roles granting the admin group VIEW, resp.
+    VIEW + DELETE) and yields an ObjectsManager over the test database.
     """
     types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
     types.delete_many({'public_id': {'$in': TYPE_IDS}})
     types.insert_many([
-        _type_document(READ_ONLY_TYPE_ID, [AccessControlPermission.READ.value]),
-        _type_document(DELETABLE_TYPE_ID, [AccessControlPermission.READ.value, AccessControlPermission.DELETE.value]),
-        _type_document(DEACTIVATED_TYPE_ID, None, active=False),
+        _type_document(READ_ONLY_TYPE_ID),
+        _type_document(DELETABLE_TYPE_ID),
+        _type_document(DEACTIVATED_TYPE_ID, active=False),
     ])
-    access: SeededAccess = store_type_access(database_manager.connector.client[database_name], TYPE_IDS)
+    database = database_manager.connector.client[database_name]
+    access: SeededAccess = seed_type_access(database, ADMIN_GROUP_ID, [READ_ONLY_TYPE_ID],
+                                            [ScopeOperation.VIEW]).merged(
+        seed_type_access(database, ADMIN_GROUP_ID, [DELETABLE_TYPE_ID], [ScopeOperation.VIEW, ScopeOperation.DELETE]))
     yield ObjectsManager(database_manager)
-    remove_type_access(database_manager.connector.client[database_name], access)
+    remove_type_access(database, access)
     types.delete_many({'public_id': {'$in': TYPE_IDS}})
 
 
 def _admin() -> CmdbUser:
-    """A member of the admin group - the group each ACL above names."""
+    """A member of the admin group - the group each seeded role above is assigned to."""
     return CmdbUser(public_id=1, user_name='admin', active=True, group_ids=[ADMIN_GROUP_ID])
 
 
@@ -101,14 +99,14 @@ def _guard(objects_manager: ObjectsManager, type_id: int) -> CmdbType:
 
 
 class TestGuardWritableType:
-    """The type's stored ACL and active flag decide, before anything is written"""
+    """The type's access rules and stored active flag decide, before anything is written"""
 
     def test_a_type_granting_delete_passes_and_is_resolved(self, objects_manager: ObjectsManager) -> None:
         """The resolved type comes back, so a caller does not read it a second time"""
         assert _guard(objects_manager, DELETABLE_TYPE_ID).public_id == DELETABLE_TYPE_ID
 
     def test_an_acl_without_delete_is_refused(self, objects_manager: ObjectsManager) -> None:
-        """READ alone does not allow a delete"""
+        """VIEW alone does not allow a delete"""
         with pytest.raises(AccessDeniedError):
             _guard(objects_manager, READ_ONLY_TYPE_ID)
 
@@ -145,7 +143,7 @@ def _conditional_object(public_id: int, host: str) -> dict[str, Any]:
 def fixture_conditional(database_manager: MongoDatabaseManager, database_name: str) -> Iterator[ObjectsManager]:
     """A Type whose deleters may delete only the objects whose host starts with 'srv'; one object each side"""
     database = database_manager.connector.client[database_name]
-    document: dict[str, Any] = _type_document(CONDITIONAL_TYPE_ID, None)
+    document: dict[str, Any] = _type_document(CONDITIONAL_TYPE_ID)
     document['fields'] = [{'type': 'text', 'name': HOST_FIELD, 'label': 'Host'}]
     database[CmdbType.COLLECTION].insert_one(document)
     database[CmdbUserGroup.COLLECTION].insert_one({'public_id': DELETERS_GROUP_ID, 'name': 'write-guard-deleters',

@@ -84,7 +84,6 @@ def _type_doc(mds_section: str = MDS_SECTION, mds_field: str = MDS_FIELD,
             ],
             'summary': {'fields': [flat_field]},
         },
-        'acl': {'activated': False, 'groups': {'includes': None}},
     }
 
 

@@ -35,8 +35,7 @@ from cmdb.models.cmdb_dao import CmdbDAO
 from cmdb.models.type_model import CmdbType, FieldKey, FieldType, TypeSchemaKey
 from cmdb.models.special_type_model.special_type_enum import SpecialType
 from cmdb.manager.types_manager import TypesManager
-from cmdb.security.acl.acl_constants import AclKey
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
 from cmdb.errors.manager import (
     BaseManagerDeleteError,
     BaseManagerGetError,
@@ -53,14 +52,15 @@ from cmdb.errors.manager.types_manager import (
     TypesManagerIterationError,
 )
 from cmdb.errors.models.cmdb_type import CmdbTypeInitFromDataError, CmdbTypeToJsonError
-from tests.utils.type_acl_engine_stub import decide_by_type_acls
+from tests.utils.type_acl_engine_stub import decide_by_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 # pylint: disable=protected-access
 
 MGR_PATH: str = 'cmdb.manager.types_manager'
+ENGINE_PATH: str = 'cmdb.framework.access_engine'
 
 TYPE_ID: int = 42
-# A Type whose activated ACL grants no group - denied to every user
+# A Type restricted and granted to no group - denied to every user
 LOCKED_TYPE_ID: int = 43
 
 # A wrapper value object_hook cannot decode - the caller's error, not a bug
@@ -125,15 +125,15 @@ def test_iterate_with_a_user_and_permission_restricts_to_the_permitted_types() -
     user = SimpleNamespace(group_ids=[3])
 
     with patch(f'{MGR_PATH}.IterationResult'), \
-         patch(f'{MGR_PATH}.build_permitted_types_criteria', return_value={'acl': 'criteria'}) as criteria:
+         patch(f'{ENGINE_PATH}.permitted_types_criteria', return_value={'acl': 'criteria'}) as criteria:
         TypesManager.iterate(mgr, builder_params, user, AccessControlPermission.READ)
 
-    criteria.assert_called_once_with(user, AccessControlPermission.READ)
+    criteria.assert_called_once_with(user, [ScopeOperation.VIEW])
     builder_params.add_criteria.assert_called_once_with({'acl': 'criteria'})
 
 
 def test_iterate_passes_several_permissions_through_to_the_criteria() -> None:
-    """A caller can ask for more than READ; the manager hands the list on untouched."""
+    """A caller can ask for more than READ; the manager hands every permission on as its operation."""
     mgr = _manager()
     mgr.iterate_query.return_value = ([], 0)
     builder_params = MagicMock()
@@ -141,10 +141,10 @@ def test_iterate_passes_several_permissions_through_to_the_criteria() -> None:
     user = SimpleNamespace(group_ids=[3])
 
     with patch(f'{MGR_PATH}.IterationResult'), \
-         patch(f'{MGR_PATH}.build_permitted_types_criteria', return_value={'acl': 'criteria'}) as criteria:
+         patch(f'{ENGINE_PATH}.permitted_types_criteria', return_value={'acl': 'criteria'}) as criteria:
         TypesManager.iterate(mgr, builder_params, user, asked)
 
-    criteria.assert_called_once_with(user, asked)
+    criteria.assert_called_once_with(user, [ScopeOperation.VIEW, ScopeOperation.CREATE])
 
 
 def test_iterate_applies_the_access_control_to_the_criteria_not_the_pipeline(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -159,8 +159,7 @@ def test_iterate_applies_the_access_control_to_the_criteria_not_the_pipeline(mon
     mgr = _manager()
     mgr.iterate_query.return_value = ([], 0)
     builder_params = MagicMock()
-    decide_by_type_acls(monkeypatch, [{TypeSchemaKey.PUBLIC_ID.value: LOCKED_TYPE_ID, TypeSchemaKey.ACL.value: {
-        AclKey.ACTIVATED.value: True, AclKey.GROUPS.value: {AclKey.INCLUDES.value: {}}}}])
+    decide_by_type_access(monkeypatch, {LOCKED_TYPE_ID: {}})
 
     with patch(f'{MGR_PATH}.IterationResult'):
         TypesManager.iterate(mgr, builder_params, SimpleNamespace(group_ids=[3]), AccessControlPermission.READ)
@@ -826,20 +825,20 @@ def test_get_existing_type_ids_drops_non_integer_values_too() -> None:
 # ------------------------------------------------------ get_denied_type_ids ----------------------------------------- #
 
 def test_get_denied_type_ids_answers_the_shared_resolution() -> None:
-    """The one projected read resolve_denied_type_ids makes, for the user and the permission"""
+    """The engine's denied_type_ids, asked for the user and the permission's operation"""
     user = MagicMock()
 
-    with patch(f'{MGR_PATH}.resolve_denied_type_ids', return_value=[3, 9]) as resolve:
+    with patch(f'{ENGINE_PATH}.denied_type_ids', return_value=[3, 9]) as resolve:
         assert TypesManager.get_denied_type_ids(_manager(), user, AccessControlPermission.READ) == [3, 9]
 
-    resolve.assert_called_once_with(user, AccessControlPermission.READ)
+    resolve.assert_called_once_with(user, [ScopeOperation.VIEW])
 
 
 @pytest.mark.parametrize('failure', [BaseManagerGetError('read'), BaseManagerInitError('wiring')],
                          ids=['read', 'manager'])
 def test_get_denied_type_ids_wraps_a_failed_read(failure: Exception) -> None:
     """The manager's own error, carrying the failure - a route catches TypesManagerGetError"""
-    with patch(f'{MGR_PATH}.resolve_denied_type_ids', side_effect=failure), \
+    with patch(f'{ENGINE_PATH}.denied_type_ids', side_effect=failure), \
          pytest.raises(TypesManagerGetError) as caught:
         TypesManager.get_denied_type_ids(_manager(), MagicMock(), AccessControlPermission.READ)
 
@@ -848,6 +847,6 @@ def test_get_denied_type_ids_wraps_a_failed_read(failure: Exception) -> None:
 
 def test_get_denied_type_ids_lets_a_bug_through() -> None:
     """Not a failed read: it propagates as itself"""
-    with patch(f'{MGR_PATH}.resolve_denied_type_ids', side_effect=TypeError(BUG)), \
+    with patch(f'{ENGINE_PATH}.denied_type_ids', side_effect=TypeError(BUG)), \
          pytest.raises(TypeError, match=BUG):
         TypesManager.get_denied_type_ids(_manager(), MagicMock(), AccessControlPermission.READ)

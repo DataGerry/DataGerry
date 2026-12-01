@@ -55,7 +55,6 @@ from cmdb.framework.configuration_transfer.configuration_transfer_constants impo
 from cmdb.framework.configuration_transfer.transfer_component import PUBLIC_ID_KEY
 from cmdb.framework.write_ledger_constants import WriteKind
 from cmdb.framework.write_ledger import WriteLedger
-from cmdb.security.acl.access_control_list import AccessControlList
 # -------------------------------------------------------------------------------------------------------------------- #
 
 TEMPLATES: TransferComponentName = TransferComponentName.SECTION_TEMPLATES
@@ -223,13 +222,13 @@ def test_restore_counter_is_recorded_first_and_undone_to_its_prior_value() -> No
     manager.set_public_id_counter_of.assert_called_once_with(COLLECTION, NEXT_PUBLIC_ID - 1)
 
 
-def test_a_type_gets_the_default_acl_and_the_importer_as_author() -> None:
-    """ACL replaced, author rewritten, an editor rewritten too; the entry untouched"""
+def test_a_type_drops_an_old_files_acl_and_gets_the_importer_as_author() -> None:
+    """An old file's ACL dropped, author rewritten, an editor rewritten too; the entry untouched"""
     item: dict[str, Any] = {PUBLIC_ID_KEY: 4, 'acl': {'activated': True}, 'author_id': 8, 'editor_id': 9}
 
     prepared: dict[str, Any] = TypeComponent(_manager()).prepare_item(item, IMPORTER_ID)
 
-    assert prepared == {PUBLIC_ID_KEY: 4, 'acl': AccessControlList.default_json(), 'author_id': IMPORTER_ID,
+    assert prepared == {PUBLIC_ID_KEY: 4, 'author_id': IMPORTER_ID,
                         'editor_id': IMPORTER_ID}
     assert item['acl'] == {'activated': True}
 

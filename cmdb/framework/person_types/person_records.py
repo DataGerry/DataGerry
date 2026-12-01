@@ -92,22 +92,38 @@ def field_value_expression(field_name: str) -> dict[str, Any]:
     }}}
 
 
-def record_stages(marker: SpecialType, denied_type_ids: Iterable[int]) -> list[dict[str, Any]]:
+def _marked_and_visible(marker: SpecialType, object_filter: dict[str, Any],
+                        criteria: dict[str, Any] | None = None) -> dict[str, Any]:
     """
-    The stages turning the objects of the marker the reader may read into records
+    The criteria of the objects of the marker the reader may see
 
     Args:
         marker (SpecialType): PERSON or PERSON_GROUP
-        denied_type_ids (Iterable[int]): The Types the reader may not READ
+        object_filter (dict[str, Any]): The reader's object filter (``access_engine.scope_filter``); empty when
+            nothing is hidden
+        criteria (dict[str, Any] | None): Further criteria of the read
+
+    Returns:
+        dict[str, Any]: The criteria, the filter ANDed in when there is one
+    """
+    marked: dict[str, Any] = {CmdbObjectKey.SPECIAL_TYPE.value: marker.value, **(criteria or {})}
+
+    return {'$and': [marked, object_filter]} if object_filter else marked
+
+
+def record_stages(marker: SpecialType, object_filter: dict[str, Any]) -> list[dict[str, Any]]:
+    """
+    The stages turning the objects of the marker the reader may see into records
+
+    Args:
+        marker (SpecialType): PERSON or PERSON_GROUP
+        object_filter (dict[str, Any]): The reader's object filter (``access_engine.scope_filter``)
 
     Returns:
         list[dict[str, Any]]: A ``$match`` and a ``$project`` - a person's ``groups`` are added after the read
     """
     return [
-        Builder.match_({
-            CmdbObjectKey.SPECIAL_TYPE.value: marker.value,
-            CmdbObjectKey.TYPE_ID.value: {'$nin': sorted(set(denied_type_ids))},
-        }),
+        Builder.match_(_marked_and_visible(marker, object_filter)),
         Builder.project_({
             MONGO_ID: 0,
             PUBLIC_ID: 1,
@@ -154,14 +170,15 @@ def field_entries(marker: SpecialType, body: dict[str, Any]) -> list[dict[str, A
 
 
 def groups_of_persons(objects_manager: ObjectsManager, person_ids: Iterable[int],
-                      denied_type_ids: Iterable[int]) -> dict[int, list[int]]:
+                      object_filter: dict[str, Any]) -> dict[int, list[int]]:
     """
-    The readable groups whose members hold each person - one projected read for all of them
+    The groups the reader may see whose members hold each person - one projected read for all of them
 
     Args:
         objects_manager (ObjectsManager): db interface for CmdbObjects
         person_ids (Iterable[int]): The persons
-        denied_type_ids (Iterable[int]): The Types the reader may not READ
+        object_filter (dict[str, Any]): The reader's object filter (``access_engine.scope_filter``) - the groups
+            outside it are left out
 
     Raises:
         BaseManagerGetError: When the read fails
@@ -176,11 +193,7 @@ def groups_of_persons(objects_manager: ObjectsManager, person_ids: Iterable[int]
         return groups
 
     documents: list[dict[str, Any]] = objects_manager.find(
-        {
-            CmdbObjectKey.SPECIAL_TYPE.value: SpecialType.PERSON_GROUP.value,
-            CmdbObjectKey.TYPE_ID.value: {'$nin': sorted(set(denied_type_ids))},
-            **holding_members_criteria(wanted),
-        },
+        _marked_and_visible(SpecialType.PERSON_GROUP, object_filter, holding_members_criteria(wanted)),
         projection={MONGO_ID: 0, PUBLIC_ID: 1, CmdbObjectKey.FIELDS.value: 1},
     )
 

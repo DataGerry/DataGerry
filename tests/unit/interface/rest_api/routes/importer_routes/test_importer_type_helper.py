@@ -31,7 +31,8 @@ import pytest
 from flask import Flask, request
 from werkzeug.exceptions import HTTPException
 
-from cmdb.models.type_model import CmdbType, TypeSchemaKey
+from cmdb.models.access_model import ScopeOperation
+from cmdb.models.type_model import LEGACY_ACL_KEY, CmdbType, TypeSchemaKey
 from cmdb.utils import MAX_JSON_UPLOAD_DEPTH
 from cmdb.models.special_type_model.special_type_enum import SpecialType
 from cmdb.errors.database import DocumentDuplicateKeyError, DocumentNetworkError
@@ -58,7 +59,7 @@ from cmdb.interface.rest_api.routes.importer_routes.importer_type_helper import 
     update_type_from_entry,
 )
 from tests.utils.ipam_doc_builders import make_type_doc
-from tests.utils.type_acl_engine_stub import decide_by_type_acls
+from tests.utils.type_acl_engine_stub import decide_by_type_access
 from tests.utils.type_import_builders import (
     BOOM,
     EXISTING_PUBLIC_ID,
@@ -494,8 +495,8 @@ class TestCreateTypeFromEntry:
 
 def _stored_type_granting(monkeypatch: pytest.MonkeyPatch, group_id: int) -> CmdbType:
     """
-    The stored type an update addresses, its ACL on and granting READ to that group alone - the access engine
-    answering from that ACL
+    The stored type an update addresses, restricted by access rules granting READ to that group alone - the access
+    engine answering from those rules
 
     Args:
         monkeypatch (pytest.MonkeyPatch): The test's monkeypatch
@@ -505,8 +506,7 @@ def _stored_type_granting(monkeypatch: pytest.MonkeyPatch, group_id: int) -> Cmd
         CmdbType: The stored type
     """
     doc = make_type_doc(EXISTING_PUBLIC_ID, 'stored-type')
-    doc[TypeSchemaKey.ACL.value] = {'activated': True, 'groups': {'includes': {str(group_id): ['READ']}}}
-    decide_by_type_acls(monkeypatch, [doc])
+    decide_by_type_access(monkeypatch, {EXISTING_PUBLIC_ID: {group_id: [ScopeOperation.VIEW]}})
 
     return CmdbType.from_data(doc)
 
@@ -527,7 +527,7 @@ class TestUpdateRefusesAStoredTypeTheImporterMayNotRead:
     def test_an_uploaded_acl_granting_the_importer_does_not_open_it(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """The upload's ACL is never consulted: rewriting the ACL that keeps the caller out is the escalation"""
         entry = make_type_doc(EXISTING_PUBLIC_ID, 'imported-type')
-        entry[TypeSchemaKey.ACL.value] = {
+        entry[LEGACY_ACL_KEY] = {
             'activated': True, 'groups': {'includes': {str(IMPORTER_GROUP_ID): ['READ', 'UPDATE']}},
         }
         types_manager = StubTypesManager(stored_type_instance=_stored_type_granting(monkeypatch, OTHER_GROUP_ID))
@@ -538,7 +538,7 @@ class TestUpdateRefusesAStoredTypeTheImporterMayNotRead:
         assert not types_manager.updated
 
     def test_a_stored_type_granting_the_importer_is_written(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """The control: the same ACL granting the importer's group lets the update through"""
+        """The control: the same access rules granting the importer's group let the update through"""
         entry = make_type_doc(EXISTING_PUBLIC_ID, 'imported-type')
         types_manager = StubTypesManager(stored_type_instance=_stored_type_granting(monkeypatch, IMPORTER_GROUP_ID))
 

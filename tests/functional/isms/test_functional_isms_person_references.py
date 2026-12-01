@@ -250,8 +250,8 @@ class TestRiskAssessmentCreate:
         _assert_refused(response, IMPLEMENTER_KEY, 'NOBODY')
         assert _marked(collections[0]) == 0
 
-    def test_a_failed_lookup_is_a_400(self, rest_api, monkeypatch, collections) -> None:
-        """A manager read failure of the ISMS routes answers 400, naming what could not be looked up"""
+    def test_a_failed_lookup_is_a_500(self, rest_api, monkeypatch, collections) -> None:
+        """A manager read failure of the ISMS routes answers 500, naming what could not be looked up"""
         def _fail(*_args: Any, **_kwargs: Any) -> None:
             raise BaseManagerGetError('lookup failed')
 
@@ -259,7 +259,7 @@ class TestRiskAssessmentCreate:
 
         response = rest_api.post(f'{RA_URL}/', json=_body())
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.get_json()['message'] == REFERENCE_LOOKUP_FAILED_MSG.format(label=PERSON_REFERENCES_LABEL)
         assert _marked(collections[0]) == 0
 

@@ -120,7 +120,7 @@ class TestAWriteNeedsTheUser:
         assert created.get_json()['result_id'] == next_id
         assert rest_api.get(f'/users/{next_id}/settings/').get_json()['results'] == []
 
-    def test_a_failed_user_read_answers_its_own_400(self, rest_api, settings: Any,
+    def test_a_failed_user_read_answers_its_own_500(self, rest_api, settings: Any,
                                                     monkeypatch: pytest.MonkeyPatch) -> None:
         """The check could not be made: refused, nothing stored, the message names the user check"""
         real = UsersManager.get_user
@@ -135,7 +135,7 @@ class TestAWriteNeedsTheUser:
         response = rest_api.post(f'/users/{EXISTING_ID}/settings/', json=_body(EXISTING_ID))
 
         assert (response.status_code, response.get_json()['message']) == (
-            HTTPStatus.BAD_REQUEST, UserSettingMessage.OWNER_CHECK_FAILED)
+            HTTPStatus.INTERNAL_SERVER_ERROR, UserSettingMessage.OWNER_CHECK_FAILED)
         assert not _stored(settings, EXISTING_ID)
 
 

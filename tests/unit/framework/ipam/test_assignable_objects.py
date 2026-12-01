@@ -49,7 +49,7 @@ from cmdb.framework.ipam.assignable_objects import (
     read_unsearched_page,
 )
 from cmdb.framework.ipam import assignable_objects
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 # -------------------------------------------------------------------------------------------------------------------- #
 
 
@@ -181,7 +181,7 @@ def test_reader_labeller_hides_the_readers_denied_types(monkeypatch: pytest.Monk
     assignable_objects.reader_labeller(MagicMock(), MagicMock(), user)
     assignable_objects.reader_labeller(MagicMock(), MagicMock(), None)
 
-    assert built == [('hidden of', user), assignable_objects.no_hidden_types]
+    assert built == [('hidden of', user), assignable_objects.NO_HIDDEN_OBJECTS]
 
 
 # -------------------------------------------------------------------------------------------------------------------- #

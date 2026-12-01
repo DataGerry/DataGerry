@@ -43,3 +43,5 @@ class LocationLookupField(BaseStrEnum):
     """Array fields the CmdbLocation $graphLookup stages write their reachable documents into"""
     ANCESTORS = 'ancestors'
     DESCENDANTS = 'descendants'
+    # The children a has-children group collects, when the reader's view judges nodes by their object
+    CHILDREN = 'children'
