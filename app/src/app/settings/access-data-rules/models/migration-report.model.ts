@@ -15,14 +15,19 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { AccessControlList } from 'src/app/modules/acl/acl.types';
 import { Assignment } from './assignment.model';
 import { ScopeRole } from './scope-role.model';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
+/** A Type's ACL as the migration read it; Types no longer store one. */
+export interface LegacyTypeAcl {
+    activated: boolean;
+    groups?: { includes: Record<string, string[]> };
+}
+
 export interface MigrationReportType {
     type_id: number;
-    acl: AccessControlList;
+    acl: LegacyTypeAcl | null;
     role_ids: number[];
     assignment_ids: number[];
     /** Groups the old ACL named that no longer existed. */

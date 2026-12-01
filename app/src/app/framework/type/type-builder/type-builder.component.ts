@@ -212,8 +212,6 @@ export class TypeBuilderComponent implements OnInit, OnDestroy {
 
         // The ports section is not part of the stored type.
         const payload: CmdbType = withPortsFlagOnly(saveTypeInstance);
-        // Access is managed under Access & Data Rules; the backend refuses a changed acl.
-        delete payload.acl;
 
         if (this.mode === CmdbMode.Create) {
             this.loaderService.show();

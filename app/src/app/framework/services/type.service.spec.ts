@@ -174,10 +174,26 @@ describe('TypeService (type CRUD)', () => {
             expect(api.callPost).toHaveBeenCalled();
             const [url, payload] = api.callPost.calls.mostRecent().args;
             expect(url).toBe('types/');
-            expect(payload).toBe(created);
+            expect(payload).toEqual(created);
             expect(result).toEqual(created);
             done();
         });
+    });
+
+    it('postType and putType send neither acl nor allowed_operations', () => {
+        const loaded = { ...buildType({ public_id: 5, allowed_operations: ['view', 'edit'] }), acl: { activated: false } } as unknown as CmdbType;
+        api.callPost.and.returnValue(of(new HttpResponse({ body: { raw: loaded } })));
+        api.callPut.and.returnValue(of(new HttpResponse({ body: { result: loaded } })));
+
+        service.postType(loaded).subscribe();
+        service.putType(loaded).subscribe();
+
+        for (const body of [api.callPost.calls.mostRecent().args[1], api.callPut.calls.mostRecent().args[1]]) {
+            expect('acl' in body).toBeFalse();
+            expect('allowed_operations' in body).toBeFalse();
+            expect(body.name).toBe('server');
+        }
+        expect(loaded.allowed_operations).toEqual(['view', 'edit']);
     });
 
     it('putType targets the type public_id and unwraps the result', (done) => {

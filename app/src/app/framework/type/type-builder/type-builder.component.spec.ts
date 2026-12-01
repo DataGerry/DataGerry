@@ -11,7 +11,6 @@ import { ValidationService } from 'src/app/framework/builder/services/validation
 import { LoaderService } from 'src/app/core/services/loader.service';
 import { CmdbMode } from '../../modes.enum';
 import { CmdbType } from '../../models/cmdb-type';
-import { AccessControlList } from 'src/app/modules/acl/acl.types';
 
 function buildType(overrides: Partial<CmdbType> = {}): CmdbType {
     return {
@@ -21,7 +20,6 @@ function buildType(overrides: Partial<CmdbType> = {}): CmdbType {
         active: true,
         version: '1.0.0',
         fields: [],
-        acl: new AccessControlList(false, { includes: {} }),
         render_meta: {
             icon: 'fa fa-cube',
             sections: [],
@@ -100,7 +98,6 @@ describe('TypeBuilderComponent (type creation wizard)', () => {
             expect(component.typeInstance.render_meta.sections).toEqual([]);
             expect(component.typeInstance.render_meta.summary.fields).toEqual([]);
             expect(component.typeInstance.ci_explorer_label).toBeNull();
-            expect(component.typeInstance.acl).toBeUndefined();
         });
 
         it('loads the available types', () => {
@@ -221,22 +218,6 @@ describe('TypeBuilderComponent (type creation wizard)', () => {
 
             const updated = typeService.putType.calls.mostRecent().args[0];
             expect(updated.render_meta.sections[0].fields).toEqual(['f1']);
-        });
-    });
-
-    describe('acl in the payload', () => {
-        it('leaves the acl out of an update without changing the loaded type', () => {
-            component.mode = CmdbMode.Edit;
-            component.typeInstance = buildType({ public_id: 5 });
-            component.ngOnInit();
-            enableSave(component);
-            typeService.putType.and.returnValue(of({ public_id: 5 } as any));
-
-            component.saveType();
-
-            const updated = typeService.putType.calls.mostRecent().args[0];
-            expect('acl' in updated).toBeFalse();
-            expect(component.typeInstance.acl).toBeDefined();
         });
     });
 });

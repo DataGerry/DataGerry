@@ -280,7 +280,7 @@ export class TypeService<T = CmdbType> implements ApiServicePrefix {
         const options = this.options;
         options.params = new HttpParams();
 
-        return this.api.callPost<T>(this.servicePrefix + '/', type, options).pipe(
+        return this.api.callPost<T>(this.servicePrefix + '/', this.toWriteBody(type), options).pipe(
             map((apiResponse: HttpResponse<APIInsertSingleResponse<T>>) => {
                 return apiResponse.body.raw as T;
             })
@@ -295,7 +295,7 @@ export class TypeService<T = CmdbType> implements ApiServicePrefix {
         const options = this.options;
         options.params = new HttpParams();
 
-        return this.api.callPut<T>(this.servicePrefix + '/' + type.public_id, type, options).pipe(
+        return this.api.callPut<T>(this.servicePrefix + '/' + type.public_id, this.toWriteBody(type), options).pipe(
             map((apiResponse: HttpResponse<APIUpdateSingleResponse<T>>) => {
                 return apiResponse.body.result as T;
             })
@@ -386,5 +386,16 @@ export class TypeService<T = CmdbType> implements ApiServicePrefix {
                 return apiResponse.body;
             })
         );
+    }
+
+/* ------------------------------------------------ PRIVATE FUNCTIONS ----------------------------------------------- */
+
+    /** The server computes `allowed_operations` and refuses any type write that sends an `acl`. */
+    private toWriteBody(type: CmdbType): Partial<CmdbType> {
+        const body: Record<string, unknown> = { ...type };
+        delete body['acl'];
+        delete body['allowed_operations'];
+
+        return body as Partial<CmdbType>;
     }
 }
