@@ -6,6 +6,7 @@ $neutral-ink: #4b5563;
 $neutral-bg: #eef0f3;
 $row-line: #f1f3f5;
 $pane-radius: calc(var(--dg-radius-md) - 1px);
+$scrollbar-color: rgba(15, 23, 42, 0.15) transparent;
 
 // Passes the modal height down, so the dialog body can scroll.
 :host {
@@ -68,7 +69,7 @@ $pane-radius: calc(var(--dg-radius-md) - 1px);
     min-height: 0;
     border-right: 1px solid var(--dg-border);
     border-radius: $pane-radius 0 0 $pane-radius;
-    background: var(--dg-surface);
+    background: #fff;
 }
 
 .explain-groups {
@@ -78,6 +79,8 @@ $pane-radius: calc(var(--dg-radius-md) - 1px);
     padding: 0 0.5rem 0.5rem;
     border: 0;
     overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: $scrollbar-color;
 
     &__legend {
         float: none;
@@ -117,9 +120,8 @@ $pane-radius: calc(var(--dg-radius-md) - 1px);
 
     &--active,
     &--active:hover {
-        border-color: var(--dg-border);
-        background: #fff;
-        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+        border-color: rgba(var(--dg-brand-rgb), 0.25);
+        background: rgba(var(--dg-brand-rgb), 0.05);
 
         .explain-avatar {
             background: rgba(var(--dg-brand-rgb), 0.1);
@@ -209,6 +211,8 @@ $pane-radius: calc(var(--dg-radius-md) - 1px);
     min-height: 0;
     padding: 1.25rem 1.5rem;
     overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: $scrollbar-color;
 
     &__head {
         display: flex;
