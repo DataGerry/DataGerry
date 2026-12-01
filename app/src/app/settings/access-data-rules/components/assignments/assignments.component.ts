@@ -342,6 +342,7 @@ export class AssignmentsComponent implements OnInit {
         instance.groups = options.groups;
         instance.scopeRoles = options.scopeRoles;
         instance.typeOptions = options.typeOptions;
+        instance.canEditFilters = this.canEditAll;
 
         modalRef.result.then(result => {
             if (result === 'saved') {

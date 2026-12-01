@@ -1,0 +1,40 @@
+<form [formGroup]="form" novalidate (ngSubmit)="onSubmit()">
+  <dg-modal icon="fas fa-filter" eyebrow="Scope filter" titleId="scope-filter-modal-title"
+    [title]="isEditMode ? 'Edit scope filter' : 'Save as scope filter'" [dismissDisabled]="isSaving()"
+    subtitle="Assignments copy a filter's conditions, so changing or deleting it later changes no assignment."
+    (dismiss)="activeModal.dismiss()">
+
+    <app-form-input label="Name" formControlName="name" [required]="true" placeholder="e.g. Fulda servers"
+      hint="Shown when someone loads a filter into an assignment." [errorMessage]="nameError()">
+    </app-form-input>
+
+    <app-form-textarea label="Description" formControlName="description" [rows]="2"
+      hint="Optional. Which objects the conditions select, e.g. racks in Fulda." [errorMessage]="descriptionError()">
+    </app-form-textarea>
+
+    <section class="filter-conditions" aria-labelledby="scope-filter-conditions-title">
+      <h3 id="scope-filter-conditions-title" class="filter-conditions__title">Conditions</h3>
+      @if (scopeFilter) {
+        <p class="filter-conditions__text">{{ describe(scopeFilter.scope) }}</p>
+
+        @if (scope) {
+          <app-toggle controlName="replaceScope" [id]="'scope-filter-replace'"
+            label="Replace them with the conditions of this assignment">
+          </app-toggle>
+          @if (replacesScope()) {
+            <p class="filter-conditions__text filter-conditions__text--new">{{ describe(scope) }}</p>
+          }
+        }
+      } @else if (scope) {
+        <p class="filter-conditions__text">{{ describe(scope) }}</p>
+      }
+    </section>
+
+    <app-button dgModalFooter variant="outline" tone="neutral" label="Cancel" type="button" [disabled]="isSaving()"
+      (clicked)="activeModal.dismiss()">
+    </app-button>
+    <app-button dgModalFooter variant="solid" tone="brand" type="submit" [label]="isEditMode ? 'Save' : 'Create'">
+    </app-button>
+  </dg-modal>
+</form>
+<!-- The opening page's loading popup sits above this dialog. -->

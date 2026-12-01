@@ -61,6 +61,7 @@ import { ScopeRole, ScopeRoleTypeOption } from '../../models/scope-role.model';
 import { AccessSafeguardService } from '../../services/access-safeguard.service';
 import { AssignmentService } from '../../services/assignment.service';
 import { ScopeCatalogueService } from '../../services/scope-catalogue.service';
+import { ScopeFilterDialogService } from '../../services/scope-filter-dialog.service';
 import {
     ACCESS_COMMENT_HINT,
     COMMENT_WITHOUT_CHANGE_MESSAGE,
@@ -94,12 +95,15 @@ export class AssignmentModalComponent implements OnInit {
     public scopeRoles: ScopeRole[] = [];
     /** Types the caller may read. */
     public typeOptions: ScopeRoleTypeOption[] = [];
+    /** Shows saving, editing and deleting scope filters; a delegate may only load them. */
+    public canEditFilters = false;
 
     public readonly activeModal = inject(NgbActiveModal);
     private readonly assignmentService = inject(AssignmentService);
     private readonly catalogueService = inject(ScopeCatalogueService);
     private readonly typeService = inject(TypeService);
     private readonly safeguardService = inject(AccessSafeguardService);
+    private readonly scopeFilterDialogs = inject(ScopeFilterDialogService);
     private readonly loaderService = inject(LoaderService);
     private readonly toastService = inject(ToastService);
     private readonly destroyRef = inject(DestroyRef);
@@ -150,6 +154,7 @@ export class AssignmentModalComponent implements OnInit {
     });
 
     private readonly fieldsByName = computed(() => new Map(this.fieldOptions().map(field => [field.name, field])));
+    private readonly fieldLabels = computed(() => new Map(this.fieldOptions().map(field => [field.name, field.label])));
 
     public get isEditMode(): boolean {
         return this.assignment !== null;
@@ -230,6 +235,39 @@ export class AssignmentModalComponent implements OnInit {
                     : 'The conditions could not be checked.'
             })
         });
+    }
+
+
+    /** Replaces the rows with a copy of the filter's conditions, then checks them against the role. */
+    public onLoadFilter(): void {
+        const scope = this.buildScope();
+
+        this.scopeFilterDialogs.pick({
+            canEdit: this.canEditFilters,
+            fieldLabels: this.fieldLabels(),
+            currentScope: Array.isArray(scope) ? scope : null
+        }).then(scopeFilter => {
+            if (!scopeFilter) {
+                return;
+            }
+
+            this.setRows(scopeFilter.scope);
+            this.checkMessage.set(null);
+            this.onCheck();
+        });
+    }
+
+
+    public onSaveFilter(): void {
+        const scope = this.buildScope();
+
+        if (!Array.isArray(scope)) {
+            this.scopeError.set('Complete every condition or remove it.');
+            return;
+        }
+
+        this.scopeError.set('');
+        this.scopeFilterDialogs.saveAs(scope, this.fieldLabels());
     }
 
 

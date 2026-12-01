@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { ChangeDetectionStrategy, ChangeDetectorRef, Component, computed, effect, inject, input } from '@angular/core';
 import { FormArray, ReactiveFormsModule } from '@angular/forms';
 
 import { CoreModule } from 'src/app/core/core.module';
@@ -67,6 +67,16 @@ export class ScopeBuilderComponent {
     ]);
 
     private readonly fieldsByName = computed(() => new Map(this.fields().map(field => [field.name, field])));
+    private readonly changeDetector = inject(ChangeDetectorRef);
+
+    /** The parent replaces rows in the same array (a check, a loaded filter), which OnPush alone would not redraw. */
+    constructor() {
+        effect(onCleanup => {
+            const subscription = this.rows().valueChanges.subscribe(() => this.changeDetector.markForCheck());
+
+            onCleanup(() => subscription.unsubscribe());
+        });
+    }
 
 /* ---------------------------------------------------- EVENTS ------------------------------------------------------ */
 

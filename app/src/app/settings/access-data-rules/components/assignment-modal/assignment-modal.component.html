@@ -40,6 +40,14 @@
                 <app-button variant="soft" tone="brand" size="sm" icon="fas fa-check" label="Check conditions"
                   [disabled]="isSaving() || !scopeRows.length" (clicked)="onCheck()">
                 </app-button>
+                <app-button variant="outline" tone="neutral" size="sm" icon="fas fa-filter" label="Load filter…"
+                  [disabled]="isSaving()" (clicked)="onLoadFilter()">
+                </app-button>
+                @if (canEditFilters) {
+                  <app-button variant="outline" tone="neutral" size="sm" icon="far fa-floppy-disk"
+                    label="Save as filter…" [disabled]="isSaving() || !scopeRows.length" (clicked)="onSaveFilter()">
+                  </app-button>
+                }
                 @if (checkMessage(); as message) {
                   <p class="assignment-check__message" [class.assignment-check__message--error]="!message.valid"
                     [attr.role]="message.valid ? 'status' : 'alert'">

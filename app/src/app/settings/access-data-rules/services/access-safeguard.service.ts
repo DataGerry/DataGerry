@@ -21,6 +21,7 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { Observable, from, of, throwError } from 'rxjs';
 import { catchError, switchMap } from 'rxjs/operators';
 
+import { ButtonTone } from 'src/app/core/components/base/button/app-button.types';
 import { CoreConfirmationModalComponent } from 'src/app/core/components/dialog/confirmation/core-confirmation-modal.component';
 import { FullscreenModalService } from 'src/app/core/services/fullscreen-modal.service';
 import { LoaderService } from 'src/app/core/services/loader.service';
@@ -74,7 +75,12 @@ export class AccessSafeguardService {
 
 
     /** Asks in the core confirm dialog; resolves false on cancel or dismiss. */
-    public confirm(title: string, message: string, confirmButtonText: string): Promise<boolean> {
+    public confirm(
+        title: string,
+        message: string,
+        confirmButtonText: string,
+        confirmTone: ButtonTone = 'brand'
+    ): Promise<boolean> {
         const modalRef = this.modalService.open(
             CoreConfirmationModalComponent,
             this.fullscreenModalService.withFullscreenContainer({
@@ -87,6 +93,7 @@ export class AccessSafeguardService {
         modalRef.componentInstance.title = title;
         modalRef.componentInstance.message = message;
         modalRef.componentInstance.confirmButtonText = confirmButtonText;
+        modalRef.componentInstance.confirmTone = confirmTone;
 
         return modalRef.result.then(result => result === 'confirmed', () => false);
     }
