@@ -200,7 +200,7 @@ $details-min-height: 6rem;
     }
 
     &__details {
-        // A host that lets the card size itself can set --sim-details-height.
+        // Overridable where the card sizes itself.
         flex: 1 1 var(--sim-details-height, #{$details-height});
         min-height: $details-min-height;
         overflow-y: auto;

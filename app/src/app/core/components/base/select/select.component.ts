@@ -114,7 +114,7 @@ import {
 
     @Input() groupBy?: string;
 
-    /** Shows the clear (×) button; turn it off when the control must always hold a value. */
+    /** Shows the clear (×) button. */
     @Input() clearable = true;
 
     /**
