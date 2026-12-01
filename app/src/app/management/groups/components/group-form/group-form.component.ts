@@ -26,6 +26,7 @@ import { RightService } from '../../../services/right.service';
 import { Right } from '../../../models/right';
 import { APIGetMultiResponse } from '../../../../services/models/api-response';
 import { CollectionParameters } from '../../../../services/models/api-parameter';
+import { PermissionService } from '../../../../modules/auth/services/permission.service';
 
 @Component({
     selector: 'cmdb-group-form',
@@ -53,6 +54,9 @@ export class GroupFormComponent implements OnInit, OnChanges, OnDestroy {
    */
   public rightLoading: boolean = false;
 
+  /** Rights the current user lacks; the backend refuses to grant them. */
+  public rightsNotHeld: ReadonlySet<string> = new Set<string>();
+
   /**
    * Validation status event emitter.
    */
@@ -63,7 +67,7 @@ export class GroupFormComponent implements OnInit, OnChanges, OnDestroy {
    */
   @Output() public submit: EventEmitter<Group>;
 
-  constructor(private groupService: GroupService) {
+  constructor(private groupService: GroupService, private permissionService: PermissionService) {
     this.subscriber = new Subject<void>();
     this.validation = new EventEmitter<string>();
     this.submit = new EventEmitter<Group>();
@@ -92,6 +96,11 @@ export class GroupFormComponent implements OnInit, OnChanges, OnDestroy {
    * @param changes SimpleChanges of all input changes.
    */
   public ngOnChanges(changes: SimpleChanges): void {
+    if (changes.rights) {
+      this.rightsNotHeld = new Set((this.rights ?? [])
+        .map(right => right.name)
+        .filter(name => !this.permissionService.hasRight(name) && !this.permissionService.hasExtendedRight(name)));
+    }
     if (changes.group && changes.group.currentValue !== changes.group.previousValue) {
       const groupRights: Array<Right> = this.group.rights;
       this.group.rights = [];
