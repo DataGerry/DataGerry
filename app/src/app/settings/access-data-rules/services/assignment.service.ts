@@ -40,18 +40,29 @@ export class AssignmentService extends AccessResourceService<Assignment, Assignm
 
 /* ---------------------------------------------------- FUNCTIONS --------------------------------------------------- */
 
-    public postAssignment(payload: AssignmentPayload, unrestrict = false): Observable<Assignment> {
-        return this.createItem(payload, unrestrict);
+    public postAssignment(payload: AssignmentPayload, unrestrict = false, comment = ''): Observable<Assignment> {
+        return this.createItem(payload, unrestrict, comment);
     }
 
 
-    public putAssignment(publicId: number, changes: Partial<AssignmentPayload>, unrestrict = false): Observable<Assignment> {
-        return this.updateItem(publicId, changes, unrestrict);
+    public putAssignment(
+        publicId: number,
+        changes: Partial<AssignmentPayload>,
+        unrestrict = false,
+        comment = ''
+    ): Observable<Assignment> {
+        return this.updateItem(publicId, changes, unrestrict, comment);
     }
 
 
-    public deleteAssignment(publicId: number, unrestrict = false): Observable<Assignment> {
-        return this.deleteItem(publicId, unrestrict);
+    /** Confirmed by the word ASSIGNMENT_DELETE_CONFIRM_WORD, as the user typed it. */
+    public deleteAssignment(
+        publicId: number,
+        confirm: string,
+        unrestrict = false,
+        comment = ''
+    ): Observable<Assignment> {
+        return this.deleteItem(publicId, unrestrict, comment, confirm);
     }
 
 

@@ -102,6 +102,10 @@
       </section>
     </div>
 
+    <app-form-textarea label="Comment" formControlName="comment" [rows]="2" [hint]="commentHint"
+      [errorMessage]="commentError()">
+    </app-form-textarea>
+
     <app-button dgModalFooter variant="outline" tone="neutral" label="Cancel" type="button" [disabled]="isSaving()"
       (clicked)="activeModal.dismiss()">
     </app-button>

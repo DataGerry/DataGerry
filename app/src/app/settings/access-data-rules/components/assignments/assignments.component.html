@@ -28,6 +28,10 @@
 <ng-template #scopeTemplate let-item="item">{{ scopeText(item) }}</ng-template>
 
 <ng-template #actionsTemplate let-item="item">
+  <app-button variant="link" size="xs" icon="fas fa-magnifying-glass icon-view"
+    [title]="'Explain assignment ' + item.public_id" [ariaLabel]="'Explain assignment ' + item.public_id"
+    (clicked)="onExplain(item)">
+  </app-button>
   @if (canWrite(item)) {
     <app-button variant="link" size="xs" icon="far fa-edit icon-edit" [title]="'Edit assignment ' + item.public_id"
       [ariaLabel]="'Edit assignment ' + item.public_id" (clicked)="onEdit(item)">

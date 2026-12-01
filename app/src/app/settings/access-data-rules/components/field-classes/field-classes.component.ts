@@ -28,10 +28,9 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { Subscription, finalize } from 'rxjs';
+import { Observable, Subscription, catchError, finalize, forkJoin, of, tap } from 'rxjs';
 
 import { CoreModule } from 'src/app/core/core.module';
-import { DeleteModalService } from 'src/app/core/services/delete-modal.service';
 import { FullscreenModalService } from 'src/app/core/services/fullscreen-modal.service';
 import { LoaderService } from 'src/app/core/services/loader.service';
 import { TableModule } from 'src/app/layout/table/table.module';
@@ -39,10 +38,11 @@ import { Column, Sort, SortDirection } from 'src/app/layout/table/table.types';
 import { ToastService } from 'src/app/layout/toast/toast.service';
 import { PermissionService } from 'src/app/modules/auth/services/permission.service';
 import { FIELD_CLASS_EDIT_RIGHT } from '../../models/access-rights.model';
-import { FieldClass } from '../../models/field-class.model';
-import { ScopeRole } from '../../models/scope-role.model';
+import { FieldClass, FieldClassFieldRef, FieldClassUsage } from '../../models/field-class.model';
+import { FIELD_SOURCE_LABELS } from '../../models/field-protection.model';
+import { AccessDeleteConfirmService } from '../../services/access-delete-confirm.service';
+import { AccessTypeOptionsService } from '../../services/access-type-options.service';
 import { FieldClassService } from '../../services/field-class.service';
-import { DeleteBlockedModalComponent } from '../delete-blocked-modal/delete-blocked-modal.component';
 import { FieldClassModalComponent } from '../field-class-modal/field-class-modal.component';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
@@ -59,10 +59,11 @@ export class FieldClassesComponent implements OnInit {
     @ViewChild('actionsTemplate', { static: true }) private actionsTemplate: TemplateRef<unknown>;
 
     private readonly fieldClassService = inject(FieldClassService);
+    private readonly typeOptionsService = inject(AccessTypeOptionsService);
     private readonly loaderService = inject(LoaderService);
     private readonly toastService = inject(ToastService);
     private readonly permissionService = inject(PermissionService);
-    private readonly deleteModalService = inject(DeleteModalService);
+    private readonly deleteConfirmService = inject(AccessDeleteConfirmService);
     private readonly modalService = inject(NgbModal);
     private readonly fullscreenModalService = inject(FullscreenModalService);
     private readonly destroyRef = inject(DestroyRef);
@@ -80,6 +81,7 @@ export class FieldClassesComponent implements OnInit {
     public columns: Column[] = [];
 
     private search = '';
+    private typeLabels: ReadonlyMap<number, string> | null = null;
     private listSubscription?: Subscription;
 
 /* --------------------------------------------------- LIFE CYCLE --------------------------------------------------- */
@@ -130,13 +132,14 @@ export class FieldClassesComponent implements OnInit {
     public onDelete(fieldClass: FieldClass): void {
         this.loaderService.show();
 
-        this.fieldClassService.getUsage(fieldClass.public_id).pipe(
+        forkJoin({
+            usage: this.fieldClassService.getUsage(fieldClass.public_id),
+            typeLabels: this.loadTypeLabels()
+        }).pipe(
             finalize(() => this.loaderService.hide()),
             takeUntilDestroyed(this.destroyRef)
         ).subscribe({
-            next: usage => usage.scope_roles.length
-                ? this.showDeleteBlocked(fieldClass, usage.scope_roles)
-                : this.confirmDelete(fieldClass),
+            next: ({ usage, typeLabels }) => this.confirmDelete(fieldClass, usage, typeLabels),
             error: error => {
                 this.toastService.error(error?.error?.message || 'The field class could not be checked.');
 
@@ -197,36 +200,52 @@ export class FieldClassesComponent implements OnInit {
     }
 
 
-    private showDeleteBlocked(fieldClass: FieldClass, scopeRoles: ScopeRole[]): void {
-        const modalRef = this.modalService.open(
-            DeleteBlockedModalComponent,
-            this.fullscreenModalService.withFullscreenContainer({ ...MODAL_OPTIONS, ariaLabelledBy: 'delete-blocked-title' })
-        );
-        const instance: DeleteBlockedModalComponent = modalRef.componentInstance;
+    /** The backend takes the class out of every role granting it and off every field carrying it. */
+    private confirmDelete(
+        fieldClass: FieldClass,
+        usage: FieldClassUsage,
+        typeLabels: ReadonlyMap<number, string>
+    ): void {
+        const where = (field: FieldClassFieldRef) => field.source === 'type' && typeLabels.has(field.source_id)
+            ? `Type ${typeLabels.get(field.source_id)}`
+            : `${FIELD_SOURCE_LABELS[field.source] ?? field.source} ${field.source_id}`;
+        const consequences = [
+            ...usage.scope_roles.map(scopeRole => `Scope role "${scopeRole.name}" no longer grants it`),
+            ...(usage.fields ?? []).map(field => `Field "${field.name}" on ${where(field)} becomes a regular field`)
+        ];
 
-        instance.eyebrow = 'Field class';
-        instance.title = 'Field class in use';
-        instance.message = `"${fieldClass.label}" cannot be deleted while these scope roles grant it. Take it out of them first.`;
-        instance.items = scopeRoles.map(scopeRole => scopeRole.name);
-
-        modalRef.result.catch(() => undefined);
-    }
-
-
-    private confirmDelete(fieldClass: FieldClass): void {
-        this.deleteModalService.confirmDelete({
+        this.deleteConfirmService.confirm({
             title: 'Delete field class',
             itemType: 'field class',
             itemName: fieldClass.label,
-            onConfirm: () => this.deleteFieldClass(fieldClass)
+            consequencesTitle: 'Deleting it also changes',
+            consequences,
+            confirmText: fieldClass.name
+        }).then(confirmation => {
+            if (confirmation) {
+                this.deleteFieldClass(fieldClass, confirmation.confirm, confirmation.comment);
+            }
         });
     }
 
 
-    private deleteFieldClass(fieldClass: FieldClass): void {
+    /** Names the Types in the delete dialog; kept once loaded, by id when the load fails. */
+    private loadTypeLabels(): Observable<ReadonlyMap<number, string>> {
+        if (this.typeLabels) {
+            return of(this.typeLabels);
+        }
+
+        return this.typeOptionsService.getTypeLabels().pipe(
+            tap(labels => this.typeLabels = labels),
+            catchError(() => of(new Map<number, string>()))
+        );
+    }
+
+
+    private deleteFieldClass(fieldClass: FieldClass, confirm: string, comment: string): void {
         this.loaderService.show();
 
-        this.fieldClassService.deleteFieldClass(fieldClass.public_id).pipe(
+        this.fieldClassService.deleteFieldClass(fieldClass.public_id, confirm, comment).pipe(
             finalize(() => this.loaderService.hide()),
             takeUntilDestroyed(this.destroyRef)
         ).subscribe({

@@ -22,4 +22,6 @@ export interface AccessListParams extends CollectionParameters {
     search?: string;
     /** Scope roles only: just the roles the caller may hand out as a delegate. */
     withinReach?: boolean;
+    /** Field Rules only: just the rules this group's own changes can trigger. */
+    groupId?: number | null;
 }

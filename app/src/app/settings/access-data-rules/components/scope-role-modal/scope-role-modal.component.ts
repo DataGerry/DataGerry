@@ -39,6 +39,12 @@ import {
 } from '../../models/scope-role.model';
 import { AccessSafeguardService } from '../../services/access-safeguard.service';
 import { ScopeRoleService } from '../../services/scope-role.service';
+import {
+    ACCESS_COMMENT_HINT,
+    COMMENT_WITHOUT_CHANGE_MESSAGE,
+    commentError,
+    createCommentControl
+} from '../../utils/access-comment.utils';
 import { notBlankValidator } from '../../utils/access-validators.utils';
 import { getScopeRoleChanges, isAllTypes } from '../../utils/scope-role.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
@@ -69,6 +75,7 @@ export class ScopeRoleModalComponent implements OnInit {
     public readonly operationHints = SCOPE_ROLE_OPERATION_HINTS;
     public readonly typeCoverageOptions = SCOPE_ROLE_TYPE_COVERAGE_OPTIONS;
     public readonly isSaving = signal(false);
+    public readonly commentHint = ACCESS_COMMENT_HINT;
     public selectableTypes: ScopeRoleTypeOption[] = [];
 
     public readonly form: ScopeRoleForm = new FormGroup({
@@ -84,7 +91,8 @@ export class ScopeRoleModalComponent implements OnInit {
         types: new FormControl<number[]>([], { nonNullable: true }),
         operations: new FormControl<AccessOperation[]>([], { nonNullable: true }),
         write_regular_fields: new FormControl(false, { nonNullable: true }),
-        field_classes: new FormControl<string[]>([], { nonNullable: true })
+        field_classes: new FormControl<string[]>([], { nonNullable: true }),
+        comment: createCommentControl()
     });
 
     public get isEditMode(): boolean {
@@ -132,7 +140,7 @@ export class ScopeRoleModalComponent implements OnInit {
         const request$ = this.buildRequest(payload);
 
         if (!request$) {
-            this.activeModal.dismiss();
+            this.closeUnchanged(this.form.controls.comment.value);
             return;
         }
 
@@ -188,6 +196,11 @@ export class ScopeRoleModalComponent implements OnInit {
             : '';
     }
 
+
+    public commentError(): string {
+        return commentError(this.form.controls.comment);
+    }
+
 /* ------------------------------------------------ PRIVATE FUNCTIONS ----------------------------------------------- */
 
     private patchForm(scopeRole: ScopeRole): void {
@@ -199,7 +212,7 @@ export class ScopeRoleModalComponent implements OnInit {
             .map(typeId => ({ public_id: typeId, label: `Type ${typeId}` }));
 
         this.selectableTypes = [...this.typeOptions, ...unknownTypes];
-        this.form.setValue({
+        this.form.patchValue({
             name: scopeRole.name,
             description: scopeRole.description,
             allTypes,
@@ -227,8 +240,10 @@ export class ScopeRoleModalComponent implements OnInit {
 
     /** Null when an edit changes nothing. */
     private buildRequest(payload: ScopeRolePayload): Observable<ScopeRole | null> | null {
+        const comment = this.form.controls.comment.value;
+
         if (!this.scopeRole) {
-            return this.scopeRoleService.postScopeRole(payload);
+            return this.scopeRoleService.postScopeRole(payload, comment);
         }
 
         const publicId = this.scopeRole.public_id;
@@ -239,8 +254,19 @@ export class ScopeRoleModalComponent implements OnInit {
         }
 
         return this.safeguardService.withUnrestrictConfirm(
-            unrestrict => this.scopeRoleService.putScopeRole(publicId, changes, unrestrict),
+            unrestrict => this.scopeRoleService.putScopeRole(publicId, changes, unrestrict, comment),
             new Map(this.selectableTypes.map(option => [option.public_id, option.label]))
         );
+    }
+
+
+    /** Keeps the dialog open when a comment would be lost. */
+    private closeUnchanged(comment: string): void {
+        if (comment.trim()) {
+            this.toastService.warning(COMMENT_WITHOUT_CHANGE_MESSAGE);
+            return;
+        }
+
+        this.activeModal.dismiss();
     }
 }

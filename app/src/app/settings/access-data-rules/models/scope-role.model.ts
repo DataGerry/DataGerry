@@ -83,4 +83,5 @@ export type ScopeRoleForm = FormGroup<{
     operations: FormControl<AccessOperation[]>;
     write_regular_fields: FormControl<boolean>;
     field_classes: FormControl<string[]>;
+    comment: FormControl<string>;
 }>;

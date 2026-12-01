@@ -61,6 +61,12 @@ import { ScopeRole, ScopeRoleTypeOption } from '../../models/scope-role.model';
 import { AccessSafeguardService } from '../../services/access-safeguard.service';
 import { AssignmentService } from '../../services/assignment.service';
 import { ScopeCatalogueService } from '../../services/scope-catalogue.service';
+import {
+    ACCESS_COMMENT_HINT,
+    COMMENT_WITHOUT_CHANGE_MESSAGE,
+    commentError,
+    createCommentControl
+} from '../../utils/access-comment.utils';
 import { getAssignmentChanges, lockGuardHint } from '../../utils/assignment.utils';
 import { buildScopeFieldOptions, conditionToRow, rowsToScope } from '../../utils/scope-condition.utils';
 import { isAllTypes } from '../../utils/scope-role.utils';
@@ -100,6 +106,7 @@ export class AssignmentModalComponent implements OnInit {
 
     public readonly scopeModeOptions = ASSIGNMENT_SCOPE_MODE_OPTIONS;
     public readonly isSaving = signal(false);
+    public readonly commentHint = ACCESS_COMMENT_HINT;
     public readonly catalogue = signal<ScopeCatalogue | null>(null);
     public readonly simulation = signal<SimulationState>(IDLE_SIMULATION);
     public readonly checkMessage = signal<{ valid: boolean; text: string } | null>(null);
@@ -117,7 +124,8 @@ export class AssignmentModalComponent implements OnInit {
         description: new FormControl('', {
             nonNullable: true,
             validators: [Validators.maxLength(ACCESS_DESCRIPTION_MAX_LENGTH)]
-        })
+        }),
+        comment: createCommentControl()
     });
     public readonly scopeRows = new FormArray<ScopeRowForm>([]);
 
@@ -243,7 +251,7 @@ export class AssignmentModalComponent implements OnInit {
         const changes = this.assignment ? getAssignmentChanges(this.assignment, payload) : payload;
 
         if (!Object.keys(changes).length) {
-            this.activeModal.dismiss();
+            this.closeUnchanged(this.form.controls.comment.value);
             return;
         }
 
@@ -295,6 +303,11 @@ export class AssignmentModalComponent implements OnInit {
             : '';
     }
 
+
+    public commentError(): string {
+        return commentError(this.form.controls.comment);
+    }
+
 /* ------------------------------------------------ PRIVATE FUNCTIONS ----------------------------------------------- */
 
     /** Keeps a stored group or role the option lists no longer hold selectable. */
@@ -315,7 +328,7 @@ export class AssignmentModalComponent implements OnInit {
             }];
         }
 
-        this.form.setValue({
+        this.form.patchValue({
             group_id: assignment.group_id,
             role_id: assignment.role_id,
             allObjects: assignment.scope === ALL_OBJECTS_SCOPE,
@@ -477,9 +490,10 @@ export class AssignmentModalComponent implements OnInit {
 
     private save(changes: Partial<AssignmentPayload>): Observable<Assignment | null> {
         const assignment = this.assignment;
+        const comment = this.form.controls.comment.value;
         const send = (unrestrict: boolean) => assignment
-            ? this.assignmentService.putAssignment(assignment.public_id, changes, unrestrict)
-            : this.assignmentService.postAssignment(changes as AssignmentPayload, unrestrict);
+            ? this.assignmentService.putAssignment(assignment.public_id, changes, unrestrict, comment)
+            : this.assignmentService.postAssignment(changes as AssignmentPayload, unrestrict, comment);
 
         return this.safeguardService.withUnrestrictConfirm(send, this.typeLabels);
     }
@@ -544,5 +558,16 @@ export class AssignmentModalComponent implements OnInit {
         };
 
         return this.assignment ? { ...request, assignment_id: this.assignment.public_id } : request;
+    }
+
+
+    /** Keeps the dialog open when a comment would be lost. */
+    private closeUnchanged(comment: string): void {
+        if (comment.trim()) {
+            this.toastService.warning(COMMENT_WITHOUT_CHANGE_MESSAGE);
+            return;
+        }
+
+        this.activeModal.dismiss();
     }
 }

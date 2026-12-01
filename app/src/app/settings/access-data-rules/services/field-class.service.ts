@@ -33,18 +33,23 @@ export class FieldClassService extends AccessResourceService<FieldClass, FieldCl
 
 /* ---------------------------------------------------- FUNCTIONS --------------------------------------------------- */
 
-    public postFieldClass(payload: FieldClassPayload): Observable<FieldClass> {
-        return this.createItem(payload);
+    public postFieldClass(payload: FieldClassPayload, comment = ''): Observable<FieldClass> {
+        return this.createItem(payload, false, comment);
     }
 
 
     /** The name cannot change after create. */
-    public putFieldClass(publicId: number, changes: Partial<Omit<FieldClassPayload, 'name'>>): Observable<FieldClass> {
-        return this.updateItem(publicId, changes);
+    public putFieldClass(
+        publicId: number,
+        changes: Partial<Omit<FieldClassPayload, 'name'>>,
+        comment = ''
+    ): Observable<FieldClass> {
+        return this.updateItem(publicId, changes, false, comment);
     }
 
 
-    public deleteFieldClass(publicId: number): Observable<FieldClass> {
-        return this.deleteItem(publicId);
+    /** Confirmed by the class's name; it is taken out of every role granting it and off every field carrying it. */
+    public deleteFieldClass(publicId: number, confirm: string, comment = ''): Observable<FieldClass> {
+        return this.deleteItem(publicId, false, comment, confirm);
     }
 }

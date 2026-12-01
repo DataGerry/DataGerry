@@ -63,6 +63,10 @@
           hint="Optional. Why this group needs the role, e.g. the finance team edits prices."
           [errorMessage]="descriptionError()">
         </app-form-textarea>
+
+        <app-form-textarea label="Comment" formControlName="comment" [rows]="2" [hint]="commentHint"
+          [errorMessage]="commentError()">
+        </app-form-textarea>
       </div>
 
       <aside class="assignment-preview" aria-labelledby="assignment-preview-title">

@@ -21,6 +21,9 @@ import { ScopeCondition } from './scope-condition.model';
 import { ScopeRole, ScopeRoleTypeOption } from './scope-role.model';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
+/** An assignment has no name, so its delete is confirmed with this word. */
+export const ASSIGNMENT_DELETE_CONFIRM_WORD = 'DELETE';
+
 /** Every object of the role's Types. */
 export const ALL_OBJECTS_SCOPE = '*';
 
@@ -63,6 +66,7 @@ export type AssignmentForm = FormGroup<{
     role_id: FormControl<number | null>;
     allObjects: FormControl<boolean>;
     description: FormControl<string>;
+    comment: FormControl<string>;
 }>;
 
 export interface AssignmentScopeModeOption {

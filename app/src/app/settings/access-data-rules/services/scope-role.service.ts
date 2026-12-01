@@ -33,17 +33,23 @@ export class ScopeRoleService extends AccessResourceService<ScopeRole, ScopeRole
 
 /* ---------------------------------------------------- FUNCTIONS --------------------------------------------------- */
 
-    public postScopeRole(payload: ScopeRolePayload): Observable<ScopeRole> {
-        return this.createItem(payload);
+    public postScopeRole(payload: ScopeRolePayload, comment = ''): Observable<ScopeRole> {
+        return this.createItem(payload, false, comment);
     }
 
 
-    public putScopeRole(publicId: number, changes: Partial<ScopeRolePayload>, unrestrict = false): Observable<ScopeRole> {
-        return this.updateItem(publicId, changes, unrestrict);
+    public putScopeRole(
+        publicId: number,
+        changes: Partial<ScopeRolePayload>,
+        unrestrict = false,
+        comment = ''
+    ): Observable<ScopeRole> {
+        return this.updateItem(publicId, changes, unrestrict, comment);
     }
 
 
-    public deleteScopeRole(publicId: number): Observable<ScopeRole> {
-        return this.deleteItem(publicId);
+    /** Confirmed by the role's name; the assignments granting it are deleted with it. */
+    public deleteScopeRole(publicId: number, confirm: string, unrestrict = false, comment = ''): Observable<ScopeRole> {
+        return this.deleteItem(publicId, unrestrict, comment, confirm);
     }
 }

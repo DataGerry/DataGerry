@@ -32,7 +32,6 @@ import { Observable, Subscription, finalize, forkJoin, map, shareReplay } from '
 
 import { ACCESS_OPERATION_LABELS, AccessOperation } from 'src/app/core/models/access-operation.model';
 import { CoreModule } from 'src/app/core/core.module';
-import { DeleteModalService } from 'src/app/core/services/delete-modal.service';
 import { FullscreenModalService } from 'src/app/core/services/fullscreen-modal.service';
 import { LoaderService } from 'src/app/core/services/loader.service';
 import { TypeService } from 'src/app/framework/services/type.service';
@@ -43,10 +42,11 @@ import { PermissionService } from 'src/app/modules/auth/services/permission.serv
 import { SCOPE_ROLE_EDIT_RIGHT } from '../../models/access-rights.model';
 import { Assignment } from '../../models/assignment.model';
 import { AllTypes, ScopeRole, ScopeRoleDialogOptions } from '../../models/scope-role.model';
+import { AccessDeleteConfirmService } from '../../services/access-delete-confirm.service';
+import { AccessSafeguardService } from '../../services/access-safeguard.service';
 import { FieldClassService } from '../../services/field-class.service';
 import { ScopeRoleService } from '../../services/scope-role.service';
 import { isAllTypes } from '../../utils/scope-role.utils';
-import { DeleteBlockedModalComponent } from '../delete-blocked-modal/delete-blocked-modal.component';
 import { ScopeRoleModalComponent } from '../scope-role-modal/scope-role-modal.component';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
@@ -71,7 +71,8 @@ export class ScopeRolesComponent implements OnInit {
     private readonly loaderService = inject(LoaderService);
     private readonly toastService = inject(ToastService);
     private readonly permissionService = inject(PermissionService);
-    private readonly deleteModalService = inject(DeleteModalService);
+    private readonly deleteConfirmService = inject(AccessDeleteConfirmService);
+    private readonly safeguardService = inject(AccessSafeguardService);
     private readonly modalService = inject(NgbModal);
     private readonly fullscreenModalService = inject(FullscreenModalService);
     private readonly destroyRef = inject(DestroyRef);
@@ -147,9 +148,7 @@ export class ScopeRolesComponent implements OnInit {
             finalize(() => this.loaderService.hide()),
             takeUntilDestroyed(this.destroyRef)
         ).subscribe({
-            next: usage => usage.assignments.length
-                ? this.showDeleteBlocked(scopeRole, usage.assignments)
-                : this.confirmDelete(scopeRole),
+            next: usage => this.confirmDelete(scopeRole, usage.assignments),
             error: error => {
                 this.toastService.error(error?.error?.message || 'The scope role could not be checked.');
 
@@ -287,42 +286,41 @@ export class ScopeRolesComponent implements OnInit {
     }
 
 
-    private showDeleteBlocked(scopeRole: ScopeRole, assignments: Assignment[]): void {
-        const modalRef = this.modalService.open(
-            DeleteBlockedModalComponent,
-            this.fullscreenModalService.withFullscreenContainer({ ...MODAL_OPTIONS, ariaLabelledBy: 'delete-blocked-title' })
-        );
-        const instance: DeleteBlockedModalComponent = modalRef.componentInstance;
-
-        instance.eyebrow = 'Scope role';
-        instance.title = 'Scope role in use';
-        instance.message = `"${scopeRole.name}" cannot be deleted while these assignments grant it. Delete them first.`;
-        instance.items = assignments.map(assignment => assignment.description
-            ? `Assignment ${assignment.public_id}: ${assignment.description}`
-            : `Assignment ${assignment.public_id}`);
-
-        modalRef.result.catch(() => undefined);
-    }
-
-
-    private confirmDelete(scopeRole: ScopeRole): void {
-        this.deleteModalService.confirmDelete({
+    /** The backend deletes the assignments granting the role along with it. */
+    private confirmDelete(scopeRole: ScopeRole, assignments: Assignment[]): void {
+        this.deleteConfirmService.confirm({
             title: 'Delete scope role',
             itemType: 'scope role',
             itemName: scopeRole.name,
-            onConfirm: () => this.deleteScopeRole(scopeRole)
+            consequencesTitle: 'These assignments are deleted with it',
+            consequences: assignments.map(assignment => assignment.description
+                ? `Assignment ${assignment.public_id}: ${assignment.description}`
+                : `Assignment ${assignment.public_id}`),
+            confirmText: scopeRole.name
+        }).then(confirmation => {
+            if (confirmation) {
+                this.deleteScopeRole(scopeRole, confirmation.confirm, confirmation.comment);
+            }
         });
     }
 
 
-    private deleteScopeRole(scopeRole: ScopeRole): void {
+    /** Removing its assignments may open Types; the backend asks for unrestrict then. */
+    private deleteScopeRole(scopeRole: ScopeRole, confirm: string, comment: string): void {
         this.loaderService.show();
 
-        this.scopeRoleService.deleteScopeRole(scopeRole.public_id).pipe(
+        this.safeguardService.withUnrestrictConfirm(
+            unrestrict => this.scopeRoleService.deleteScopeRole(scopeRole.public_id, confirm, unrestrict, comment),
+            this.typeLabels()
+        ).pipe(
             finalize(() => this.loaderService.hide()),
             takeUntilDestroyed(this.destroyRef)
         ).subscribe({
-            next: () => {
+            next: deleted => {
+                if (!deleted) {
+                    return;
+                }
+
                 this.toastService.success(`Scope role "${scopeRole.name}" was deleted.`);
 
                 if (this.scopeRoles().length === 1 && this.page() > 1) {

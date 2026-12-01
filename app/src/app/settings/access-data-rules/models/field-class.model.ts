@@ -17,6 +17,7 @@
 */
 import { FormControl, FormGroup } from '@angular/forms';
 
+import { FieldSource } from './field-protection.model';
 import { ScopeRole } from './scope-role.model';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
@@ -34,12 +35,21 @@ export interface FieldClass {
 
 export type FieldClassPayload = Omit<FieldClass, 'public_id'>;
 
+/** A field carrying the class, named at its source. */
+export interface FieldClassFieldRef {
+    source: FieldSource;
+    source_id: number;
+    name: string;
+}
+
 export interface FieldClassUsage {
     scope_roles: ScopeRole[];
+    fields: FieldClassFieldRef[];
 }
 
 export type FieldClassForm = FormGroup<{
     name: FormControl<string>;
     label: FormControl<string>;
     description: FormControl<string>;
+    comment: FormControl<string>;
 }>;

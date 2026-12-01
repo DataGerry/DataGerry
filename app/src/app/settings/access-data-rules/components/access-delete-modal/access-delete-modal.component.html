@@ -1,0 +1,38 @@
+<dg-modal icon="fas fa-trash-can" [eyebrow]="config.itemType" [title]="config.title" titleId="access-delete-title"
+  (dismiss)="activeModal.dismiss()">
+
+  <p>Do you want to <b>delete</b> the {{ config.itemType }} <b>"{{ config.itemName }}"</b>?</p>
+
+  @if (config.warningMessage) {
+    <app-warning-alert [title]="config.warningTitle ?? 'Warning:'" [message]="config.warningMessage">
+    </app-warning-alert>
+  }
+
+  @if (config.consequences?.length) {
+    <section class="delete-consequences" aria-labelledby="access-delete-consequences-title">
+      <h3 id="access-delete-consequences-title" class="delete-consequences__title">{{ config.consequencesTitle }}</h3>
+      <ul class="delete-consequences__list">
+        @for (item of config.consequences; track $index) {
+          <li>{{ item }}</li>
+        }
+      </ul>
+    </section>
+  }
+
+  @if (config.confirmText) {
+    <app-form-input [label]="'Type ' + config.confirmText + ' to confirm'" [formControl]="confirmation"
+      [required]="true" [errorMessage]="confirmationError()">
+    </app-form-input>
+  }
+
+  <app-form-textarea label="Comment" [formControl]="comment" [rows]="2" [hint]="commentHint"
+    [errorMessage]="commentError()">
+  </app-form-textarea>
+
+  <app-button dgModalFooter variant="outline" tone="neutral" label="Cancel" type="button"
+    (clicked)="activeModal.dismiss()">
+  </app-button>
+  <app-button dgModalFooter variant="solid" tone="danger" label="Delete" type="button" icon="fas fa-trash-can"
+    [disabled]="!isConfirmed" (clicked)="onConfirm()">
+  </app-button>
+</dg-modal>

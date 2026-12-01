@@ -18,3 +18,6 @@
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 export const ACCESS_DESCRIPTION_MAX_LENGTH = 4000;
+
+/** A comment on an access change is kept only in the change history. */
+export const ACCESS_COMMENT_MAX_LENGTH = 1000;

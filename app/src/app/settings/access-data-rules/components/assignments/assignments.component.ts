@@ -31,7 +31,6 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { Observable, Subscription, finalize, forkJoin, map, of, shareReplay } from 'rxjs';
 
 import { CoreModule } from 'src/app/core/core.module';
-import { DeleteModalService } from 'src/app/core/services/delete-modal.service';
 import { FullscreenModalService } from 'src/app/core/services/fullscreen-modal.service';
 import { LoaderService } from 'src/app/core/services/loader.service';
 import { TypeService } from 'src/app/framework/services/type.service';
@@ -41,12 +40,19 @@ import { ToastService } from 'src/app/layout/toast/toast.service';
 import { GroupService } from 'src/app/management/services/group.service';
 import { PermissionService } from 'src/app/modules/auth/services/permission.service';
 import { ASSIGNMENT_DELEGATE_RIGHT, ASSIGNMENT_EDIT_RIGHT } from '../../models/access-rights.model';
-import { Assignment, AssignmentDialogOptions, AssignmentGroupOption } from '../../models/assignment.model';
+import {
+    ASSIGNMENT_DELETE_CONFIRM_WORD,
+    Assignment,
+    AssignmentDialogOptions,
+    AssignmentGroupOption
+} from '../../models/assignment.model';
+import { AccessDeleteConfirmService } from '../../services/access-delete-confirm.service';
 import { AccessSafeguardService } from '../../services/access-safeguard.service';
 import { AssignmentService } from '../../services/assignment.service';
 import { describeTypes, opensTypesMessage } from '../../utils/access-types.utils';
 import { describeScope } from '../../utils/scope-condition.utils';
 import { ScopeRoleService } from '../../services/scope-role.service';
+import { AssignmentExplainModalComponent } from '../assignment-explain-modal/assignment-explain-modal.component';
 import { AssignmentModalComponent } from '../assignment-modal/assignment-modal.component';
 import { DeleteBlockedModalComponent } from '../delete-blocked-modal/delete-blocked-modal.component';
 /* ------------------------------------------------------------------------------------------------------------------ */
@@ -75,7 +81,7 @@ export class AssignmentsComponent implements OnInit {
     private readonly loaderService = inject(LoaderService);
     private readonly toastService = inject(ToastService);
     private readonly permissionService = inject(PermissionService);
-    private readonly deleteModalService = inject(DeleteModalService);
+    private readonly deleteConfirmService = inject(AccessDeleteConfirmService);
     private readonly modalService = inject(NgbModal);
     private readonly fullscreenModalService = inject(FullscreenModalService);
     private readonly destroyRef = inject(DestroyRef);
@@ -155,6 +161,26 @@ export class AssignmentsComponent implements OnInit {
 
     public onEdit(assignment: Assignment): void {
         this.openAssignmentModal(assignment);
+    }
+
+
+    public onExplain(assignment: Assignment): void {
+        const modalRef = this.modalService.open(
+            AssignmentExplainModalComponent,
+            this.fullscreenModalService.withFullscreenContainer({
+                ...MODAL_OPTIONS,
+                size: 'lg',
+                ariaLabelledBy: 'assignment-explain-title'
+            })
+        );
+        const instance: AssignmentExplainModalComponent = modalRef.componentInstance;
+
+        instance.assignment = assignment;
+        instance.title = this.describe(assignment);
+        instance.scopeText = this.scopeText(assignment);
+        instance.typeLabels = this.typeLabels;
+
+        modalRef.result.catch(() => undefined);
     }
 
 
@@ -345,25 +371,29 @@ export class AssignmentsComponent implements OnInit {
     private confirmDelete(assignment: Assignment, openedTypeIds: number[]): void {
         const opensTypes = openedTypeIds.length > 0;
 
-        this.deleteModalService.confirmDelete({
+        this.deleteConfirmService.confirm({
             title: 'Delete assignment',
             itemType: 'assignment',
             itemName: this.describe(assignment),
             warningTitle: opensTypes ? 'Opens Types:' : undefined,
             warningMessage: opensTypes ? opensTypesMessage(openedTypeIds, this.typeLabels) : undefined,
-            onConfirm: () => this.deleteAssignment(assignment, opensTypes)
+            confirmText: ASSIGNMENT_DELETE_CONFIRM_WORD
+        }).then(confirmation => {
+            if (confirmation) {
+                this.deleteAssignment(assignment, opensTypes, confirmation.confirm, confirmation.comment);
+            }
         });
     }
 
 
     /** A delete confirmed as opening Types sends unrestrict; any other still gets the backend's own check. */
-    private deleteAssignment(assignment: Assignment, unrestrict: boolean): void {
+    private deleteAssignment(assignment: Assignment, unrestrict: boolean, confirm: string, comment: string): void {
         this.loaderService.show();
 
         const request$ = unrestrict
-            ? this.assignmentService.deleteAssignment(assignment.public_id, true)
+            ? this.assignmentService.deleteAssignment(assignment.public_id, confirm, true, comment)
             : this.safeguardService.withUnrestrictConfirm(
-                confirmed => this.assignmentService.deleteAssignment(assignment.public_id, confirmed),
+                confirmed => this.assignmentService.deleteAssignment(assignment.public_id, confirm, confirmed, comment),
                 this.typeLabels
             );
 
@@ -400,26 +430,21 @@ export class AssignmentsComponent implements OnInit {
 
 
     private buildColumns(): Column[] {
-        const columns: Column[] = [
+        return [
             { display: 'Public ID', name: 'public_id', data: 'public_id', sortable: true, style: { width: '120px' } },
             { display: 'User group', name: 'group_id', data: 'group_id', sortable: false, template: this.groupTemplate },
             { display: 'Scope role', name: 'role_id', data: 'role_id', sortable: false, template: this.roleTemplate },
             { display: 'Objects', name: 'scope', data: 'scope', sortable: false, template: this.scopeTemplate },
-            { display: 'Description', name: 'description', data: 'description', sortable: true }
-        ];
-
-        if (this.canEdit) {
-            columns.push({
+            { display: 'Description', name: 'description', data: 'description', sortable: true },
+            {
                 display: 'Actions',
                 name: 'actions',
                 data: 'public_id',
                 template: this.actionsTemplate,
                 sortable: false,
                 fixed: true,
-                style: { width: '100px', 'text-align': 'center' }
-            });
-        }
-
-        return columns;
+                style: { width: this.canEdit ? '130px' : '90px', 'text-align': 'center' }
+            }
+        ];
     }
 }

@@ -33,6 +33,7 @@ import {
     RESERVED_FIELD_CLASS_NAME
 } from '../../models/field-class.model';
 import { FieldClassService } from '../../services/field-class.service';
+import { ACCESS_COMMENT_HINT, commentError, createCommentControl } from '../../utils/access-comment.utils';
 import { notBlankValidator, reservedValueValidator } from '../../utils/access-validators.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
@@ -54,6 +55,7 @@ export class FieldClassModalComponent implements OnInit {
     private readonly destroyRef = inject(DestroyRef);
 
     public readonly isSaving = signal(false);
+    public readonly commentHint = ACCESS_COMMENT_HINT;
 
     public readonly form: FieldClassForm = new FormGroup({
         name: new FormControl('', {
@@ -71,7 +73,8 @@ export class FieldClassModalComponent implements OnInit {
         description: new FormControl('', {
             nonNullable: true,
             validators: [Validators.maxLength(ACCESS_DESCRIPTION_MAX_LENGTH)]
-        })
+        }),
+        comment: createCommentControl()
     });
 
     public get isEditMode(): boolean {
@@ -82,7 +85,7 @@ export class FieldClassModalComponent implements OnInit {
 
     public ngOnInit(): void {
         if (this.fieldClass) {
-            this.form.setValue({
+            this.form.patchValue({
                 name: this.fieldClass.name,
                 label: this.fieldClass.label,
                 description: this.fieldClass.description
@@ -102,10 +105,11 @@ export class FieldClassModalComponent implements OnInit {
             return;
         }
 
-        const { name, label, description } = this.form.getRawValue();
+        const { name, label, description, comment } = this.form.getRawValue();
+        const trimmedLabel = label.trim();
         const request$ = this.fieldClass
-            ? this.fieldClassService.putFieldClass(this.fieldClass.public_id, { label: label.trim(), description })
-            : this.fieldClassService.postFieldClass({ name, label: label.trim(), description });
+            ? this.fieldClassService.putFieldClass(this.fieldClass.public_id, { label: trimmedLabel, description }, comment)
+            : this.fieldClassService.postFieldClass({ name, label: trimmedLabel, description }, comment);
 
         this.isSaving.set(true);
         this.loaderService.show();
@@ -167,5 +171,10 @@ export class FieldClassModalComponent implements OnInit {
         return control.touched && control.hasError('maxlength')
             ? `Use at most ${ACCESS_DESCRIPTION_MAX_LENGTH} characters.`
             : '';
+    }
+
+
+    public commentError(): string {
+        return commentError(this.form.controls.comment);
     }
 }
