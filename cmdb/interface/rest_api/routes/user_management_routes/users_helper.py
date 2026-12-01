@@ -64,6 +64,7 @@ from cmdb.interface.rest_api.routes.user_management_routes.users_constants impor
 )
 
 from cmdb.errors.manager.users_manager import UsersManagerGetError
+from cmdb.interface.iteration_error_answer import abort_on_manager_error
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LOGGER: Logger = getLogger(__name__)
@@ -397,8 +398,8 @@ def prepare_cloud_user(
     try:
         if users_manager.get_user_by({'email': user_email}):
             abort(400, "The email is already in use!")
-    except UsersManagerGetError:
-        abort(400, "Failed to retrieve User from database!")
+    except UsersManagerGetError as err:
+        abort_on_manager_error(err, "Failed to retrieve User from database!")
 
     if local_mode:
         _register_user_in_test_file(user_email, data, plaintext_password)

@@ -102,6 +102,7 @@ from cmdb.interface.rest_api.routes.relation_routes.relation_constants import (
     OBJECT_RELATION_BULK_SELECTION_LOOKUP_FAILED_MESSAGE,
     OBJECT_RELATION_ENDPOINT_LOOKUP_FAILED_MESSAGE,
 )
+from cmdb.interface.iteration_error_answer import abort_on_iteration_error, abort_on_manager_error
 from cmdb.interface.rest_api.routes.relation_routes.relations_helper import (
     abort_if_object_relation_pair_duplicate,
     abort_if_object_relation_moved,
@@ -110,10 +111,12 @@ from cmdb.interface.rest_api.routes.relation_routes.relations_helper import (
     build_readable_object_relation_criteria,
     get_existing_relation_or_abort,
     guard_object_relation_field_values,
+    hidden_counterpart_ids,
     read_object_relation_or_abort,
     read_tab_object_or_abort,
     resolve_unreadable_type_ids_or_abort,
     resolve_object_relation_endpoints,
+    RelationReadScope,
     resolve_counterpart_summaries,
     log_object_relation_change,
     log_object_relation_update,
@@ -143,7 +146,7 @@ def stamp_object_relation_references(
         data: dict[str, Any],
         relation: dict[str, Any],
         request_user: CmdbUser,
-        denied_type_ids: list[int]) -> None:
+        scope: RelationReadScope) -> None:
     """
     Judges a CmdbObjectRelation write against its CmdbRelation and stamps what the server owns, in place
 
@@ -156,7 +159,7 @@ def stamp_object_relation_references(
         data (dict[str, Any]): The validated write payload, modified in place
         relation (dict[str, Any]): The referenced CmdbRelation, as stored
         request_user (CmdbUser): The user issuing the request
-        denied_type_ids (list[int]): public_ids of the CmdbTypes the caller may not read
+        scope (RelationReadScope): What the caller may read (``resolve_unreadable_type_ids_or_abort``)
 
     Raises:
         werkzeug.exceptions.BadRequest: Aborts with 400 when an endpoint or a field value does not fit
@@ -169,7 +172,7 @@ def stamp_object_relation_references(
         data.get(ObjectRelationKey.RELATION_PARENT_ID.value),
         data.get(ObjectRelationKey.RELATION_CHILD_ID.value),
         objects_manager,
-        denied_type_ids,
+        scope,
     )
     data[ObjectRelationKey.RELATION_PARENT_TYPE_ID.value] = parent_type_id
     data[ObjectRelationKey.RELATION_CHILD_TYPE_ID.value] = child_type_id
@@ -253,10 +256,10 @@ def insert_cmdb_object_relation(data: dict[str, Any], request_user: CmdbUser) ->
         abort(400, "Could not insert the new ObjectRelation in the database!")
     except ObjectRelationsManagerGetError as err:
         LOGGER.error("[insert_cmdb_object_relation] %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the created ObjectRelation from the database!")
+        abort_on_manager_error(err, "Failed to retrieve the created ObjectRelation from the database!")
     except BaseManagerGetError as err:
         LOGGER.error("[insert_cmdb_object_relation] %s", err, exc_info=True)
-        abort(400, OBJECT_RELATION_ENDPOINT_LOOKUP_FAILED_MESSAGE)
+        abort_on_manager_error(err, OBJECT_RELATION_ENDPOINT_LOOKUP_FAILED_MESSAGE)
 
 # ---------------------------------------------------- CRUD - READ --------------------------------------------------- #
 
@@ -292,8 +295,10 @@ def get_cmdb_object_relations(params: CollectionParameters, request_user: CmdbUs
 
         builder_params = BuilderParameters(**CollectionParameters.get_builder_params(params))
 
+        scope: RelationReadScope = resolve_unreadable_type_ids_or_abort(request_user)
         iteration_result: IterationResult[CmdbObjectRelation] = object_relations_manager.iterate(
-            builder_params, resolve_unreadable_type_ids_or_abort(request_user),
+            builder_params, scope.denied_type_ids,
+            endpoint_filter=scope.object_filter if scope.judges_objects else None,
         )
 
         object_relation_list = [CmdbObjectRelation.to_json(object_relation) for object_relation
@@ -309,7 +314,7 @@ def get_cmdb_object_relations(params: CollectionParameters, request_user: CmdbUs
     except ObjectRelationsManagerIterationError as err:
         abort_if_query_too_slow(err)
         LOGGER.error("[get_cmdb_object_relations] %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the ObjectRelations from database!")
+        abort_on_iteration_error(err, "Failed to retrieve the ObjectRelations from database!")
 
 
 @object_relations_blueprint.route('/tabs/<int:object_id>', methods=['GET'])
@@ -347,15 +352,16 @@ def get_cmdb_object_relation_tabs(object_id: int, request_user: CmdbUser) -> Res
 
         read_tab_object_or_abort(object_id, request_user, objects_manager)
 
+        scope: RelationReadScope = resolve_unreadable_type_ids_or_abort(request_user)
         tabs = object_relations_manager.get_relation_tabs(
-            object_id, resolve_unreadable_type_ids_or_abort(request_user),
+            object_id, scope.denied_type_ids, hidden_counterpart_ids(object_relations_manager, object_id, scope),
         )
 
         return DefaultResponse({TabInstancesKey.RESULTS.value: tabs}).make_response()
     except ObjectRelationsManagerIterationError as err:
         abort_if_query_too_slow(err)
         LOGGER.error("[get_cmdb_object_relation_tabs] %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the ObjectRelation tabs from database!")
+        abort_on_iteration_error(err, "Failed to retrieve the ObjectRelation tabs from database!")
 
 
 @object_relations_blueprint.route('/tabs/<int:object_id>/instances', methods=['GET'])
@@ -402,9 +408,11 @@ def get_cmdb_object_relation_tab_instances(object_id: int, request_user: CmdbUse
 
         read_tab_object_or_abort(object_id, request_user, objects_manager)
 
+        scope: RelationReadScope = resolve_unreadable_type_ids_or_abort(request_user)
         instances, total = object_relations_manager.get_relation_tab_instances(
             object_id, relation_id, role, limit=limit, skip=skip, sort=sort, order=order,
-            denied_type_ids=resolve_unreadable_type_ids_or_abort(request_user),
+            denied_type_ids=scope.denied_type_ids,
+            hidden_object_ids=hidden_counterpart_ids(object_relations_manager, object_id, scope),
         )
 
         results = _build_tab_instance_rows(instances, role, request_user, objects_manager)
@@ -417,7 +425,7 @@ def get_cmdb_object_relation_tab_instances(object_id: int, request_user: CmdbUse
     except ObjectRelationsManagerIterationError as err:
         abort_if_query_too_slow(err)
         LOGGER.error("[get_cmdb_object_relation_tab_instances] %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the ObjectRelation tab instances from database!")
+        abort_on_iteration_error(err, "Failed to retrieve the ObjectRelation tab instances from database!")
 
 
 @object_relations_blueprint.route('/<int:public_id>', methods=['GET', 'HEAD'])
@@ -454,7 +462,9 @@ def get_cmdb_object_relation(public_id: int, request_user: CmdbUser) -> Response
         return GetSingleResponse(requested_object_relation, body=request_wants_body()).make_response()
     except ObjectRelationsManagerGetError as err:
         LOGGER.error("[get_cmdb_object_relation] %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the requested ObjectRelation with ID:{public_id} from the database!")
+        abort_on_manager_error(
+            err, f"Failed to retrieve the requested ObjectRelation with ID:{public_id} from the database!",
+        )
 
 # --------------------------------------------------- CRUD - UPDATE -------------------------------------------------- #
 
@@ -500,11 +510,11 @@ def update_cmdb_object_relation(public_id: int, data: dict[str, Any], request_us
         relations_manager: RelationsManager = ManagerProvider.get_manager(
             ManagerType.RELATIONS, request_user)
 
-        denied_type_ids: list[int] = resolve_unreadable_type_ids_or_abort(request_user)
+        scope: RelationReadScope = resolve_unreadable_type_ids_or_abort(request_user)
 
         # The relation being replaced first: a hidden one is a 403 whatever the body says
         to_update_object_relation: dict[str, Any] = read_object_relation_or_abort(
-            object_relations_manager, public_id, denied_type_ids,
+            object_relations_manager, public_id, scope,
         )
         abort_if_object_relation_moved(to_update_object_relation, data)
 
@@ -512,7 +522,7 @@ def update_cmdb_object_relation(public_id: int, data: dict[str, Any], request_us
             relations_manager, data.get(ObjectRelationKey.RELATION_ID.value),
         )
         # An update replaces both endpoints wholesale, so it has to be as sound as a create
-        stamp_object_relation_references(data, relation, request_user, denied_type_ids)
+        stamp_object_relation_references(data, relation, request_user, scope)
 
         # Moving the instance onto a pair another instance holds is refused; keeping its own pair is not
         abort_if_object_relation_pair_taken(object_relations_manager, data, exclude_id=public_id)
@@ -544,7 +554,9 @@ def update_cmdb_object_relation(public_id: int, data: dict[str, Any], request_us
         return UpdateSingleResponse(result=updated_object_relation).make_response()
     except ObjectRelationsManagerGetError as err:
         LOGGER.error("[update_cmdb_object_relation] %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the ObjectRelation with ID:{public_id} which should be updated!")
+        abort_on_manager_error(
+            err, f"Failed to retrieve the ObjectRelation with ID:{public_id} which should be updated!",
+        )
     except ObjectRelationsManagerUpdateError as err:
         abort_if_too_large(err)
         # A concurrent write took the pair between the check and the write
@@ -553,7 +565,7 @@ def update_cmdb_object_relation(public_id: int, data: dict[str, Any], request_us
         abort(400, f"Failed to update the ObjectRelation with ID:{public_id}!")
     except BaseManagerGetError as err:
         LOGGER.error("[update_cmdb_object_relation] %s", err, exc_info=True)
-        abort(400, OBJECT_RELATION_ENDPOINT_LOOKUP_FAILED_MESSAGE)
+        abort_on_manager_error(err, OBJECT_RELATION_ENDPOINT_LOOKUP_FAILED_MESSAGE)
 
 # --------------------------------------------------- CRUD - DELETE -------------------------------------------------- #
 
@@ -591,12 +603,15 @@ def delete_cmdb_object_relation(public_id: int, request_user: CmdbUser) -> Respo
         object_relation_logs_manager: ObjectRelationLogsManager = ManagerProvider.get_manager(
             ManagerType.OBJECT_RELATION_LOGS, request_user)
 
-        denied_type_ids: list[int] = resolve_unreadable_type_ids_or_abort(request_user)
+        scope: RelationReadScope = resolve_unreadable_type_ids_or_abort(request_user)
 
-        read_object_relation_or_abort(object_relations_manager, public_id, denied_type_ids)
+        stored: dict[str, Any] = read_object_relation_or_abort(object_relations_manager, public_id, scope)
 
         deleted_object_relation: dict[str, Any] | None = object_relations_manager.find_one_and_delete(
-            build_readable_object_relation_criteria(public_id, denied_type_ids)
+            build_readable_object_relation_criteria(public_id, scope, (
+                stored.get(ObjectRelationKey.RELATION_PARENT_ID.value),
+                stored.get(ObjectRelationKey.RELATION_CHILD_ID.value),
+            ))
         )
 
         if deleted_object_relation is None:
@@ -614,7 +629,7 @@ def delete_cmdb_object_relation(public_id: int, request_user: CmdbUser) -> Respo
         abort(400, f"Could not delete the ObjectRelation with ID:{public_id}!")
     except ObjectRelationsManagerGetError as err:
         LOGGER.error("[delete_cmdb_object_relation] %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the ObjectRelation with ID:{public_id} from the database!")
+        abort_on_manager_error(err, f"Failed to retrieve the ObjectRelation with ID:{public_id} from the database!")
 
 
 @object_relations_blueprint.route('/delete/many', methods=['POST'])
@@ -658,16 +673,17 @@ def delete_many_object_relations(request_user: CmdbUser) -> Response:
         object_relation_logs_manager: ObjectRelationLogsManager = ManagerProvider.get_manager(
             ManagerType.OBJECT_RELATION_LOGS, request_user)
 
-        denied_type_ids: list[int] = resolve_unreadable_type_ids_or_abort(request_user)
+        scope: RelationReadScope = resolve_unreadable_type_ids_or_abort(request_user)
 
         try:
-            abort_if_selection_holds_hidden_relation(object_relations_manager, selection, denied_type_ids)
+            readable_endpoints: dict[int, tuple[Any, Any]] = abort_if_selection_holds_hidden_relation(
+                object_relations_manager, selection, scope)
         except BaseManagerGetError as err:
             LOGGER.error("[delete_many_object_relations] %s", err, exc_info=True)
-            abort(400, OBJECT_RELATION_BULK_SELECTION_LOOKUP_FAILED_MESSAGE)
+            abort_on_manager_error(err, OBJECT_RELATION_BULK_SELECTION_LOOKUP_FAILED_MESSAGE)
 
         try:
-            delete_object_relations(object_relations_manager, selection, deleted, denied_type_ids)
+            delete_object_relations(object_relations_manager, selection, deleted, scope, readable_endpoints)
         finally:
             # Also after a failure part-way: what was deleted before it is history all the same
             log_object_relation_deletions(object_relation_logs_manager, request_user, deleted)

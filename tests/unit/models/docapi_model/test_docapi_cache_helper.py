@@ -40,7 +40,7 @@ REQUEST_USER: Mock = Mock(name='request_user')
 @pytest.fixture(autouse=True)
 def _nothing_denied(monkeypatch: pytest.MonkeyPatch) -> None:
     """The caller's group may read every type unless a test says otherwise."""
-    monkeypatch.setattr(docapi_cache_helper, 'build_scope_criteria', lambda _user, _permission: {})
+    monkeypatch.setattr(docapi_cache_helper, 'scope_filter', lambda _user, _operations: {})
 
 
 def _managers(objects: list[dict], types: list[dict]) -> tuple[Mock, Mock]:
@@ -114,8 +114,8 @@ class TestTheCallersAcl:
 
     def test_the_denied_types_are_excluded_from_the_object_query(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """The object query carries the caller's object filter - a hidden object never reaches the cache"""
-        monkeypatch.setattr(docapi_cache_helper, 'build_scope_criteria',
-                            lambda _user, _permission: {TYPE_ID: {'$nin': [DENIED_TYPE]}})
+        monkeypatch.setattr(docapi_cache_helper, 'scope_filter',
+                            lambda _user, _operation: {TYPE_ID: {'$nin': [DENIED_TYPE]}})
         objects_manager, types_manager = _managers([], [])
 
         cache_objects_and_types([2], {}, {}, objects_manager, types_manager, REQUEST_USER)
@@ -132,21 +132,21 @@ class TestTheCallersAcl:
         assert objects_manager.find.call_args.kwargs['criteria'] == {PUBLIC_ID: {'$in': [2]}}
 
     def test_the_denied_types_are_resolved_for_read(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """A document only reads, so READ is the permission asked"""
+        """A document only reads, so view is the operation asked"""
         asked: list = []
-        monkeypatch.setattr(docapi_cache_helper, 'build_scope_criteria',
-                            lambda user, permission: asked.append((user, permission)) or {})
+        monkeypatch.setattr(docapi_cache_helper, 'scope_filter',
+                            lambda user, operation: asked.append((user, operation)) or {})
         objects_manager, types_manager = _managers([], [])
 
         cache_objects_and_types([2], {}, {}, objects_manager, types_manager, REQUEST_USER)
 
-        assert asked == [(REQUEST_USER, docapi_cache_helper.AccessControlPermission.READ)]
+        assert asked == [(REQUEST_USER, docapi_cache_helper.ScopeOperation.VIEW)]
 
     def test_a_warm_cache_resolves_nothing(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Nothing missing, nothing asked - not even the denied types"""
         asked: list = []
-        monkeypatch.setattr(docapi_cache_helper, 'build_scope_criteria',
-                            lambda user, permission: asked.append(user) or {})
+        monkeypatch.setattr(docapi_cache_helper, 'scope_filter',
+                            lambda user, operation: asked.append(user) or {})
         objects_manager, types_manager = _managers([], [])
 
         cache_objects_and_types([2], {2: {PUBLIC_ID: 2}}, {}, objects_manager, types_manager, REQUEST_USER)

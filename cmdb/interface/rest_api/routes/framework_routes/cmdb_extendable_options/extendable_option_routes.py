@@ -67,6 +67,7 @@ from cmdb.errors.manager.extendable_options_manager import (
     ExtendableOptionsManagerIterationError,
 )
 from cmdb.interface.rest_api.routes.routes_helper import request_wants_body, update_item_from_payload, pin_public_id
+from cmdb.interface.iteration_error_answer import abort_on_manager_error
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LOGGER: Logger = getLogger(__name__)
@@ -216,7 +217,7 @@ def get_cmdb_extendable_option(public_id: int, request_user: CmdbUser) -> Respon
         abort(404, f"The ExtendableOption with ID:{public_id} was not found!")
     except ExtendableOptionsManagerGetError as err:
         LOGGER.error("[get_cmdb_extendable_option] ExtendableOptionsManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the ExtendableOption with ID: {public_id} from the database!")
+        abort_on_manager_error(err, f"Failed to retrieve the ExtendableOption with ID: {public_id} from the database!")
 
 # --------------------------------------------------- CRUD - UPDATE -------------------------------------------------- #
 
@@ -275,7 +276,7 @@ def update_cmdb_extendable_option(public_id: int, data: dict[str, Any], request_
         return UpdateSingleResponse(stored).make_response()
     except ExtendableOptionsManagerGetError as err:
         LOGGER.error("[update_cmdb_extendable_option] ExtendableOptionsManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the ExtendableOption with ID: {public_id} from the database!")
+        abort_on_manager_error(err, f"Failed to retrieve the ExtendableOption with ID: {public_id} from the database!")
     except ExtendableOptionsManagerUpdateError as err:
         abort_if_too_large(err)
         LOGGER.error("[update_cmdb_extendable_option] ExtendableOptionsManagerUpdateError: %s", err, exc_info=True)
@@ -326,4 +327,4 @@ def delete_cmdb_extendable_option(public_id: int, request_user: CmdbUser) -> Res
         abort(400, f"Failed to delete the ExtendableOption with ID:{public_id}!")
     except ExtendableOptionsManagerGetError as err:
         LOGGER.error("[delete_cmdb_extendable_option] ExtendableOptionsManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the ExtendableOption with ID:{public_id} from the database!")
+        abort_on_manager_error(err, f"Failed to retrieve the ExtendableOption with ID:{public_id} from the database!")

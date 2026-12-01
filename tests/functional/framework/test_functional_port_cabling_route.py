@@ -43,6 +43,7 @@ from cmdb.manager.port_connections_manager import PortConnectionsManager
 from cmdb.manager.port_interface_links_manager import PortInterfaceLinksManager
 from cmdb.manager.ports_manager import PortsManager
 from cmdb.manager.license_manager.license_service import LicenseService
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.port_connection_model import CmdbPortConnection, ConnectionType
 from cmdb.models.port_model import CmdbPort, PortSide
@@ -57,7 +58,7 @@ from cmdb.interface.rest_api.routes.port_routes.port_cabling_constants import (
     PortCablingKey,
 )
 from cmdb.interface.rest_api.routes.port_routes.port_overview_constants import PortOverviewEntryKey
-from tests.utils.type_access_seed import SeededAccess, remove_type_access, store_type_access
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 ROUTE_URL: str = '/ports'
@@ -96,6 +97,9 @@ CONN_SWITCH_DENIED: int = 8905
 
 ALL_TYPE_IDS: list[int] = [TYPE_DEVICE, TYPE_PANEL, TYPE_DENIED]
 
+# The only group the seeded role grants view on TYPE_DENIED - the requesting admin is not in it
+DENIED_TYPE_READER_GROUP_ID: int = 99
+
 
 @pytest.fixture(autouse=True)
 def _ipam_licensed(monkeypatch: pytest.MonkeyPatch):
@@ -105,13 +109,8 @@ def _ipam_licensed(monkeypatch: pytest.MonkeyPatch):
     )
 
 
-def _denied_acl() -> dict[str, Any]:
-    """An ACL granting READ to a group the requesting admin is not in."""
-    return {'activated': True, 'groups': {'includes': {'99': ['READ']}}}
-
-
-def _type_doc(public_id: int, name: str, acl: dict[str, Any] | None = None) -> dict[str, Any]:
-    """A port-bearing CmdbType the view can render a node for."""
+def _type_doc(public_id: int, name: str) -> dict[str, Any]:
+    """A port-bearing CmdbType the view can render a node for - its access is the seeded rules'."""
     return {
         'public_id': public_id,
         'name': name,
@@ -125,7 +124,7 @@ def _type_doc(public_id: int, name: str, acl: dict[str, Any] | None = None) -> d
         'render_meta': {'icon': 'fa-server', 'sections': [], 'summary': {'fields': ['name']}},
         'ci_explorer_label': 'name',
         'ci_explorer_color': '#1f77b4',
-        'acl': acl or {'activated': False, 'groups': {'includes': None}},
+        'acl': {'activated': False, 'groups': {'includes': None}},
     }
 
 
@@ -193,8 +192,8 @@ def fixture_connector(database_manager) -> MongoConnector:
 @pytest.fixture(scope='module', autouse=True)
 def setup_cabling_fixture(request, connector: MongoConnector, database_name):
     """
-    Seeds the mockup's chain, plus an uncabled object and a neighbour behind an ACL - also stored as the access rules it
-    translates to
+    Seeds the mockup's chain, plus an uncabled object and a neighbour of a type restricted by access rules to a group
+    the requesting admin is not in
     """
     database = connector.client.get_database(database_name)
     types = database.get_collection(CmdbType.COLLECTION)
@@ -205,9 +204,10 @@ def setup_cabling_fixture(request, connector: MongoConnector, database_name):
     types.insert_many([
         _type_doc(TYPE_DEVICE, 'device'),
         _type_doc(TYPE_PANEL, 'patchpanel'),
-        _type_doc(TYPE_DENIED, 'secret', _denied_acl()),
+        _type_doc(TYPE_DENIED, 'secret'),
     ])
-    access: SeededAccess = store_type_access(database, [TYPE_DENIED])
+    access: SeededAccess = seed_type_access(database, DENIED_TYPE_READER_GROUP_ID, [TYPE_DENIED],
+                                            [ScopeOperation.VIEW])
     objects.insert_many([
         _object_doc(OBJ_WEB, TYPE_DEVICE, 'WEB-01'),
         _object_doc(OBJ_PANEL, TYPE_PANEL, 'PP-01'),
@@ -390,7 +390,7 @@ class TestFollowingTheCabling:
         assert OBJ_WEB not in _node_ids(from_switch)
 
     def test_an_object_cabled_to_several_objects_shows_them_all(self, rest_api) -> None:
-        """SW-01 reaches the panel, the NAS and the object behind the ACL"""
+        """SW-01 reaches the panel, the NAS and the object of the restricted type"""
         body = _cabling(rest_api, OBJ_SWITCH).get_json()
 
         assert {OBJ_PANEL, OBJ_NAS, OBJ_DENIED}.issubset(set(_node_ids(body)))

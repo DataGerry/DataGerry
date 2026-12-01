@@ -31,6 +31,7 @@ from cmdb.models.relation_model import RelationDiffKey, RelationKey
 from cmdb.errors.manager.object_relation_logs_manager import ObjectRelationLogsManagerBuildError
 from cmdb.interface.rest_api.routes.relation_routes import relations_helper
 from cmdb.interface.rest_api.routes.relation_routes.relations_helper import (
+    RelationReadScope,
     abort_if_object_relation_pair_duplicate,
     abort_if_object_relation_pair_taken,
     object_relation_pair,
@@ -683,7 +684,7 @@ class TestDeleteObjectRelations:
         stored = {1: {'public_id': 1}, 2: {'public_id': 2}}
         deleted: list[dict[str, Any]] = []
 
-        delete_object_relations(_deleting_manager(stored), [2, 1], deleted, [])
+        delete_object_relations(_deleting_manager(stored), [2, 1], deleted, RelationReadScope([]), {})
 
         assert deleted == [{'public_id': 2}, {'public_id': 1}]
         assert not stored
@@ -692,7 +693,7 @@ class TestDeleteObjectRelations:
         """Another writer deleted it, or it never existed"""
         deleted: list[dict[str, Any]] = []
 
-        delete_object_relations(_deleting_manager({3: {'public_id': 3}}), [3, 4], deleted, [])
+        delete_object_relations(_deleting_manager({3: {'public_id': 3}}), [3, 4], deleted, RelationReadScope([]), {})
 
         assert deleted == [{'public_id': 3}]
 
@@ -702,7 +703,8 @@ class TestDeleteObjectRelations:
         deleted: list[dict[str, Any]] = []
 
         with pytest.raises(BaseManagerDeleteError):
-            delete_object_relations(_deleting_manager(stored, failing_id=2), [1, 2, 3], deleted, [])
+            delete_object_relations(_deleting_manager(stored, failing_id=2), [1, 2, 3], deleted,
+                                    RelationReadScope([]), {})
 
         assert deleted == [{'public_id': 1}]
         assert sorted(stored) == [2, 3]
@@ -894,7 +896,7 @@ class TestGuardRelationFieldIdentifierChange:
         guard_relation_field_identifier_change(RELATION_PUBLIC_ID, _relation_declaring('a'),
                                                _relation_declaring('a', 'b'), _instances(True))
 
-    def test_a_failed_count_is_its_own_400(self) -> None:
+    def test_a_failed_count_is_its_own_500(self) -> None:
         """Before anything is written"""
         manager = MagicMock()
         manager.relation_has_instances.side_effect = BaseManagerGetError('down')
@@ -904,7 +906,7 @@ class TestGuardRelationFieldIdentifierChange:
                                                    _relation_declaring('b'), manager)
 
         assert (exc_info.value.code, exc_info.value.description) == (
-            HTTPStatus.BAD_REQUEST, RELATION_INSTANCE_LOOKUP_FAILED_MESSAGE,
+            HTTPStatus.INTERNAL_SERVER_ERROR, RELATION_INSTANCE_LOOKUP_FAILED_MESSAGE,
         )
 
     def test_a_bug_propagates(self) -> None:

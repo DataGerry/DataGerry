@@ -525,12 +525,12 @@ class TestErrorMapping:
         assert rest_api.post(f'{ROUTE_URL}/', json=_payload(value='x')).status_code \
             == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_list_iteration_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """An ExtendableOptionsManagerIterationError on list surfaces as 400."""
+    def test_list_iteration_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """An ExtendableOptionsManagerIterationError on list surfaces as 500."""
         monkeypatch.setattr(ExtendableOptionsManager, 'iterate_option_documents',
                             _raiser(ExtendableOptionsManagerIterationError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_list_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error on list surfaces as 500."""
@@ -538,12 +538,12 @@ class TestErrorMapping:
 
         assert rest_api.get(f'{ROUTE_URL}/').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_get_single_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """An ExtendableOptionsManagerGetError on get-single surfaces as 400."""
+    def test_get_single_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """An ExtendableOptionsManagerGetError on get-single surfaces as 500."""
         monkeypatch.setattr(ExtendableOptionsManager, 'get_item',
                             _raiser(ExtendableOptionsManagerGetError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/{OPTION_ID_FOR_GET}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/{OPTION_ID_FOR_GET}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_get_single_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error on get-single surfaces as 500."""
@@ -551,14 +551,14 @@ class TestErrorMapping:
 
         assert rest_api.get(f'{ROUTE_URL}/{OPTION_ID_FOR_GET}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_update_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """An ExtendableOptionsManagerGetError while loading the option to update surfaces as 400."""
+    def test_update_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """An ExtendableOptionsManagerGetError while loading the option to update surfaces as 500."""
         monkeypatch.setattr(ExtendableOptionsManager, 'get_item',
                             _raiser(ExtendableOptionsManagerGetError('boom')))
 
         assert rest_api.put(
             f'{ROUTE_URL}/{OPTION_ID_FOR_UPDATE}', json=_payload(),
-        ).status_code == HTTPStatus.BAD_REQUEST
+        ).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_update_error_returns_400(
         self, rest_api, monkeypatch, database_manager: MongoDatabaseManager, database_name: str,
@@ -583,12 +583,12 @@ class TestErrorMapping:
             f'{ROUTE_URL}/{OPTION_ID_FOR_UPDATE}', json=_payload(value=UPDATED_VALUE),
         ).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_delete_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """An ExtendableOptionsManagerGetError while loading the option to delete surfaces as 400."""
+    def test_delete_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """An ExtendableOptionsManagerGetError while loading the option to delete surfaces as 500."""
         monkeypatch.setattr(ExtendableOptionsManager, 'get_item',
                             _raiser(ExtendableOptionsManagerGetError('boom')))
 
-        assert rest_api.delete(f'{ROUTE_URL}/{OPTION_ID_FOR_DELETE}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.delete(f'{ROUTE_URL}/{OPTION_ID_FOR_DELETE}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_delete_error_returns_400(
         self, rest_api, monkeypatch, database_manager: MongoDatabaseManager, database_name: str,

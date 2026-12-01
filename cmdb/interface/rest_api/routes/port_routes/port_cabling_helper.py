@@ -36,7 +36,7 @@ from typing import Any
 
 from cmdb.framework.ci_explorer.enrichment import build_person_lookup, collect_person_ids, flatten_object_fields
 from cmdb.framework.ci_explorer.nodes import build_type_info, resolve_title
-from cmdb.framework.ipam.reference_disclosure import HiddenTypeIds, hidden_types_of
+from cmdb.framework.ipam.reference_disclosure import HiddenObjects, hidden_types_of
 from cmdb.framework.person_selector.selector_labeller import person_labeller
 from cmdb.framework.port.cable_hops import collect_cable_hops
 from cmdb.framework.port.connected import project_connected
@@ -54,7 +54,7 @@ from cmdb.models.port_connection_model.port_connection_constants import (
 )
 from cmdb.models.port_model import PortKey
 from cmdb.models.user_model import CmdbUser
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 
 from cmdb.interface.rest_api.routes.port_routes.port_cabling_constants import (
     CablingEdgeKey,
@@ -501,7 +501,7 @@ def read_cabling_ring(
         objects_by_id[focal_object_id] = focal_object
 
     types_by_id: dict[int, dict[str, Any]] = load_ring_types(objects_by_id, managers)
-    hidden_types: HiddenTypeIds = hidden_types_of(request_user)
+    hidden_types: HiddenObjects = hidden_types_of(request_user)
 
     return CablingRing(
         ports_by_object=group_ports_by_object(ring_ports),

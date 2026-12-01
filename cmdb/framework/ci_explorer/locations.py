@@ -105,7 +105,7 @@ def collect_location_parent_object(
     if not parent_object:
         return None
 
-    if not type_scope.admits(parent_object['type_id']):
+    if not type_scope.admits_object(parent_object):
         return None
 
     return parent_object

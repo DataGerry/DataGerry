@@ -35,9 +35,8 @@ from typing import Any
 from cmdb.models.object_model.cmdb_object_key_enum import CmdbObjectKey
 from cmdb.models.user_model import CmdbUser
 from cmdb.models.webhook_model.webhook_event_constants import OBJECT_VALUE_KEYS, WebhookEventKey
-from cmdb.framework.access_engine import DeniedTypes
-from cmdb.security.acl.builder import resolve_denied_types
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.framework.access_engine import DeniedTypes, denied_types
+from cmdb.models.access_model import ScopeOperation
 from cmdb.utils import Builder
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -70,7 +69,7 @@ def denied_object_types(request_user: CmdbUser) -> DeniedTypes:
     Returns:
         DeniedTypes: The denial
     """
-    return resolve_denied_types(request_user, AccessControlPermission.READ)
+    return denied_types(request_user, ScopeOperation.VIEW)
 
 
 def event_object_type_id(event: dict[str, Any]) -> Any:

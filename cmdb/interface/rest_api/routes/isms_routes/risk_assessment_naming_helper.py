@@ -39,8 +39,9 @@ from cmdb.models.object_model import CmdbObjectKey
 from cmdb.models.person_group_model.person_reference_type_enum import PersonReferenceType
 from cmdb.models.user_model import CmdbUser
 from cmdb.models.special_type_model.special_type_enum import SpecialType
-from cmdb.security.acl.builder import resolve_denied_type_ids
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.framework import access_engine
+from cmdb.models.access_model import ScopeOperation
+from cmdb.models.access_model import AccessControlPermission
 from cmdb.framework.person_types.person_object_references import marked_object_names
 from cmdb.framework.ipam.reference_disclosure import hidden_types_of
 from cmdb.framework.person_selector.selector_labeller import person_labeller
@@ -267,8 +268,8 @@ def fetch_naming_lookups(ids: RiskAssessmentNamingIds, request_user: CmdbUser) -
     Reads the display names of everything a page of RiskAssessments references
 
     One projected query per collection, and none for a collection the page references nothing of. The objects are
-    read as the caller: an object of a Type their group may not READ gets no summary line, and a person or group (an
-    object of a Type carrying PERSON / PERSON_GROUP) of such a Type no name
+    read as the caller: an object they may not see gets no summary line, and a person or group (an object of a Type
+    carrying PERSON / PERSON_GROUP) they may not see no name
 
     Args:
         ids (RiskAssessmentNamingIds): What the page references
@@ -286,8 +287,8 @@ def fetch_naming_lookups(ids: RiskAssessmentNamingIds, request_user: CmdbUser) -
     objects_manager: ObjectsManager = ManagerProvider.get_manager(ManagerType.OBJECTS, request_user)
     person_ids: set[int] = ids.person_ids | ids.responsible_person_ids
     # Read only when the page names a person or a group
-    denied_type_ids: list[int] = (resolve_denied_type_ids(request_user, AccessControlPermission.READ)
-                                  if person_ids or ids.responsible_person_group_ids else [])
+    object_filter: dict[str, Any] = (access_engine.scope_filter(request_user, ScopeOperation.VIEW)
+                                     if person_ids or ids.responsible_person_group_ids else {})
 
     object_summaries: dict[int, str] = {}
 
@@ -304,9 +305,9 @@ def fetch_naming_lookups(ids: RiskAssessmentNamingIds, request_user: CmdbUser) -
         risks=name_lookup(risk_manager, ids.risk_ids, RiskKey.NAME.value),
         object_groups=name_lookup(object_groups_manager, ids.object_group_ids, ObjectGroupKey.NAME.value),
         object_summaries=object_summaries,
-        persons=marked_object_names(objects_manager, SpecialType.PERSON, person_ids, denied_type_ids),
+        persons=marked_object_names(objects_manager, SpecialType.PERSON, person_ids, object_filter),
         person_groups=marked_object_names(
-            objects_manager, SpecialType.PERSON_GROUP, ids.responsible_person_group_ids, denied_type_ids,
+            objects_manager, SpecialType.PERSON_GROUP, ids.responsible_person_group_ids, object_filter,
         ),
     )
 

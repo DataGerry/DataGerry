@@ -50,7 +50,7 @@ from cmdb.models.special_type_model.ipam_constants import (
     IpamRowStatus,
     IpAddressFamily,
 )
-from cmdb.framework.ipam.read_scope import resolve_read_scope
+from cmdb.framework.ipam.read_scope import IpamReadScope, resolve_read_scope
 from cmdb.framework.ipam.supernet_overview import load_subnet_usage_rows, load_supernet_object, supernet_family
 from cmdb.framework.ipam.subnet_overview import build_subnet_ip_export_rows
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -153,15 +153,15 @@ def build_supernet_subnets_csv(
     Returns:
         bytes: The serialized .csv document
     """
-    denied_type_ids: list[int] = resolve_read_scope(request_user)
+    read_scope: IpamReadScope = resolve_read_scope(request_user)
 
     supernet_obj: dict[str, Any] = load_supernet_object(
-        objects_manager, types_manager, supernet_public_id, denied_type_ids,
+        objects_manager, types_manager, supernet_public_id, read_scope,
     )
     is_ipv6: bool = supernet_family(supernet_obj) == IpAddressFamily.IPV6
 
     rows: list[dict[str, Any]] = load_subnet_usage_rows(
-        objects_manager, types_manager, supernet_public_id, denied_type_ids,
+        objects_manager, types_manager, supernet_public_id, read_scope,
     )
 
     # IPv4 tables carry the trailing 'Usage (%)' column; IPv6 tables omit it

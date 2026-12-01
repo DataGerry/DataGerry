@@ -59,7 +59,12 @@ from cmdb.interface.rest_api.routes.port_routes.port_interface_link_constants im
     INTERFACE_ROW_KEY,
     PORT_INTERFACE_LINKS_KEY,
 )
-from cmdb.interface.rest_api.routes.port_routes.port_interface_link_helper import with_interface_links
+from cmdb.interface.rest_api.routes.port_routes.port_interface_link_helper import (
+    drop_links_of_hidden_objects,
+    with_interface_links,
+)
+from cmdb.models.user_model import CmdbUser
+from tests.utils.type_access_seed import lock_types, remove_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 # Several tests take the 'links' fixture purely for its side effect - it builds the declared indexes
 # and clears the collection - and never touch the handle it yields
@@ -71,6 +76,7 @@ OTHER_PORT_ID: int = 49102
 PORT_IDS: list[int] = [PORT_ID, OTHER_PORT_ID]
 
 HOST_OBJECT_ID: int = 49201
+HOST_TYPE_ID: int = 49001
 LINK_IDS: list[int] = [49301, 49302, 49303]
 
 ROW_ID: int = 1
@@ -111,7 +117,7 @@ def _host_doc(rows: list[dict[str, Any]]) -> dict[str, Any]:
     """A CmdbObject carrying the given interface rows."""
     return {
         'public_id': HOST_OBJECT_ID,
-        'type_id': 49001,
+        'type_id': HOST_TYPE_ID,
         'active': True,
         'author_id': 1,
         'version': '1.0.0',
@@ -545,3 +551,64 @@ def test_the_port_projection_leaves_a_dangling_link_listed(links, host, manager,
 
     assert len(ports[0][PORT_INTERFACE_LINKS_KEY]) == 1
     assert INTERFACE_ROW_KEY not in ports[0][PORT_INTERFACE_LINKS_KEY][0]
+
+
+# -------------------------------------------------------------------------------------------------------------------- #
+#                                          who sees a link in the dangling report                                      #
+# -------------------------------------------------------------------------------------------------------------------- #
+
+ADMIN: CmdbUser = CmdbUser(public_id=1, user_name='admin', active=True, group_ids=[1])
+
+
+@pytest.fixture(name='locked_host_type')
+def fixture_locked_host_type(database_manager: MongoDatabaseManager, database_name: str):
+    """Restricts the host's Type so nobody - the administrator included - may view its objects; removed afterwards."""
+    database = database_manager.connector.client.get_database(database_name)
+    seeded = lock_types(database, [HOST_TYPE_ID])
+
+    yield
+
+    remove_type_access(database, seeded)
+
+
+def _dangling_host_references(links, host, manager: PortInterfaceLinksManager) -> tuple[list[dict[str, Any]],
+                                                                                          dict[int, dict[str, Any]]]:
+    """Stores a link to a host row that is then removed, and answers the report's dangling references + objects."""
+    manager.insert_item(CmdbPortInterfaceLink.from_data(_link_doc(LINK_IDS[0], multi_data_id=OTHER_ROW_ID)))
+    host.update_one(
+        {'public_id': HOST_OBJECT_ID},
+        {'$pull': {'multi_data_sections.$[section].values': {'multi_data_id': OTHER_ROW_ID}}},
+        array_filters=[{'section.section_id': IpamSection.INTERFACE.value}],
+    )
+    interface_objects: dict[int, dict[str, Any]] = {HOST_OBJECT_ID: host.find_one({'public_id': HOST_OBJECT_ID})}
+
+    return collect_dangling_links(manager.get_all_link_references(), interface_objects), interface_objects
+
+
+@pytest.mark.usefixtures('rest_api_app_context')
+def test_a_viewable_objects_dangling_link_is_kept(links, host, manager) -> None:
+    """No access rule on the host's Type: the stored access rules admit its object and the link stays"""
+    dangling, interface_objects = _dangling_host_references(links, host, manager)
+
+    kept = drop_links_of_hidden_objects(dangling, interface_objects, ADMIN)
+
+    assert [link[PortInterfaceLinkKey.PUBLIC_ID.value] for link in kept] == [LINK_IDS[0]]
+
+
+@pytest.mark.usefixtures('rest_api_app_context', 'locked_host_type')
+def test_a_hidden_objects_dangling_link_is_dropped(links, host, manager) -> None:
+    """The stored access rules deny the host's Type to everyone, so its link is dropped"""
+    dangling, interface_objects = _dangling_host_references(links, host, manager)
+
+    assert not drop_links_of_hidden_objects(dangling, interface_objects, ADMIN)
+
+
+@pytest.mark.usefixtures('rest_api_app_context', 'locked_host_type')
+def test_a_link_whose_object_is_gone_is_kept_under_a_lock(links, host, manager) -> None:
+    """The object is gone, so nothing is left to judge the link by - it stays, whatever the rules say of its Type"""
+    dangling, _ = _dangling_host_references(links, host, manager)
+    host.delete_one({'public_id': HOST_OBJECT_ID})
+
+    kept = drop_links_of_hidden_objects(dangling, {}, ADMIN)
+
+    assert [link[PortInterfaceLinkKey.PUBLIC_ID.value] for link in kept] == [LINK_IDS[0]]

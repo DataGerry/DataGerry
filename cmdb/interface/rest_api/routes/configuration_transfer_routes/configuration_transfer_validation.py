@@ -66,6 +66,7 @@ from cmdb.models.section_template_model.section_template_constants import Sectio
 from cmdb.models.type_model.field_key_enum import FieldKey
 from cmdb.models.type_model.section_key_enum import SectionKey
 from cmdb.models.type_model.section_reference_key_enum import SectionReferenceKey
+from cmdb.models.type_model.type_constants import LEGACY_ACL_KEY
 from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
 from cmdb.models.special_type_model.special_type_enum import SpecialType
 from cmdb.models.type_model.type_structure_rules import TypeStructure, read_type_structure, validate_type_structure
@@ -605,7 +606,7 @@ def type_save_problem(type_entry: dict[str, Any], context: 'ImportContext') -> s
         str | None: The first rule broken, None when the entry may be stored
     """
     candidate: dict[str, Any] = deepcopy(type_entry)
-    candidate.pop(TypeSchemaKey.ACL.value, None)
+    candidate.pop(LEGACY_ACL_KEY, None)
 
     return unchanged_type_save_problem(candidate, context.type_lookup, context.ipam_locked)
 

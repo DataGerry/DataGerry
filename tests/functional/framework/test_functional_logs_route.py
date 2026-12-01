@@ -462,11 +462,11 @@ class TestErrorMapping:
     ]
 
     # ---- single read ---- #
-    def test_single_read_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A BaseManagerGetError on the single read maps to 400."""
+    def test_single_read_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A BaseManagerGetError on the single read maps to 500."""
         monkeypatch.setattr(LogsManager, 'get_object_log', _raiser(BaseManagerGetError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/{MISSING_LOG_ID}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/{MISSING_LOG_ID}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_single_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error on the single read maps to 500."""
@@ -476,11 +476,11 @@ class TestErrorMapping:
 
     # ---- lists ---- #
     @pytest.mark.parametrize('url', LIST_URLS, ids=['exists', 'notexists', 'deleted', 'by-object'])
-    def test_list_iteration_error_returns_400(self, rest_api, monkeypatch, url: str) -> None:
-        """A BaseManagerIterationError maps every list route to 400."""
+    def test_list_iteration_error_returns_500(self, rest_api, monkeypatch, url: str) -> None:
+        """A BaseManagerIterationError maps every list route to 500."""
         monkeypatch.setattr(LogsManager, 'iterate', _raiser(BaseManagerIterationError('boom')))
 
-        assert rest_api.get(url).status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(url).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     @pytest.mark.parametrize('url', LIST_URLS, ids=['exists', 'notexists', 'deleted', 'by-object'])
     def test_list_unexpected_error_returns_500(self, rest_api, monkeypatch, url: str) -> None:
@@ -498,11 +498,11 @@ class TestErrorMapping:
 
     # ---- the existence split's deleted-object read ---- #
     @pytest.mark.parametrize('url', LIST_URLS[:2], ids=['exists', 'notexists'])
-    def test_deleted_object_read_error_returns_400(self, rest_api, url: str) -> None:
+    def test_deleted_object_read_error_returns_500(self, rest_api, url: str) -> None:
         """A failed read of the deleted object ids maps like a failed page read."""
         with patch.object(LogsManager, 'aggregate_within_time_limit',
                           side_effect=BaseManagerIterationError('boom')):
-            assert rest_api.get(url).status_code == HTTPStatus.BAD_REQUEST
+            assert rest_api.get(url).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     @pytest.mark.parametrize('url', LIST_URLS[:2], ids=['exists', 'notexists'])
     def test_deleted_object_read_past_its_time_budget_returns_503(self, rest_api, url: str) -> None:
@@ -516,22 +516,22 @@ class TestErrorMapping:
             assert rest_api.get(url).status_code == HTTPStatus.SERVICE_UNAVAILABLE
 
     # ---- corresponding ---- #
-    def test_corresponding_read_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A BaseManagerGetError while reading the source log maps to 400."""
+    def test_corresponding_read_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A BaseManagerGetError while reading the source log maps to 500."""
         monkeypatch.setattr(LogsManager, 'get_object_log', _raiser(BaseManagerGetError('boom')))
 
         assert rest_api.get(f'{ROUTE_URL}/{MISSING_LOG_ID}/corresponding').status_code \
-            == HTTPStatus.BAD_REQUEST
+            == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_corresponding_iteration_error_returns_400(
+    def test_corresponding_iteration_error_returns_500(
         self, rest_api, monkeypatch, database_manager: MongoDatabaseManager, database_name: str,
     ) -> None:
-        """A BaseManagerIterationError while collecting the siblings maps to 400."""
+        """A BaseManagerIterationError while collecting the siblings maps to 500."""
         _logs(database_manager, database_name).insert_one(_log_doc(LOG_ID_SINGLE, OBJECT_ID_WITH_EDITS))
         monkeypatch.setattr(LogsManager, 'iterate', _raiser(BaseManagerIterationError('boom')))
         try:
             assert rest_api.get(f'{ROUTE_URL}/{LOG_ID_SINGLE}/corresponding').status_code \
-                == HTTPStatus.BAD_REQUEST
+                == HTTPStatus.INTERNAL_SERVER_ERROR
         finally:
             _logs(database_manager, database_name).delete_one({'public_id': LOG_ID_SINGLE})
 
@@ -543,11 +543,11 @@ class TestErrorMapping:
             == HTTPStatus.INTERNAL_SERVER_ERROR
 
     # ---- delete ---- #
-    def test_delete_read_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A BaseManagerGetError while reading the log to delete maps to 400."""
+    def test_delete_read_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A BaseManagerGetError while reading the log to delete maps to 500."""
         monkeypatch.setattr(LogsManager, 'get_object_log', _raiser(BaseManagerGetError('boom')))
 
-        assert rest_api.delete(f'{ROUTE_URL}/{MISSING_LOG_ID}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.delete(f'{ROUTE_URL}/{MISSING_LOG_ID}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_delete_error_returns_400(
         self, rest_api, monkeypatch, database_manager: MongoDatabaseManager, database_name: str,

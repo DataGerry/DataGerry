@@ -43,6 +43,7 @@ from cmdb.interface.rest_api.routes.relation_routes.relation_constants import (
     OBJECT_RELATION_RELATION_CHANGED_MESSAGE,
 )
 from cmdb.interface.rest_api.routes.relation_routes.relations_helper import (
+    RelationReadScope,
     OBJECT_RELATION_ID_PROJECTION,
     abort_if_object_relation_moved,
     abort_if_selection_holds_hidden_relation,
@@ -61,6 +62,9 @@ CHILD_TYPE_ID: int = 92
 DENIED_TYPE_ID: int = 93
 OTHER_DENIED_TYPE_ID: int = 94
 DENIED: list[int] = [DENIED_TYPE_ID, OTHER_DENIED_TYPE_ID]
+PINNED_PARENT, PINNED_CHILD = 71, 72
+DENIED_SCOPE: RelationReadScope = RelationReadScope(DENIED)
+OPEN_SCOPE: RelationReadScope = RelationReadScope([])
 
 
 def _stored(parent_type_id: int | None = PARENT_TYPE_ID, child_type_id: int | None = CHILD_TYPE_ID) -> dict[str, Any]:
@@ -86,13 +90,13 @@ class TestReadObjectRelationOrAbort:
         """As stored, read by its id"""
         manager = _reading(_stored())
 
-        assert read_object_relation_or_abort(manager, OBJECT_RELATION_ID, DENIED) == _stored()
+        assert read_object_relation_or_abort(manager, OBJECT_RELATION_ID, DENIED_SCOPE) == _stored()
         manager.get_object_relation.assert_called_once_with(OBJECT_RELATION_ID)
 
     def test_a_missing_relation_is_a_404_naming_it(self) -> None:
         """Before any ACL judgement"""
         with pytest.raises(HTTPException) as caught:
-            read_object_relation_or_abort(_reading(None), OBJECT_RELATION_ID, DENIED)
+            read_object_relation_or_abort(_reading(None), OBJECT_RELATION_ID, DENIED_SCOPE)
 
         assert caught.value.code == HTTPStatus.NOT_FOUND
         assert caught.value.description == OBJECT_RELATION_NOT_FOUND_MESSAGE.format(public_id=OBJECT_RELATION_ID)
@@ -103,7 +107,7 @@ class TestReadObjectRelationOrAbort:
     def test_a_denied_type_at_either_end_is_a_403_naming_it(self, parent_type_id: int, child_type_id: int) -> None:
         """The less readable of the two objects decides"""
         with pytest.raises(HTTPException) as caught:
-            read_object_relation_or_abort(_reading(_stored(parent_type_id, child_type_id)), OBJECT_RELATION_ID, DENIED)
+            read_object_relation_or_abort(_reading(_stored(parent_type_id, child_type_id)), OBJECT_RELATION_ID, DENIED_SCOPE)
 
         assert caught.value.code == HTTPStatus.FORBIDDEN
         assert caught.value.description == OBJECT_RELATION_ACCESS_DENIED_MESSAGE.format(public_id=OBJECT_RELATION_ID)
@@ -112,13 +116,13 @@ class TestReadObjectRelationOrAbort:
         """The rule of the reads"""
         document: dict[str, Any] = _stored(None, None)
 
-        assert read_object_relation_or_abort(_reading(document), OBJECT_RELATION_ID, DENIED) == document
+        assert read_object_relation_or_abort(_reading(document), OBJECT_RELATION_ID, DENIED_SCOPE) == document
 
     def test_with_nothing_denied_every_relation_is_answered(self) -> None:
         """The admin's case"""
         document: dict[str, Any] = _stored(DENIED_TYPE_ID, OTHER_DENIED_TYPE_ID)
 
-        assert read_object_relation_or_abort(_reading(document), OBJECT_RELATION_ID, []) == document
+        assert read_object_relation_or_abort(_reading(document), OBJECT_RELATION_ID, OPEN_SCOPE) == document
 
 
 class TestAbortIfObjectRelationMoved:
@@ -144,15 +148,34 @@ class TestBuildReadableObjectRelationCriteria:
 
     def test_with_nothing_denied_it_is_the_id_alone(self) -> None:
         """No condition to add"""
-        assert build_readable_object_relation_criteria(OBJECT_RELATION_ID, []) == {'public_id': OBJECT_RELATION_ID}
+        assert build_readable_object_relation_criteria(OBJECT_RELATION_ID, OPEN_SCOPE) == {'public_id': OBJECT_RELATION_ID}
 
     def test_with_denied_types_both_ends_are_held_to_them(self) -> None:
         """The id plus the readable condition"""
-        assert build_readable_object_relation_criteria(OBJECT_RELATION_ID, DENIED) == {
+        assert build_readable_object_relation_criteria(OBJECT_RELATION_ID, DENIED_SCOPE) == {
             'public_id': OBJECT_RELATION_ID,
             'relation_parent_type_id': {'$nin': DENIED},
             'relation_child_type_id': {'$nin': DENIED},
         }
+
+    def test_judged_endpoints_are_pinned(self) -> None:
+        """Under a conditional assignment: a relation re-pointed since the endpoints were judged no longer matches"""
+        scope = RelationReadScope(DENIED, user=MagicMock())
+
+        assert build_readable_object_relation_criteria(OBJECT_RELATION_ID, scope, (PINNED_PARENT, PINNED_CHILD)) == {
+            'public_id': OBJECT_RELATION_ID,
+            'relation_parent_type_id': {'$nin': DENIED},
+            'relation_child_type_id': {'$nin': DENIED},
+            'relation_parent_id': PINNED_PARENT,
+            'relation_child_id': PINNED_CHILD,
+        }
+
+    def test_without_a_conditional_assignment_nothing_is_pinned(self) -> None:
+        """The stamped Types decide alone"""
+        criteria = build_readable_object_relation_criteria(OBJECT_RELATION_ID, DENIED_SCOPE,
+                                                           (PINNED_PARENT, PINNED_CHILD))
+
+        assert 'relation_parent_id' not in criteria and 'relation_child_id' not in criteria
 
 
 def _finding(found: list[dict[str, Any]]) -> MagicMock:
@@ -170,7 +193,7 @@ class TestAbortIfSelectionHoldsHiddenRelation:
         """No relation can be hidden"""
         manager = _finding([])
 
-        abort_if_selection_holds_hidden_relation(manager, [OBJECT_RELATION_ID], [])
+        abort_if_selection_holds_hidden_relation(manager, [OBJECT_RELATION_ID], OPEN_SCOPE)
 
         manager.find.assert_not_called()
 
@@ -178,7 +201,7 @@ class TestAbortIfSelectionHoldsHiddenRelation:
         """The selection, restricted to the unreadable condition, one id-only document"""
         manager = _finding([])
 
-        abort_if_selection_holds_hidden_relation(manager, [OBJECT_RELATION_ID, SECOND_OBJECT_RELATION_ID], DENIED)
+        abort_if_selection_holds_hidden_relation(manager, [OBJECT_RELATION_ID, SECOND_OBJECT_RELATION_ID], DENIED_SCOPE)
 
         manager.find.assert_called_once_with(
             criteria={'$and': [
@@ -194,7 +217,7 @@ class TestAbortIfSelectionHoldsHiddenRelation:
         manager = _finding([{'public_id': SECOND_OBJECT_RELATION_ID}])
 
         with pytest.raises(HTTPException) as caught:
-            abort_if_selection_holds_hidden_relation(manager, [OBJECT_RELATION_ID, SECOND_OBJECT_RELATION_ID], DENIED)
+            abort_if_selection_holds_hidden_relation(manager, [OBJECT_RELATION_ID, SECOND_OBJECT_RELATION_ID], DENIED_SCOPE)
 
         assert caught.value.code == HTTPStatus.FORBIDDEN
         assert caught.value.description == OBJECT_RELATION_ACCESS_DENIED_MESSAGE.format(
@@ -203,7 +226,7 @@ class TestAbortIfSelectionHoldsHiddenRelation:
 
     def test_a_selection_without_a_hidden_relation_passes(self) -> None:
         """Nothing found"""
-        abort_if_selection_holds_hidden_relation(_finding([]), [OBJECT_RELATION_ID], DENIED)
+        abort_if_selection_holds_hidden_relation(_finding([]), [OBJECT_RELATION_ID], DENIED_SCOPE)
 
 
 def test_each_bulk_delete_runs_under_the_readable_condition() -> None:
@@ -211,11 +234,11 @@ def test_each_bulk_delete_runs_under_the_readable_condition() -> None:
     manager = MagicMock()
     manager.find_one_and_delete.return_value = None
 
-    delete_object_relations(manager, [OBJECT_RELATION_ID, SECOND_OBJECT_RELATION_ID], [], DENIED)
+    delete_object_relations(manager, [OBJECT_RELATION_ID, SECOND_OBJECT_RELATION_ID], [], DENIED_SCOPE, {})
 
     assert [call.args[0] for call in manager.find_one_and_delete.call_args_list] == [
-        build_readable_object_relation_criteria(OBJECT_RELATION_ID, DENIED),
-        build_readable_object_relation_criteria(SECOND_OBJECT_RELATION_ID, DENIED),
+        build_readable_object_relation_criteria(OBJECT_RELATION_ID, DENIED_SCOPE),
+        build_readable_object_relation_criteria(SECOND_OBJECT_RELATION_ID, DENIED_SCOPE),
     ]
 
 

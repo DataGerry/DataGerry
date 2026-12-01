@@ -37,7 +37,7 @@ from cmdb.framework.port.name_syntax_constants import PortDeviceKind
 from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
 from cmdb.models.user_model import CmdbUser
 
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 
 from cmdb.framework.port.connected import project_connected
 

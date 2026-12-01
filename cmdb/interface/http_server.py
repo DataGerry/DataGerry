@@ -51,7 +51,7 @@ class HTTPServer(BaseApplication):
     gunicorn's `cfg`), `load` (hand the WSGI application back to gunicorn at worker boot)
     and `init` (gunicorn's CLI entry point — unused here, raises). The constructor seeds
     `self.options` from `[WebServer]` config, layers DataGerry-specific defaults
-    (`sync` workers, daemonised, fork-safe `post_fork` hook, `preload_app` off), validates
+    (`sync` workers, fork-safe `post_fork` hook, `preload_app` off), validates
     optional SSL paths, and stores the WSGI app for `load` to return
     """
 
@@ -62,10 +62,12 @@ class HTTPServer(BaseApplication):
         Mutates the caller-supplied `options` dict in place: synthesises `bind` from
         `host` / `port`, fills in `workers` if absent, and pins the DataGerry-specific
         defaults (`worker_class = 'sync'`, `preload_app = False` so workers each construct
-        their own app instance post-fork, `daemon = True`, `timeout = 120`, the
+        their own app instance post-fork, `timeout = 120`, the
         `logconfig_dict` captured from `get_logging_conf()`, and the `post_fork` hook that
         resets the MongoDB connection in each worker — see `gunicorn_config.post_fork`).
-        When `cmdb.__MODE__` is `DEBUG` or `TESTING`, flips `reload` and `check_config` on.
+        When `cmdb.__MODE__` is `DEBUG` or `TESTING`, flips `reload` on. Neither `daemon` nor
+        `check_config` is set: this class runs the Arbiter directly (`BaseApplication.run`), which never
+        daemonises and never checks a config - `daemon` would only make a SIGWINCH stop every worker
         SSL handling is conditional on `options['ssl']` (string-typed because it comes from
         the config file); when enabled, `certfile` / `keyfile` are validated to exist and the
         keys are kept on the options dict, otherwise they are popped so gunicorn doesn't try
@@ -99,13 +101,11 @@ class HTTPServer(BaseApplication):
         # routes can be found in the access log. A WebServer.access_log_format in cmdb.conf still wins
         self.options.setdefault('access_log_format', ACCESS_LOG_FORMAT)
         self.options['timeout'] = 120
-        self.options['daemon'] = True
 
         self.options['post_fork'] = post_fork
 
         if __MODE__ in ('DEBUG','TESTING'):
             self.options['reload'] = True
-            self.options['check_config'] = True
             LOGGER.debug("Gunicorn starting with auto reload option")
 
         # optional SSL Configuration

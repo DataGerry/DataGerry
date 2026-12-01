@@ -161,7 +161,7 @@ class ReferencePrefetch:
                 break
 
             found: dict[int, CmdbObject] = self.objects_manager.get_objects_lookup(
-                list(pending), self.read_scope.denied_type_ids,
+                list(pending), self.read_scope.object_criteria,
             )
             self.read_scope.unreturned_ids |= pending - set(found)
             loaded.update(found)

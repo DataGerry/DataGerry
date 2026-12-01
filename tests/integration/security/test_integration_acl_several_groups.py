@@ -19,8 +19,8 @@ Integration tests for the type ACL of a user in several user groups, against a r
 A user holds the union of their groups' ACL entries: a type is granted when the groups between them hold every asked
 permission - one group may hold READ and another CREATE. The type ACL's own frozen listing reading
 (``build_denied_types_criteria``) runs against seeded types; the access engine - fed the access rules the seeded ACLs
-translate to - must answer alike, both as a listing (``build_permitted_types_criteria``) and per type
-(``has_type_document_access``), for every type
+translate to - must answer alike, both as a listing (``permitted_types_criteria``) and per type
+(``type_document_allows``), for every type
 """
 from collections.abc import Iterator
 from types import SimpleNamespace
@@ -30,10 +30,10 @@ import pytest
 
 from cmdb.database import MongoDatabaseManager
 from cmdb.models.type_model import CmdbType
-from cmdb.security.acl.builder import build_denied_types_criteria, build_permitted_types_criteria
-from cmdb.security.acl.helpers import has_type_document_access
-from cmdb.security.acl.permission import AccessControlPermission
-from tests.utils.type_access_seed import SeededAccess, remove_type_access, store_type_access
+from cmdb.framework.access_engine import permission_operations, permitted_types_criteria, type_document_allows
+from cmdb.framework.access_engine.legacy_type_acl import build_denied_types_criteria
+from cmdb.models.access_model import AccessControlPermission
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, store_translated_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 # The engine reads the stored access rules through the ManagerProvider - it needs the REST app's context
@@ -86,7 +86,7 @@ def fixture_types(database_manager: MongoDatabaseManager, database_name: str) ->
     collection.delete_many({'public_id': {'$in': ALL_TYPE_IDS}})
     collection.insert_many([{'public_id': type_id, 'acl': acl} for type_id, acl in STORED_ACLS.items()])
     database: Any = database_manager.connector.client[database_name]
-    access: SeededAccess = store_type_access(database, ALL_TYPE_IDS)
+    access: SeededAccess = store_translated_type_access(database, ALL_TYPE_IDS)
 
     yield collection
 
@@ -114,7 +114,8 @@ def test_the_permitted_listing_is_the_complement(
     """The engine's listing permits exactly what the type ACL does not deny"""
     user: SimpleNamespace = SimpleNamespace(group_ids=USER_GROUPS)
 
-    assert _matching(types, build_permitted_types_criteria(user, permissions)) == set(ALL_TYPE_IDS) - expected
+    permitted: set[int] = _matching(types, permitted_types_criteria(user, permission_operations(permissions)))
+    assert permitted == set(ALL_TYPE_IDS) - expected
 
 
 @pytest.mark.parametrize('group_ids', [[GROUP_A], [GROUP_B], [GROUP_C], USER_GROUPS, [GROUP_A, GROUP_B, GROUP_C]],
@@ -126,11 +127,11 @@ def test_a_single_type_read_agrees_with_the_listing(
     group set"""
     denied_by_listing: set[int] = _matching(types, build_denied_types_criteria(group_ids, permission))
     user: SimpleNamespace = SimpleNamespace(group_ids=group_ids)
-    permitted_by_engine: set[int] = _matching(types, build_permitted_types_criteria(user, permission))
+    permitted_by_engine: set[int] = _matching(types, permitted_types_criteria(user, permission_operations(permission)))
 
     denied_by_single_read: set[int] = {
         document['public_id'] for document in types.find({'public_id': {'$in': ALL_TYPE_IDS}})
-        if not has_type_document_access(document, user, permission)
+        if not type_document_allows(user, permission_operations(permission), document)
     }
 
     assert denied_by_listing == denied_by_single_read

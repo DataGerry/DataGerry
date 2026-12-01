@@ -35,6 +35,10 @@ from cmdb.models.type_model.field_type_enum import FieldType
 from cmdb.utils import BaseStrEnum
 # -------------------------------------------------------------------------------------------------------------------- #
 
+# The key the old type ACL block was stored and sent under - no part of a CmdbType: a type write sending it is refused,
+# an import or a transfer file carrying it has it dropped
+LEGACY_ACL_KEY: str = 'acl'
+
 # Reserved name of the location field. A CmdbType has at most one field of type FieldType.LOCATION
 # and it always carries this name; every consumer that resolves a location value looks it up by it
 DG_LOCATION_FIELD_NAME: str = 'dg_location'

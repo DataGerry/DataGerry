@@ -41,7 +41,12 @@ from cmdb.interface.rest_api.routes.rack_routes.rack_location_helper import (
     get_rack_location_node,
     handle_mount_created,
     handle_mount_removed,
+    MemberPlacementRules,
+    mounted_member_parent,
+    plan_member_placement_rules,
+    plan_mount_member_rules,
     reconcile_member_locations,
+    write_member_placement_rules,
 )
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -471,3 +476,128 @@ def test_a_moved_occupant_is_not_detached_either() -> None:
                              moved_from_rack=True)
 
     detach.assert_not_called()
+
+
+# -------------------------------------------------------------------------------------------------------------------- #
+#                                         the Field Rules of a membership                                              #
+# -------------------------------------------------------------------------------------------------------------------- #
+@pytest.mark.parametrize('rack_node, moved_from_rack, expected', [
+    ({'public_id': RACK_NODE_ID}, False, (True, RACK_NODE_ID)),
+    ({'public_id': RACK_NODE_ID}, True, (True, RACK_NODE_ID)),
+    (None, True, (True, None)),
+    (None, False, (False, None)),
+], ids=['placed-rack', 'placed-rack-moved-member', 'unplaced-rack-moved-member', 'unplaced-rack-new-member'])
+def test_mounted_member_parent(rack_node: dict[str, Any] | None, moved_from_rack: bool,
+                               expected: tuple[bool, int | None]) -> None:
+    """The same cases handle_mount_created writes: under the rack node, cleared when moved out, else nothing"""
+    assert mounted_member_parent(rack_node, moved_from_rack) == expected
+
+
+def test_the_member_rules_are_planned_on_the_stored_member_and_its_type() -> None:
+    """The member as read, its Type, the new parent - and the plan answered with that Type"""
+    objects_manager, user = _objects_manager(), MagicMock()
+
+    with patch(f'{HELPER_PATH}.plan_placement_rules') as plan:
+        answered = plan_member_placement_rules(user, MEMBER_ID, RACK_NODE_ID, objects_manager)
+
+    objects_manager.get_object.assert_called_once_with(MEMBER_ID)
+    plan.assert_called_once_with(user, objects_manager.get_object.return_value,
+                                 objects_manager.get_object_type.return_value, RACK_NODE_ID)
+    assert answered == MemberPlacementRules(plan.return_value, objects_manager.get_object_type.return_value)
+
+
+def test_no_rule_change_plans_no_member_write() -> None:
+    """The planner answers None: nothing to write after the membership"""
+    with patch(f'{HELPER_PATH}.plan_placement_rules', return_value=None):
+        assert plan_member_placement_rules(MagicMock(), MEMBER_ID, RACK_NODE_ID, _objects_manager()) is None
+
+
+@pytest.mark.parametrize('member_id', [None, True, 'x'], ids=['no-object', 'a-boolean', 'a-string'])
+def test_an_occupant_row_runs_no_member_rules(member_id: Any) -> None:
+    """A RESERVATION or a BLOCKER names no object - nothing is read"""
+    objects_manager = _objects_manager()
+
+    with patch(f'{HELPER_PATH}.plan_placement_rules') as plan:
+        assert plan_member_placement_rules(MagicMock(), member_id, RACK_NODE_ID, objects_manager) is None
+
+    plan.assert_not_called()
+    objects_manager.get_object.assert_not_called()
+
+
+def test_a_missing_member_runs_no_rules() -> None:
+    """Gone: nothing to plan"""
+    with patch(f'{HELPER_PATH}.plan_placement_rules') as plan:
+        assert plan_member_placement_rules(MagicMock(), MEMBER_ID, RACK_NODE_ID,
+                                           _objects_manager(member_exists=False)) is None
+
+    plan.assert_not_called()
+
+
+def test_a_member_without_a_type_runs_no_rules() -> None:
+    """No Type to read the definitions from"""
+    objects_manager = _objects_manager()
+    objects_manager.get_object_type.return_value = None
+
+    with patch(f'{HELPER_PATH}.plan_placement_rules') as plan:
+        assert plan_member_placement_rules(MagicMock(), MEMBER_ID, RACK_NODE_ID, objects_manager) is None
+
+    plan.assert_not_called()
+
+
+def test_the_member_rules_are_written_with_the_member_type() -> None:
+    """The plan and the member's Type reach the shared writer, with the comment"""
+    objects_manager, user = MagicMock(), MagicMock()
+    rules = MemberPlacementRules(MagicMock(name='plan'), MagicMock(name='member_type'))
+
+    with patch(f'{HELPER_PATH}.write_placement_rules') as write:
+        write_member_placement_rules(objects_manager, user, MEMBER_ID, rules, 'Mounted into a rack')
+
+    write.assert_called_once_with(objects_manager, user, MEMBER_ID, rules.plan, rules.member_type,
+                                  'Mounted into a rack')
+
+
+def test_no_member_rules_write_nothing() -> None:
+    """None planned: the writer is not reached"""
+    with patch(f'{HELPER_PATH}.write_placement_rules') as write:
+        write_member_placement_rules(MagicMock(), MagicMock(), MEMBER_ID, None, 'Mounted into a rack')
+
+    write.assert_not_called()
+
+
+@pytest.mark.parametrize('rack_node, moved_from_rack, parent', [
+    ({'public_id': RACK_NODE_ID}, False, RACK_NODE_ID),
+    (None, True, None),
+], ids=['placed-rack', 'unplaced-rack-moved-member'])
+def test_a_mount_writing_the_field_plans_the_member_rules(rack_node: dict[str, Any] | None, moved_from_rack: bool,
+                                                          parent: int | None) -> None:
+    """The Rack's own node is looked up; the member's rules are planned on the parent the mount writes"""
+    objects_manager, user = MagicMock(), MagicMock()
+    locations_manager = _locations_manager(rack_node=rack_node)
+
+    with patch(f'{HELPER_PATH}.plan_member_placement_rules') as plan:
+        answered = plan_mount_member_rules(user, RACK_ID, MEMBER_ID, moved_from_rack, objects_manager,
+                                           locations_manager)
+
+    locations_manager.get_location_for_object.assert_called_once_with(RACK_ID)
+    plan.assert_called_once_with(user, MEMBER_ID, parent, objects_manager)
+    assert answered is plan.return_value
+
+
+def test_a_new_member_of_an_unplaced_rack_plans_nothing() -> None:
+    """The mount writes no field"""
+    with patch(f'{HELPER_PATH}.plan_member_placement_rules') as plan:
+        assert plan_mount_member_rules(MagicMock(), RACK_ID, MEMBER_ID, False, MagicMock(),
+                                       _locations_manager(rack_node=None)) is None
+
+    plan.assert_not_called()
+
+
+def test_an_occupant_mount_reads_nothing_for_the_rules() -> None:
+    """No object id: not even the Rack's node is looked up"""
+    locations_manager = _locations_manager()
+
+    with patch(f'{HELPER_PATH}.plan_member_placement_rules') as plan:
+        assert plan_mount_member_rules(MagicMock(), RACK_ID, None, False, MagicMock(), locations_manager) is None
+
+    plan.assert_not_called()
+    locations_manager.get_location_for_object.assert_not_called()

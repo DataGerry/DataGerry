@@ -85,7 +85,6 @@ def _type_payload() -> dict[str, Any]:
         'global_template_ids': [],
         'fields': [],
         'render_meta': {'icon': 'fa-cube', 'externals': [], 'sections': [], 'summary': {'fields': []}},
-        'acl': {'activated': False, 'groups': {'includes': None}},
     }
 
 

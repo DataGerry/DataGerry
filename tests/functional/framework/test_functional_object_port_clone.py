@@ -49,7 +49,7 @@ from cmdb.interface.route_utils import API_KEY_HEADER
 from cmdb.interface.rest_api.api_level_enum import ApiLevel
 from cmdb.interface.rest_api.routes.port_routes import port_object_hooks
 from cmdb.interface.rest_api.routes.port_routes.port_route_constants import PortCloneError, PortRight
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 from cmdb.security.license.license_constants import LicenseFeature
 from tests.utils.cloud_mode import enable_hosted_cloud_mode
 # -------------------------------------------------------------------------------------------------------------------- #

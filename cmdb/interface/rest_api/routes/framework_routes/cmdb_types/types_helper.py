@@ -47,7 +47,7 @@ from cmdb.manager.types_mds_helper import (
     build_mds_updates,
     plan_mds_changes,
 )
-from cmdb.models.access_model import HistorySource
+from cmdb.models.access_model import HistorySource, ScopeOperation
 from cmdb.interface.rest_api.routes.access_routes.access_history_helper import pull_types_with_history
 from cmdb.manager import (
     TypesManager,
@@ -72,15 +72,13 @@ from cmdb.models.type_model.person_selector_rules import person_value_shape_chan
 from cmdb.models.type_model.section_key_enum import SectionKey
 from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
 from cmdb.models.type_model.type_constants import DEFAULT_PORT_SECTION_INDEX, MIN_PORT_SECTION_INDEX
-from cmdb.security.acl.helpers import has_type_document_reach, type_reachable_for
-from cmdb.security.acl.permission import AccessControlPermission
 from cmdb.models.special_type_model.special_type_enum import SpecialType
 from cmdb.models.user_model.cmdb_user import CmdbUser
 from cmdb.models.object_model import CmdbObjectKey
 from cmdb.models.reports_model.cmdb_report import CmdbReport
 from cmdb.models.location_model.location_constants import LocationKey
 from cmdb.framework.ci_explorer.label_field import label_field_error, is_label_field_unset
-from cmdb.framework.access_engine import forget_grants
+from cmdb.framework.access_engine import forget_grants, type_document_reachable, type_id_reachable
 from cmdb.framework.ipam.special_type_wiring import (
     handle_special_types,
     cleanup_type_references_from_all_types,
@@ -114,6 +112,7 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_constants 
     PROJECTION_DROP,
 )
 from cmdb.interface.rest_api.responses.helpers.api_projection import APIProjection
+from cmdb.interface.iteration_error_answer import abort_on_manager_error
 from cmdb.database.database_constants import MONGO_ID_FIELD
 from cmdb.security.license.license_constants import LicenseFeature
 
@@ -402,9 +401,9 @@ def is_type_readable(target_type: CmdbType | dict[str, Any], request_user: CmdbU
     """
     # A Type is readable to whoever may view some of its objects - a conditional assignment counts
     if isinstance(target_type, CmdbType):
-        return type_reachable_for(target_type.public_id, request_user, AccessControlPermission.READ)
+        return type_id_reachable(request_user, ScopeOperation.VIEW, target_type.public_id)
 
-    return has_type_document_reach(target_type, request_user, AccessControlPermission.READ)
+    return type_document_reachable(request_user, ScopeOperation.VIEW, target_type)
 
 
 def abort_unless_type_readable(target_type: CmdbType | dict[str, Any], request_user: CmdbUser) -> None:
@@ -483,7 +482,7 @@ def verify_type_is_unique(types_manager: TypesManager, name: str, special_type: 
             abort(400, TYPE_SPECIAL_TYPE_TAKEN_MESSAGE.format(special_type=special_type))
     except (BaseManagerGetError, TypesManagerGetError) as err:
         LOGGER.error("[verify_type_is_unique] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, TYPE_UNIQUENESS_CHECK_FAILED_MESSAGE)
+        abort_on_manager_error(err, TYPE_UNIQUENESS_CHECK_FAILED_MESSAGE)
 
 
 def refused_type_identity(err: Exception) -> TypeSchemaKey | None:

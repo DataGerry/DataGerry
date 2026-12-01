@@ -55,7 +55,6 @@ def _payload(**overrides: Any) -> dict[str, Any]:
             'sections': [{'type': 'section', 'name': 'main', 'label': 'Main', 'fields': ['hostname']}],
             'summary': {'fields': ['hostname']},
         },
-        'acl': {'activated': False, 'groups': {'includes': None}},
     }
     payload.update(overrides)
 

@@ -24,7 +24,7 @@ from typing import Any
 
 from cmdb.manager import ObjectsManager, TypesManager
 from cmdb.manager.objects_summary_helper import PersonLabeller
-from cmdb.framework.ipam.reference_disclosure import HiddenTypeIds
+from cmdb.framework.ipam.reference_disclosure import HiddenObjects
 from cmdb.framework.person_selector.selector_render import resolve_person_selections
 from cmdb.framework.person_selector.selector_text import visible_labels_text
 from cmdb.framework.person_selector.selector_values import ids_of
@@ -35,7 +35,7 @@ __all__: list[str] = ['person_labeller']
 
 def person_labeller(objects_manager: ObjectsManager,
                     types_manager: TypesManager,
-                    hidden_types: HiddenTypeIds) -> PersonLabeller:
+                    hidden_types: HiddenObjects) -> PersonLabeller:
     """
     The reader's labeller for summary lines
 
@@ -45,7 +45,7 @@ def person_labeller(objects_manager: ObjectsManager,
     Args:
         objects_manager (ObjectsManager): db interface for CmdbObjects
         types_manager (TypesManager): db interface for CmdbTypes
-        hidden_types (HiddenTypeIds): The reader's denied Types (``hidden_types_of``)
+        hidden_types (HiddenObjects): The objects the reader may not see (``hidden_types_of``)
 
     Returns:
         PersonLabeller: values -> their visible label texts, in the same order

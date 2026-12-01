@@ -37,6 +37,7 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_hel
 from cmdb.manager import LocationsManager
 from cmdb.models.location_model.cmdb_location import CmdbLocation
 from cmdb.models.location_model.location_constants import RootLocationDefault
+from cmdb.models.location_model import EVERY_NODE_VISIBLE, TypeVisibility
 # -------------------------------------------------------------------------------------------------------------------- #
 
 ROOT: int = RootLocationDefault.PUBLIC_ID
@@ -47,7 +48,7 @@ BRANCH_NODE: int = 89712
 BESIDE_NODE: int = 89713
 LEAF_NODE: int = 89714
 NODE_IDS: list[int] = [HIDDEN_NODE, BRANCH_NODE, BESIDE_NODE, LEAF_NODE]
-DENIED: list[int] = [DENIED_TYPE]
+DENIED: TypeVisibility = TypeVisibility([DENIED_TYPE])
 SEARCH_TERM: str = 'scope-int'
 
 
@@ -74,12 +75,12 @@ def _ids(documents: list[dict[str, Any]]) -> set[int]:
 
 
 def test_the_chain_is_the_node_then_its_ancestors(manager) -> None:
-    """Root included, two keys each"""
+    """Root included, three keys each - the node, its object (judged for a conditionally held Type), its Type"""
     chain = manager.get_location_chain(BRANCH_NODE)
 
-    assert chain[0] == {'public_id': BRANCH_NODE, 'type_id': READABLE_TYPE}
+    assert chain[0] == {'public_id': BRANCH_NODE, 'object_id': BRANCH_NODE, 'type_id': READABLE_TYPE}
     assert {node['public_id'] for node in chain[1:]} == {HIDDEN_NODE, ROOT}
-    assert all(set(node) <= {'public_id', 'type_id'} for node in chain)
+    assert all(set(node) <= {'public_id', 'object_id', 'type_id'} for node in chain)
 
 
 def test_a_missing_node_has_no_chain(manager) -> None:
@@ -96,7 +97,7 @@ def test_the_root_level_leaves_the_hidden_node_out(manager) -> None:
 def test_a_hidden_child_does_not_count(manager) -> None:
     """HIDDEN's only child is readable; ROOT's hidden child does not make it expandable on its own"""
     assert manager.get_parents_with_children([HIDDEN_NODE], DENIED) == {HIDDEN_NODE}
-    assert manager.get_parents_with_children([BESIDE_NODE, HIDDEN_NODE], [READABLE_TYPE]) == set()
+    assert manager.get_parents_with_children([BESIDE_NODE, HIDDEN_NODE], TypeVisibility([READABLE_TYPE])) == set()
 
 
 def test_the_search_drops_a_hidden_branch(manager) -> None:
@@ -124,4 +125,4 @@ def test_a_placement_under_a_hidden_branch_is_a_403(manager, parent: int) -> Non
 @pytest.mark.parametrize('parent', [ROOT, BESIDE_NODE, LEAF_NODE])
 def test_a_placement_the_reader_can_see_passes(manager, parent: int) -> None:
     """The root, a readable branch; and the deep node for a reader denied nothing"""
-    validate_shared_move_parent(parent, manager, DENIED if parent != LEAF_NODE else [])
+    validate_shared_move_parent(parent, manager, DENIED if parent != LEAF_NODE else EVERY_NODE_VISIBLE)

@@ -18,7 +18,7 @@ Helper methods shared by the CmdbLocation REST routes
 """
 from copy import deepcopy
 from logging import Logger, getLogger
-from typing import Any, NamedTuple, Collection
+from typing import Any, NamedTuple
 
 from flask import abort
 
@@ -34,16 +34,22 @@ from cmdb.models.location_model.location_node import LocationNode
 from cmdb.framework.rendering.render_list import RenderList
 from cmdb.framework.rendering.render_result import RenderResult
 from cmdb.framework.write_ledger import WriteLedger
-from cmdb.framework.access_engine import AccessDecision, can, classes_of_fields
-from cmdb.models.access_model import ScopeOperation
-from cmdb.security.acl.helpers import verify_access, verify_object_access
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.framework.access_engine import (
+    AccessDecision,
+    can,
+    classes_of_fields,
+    verify_object_allowed,
+    verify_type_reachable,
+)
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
 from cmdb.models.object_model.object_constants import ObjectWriteVerb
 from cmdb.models.location_model.location_constants import RootLocationDefault, LocationKey
+from cmdb.models.location_model import EVERY_NODE_VISIBLE, TypeVisibility
 
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_read_scope import (
     abort_unless_location_readable,
-    read_denied_type_ids,
+    LocationReadScope,
+    read_location_scope,
 )
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_constants import (
     LINKED_OBJECT_DENIED_MSG,
@@ -164,7 +170,8 @@ def object_write_blocker(
             or None when it is allowed
     """
     try:
-        verify_access(object_type, request_user, AccessControlPermission.READ)
+        # Reached on some objects is enough here: every caller judges the object itself next
+        verify_type_reachable(request_user, ScopeOperation.VIEW, object_type.public_id)
     except AccessDeniedError:
         return read_denied_message.format(object_id=object_id)
 
@@ -233,7 +240,7 @@ def abort_unless_move_allowed(cmdb_object: CmdbObject, object_type: CmdbType, pa
     before: dict[str, Any] = CmdbObject.to_json(cmdb_object)
 
     try:
-        verify_object_access(before, request_user, AccessControlPermission.READ)
+        verify_object_allowed(request_user, ScopeOperation.VIEW, before)
     except AccessDeniedError:
         abort(403, LINKED_OBJECT_DENIED_MSG.format(object_id=cmdb_object.get_public_id()))
 
@@ -409,7 +416,7 @@ def build_location_forest(
 def build_location_level(
         child_locations: list[dict[str, Any]],
         locations_manager: LocationsManager,
-        denied_type_ids: Collection[int] = ()) -> list[dict[str, Any]]:
+        visibility: TypeVisibility = EVERY_NODE_VISIBLE) -> list[dict[str, Any]]:
     """
     Serialises one level of the location tree, flagging which nodes have children of their own
 
@@ -423,14 +430,13 @@ def build_location_level(
     Args:
         child_locations (list[dict[str, Any]]): The CmdbLocation dicts of a single tree level
         locations_manager (LocationsManager): db interface used for the grouped children lookup
-        denied_type_ids (Collection[int]): Types the reader may not READ - a child of one does not make a node
-            expandable
+        visibility (TypeVisibility): What the reader may see (``read_location_scope``)
 
     Returns:
         list[dict[str, Any]]: The level's nodes, each with an added ``has_children`` boolean
     """
     node_ids: list[int] = [location[LocationKey.PUBLIC_ID.value] for location in child_locations]
-    parents_with_children: set[int] = locations_manager.get_parents_with_children(node_ids, denied_type_ids)
+    parents_with_children: set[int] = locations_manager.get_parents_with_children(node_ids, visibility)
 
     nodes: list[dict[str, Any]] = []
 
@@ -502,7 +508,7 @@ def extract_object_location_parent(fields: list[dict[str, Any]]) -> tuple[bool, 
 def validate_shared_move_parent(
         parent: int | None,
         locations_manager: LocationsManager,
-        denied_type_ids: list[int]) -> None:
+        visibility: TypeVisibility) -> None:
     """
     Validates the target parent of a placement change - the half that does not depend on the object
 
@@ -519,8 +525,7 @@ def validate_shared_move_parent(
     Args:
         parent (int | None): The new parent CmdbLocation id, or None to remove the placement
         locations_manager (LocationsManager): db interface for CmdbLocations
-        denied_type_ids (list[int]): The Types the caller's groups may not READ (``read_denied_type_ids``); empty
-            when nothing is denied, which costs no read
+        visibility (TypeVisibility): What the reader may see (``read_location_scope``)
 
     Raises:
         HTTPException: 400 when the parent does not exist or is not selectable as a parent; 403 when the parent, or a
@@ -534,7 +539,7 @@ def validate_shared_move_parent(
     if not parent_location:
         abort(400, f"The selected parent Location (ID:{parent}) does not exist!")
 
-    abort_unless_location_readable(locations_manager, parent, denied_type_ids)
+    abort_unless_location_readable(locations_manager, parent, visibility)
 
     if not parent_location.get(LocationKey.TYPE_SELECTABLE.value, True):
         abort(400, f"The selected parent Location (ID:{parent}) is not selectable as a parent!")
@@ -544,7 +549,7 @@ def validate_object_location_change(
         object_id: int,
         parent: int | None,
         locations_manager: LocationsManager,
-        denied_type_ids: list[int]) -> None:
+        visibility: TypeVisibility) -> None:
     """
     Validates a pending change to an object's location placement, aborting 400 (or 403) when invalid
 
@@ -560,7 +565,7 @@ def validate_object_location_change(
         object_id (int): public_id of the CmdbObject whose location is changing
         parent (int | None): The new parent CmdbLocation id, or None to remove the placement
         locations_manager (LocationsManager): db interface for CmdbLocations
-        denied_type_ids (list[int]): The Types the caller's groups may not READ (``read_denied_type_ids``)
+        visibility (TypeVisibility): What the reader may see (``read_location_scope``)
 
     Raises:
         HTTPException: 400 when the parent does not exist, is not selectable as a parent, or the
@@ -571,7 +576,7 @@ def validate_object_location_change(
     if not is_new_parent(existing, parent):
         return
 
-    validate_shared_move_parent(parent, locations_manager, denied_type_ids)
+    validate_shared_move_parent(parent, locations_manager, visibility)
     abort_if_location_cycle(existing, parent, locations_manager)
 
 
@@ -850,7 +855,7 @@ def validate_object_location_move(
     abort_unless_move_allowed(target.cmdb_object, target.object_type, parent, request_user)
 
     abort_if_not_placeable(target.cmdb_object)
-    validate_object_location_change(object_id, parent, locations_manager, read_denied_type_ids(request_user))
+    validate_object_location_change(object_id, parent, locations_manager, read_location_scope(request_user))
 
     return target
 
@@ -921,8 +926,8 @@ def validate_object_location_moves(
         abort_unless_move_allowed(current_object, types_by_id[type_id], parent, request_user)
 
     # The caller's denied Types, once for the batch: the parent is shared, and so is the question whether it may be seen
-    denied_type_ids: list[int] = read_denied_type_ids(request_user)
-    validate_shared_move_parent(parent, locations_manager, denied_type_ids)
+    visibility: LocationReadScope = read_location_scope(request_user)
+    validate_shared_move_parent(parent, locations_manager, visibility)
 
     validated_targets: dict[int, PlacementTarget] = {}
 
@@ -957,8 +962,9 @@ def move_object_location(
     updates BOTH sides of the object<->location mirror: the object's location field value and its
     CmdbLocation node (created / re-parented / removed by sync_object_location, which promotes the
     node's children onto its own parent when the placement is removed). ``parent`` None removes the
-    placement. This is a targeted placement change - it deliberately does NOT bump the object
-    version or emit an edit log / webhook (unlike the full object-edit pipeline)
+    placement. This is a targeted placement change - it does NOT bump the object version or emit an edit log /
+    webhook itself; when a Field Rule fires on the move, the routes write its values afterwards and record the edit
+    (``placement_rules``)
 
     Args:
         object_id (int): public_id of the CmdbObject to move

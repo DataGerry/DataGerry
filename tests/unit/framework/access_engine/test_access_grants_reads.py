@@ -34,7 +34,6 @@ from cmdb.framework.access_engine import (
     grants_cache_key,
     load_access_rules,
     load_grants,
-    load_synthesised_acls,
     read_grants,
 )
 from cmdb.manager.manager_provider_model import ManagerType
@@ -232,60 +231,3 @@ class TestLoadAccessRules:
             rules = load_access_rules(_user([FIRST_GROUP_ID]))
 
             assert isinstance(rules, tuple) and _reads(provider) == 1
-
-
-class TestLoadSynthesisedAcls:
-    """load_synthesised_acls - each Type's synthesised acl worked out once per request and tenant"""
-
-    @pytest.fixture(name='synthesis')
-    def fixture_synthesis(self, monkeypatch: pytest.MonkeyPatch) -> list[list[int]]:
-        """The rules answered without a read; every synthesis records the Types it was asked for"""
-        asked: list[list[int]] = []
-
-        def _synthesise(type_ids: list[int], _assignments: Any, _roles: Any) -> dict[int, dict[str, Any]]:
-            asked.append(list(type_ids))
-            return {type_id: {'activated': True, 'groups': {'includes': {str(FIRST_GROUP_ID): ['READ']}}}
-                    for type_id in type_ids}
-
-        monkeypatch.setattr(access_grants_reads, 'load_access_rules', lambda _user: ([OWN_ASSIGNMENT], [OWN_ROLE]))
-        monkeypatch.setattr(access_grants_reads, 'synthesised_acls', _synthesise)
-        monkeypatch.setattr(access_grants_reads.ManagerProvider, 'tenant_database', staticmethod(
-            lambda user: user.database))
-
-        return asked
-
-    def test_only_the_types_not_yet_worked_out_are_computed(self, synthesis: list[list[int]]) -> None:
-        """A render asking for the same Type per object computes it once; a new Type alone"""
-        with Flask(__name__).test_request_context('/'):
-            load_synthesised_acls(_user([FIRST_GROUP_ID]), [OWN_TYPE_ID])
-            load_synthesised_acls(_user([OTHER_GROUP_ID]), [OWN_TYPE_ID])
-            load_synthesised_acls(_user([FIRST_GROUP_ID]), [OWN_TYPE_ID, OTHER_TYPE_ID])
-
-        assert synthesis == [[OWN_TYPE_ID], [OTHER_TYPE_ID]]
-
-    def test_another_tenant_and_forget_grants_compute_again(self, synthesis: list[list[int]]) -> None:
-        """The blocks hang on the tenant's rules; an access write in the request drops them"""
-        with Flask(__name__).test_request_context('/'):
-            load_synthesised_acls(_user([FIRST_GROUP_ID]), [OWN_TYPE_ID])
-            load_synthesised_acls(_user([FIRST_GROUP_ID], OTHER_TENANT), [OWN_TYPE_ID])
-            forget_grants()
-            load_synthesised_acls(_user([FIRST_GROUP_ID]), [OWN_TYPE_ID])
-
-        assert synthesis == [[OWN_TYPE_ID]] * 3
-
-    def test_outside_a_request_nothing_is_kept(self, synthesis: list[list[int]]) -> None:
-        """Every call computes"""
-        load_synthesised_acls(_user([FIRST_GROUP_ID]), [OWN_TYPE_ID])
-        load_synthesised_acls(_user([FIRST_GROUP_ID]), [OWN_TYPE_ID])
-
-        assert len(synthesis) == 2
-
-    def test_a_caller_changing_its_answer_changes_nothing_kept(self, synthesis: list[list[int]]) -> None:
-        """Copies are answered; the order and the duplicates of the ask do not matter"""
-        with Flask(__name__).test_request_context('/'):
-            first = load_synthesised_acls(_user([FIRST_GROUP_ID]), [OWN_TYPE_ID, OWN_TYPE_ID])
-            first[OWN_TYPE_ID]['groups']['includes'].clear()
-            again = load_synthesised_acls(_user([FIRST_GROUP_ID]), [OWN_TYPE_ID])
-
-        assert again[OWN_TYPE_ID]['groups']['includes'] == {str(FIRST_GROUP_ID): ['READ']}
-        assert list(first) == [OWN_TYPE_ID] and len(synthesis) == 1

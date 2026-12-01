@@ -60,7 +60,7 @@ from cmdb.framework.port.cable_usage import cable_usage_blocker, collect_cable_u
 from cmdb.framework.port.clone import PortClonePlan, PortCloneResult, clone_ports, internal_pairs_of
 from cmdb.framework.port.name_syntax_constants import MAX_BULK_PORT_COUNT
 from cmdb.framework.write_ledger import WriteLedger
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 from cmdb.security.license.license_constants import LicenseFeature
 from cmdb.interface.route_utils import user_has_right
 from cmdb.interface.rest_api.routes.cmdb_license.license_guard import abort_if_feature_locked

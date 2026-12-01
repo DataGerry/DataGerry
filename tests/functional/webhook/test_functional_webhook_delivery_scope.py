@@ -18,7 +18,7 @@ Functional tests for the owner scope of webhook deliveries, through the real RES
 
 Objects are deleted through ``DELETE /objects/<id>`` by the test user (admin). Five webhooks listen, one per owner
 kind: the admin, a user whose group the denied type leaves out, a deactivated admin, a deleted user, and none. For an
-object of the denied type only the admin's webhook is posted to; for an object of a type without an ACL the narrow
+object of the denied type only the admin's webhook is posted to; for an unrestricted type's object the narrow
 owner's webhook is posted to as well. Nothing is recorded for a skipped webhook.
 
 The write routes set ``owner_id`` themselves: a body naming another owner is overridden, an update makes the editor
@@ -32,6 +32,8 @@ import pytest
 
 from cmdb.database import MongoDatabaseManager
 from cmdb.interface.rest_api.routes.webhook_routes import webhook_helper
+from cmdb.models.access_model import ScopeOperation
+from cmdb.models.group_model import ADMIN_GROUP_ID
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
@@ -39,12 +41,11 @@ from cmdb.models.webhook_model.cmdb_webhook_event import CmdbWebhookEvent
 from cmdb.models.webhook_model.cmdb_webhook_model import CmdbWebhook
 
 from tests.utils.ipam_doc_builders import make_field, make_object_doc, make_type_doc
-from tests.utils.type_access_seed import SeededAccess, remove_type_access, store_type_access
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 WEBHOOKS_URL: str = '/webhooks'
 ADMIN_USER_ID: int = 1
-ADMIN_GROUP: str = '1'
 
 DENIED_TYPE_ID: int = 98301
 OPEN_TYPE_ID: int = 98302
@@ -66,7 +67,7 @@ ALL_HOOK_IDS: list[int] = [
 ]
 CREATED_NAME: str = 'Scope Created Hook'
 
-ALL_PERMISSIONS: list[str] = ['CREATE', 'READ', 'UPDATE', 'DELETE']
+ALL_OPERATIONS: list[ScopeOperation] = list(ScopeOperation)
 
 
 def _hook_url(webhook_id: int) -> str:
@@ -87,7 +88,7 @@ def _webhook_doc(webhook_id: int, owner_id: int | None) -> dict[str, Any]:
 @pytest.fixture(name='posted', autouse=True)
 def fixture_posted(database_manager: MongoDatabaseManager, database_name: str, monkeypatch: pytest.MonkeyPatch):
     """
-    Seeds the types (with the access rules their ACLs translate to), objects, owners and webhooks, records every POST,
+    Seeds the types (the denied one restricted to the administrators), objects, owners and webhooks, records every POST,
     and purges it all after
 
     The delivery runs on the calling thread and the .test hosts are let through the destination check; nothing
@@ -105,9 +106,8 @@ def fixture_posted(database_manager: MongoDatabaseManager, database_name: str, m
         _collection(CmdbWebhookEvent.COLLECTION).delete_many({'webhook_id': {'$in': ALL_HOOK_IDS}})
 
     _purge()
-    denied_type = make_type_doc(DENIED_TYPE_ID, 'webhook-scope-denied')
-    denied_type['acl'] = {'activated': True, 'groups': {'includes': {ADMIN_GROUP: ALL_PERMISSIONS}}}
-    _collection(CmdbType.COLLECTION).insert_many([denied_type, make_type_doc(OPEN_TYPE_ID, 'webhook-scope-open')])
+    _collection(CmdbType.COLLECTION).insert_many([make_type_doc(DENIED_TYPE_ID, 'webhook-scope-denied'),
+                                                  make_type_doc(OPEN_TYPE_ID, 'webhook-scope-open')])
     _collection(CmdbObject.COLLECTION).insert_many([
         make_object_doc(DENIED_OBJECT_ID, DENIED_TYPE_ID, [make_field('dg-name', 'denied')]),
         make_object_doc(OPEN_OBJECT_ID, OPEN_TYPE_ID, [make_field('dg-name', 'open')]),
@@ -132,8 +132,8 @@ def fixture_posted(database_manager: MongoDatabaseManager, database_name: str, m
     monkeypatch.setattr(webhook_helper, 'refused_destination_reason', lambda *_a, **_k: None)
     monkeypatch.setattr(webhook_helper.requests, 'post', _post)
 
-    access: SeededAccess = store_type_access(database_manager.connector.client[database_name],
-                                             [DENIED_TYPE_ID, OPEN_TYPE_ID])
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
+                                            [DENIED_TYPE_ID], ALL_OPERATIONS)
     yield posted
     remove_type_access(database_manager.connector.client[database_name], access)
     _purge()
@@ -151,7 +151,7 @@ class TestDeliveryScope:
 
     def test_an_object_of_the_denied_type_reaches_the_admin_webhook_only(
             self, rest_api, posted: list[str], database_manager: MongoDatabaseManager, database_name: str) -> None:
-        """The narrow owner's group is left out by the ACL; the inactive, deleted and absent owners receive nothing"""
+        """The narrow owner's group holds no seeded role; the inactive, deleted and absent owners receive nothing"""
         assert rest_api.delete(f'/objects/{DENIED_OBJECT_ID}').status_code == HTTPStatus.OK
 
         assert [url for url in posted if '.test/hook' in url] == [_hook_url(ADMIN_HOOK_ID)]

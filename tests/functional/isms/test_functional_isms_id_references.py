@@ -141,6 +141,11 @@ def _refused(response: Any, message: str | None = None) -> str:
     return response.get_json()[MESSAGE_KEY]
 
 
+def _failed(response: Any, message: str) -> None:
+    """A 500 with exactly this message - a failed read is the server's, answered with the route's own message"""
+    assert (response.status_code, response.get_json()[MESSAGE_KEY]) == (HTTPStatus.INTERNAL_SERVER_ERROR, message)
+
+
 def _risks_written(stored: Any) -> int:
     """How many Risks the tests wrote"""
     return stored(IsmsRisk.COLLECTION).count_documents({'name': RISK_NAME})
@@ -176,14 +181,14 @@ class TestRiskCreate:
         _refused(rest_api.post(f'{RISKS_URL}/', json=_risk(vulnerabilities=[VULNERABILITY, VULNERABILITY])),
                  REPEATED_REFERENCED_IDS_MSG.format(entity='Risk', reasons=f'vulnerabilities: [{VULNERABILITY}]'))
 
-    def test_a_failed_lookup_is_its_own_400(self, rest_api, stored: Any, monkeypatch) -> None:
-        """Not a 500"""
+    def test_a_failed_lookup_is_its_own_500(self, rest_api, stored: Any, monkeypatch) -> None:
+        """The server's 500 - with the lookup's own message, not the generic one"""
         def _failing(*_args: Any, **_kwargs: Any) -> Any:
             raise BaseManagerGetError('threats unreadable')
 
         monkeypatch.setattr(BaseManager, 'get_many_from_other_collection', _failing)
 
-        _refused(rest_api.post(f'{RISKS_URL}/', json=_risk()), REFERENCE_LOOKUP_FAILED_MSG.format(label='Threat'))
+        _failed(rest_api.post(f'{RISKS_URL}/', json=_risk()), REFERENCE_LOOKUP_FAILED_MSG.format(label='Threat'))
         assert _risks_written(stored) == 0
 
 

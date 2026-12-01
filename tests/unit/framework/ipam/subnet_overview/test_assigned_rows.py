@@ -537,26 +537,28 @@ class TestAssignedRowEntry:
 
     def test_a_readable_carrier_keeps_its_identity(self) -> None:
         """Object, type and MAC as read; the validity as given"""
-        assert assigned_row_entry(self.ROW, True, None) == {
+        assert assigned_row_entry(self.ROW, True, frozenset()) == {
             AssignedField.OBJECT_ID: OWNER_OBJECT_ID, AssignedField.TYPE_ID: OWNER_TYPE_ID,
             AssignedField.MAC: 'aa:bb:cc:dd:ee:ff', AssignedField.IS_VALID: True,
         }
 
     def test_a_hidden_carrier_is_masked_not_dropped(self) -> None:
         """The address stays occupied; who holds it is withheld, its validity is not"""
-        assert assigned_row_entry(self.ROW, False, [OWNER_TYPE_ID]) == {
+        assert assigned_row_entry(self.ROW, False, frozenset({OWNER_OBJECT_ID})) == {
             AssignedField.OBJECT_ID: None, AssignedField.TYPE_ID: None, AssignedField.MAC: None,
             AssignedField.IS_VALID: False,
         }
 
-    def test_another_types_denial_does_not_mask_it(self) -> None:
-        """Only the carrier's own type decides"""
-        assert assigned_row_entry(self.ROW, True, [OTHER_OWNER_TYPE_ID])[AssignedField.OBJECT_ID] == OWNER_OBJECT_ID
+    def test_another_hidden_carrier_does_not_mask_it(self) -> None:
+        """Only the carrier itself decides"""
+        entry: dict[str, Any] = assigned_row_entry(self.ROW, True, frozenset({OWNER_OBJECT_ID + 1}))
+
+        assert entry[AssignedField.OBJECT_ID] == OWNER_OBJECT_ID
 
     @pytest.mark.parametrize('mac', ['', None, 42], ids=['empty', 'absent', 'not-a-string'])
     def test_an_unusable_mac_is_none(self, mac: Any) -> None:
         """Only a non-empty string is a MAC"""
         row: dict[str, Any] = {**self.ROW, AssignedField.MAC: mac}
 
-        assert assigned_row_entry(row, True, None)[AssignedField.MAC] is None
+        assert assigned_row_entry(row, True, frozenset())[AssignedField.MAC] is None
 

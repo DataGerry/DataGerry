@@ -44,9 +44,9 @@ from cmdb.models.special_type_model.ipam_constants import (
     IpamUnassignLimits,
 )
 from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
-from cmdb.security.acl.acl_constants import AclKey
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import ScopeOperation
 from cmdb.framework.object_edit import ObjectWrite, PlannedEdit
+from cmdb.framework.field_rules import detach_field_entries
 from cmdb.framework.ipam.supernet_membership import (
     assert_supernet_exists,
     build_detach_operation,
@@ -57,12 +57,13 @@ from cmdb.framework.ipam.supernet_membership import (
     load_assigned_subnets,
     normalize_subnet_id_list,
     plan_subnet_detaches,
+    resolve_subnet_type,
     unassign_subnets_from_supernet,
     verify_subnet_write_access,
     verify_subnet_detaches_allowed,
 )
 from cmdb.framework.ipam.references_constants import EXISTENCE_LIMIT, REFERENCE_PROJECTION, SPECIAL_TYPE_ID_PROJECTION
-from tests.utils.type_acl_engine_stub import decide_by_type_acls
+from tests.utils.type_acl_engine_stub import decide_by_type_access, no_field_rules
 # -------------------------------------------------------------------------------------------------------------------- #
 
 NON_INTEGER_ID: str = '12'
@@ -88,8 +89,12 @@ PATH: str = 'cmdb.framework.ipam.supernet_membership'
 
 @pytest.fixture(autouse=True)
 def _the_object_judgement_passes(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Every owner / SUBNET is within the caller's edit scope - the judgement is pinned on its own"""
+    """
+    Every owner / SUBNET is within the caller's edit scope - the judgement is pinned on its own; no Field Rule
+    is stored
+    """
     monkeypatch.setattr(f'{PATH}.can', lambda *_args, **_kwargs: SimpleNamespace(allowed=True))
+    no_field_rules(monkeypatch)
 
 
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -300,6 +305,39 @@ def test_assert_supernet_exists_returns_none_on_happy_path() -> None:
     )
 
 
+def test_assert_supernet_exists_reads_through_the_callers_view_filter() -> None:
+    """With a caller, a hidden object answers the missing 404 - neither its type nor its existence is told"""
+    objects_manager = MagicMock()
+    objects_manager.find_objects.return_value = []
+    types_manager = MagicMock()
+    types_manager.get_one_by.return_value = {CmdbObjectKey.PUBLIC_ID: SUPERNET_TYPE_ID}
+    request_user = MagicMock()
+    view_filter: dict[str, Any] = {CmdbObjectKey.TYPE_ID: {'$nin': [SUPERNET_TYPE_ID]}}
+
+    with patch(f'{PATH}.scope_filter', return_value=view_filter) as scope_mock, \
+         pytest.raises(HTTPException) as exc_info:
+        assert_supernet_exists(objects_manager, types_manager, SUPERNET_OBJECT_ID, request_user)
+
+    assert exc_info.value.code == 404
+    scope_mock.assert_called_once_with(request_user, ScopeOperation.VIEW)
+    assert objects_manager.find_objects.call_args.args[0] == {
+        '$and': [{CmdbObjectKey.PUBLIC_ID: SUPERNET_OBJECT_ID}, view_filter],
+    }
+
+
+def test_assert_supernet_exists_without_a_caller_asks_no_access_rule() -> None:
+    """An internal caller reads unscoped"""
+    objects_manager = MagicMock()
+    objects_manager.find_objects.return_value = [_make_cmdb_object(SUPERNET_OBJECT_ID, SUPERNET_TYPE_ID)]
+    types_manager = MagicMock()
+    types_manager.get_one_by.return_value = {CmdbObjectKey.PUBLIC_ID: SUPERNET_TYPE_ID}
+
+    with patch(f'{PATH}.scope_filter') as scope_mock:
+        assert_supernet_exists(objects_manager, types_manager, SUPERNET_OBJECT_ID)
+
+    scope_mock.assert_not_called()
+
+
 # -------------------------------------------------------------------------------------------------------------------- #
 #                                             load_assigned_subnets                                                    #
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -360,6 +398,50 @@ def test_load_assigned_subnets_queries_with_public_id_type_and_supernet_ref_filt
     )
 
 
+def test_load_assigned_subnets_narrows_the_read_to_what_the_caller_may_view() -> None:
+    """With a caller, the read is ANDed with the caller's VIEW filter - a hidden SUBNET is then simply absent"""
+    objects_manager = MagicMock()
+    objects_manager.find_objects.return_value = []
+    types_manager = MagicMock()
+    types_manager.get_one_by.return_value = {CmdbObjectKey.PUBLIC_ID: SUBNET_TYPE_ID}
+    request_user = MagicMock()
+    view_filter: dict[str, Any] = {CmdbObjectKey.TYPE_ID: {'$nin': [SUBNET_TYPE_ID]}}
+
+    with patch(f'{PATH}.scope_filter', return_value=view_filter) as scope_mock:
+        load_assigned_subnets(objects_manager, types_manager, SUPERNET_OBJECT_ID, [SUBNET_OBJECT_ID_A], request_user)
+
+    scope_mock.assert_called_once_with(request_user, ScopeOperation.VIEW)
+    criteria: dict[str, Any] = objects_manager.find_objects.call_args.args[0]
+    assert criteria['$and'][1] == view_filter
+    assert criteria['$and'][0][CmdbObjectKey.PUBLIC_ID] == {'$in': [SUBNET_OBJECT_ID_A]}
+
+
+def test_load_assigned_subnets_keeps_the_plain_read_when_nothing_is_hidden() -> None:
+    """An empty VIEW filter (nothing restricted) leaves the query exactly as it was"""
+    objects_manager = MagicMock()
+    objects_manager.find_objects.return_value = []
+    types_manager = MagicMock()
+    types_manager.get_one_by.return_value = {CmdbObjectKey.PUBLIC_ID: SUBNET_TYPE_ID}
+
+    with patch(f'{PATH}.scope_filter', return_value={}):
+        load_assigned_subnets(objects_manager, types_manager, SUPERNET_OBJECT_ID, [SUBNET_OBJECT_ID_A], MagicMock())
+
+    assert '$and' not in objects_manager.find_objects.call_args.args[0]
+
+
+def test_load_assigned_subnets_without_a_caller_asks_no_access_rule() -> None:
+    """An internal caller (no user) reads unscoped and never consults the access rules"""
+    objects_manager = MagicMock()
+    objects_manager.find_objects.return_value = []
+    types_manager = MagicMock()
+    types_manager.get_one_by.return_value = {CmdbObjectKey.PUBLIC_ID: SUBNET_TYPE_ID}
+
+    with patch(f'{PATH}.scope_filter') as scope_mock:
+        load_assigned_subnets(objects_manager, types_manager, SUPERNET_OBJECT_ID, [SUBNET_OBJECT_ID_A])
+
+    scope_mock.assert_not_called()
+
+
 # -------------------------------------------------------------------------------------------------------------------- #
 #                                              clear_supernet_ref                                                      #
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -405,6 +487,161 @@ def test_plan_subnet_detaches_bumps_a_patch_version_and_records_the_one_changed_
     assert plan.changes == {'old': [_supernet_ref(SUPERNET_OBJECT_ID)], 'new': [_supernet_ref(None)]}
     assert plan.before.get_public_id() == SUBNET_OBJECT_ID_A
     assert plan.before.version == START_VERSION
+
+
+RULE_NAME_FIELD: str = 'dg-subnet-name'
+RULE_VALUE: str = 'detached'
+RULE_CHANGE: dict[str, Any] = {'rule_id': 4, 'rule_name': 'mark', 'field': RULE_NAME_FIELD, 'before': 'lan',
+                               'after': RULE_VALUE}
+
+
+def _rule_writes_the_name(_user: Any, _before: dict[str, Any], after: dict[str, Any],
+                          _subnet_type: Any) -> list[dict[str, Any]]:
+    """A stand-in rule run, like the real one on its own copy of the entries: the name takes the rule's value"""
+    detach_field_entries(after)
+
+    for entry in after[CmdbObjectKey.FIELDS.value]:
+        if entry[CmdbObjectFieldKey.NAME.value] == RULE_NAME_FIELD:
+            entry[CmdbObjectFieldKey.VALUE.value] = RULE_VALUE
+
+    return [RULE_CHANGE]
+
+
+def test_plan_subnet_detaches_runs_the_rules_on_the_detached_state() -> None:
+    """The caller, the stored SUBNET, the detached state and the Type reach the rules"""
+    user, subnet_type = _user(), MagicMock(name='subnet_type')
+    doc = _make_cmdb_object(SUBNET_OBJECT_ID_A, SUBNET_TYPE_ID)
+
+    with patch(f'{PATH}.apply_field_rules_or_refuse', return_value=[]) as rules:
+        plan_subnet_detaches([doc], SUPERNET_OBJECT_ID, user, subnet_type)
+
+    called_user, before, after, called_type = rules.call_args.args
+    assert (called_user, before, called_type) == (user, doc, subnet_type)
+    assert after == clear_supernet_ref_in_document(doc, SUPERNET_OBJECT_ID)
+
+
+def test_plan_subnet_detaches_carries_what_the_rules_changed() -> None:
+    """The log gets the change; the write gets the detached fields with the rule's value"""
+    with patch(f'{PATH}.apply_field_rules_or_refuse', side_effect=_rule_writes_the_name):
+        plan = plan_subnet_detaches([_make_cmdb_object(SUBNET_OBJECT_ID_A, SUBNET_TYPE_ID)], SUPERNET_OBJECT_ID,
+                                    _user(), MagicMock())[SUBNET_OBJECT_ID_A]
+
+    assert plan.rule_changes == [RULE_CHANGE]
+    assert plan.rule_fields == [_supernet_ref(None), {**_other_field(), CmdbObjectFieldKey.VALUE.value: RULE_VALUE}]
+    assert plan.changes['new'] == [_supernet_ref(None), {**_other_field(), CmdbObjectFieldKey.VALUE.value: RULE_VALUE}]
+
+
+def test_plan_subnet_detaches_without_a_rule_change_carries_none() -> None:
+    """Nothing changed by a rule: the detach stays the one-reference write"""
+    with patch(f'{PATH}.apply_field_rules_or_refuse', return_value=[]):
+        plan = plan_subnet_detaches([_make_cmdb_object(SUBNET_OBJECT_ID_A, SUBNET_TYPE_ID)], SUPERNET_OBJECT_ID,
+                                    _user(), MagicMock())[SUBNET_OBJECT_ID_A]
+
+    assert (plan.rule_changes, plan.rule_fields) == (None, None)
+
+
+@pytest.mark.parametrize('with_user, with_type', [(False, True), (True, False), (False, False)],
+                         ids=['no-caller', 'no-type', 'neither'])
+def test_plan_subnet_detaches_runs_no_rules_without_a_caller_or_a_type(with_user: bool, with_type: bool) -> None:
+    """An internal caller, or no SUBNET Type, runs none"""
+    with patch(f'{PATH}.apply_field_rules_or_refuse') as rules:
+        plan_subnet_detaches([_make_cmdb_object(SUBNET_OBJECT_ID_A, SUBNET_TYPE_ID)], SUPERNET_OBJECT_ID,
+                             _user() if with_user else None, MagicMock() if with_type else None)
+
+    rules.assert_not_called()
+
+
+def test_plan_subnet_detaches_refuses_the_batch_on_an_invalid_rule_value() -> None:
+    """The second SUBNET's refusal ends the planning - nothing is answered to write"""
+    refusal = HTTPException()
+    docs = [_make_cmdb_object(public_id, SUBNET_TYPE_ID) for public_id in (SUBNET_OBJECT_ID_A, SUBNET_OBJECT_ID_B)]
+
+    with patch(f'{PATH}.apply_field_rules_or_refuse', side_effect=[[], refusal]):
+        with pytest.raises(HTTPException) as raised:
+            plan_subnet_detaches(docs, SUPERNET_OBJECT_ID, _user(), MagicMock())
+
+    assert raised.value is refusal
+
+
+def test_build_detach_operation_with_rule_fields_writes_the_whole_fields() -> None:
+    """The rule-changed fields replace the one reference; version and stamp come along; no array filter"""
+    stamp = {CmdbObjectKey.EDITOR_ID.value: EDITOR_ID}
+    rule_fields = [_supernet_ref(None), _other_field()]
+
+    operation: UpdateOne = build_detach_operation(SUBNET_OBJECT_ID_A, SUPERNET_OBJECT_ID, PATCHED_VERSION, stamp,
+                                                  rule_fields)
+
+    assert operation._doc == {'$set': {  # pylint: disable=protected-access
+        CmdbObjectKey.FIELDS.value: rule_fields,
+        CmdbObjectKey.VERSION.value: PATCHED_VERSION,
+        CmdbObjectKey.EDITOR_ID.value: EDITOR_ID,
+    }}
+    assert operation._array_filters is None  # pylint: disable=protected-access
+
+
+def test_build_detach_operation_with_rule_fields_still_pins_the_current_supernet() -> None:
+    """A SUBNET moved in between does not match, whatever is written"""
+    with_rules: UpdateOne = build_detach_operation(SUBNET_OBJECT_ID_A, SUPERNET_OBJECT_ID, PATCHED_VERSION, {},
+                                                   [_supernet_ref(None)])
+    plain: UpdateOne = build_detach_operation(SUBNET_OBJECT_ID_A, SUPERNET_OBJECT_ID, PATCHED_VERSION, {})
+
+    assert with_rules._filter == plain._filter  # pylint: disable=protected-access
+
+
+def test_clear_supernet_ref_writes_each_plan_s_rule_fields() -> None:
+    """A plan a rule changed writes its fields; the other stays the one-reference write"""
+    objects_manager = MagicMock()
+    docs = [_make_cmdb_object(public_id, SUBNET_TYPE_ID) for public_id in (SUBNET_OBJECT_ID_A, SUBNET_OBJECT_ID_B)]
+
+    def _only_the_second(user: Any, before: dict[str, Any], after: dict[str, Any],
+                         subnet_type: Any) -> list[dict[str, Any]]:
+        """The rule fires on SUBNET B alone"""
+        if before[CmdbObjectKey.PUBLIC_ID.value] != SUBNET_OBJECT_ID_B:
+            return []
+
+        return _rule_writes_the_name(user, before, after, subnet_type)
+
+    with patch(f'{PATH}.apply_field_rules_or_refuse', side_effect=_only_the_second):
+        plans = plan_subnet_detaches(docs, SUPERNET_OBJECT_ID, _user(), MagicMock())
+
+    clear_supernet_ref(objects_manager, plans, SUPERNET_OBJECT_ID)
+
+    plain, ruled = objects_manager.bulk_write.call_args.args[0]
+    plain_set: dict[str, Any] = plain._doc['$set']  # pylint: disable=protected-access
+    ruled_set: dict[str, Any] = ruled._doc['$set']  # pylint: disable=protected-access
+    assert CmdbObjectKey.FIELDS.value not in plain_set
+    assert ruled_set[CmdbObjectKey.FIELDS.value] == plans[SUBNET_OBJECT_ID_B].rule_fields
+
+
+def test_resolve_subnet_type_without_a_caller_reads_nothing() -> None:
+    """No rules run for an internal caller, so no Type is read for them"""
+    types_manager = MagicMock()
+
+    assert resolve_subnet_type(types_manager, None) is None
+    types_manager.assert_not_called()
+    assert not types_manager.method_calls
+
+
+def test_resolve_subnet_type_without_a_subnet_type_answers_none() -> None:
+    """No SUBNET Type exists"""
+    types_manager = MagicMock()
+
+    with patch(f'{PATH}.resolve_special_type_id', return_value=None):
+        assert resolve_subnet_type(types_manager, _user()) is None
+
+    types_manager.get_type_instance.assert_not_called()
+
+
+def test_resolve_subnet_type_reads_the_subnet_type() -> None:
+    """The special Type's id, read as a CmdbType"""
+    types_manager = MagicMock()
+
+    with patch(f'{PATH}.resolve_special_type_id', return_value=SUBNET_TYPE_ID) as resolve:
+        answered = resolve_subnet_type(types_manager, _user())
+
+    resolve.assert_called_once_with(types_manager, SpecialType.SUBNET)
+    types_manager.get_type_instance.assert_called_once_with(SUBNET_TYPE_ID)
+    assert answered is types_manager.get_type_instance.return_value
 
 
 def test_build_detach_operation_filter_pins_the_subnet_and_its_current_supernet() -> None:
@@ -536,10 +773,10 @@ def test_unassign_subnets_from_supernet_returns_dedup_ids_and_count_on_happy_pat
         IpamUnassignKey.SUBNET_IDS: [SUBNET_OBJECT_ID_A, SUBNET_OBJECT_ID_B],
         IpamUnassignKey.UNASSIGNED_COUNT: 2,
     }
-    assert_mock.assert_called_once_with(objects_manager, types_manager, SUPERNET_OBJECT_ID)
+    assert_mock.assert_called_once_with(objects_manager, types_manager, SUPERNET_OBJECT_ID, None)
     load_mock.assert_called_once_with(
         objects_manager, types_manager, SUPERNET_OBJECT_ID,
-        [SUBNET_OBJECT_ID_A, SUBNET_OBJECT_ID_B],
+        [SUBNET_OBJECT_ID_A, SUBNET_OBJECT_ID_B], None,
     )
     clear_mock.assert_called_once()
     written_plans = clear_mock.call_args.args[1]
@@ -609,22 +846,14 @@ def test_unassign_subnets_from_supernet_aborts_400_when_any_id_is_unassignable()
 GROUP_ID: int = 7
 
 
-def _subnet_type_doc(acl: dict[str, Any] | None = None) -> dict[str, Any]:
-    """The SUBNET CmdbType document as the resolver hands it over, optionally carrying an ACL."""
-    doc: dict[str, Any] = {CmdbObjectKey.PUBLIC_ID: SUBNET_TYPE_ID}
-
-    if acl is not None:
-        doc[TypeSchemaKey.ACL.value] = acl
-
-    return doc
+def _subnet_type_doc() -> dict[str, Any]:
+    """The SUBNET CmdbType document as the resolver hands it over"""
+    return {CmdbObjectKey.PUBLIC_ID: SUBNET_TYPE_ID}
 
 
-def _acl(permissions: list[str], activated: bool = True) -> dict[str, Any]:
-    """An ACL granting GROUP_ID exactly `permissions`."""
-    return {
-        AclKey.ACTIVATED.value: activated,
-        AclKey.GROUPS.value: {AclKey.INCLUDES.value: {str(GROUP_ID): permissions}},
-    }
+def _granted(operations: list[ScopeOperation]) -> dict[int, dict[int, list[ScopeOperation]]]:
+    """Access rules restricting the SUBNET type, GROUP_ID holding exactly `operations` on it."""
+    return {SUBNET_TYPE_ID: {GROUP_ID: operations}}
 
 
 def _user() -> MagicMock:
@@ -650,10 +879,10 @@ def test_verify_subnet_write_access_without_a_user_asks_nothing() -> None:
 
 
 def test_verify_subnet_write_access_permits_when_the_acl_grants_update(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The ordinary case: the caller's group holds UPDATE on the SUBNET type."""
+    """The ordinary case: the caller's group holds EDIT on the SUBNET type."""
     types_manager = MagicMock()
-    doc = _subnet_type_doc(_acl([AccessControlPermission.UPDATE.value]))
-    decide_by_type_acls(monkeypatch, [doc])
+    doc = _subnet_type_doc()
+    decide_by_type_access(monkeypatch, _granted([ScopeOperation.EDIT]))
 
     with patch(f'{PATH}.resolve_special_type_document', return_value=doc):
         verify_subnet_write_access(types_manager, _user())
@@ -663,11 +892,11 @@ def test_verify_subnet_write_access_aborts_403_when_the_acl_denies_update(monkey
     """
     The finding this closes
 
-    READ alone is not enough - the detach is a write, so the question asked must be UPDATE.
+    VIEW alone is not enough - the detach is a write, so the question asked must be EDIT.
     """
     types_manager = MagicMock()
-    doc = _subnet_type_doc(_acl([AccessControlPermission.READ.value]))
-    decide_by_type_acls(monkeypatch, [doc])
+    doc = _subnet_type_doc()
+    decide_by_type_access(monkeypatch, _granted([ScopeOperation.VIEW]))
 
     with patch(f'{PATH}.resolve_special_type_document', return_value=doc), \
          pytest.raises(HTTPException) as exc_info:
@@ -676,21 +905,11 @@ def test_verify_subnet_write_access_aborts_403_when_the_acl_denies_update(monkey
     assert exc_info.value.code == 403
 
 
-def test_verify_subnet_write_access_permits_when_the_acl_is_deactivated(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Access control is opt-in: a stored but switched-off ACL permits everything."""
-    types_manager = MagicMock()
-    doc = _subnet_type_doc(_acl([], activated=False))
-    decide_by_type_acls(monkeypatch, [doc])
-
-    with patch(f'{PATH}.resolve_special_type_document', return_value=doc):
-        verify_subnet_write_access(types_manager, _user())
-
-
-def test_verify_subnet_write_access_permits_a_type_without_an_acl(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Most installations activate an ACL on few types or none."""
+def test_verify_subnet_write_access_permits_an_unrestricted_type(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Most installations restrict few types or none - no access rule names the SUBNET type."""
     types_manager = MagicMock()
     doc = _subnet_type_doc()
-    decide_by_type_acls(monkeypatch, [doc])
+    decide_by_type_access(monkeypatch, {})
 
     with patch(f'{PATH}.resolve_special_type_document', return_value=doc):
         verify_subnet_write_access(types_manager, _user())
@@ -754,6 +973,24 @@ def test_unassign_forwards_the_request_user_to_the_access_check() -> None:
 
     verify_mock.assert_called_once_with(types_manager, user)
     clear_mock.assert_called_once()
+
+
+def test_unassign_plans_with_the_caller_and_the_subnet_type() -> None:
+    """The rules of the detach run as the caller, on the SUBNET Type resolved for it"""
+    types_manager, user = MagicMock(), _user()
+    assigned_docs = [_make_cmdb_object(SUBNET_OBJECT_ID_A, SUBNET_TYPE_ID)]
+
+    with patch(f'{PATH}.assert_supernet_exists'), \
+         patch(f'{PATH}.verify_subnet_write_access'), \
+         patch(f'{PATH}.load_assigned_subnets', return_value=assigned_docs), \
+         patch(f'{PATH}.resolve_subnet_type') as resolve, \
+         patch(f'{PATH}.plan_subnet_detaches', return_value={}) as plan, \
+         patch(f'{PATH}.clear_supernet_ref', return_value=0):
+        unassign_subnets_from_supernet(MagicMock(), types_manager, SUPERNET_OBJECT_ID, [SUBNET_OBJECT_ID_A],
+                                       request_user=user)
+
+    resolve.assert_called_once_with(types_manager, user)
+    plan.assert_called_once_with(assigned_docs, SUPERNET_OBJECT_ID, user, resolve.return_value)
 
 
 def test_unassign_accepts_a_request_exactly_at_the_cap() -> None:

@@ -135,8 +135,8 @@ class TestCreate:
         assert rest_api.post(f'{ROUTE_URL}/', json=_body()).status_code == HTTPStatus.CREATED
         assert _written(assessments) == 1
 
-    def test_a_failed_risk_read_is_its_own_400(self, rest_api, assessments, monkeypatch) -> None:
-        """Not a 500"""
+    def test_a_failed_risk_read_is_its_own_500(self, rest_api, assessments, monkeypatch) -> None:
+        """The route's own 500 with its message"""
         def _failing(*_args: Any, **_kwargs: Any) -> Any:
             raise BaseManagerGetError('risks unreadable')
 
@@ -144,7 +144,7 @@ class TestCreate:
 
         response = rest_api.post(f'{ROUTE_URL}/', json=_body())
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.get_json()[MESSAGE_KEY] == manager_error_message(
             RISK_ASSESSMENT_LABEL, IsmsManagerErrorMessage.RISK_READ,
         )

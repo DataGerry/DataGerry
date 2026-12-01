@@ -21,17 +21,19 @@ then "and N more", then ", plus N object(s) you cannot see" - never reading as a
 Types, read lazily and once. The module's names are pinned
 """
 import inspect
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import ScopeOperation
 from cmdb.framework.ipam import reference_disclosure
 from cmdb.framework.ipam.reference_disclosure import (
     describe_reference_ids,
     hidden_types_from,
     hidden_types_of,
-    no_hidden_types,
+    NO_HIDDEN_OBJECTS,
+    HiddenObjects,
 )
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -52,23 +54,23 @@ def test_describe_reference_ids(listed: list[int], more: int, hidden: int, expec
     assert describe_reference_ids(listed, more, hidden) == expected
 
 
-def test_no_hidden_types_is_empty() -> None:
+def test_no_hidden_objects_is_empty() -> None:
     """A caller nothing is hidden from"""
-    assert no_hidden_types() == frozenset()
+    assert NO_HIDDEN_OBJECTS() == frozenset()
 
 
 def test_hidden_types_are_read_lazily_and_once() -> None:
     """Nothing is read until asked; asked twice, read once; READ is the permission"""
     user = MagicMock()
 
-    with patch(f'{MODULE_PATH}.resolve_denied_type_ids', return_value=DENIED_TYPE_IDS) as resolve:
+    with patch(f'{MODULE_PATH}.denied_type_ids', return_value=DENIED_TYPE_IDS) as resolve:
         hidden = hidden_types_of(user)
         resolve.assert_not_called()
 
         assert hidden() == frozenset(DENIED_TYPE_IDS)
         assert hidden() == frozenset(DENIED_TYPE_IDS)
 
-    resolve.assert_called_once_with(user, AccessControlPermission.READ)
+    resolve.assert_called_once_with(user, ScopeOperation.VIEW)
 
 
 @pytest.mark.parametrize('type_ids, expected', [
@@ -77,7 +79,7 @@ def test_hidden_types_are_read_lazily_and_once() -> None:
 ])
 def test_hidden_types_from_answers_the_ids_already_read(type_ids: list[int] | None, expected: frozenset[int]) -> None:
     """Denied Types already in hand are answered as given, without a read; None hides nothing"""
-    with patch(f'{MODULE_PATH}.resolve_denied_type_ids') as resolve:
+    with patch(f'{MODULE_PATH}.denied_type_ids') as resolve:
         assert hidden_types_from(type_ids)() == expected
 
     resolve.assert_not_called()
@@ -85,7 +87,7 @@ def test_hidden_types_from_answers_the_ids_already_read(type_ids: list[int] | No
 
 def test_each_request_gets_its_own_read() -> None:
     """The cache belongs to the call hidden_types_of answered, not to the module"""
-    with patch(f'{MODULE_PATH}.resolve_denied_type_ids', return_value=DENIED_TYPE_IDS) as resolve:
+    with patch(f'{MODULE_PATH}.denied_type_ids', return_value=DENIED_TYPE_IDS) as resolve:
         hidden_types_of(MagicMock())()
         hidden_types_of(MagicMock())()
 
@@ -99,5 +101,98 @@ def test_the_module_names_are_pinned() -> None:
         if member.__module__ == reference_disclosure.__name__
     }
 
-    assert functions == {'describe_reference_ids', 'hidden_types_from', 'hidden_types_of', 'no_hidden_types'}
-    assert set(reference_disclosure.__all__) == functions | {'HiddenTypeIds'}
+    assert functions == {'describe_reference_ids', 'hidden_types_from', 'hidden_types_of'}
+    assert set(reference_disclosure.__all__) == functions | {'HiddenObjects', 'NO_HIDDEN_OBJECTS'}
+
+
+# -------------------------------------------------------------------------------------------------------------------- #
+#                                            the objects of a reader                                                   #
+# -------------------------------------------------------------------------------------------------------------------- #
+FULL_TYPE, CONDITIONAL_TYPE, UNREACHED_TYPE = 61, 62, 63
+ADMITTED, NOT_ADMITTED, FULL_OBJECT, UNREACHED_OBJECT = 71, 72, 73, 74
+
+
+def _reach() -> Any:
+    """Full, conditional and unreached Types"""
+    reach = MagicMock(name='reach')
+    reach.hides_type.side_effect = lambda type_id: type_id == UNREACHED_TYPE
+    reach.judges_objects.side_effect = lambda type_id: type_id == CONDITIONAL_TYPE
+
+    return reach
+
+
+class TestTheObjectsOfAReader:
+    """HiddenObjects for a user: by Type first, the conditionally held objects read once"""
+
+    @staticmethod
+    def _hidden(admitted: frozenset[int] = frozenset({ADMITTED})) -> tuple[HiddenObjects, MagicMock]:
+        """A reader's hidden objects, the reach and the admission stood in"""
+        hidden = hidden_types_of(MagicMock(name='user'))
+        admission = MagicMock(return_value=admitted)
+
+        return hidden, admission
+
+    def test_unreached_hidden_full_shown_conditional_judged(self) -> None:
+        """One admission read for the conditional objects"""
+        hidden, admission = self._hidden()
+
+        with patch(f'{MODULE_PATH}.object_reach', return_value=_reach()), \
+             patch(f'{MODULE_PATH}.admitted_object_ids', admission):
+            answered = hidden.hidden_ids({ADMITTED: CONDITIONAL_TYPE, NOT_ADMITTED: CONDITIONAL_TYPE,
+                                          FULL_OBJECT: FULL_TYPE, UNREACHED_OBJECT: UNREACHED_TYPE})
+
+        assert answered == {NOT_ADMITTED, UNREACHED_OBJECT}
+        assert sorted(admission.call_args.args[2]) == [ADMITTED, NOT_ADMITTED]
+
+    def test_an_object_is_admitted_once_per_request(self) -> None:
+        """Asked again, the answer is kept"""
+        hidden, admission = self._hidden()
+
+        with patch(f'{MODULE_PATH}.object_reach', return_value=_reach()), \
+             patch(f'{MODULE_PATH}.admitted_object_ids', admission):
+            hidden.hidden_ids({ADMITTED: CONDITIONAL_TYPE})
+            assert hidden.hides(ADMITTED, CONDITIONAL_TYPE) is False
+
+        admission.assert_called_once()
+
+    def test_no_conditional_object_reads_nothing(self) -> None:
+        """Full and unreached Types answer by themselves"""
+        hidden, admission = self._hidden()
+
+        with patch(f'{MODULE_PATH}.object_reach', return_value=_reach()), \
+             patch(f'{MODULE_PATH}.admitted_object_ids', admission):
+            assert hidden.hidden_ids({FULL_OBJECT: FULL_TYPE, UNREACHED_OBJECT: UNREACHED_TYPE}) == {UNREACHED_OBJECT}
+
+        admission.assert_not_called()
+
+    def test_hides_type_is_the_unreached_answer(self) -> None:
+        """A conditionally held Type is not hidden as a Type"""
+        hidden, _ = self._hidden()
+
+        with patch(f'{MODULE_PATH}.object_reach', return_value=_reach()):
+            assert (hidden.hides_type(UNREACHED_TYPE), hidden.hides_type(CONDITIONAL_TYPE)) == (True, False)
+
+    def test_the_object_criteria_are_the_scope_filter(self) -> None:
+        """The reader's VIEW filter"""
+        user = MagicMock(name='user')
+
+        with patch(f'{MODULE_PATH}.scope_filter', return_value={'x': 1}) as scope:
+            assert hidden_types_of(user).object_criteria() == {'x': 1}
+
+        scope.assert_called_once_with(user, ScopeOperation.VIEW)
+
+
+class TestAPreReadList:
+    """HiddenObjects for denied Types already read: every object of them hidden, nothing read"""
+
+    def test_by_type(self) -> None:
+        """The listed Types' objects"""
+        hidden = hidden_types_from([UNREACHED_TYPE])
+
+        assert hidden.hidden_ids({FULL_OBJECT: FULL_TYPE, UNREACHED_OBJECT: UNREACHED_TYPE}) == {UNREACHED_OBJECT}
+        assert (hidden.hides_type(UNREACHED_TYPE), hidden.hides(FULL_OBJECT, FULL_TYPE)) == (True, False)
+
+    def test_the_criteria_exclude_the_listed_types(self) -> None:
+        """A $nin - empty when nothing is listed"""
+        assert hidden_types_from([63, 61]).object_criteria() == {'type_id': {'$nin': [61, 63]}}
+        assert NO_HIDDEN_OBJECTS.object_criteria() == {}

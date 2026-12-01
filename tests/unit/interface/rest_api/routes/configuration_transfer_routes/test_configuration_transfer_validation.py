@@ -45,7 +45,7 @@ from cmdb.framework.configuration_transfer import (
     build_transfer_file,
 )
 from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
-from cmdb.models.type_model import CmdbType
+from cmdb.models.type_model import LEGACY_ACL_KEY, CmdbType
 from cmdb.interface.rest_api.routes.configuration_transfer_routes import configuration_transfer_validation as module
 from cmdb.interface.rest_api.routes.configuration_transfer_routes.configuration_transfer_validation import (
     COMPONENT_VALIDATORS,
@@ -333,8 +333,8 @@ class TestTypes:
         find_import_problems(data, DB_VERSION, context)
 
         entry, manager, locked = type_rule.call_args.args
-        assert TypeSchemaKey.ACL.value not in entry
-        assert entry == {key: value for key, value in untouched.items() if key != TypeSchemaKey.ACL.value}
+        assert LEGACY_ACL_KEY not in entry
+        assert entry == {key: value for key, value in untouched.items() if key != LEGACY_ACL_KEY}
         assert (manager, locked) == (context.types_manager, True)
         assert data[TransferFileKey.COMPONENTS.value][TYPES]['items'][0] == untouched
 

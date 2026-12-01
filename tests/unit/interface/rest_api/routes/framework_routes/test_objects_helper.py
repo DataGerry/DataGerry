@@ -31,7 +31,7 @@ from flask import Flask
 from werkzeug.exceptions import BadRequest, Forbidden, HTTPException
 
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_helper import (
-    _denied_type_ids,
+    _location_scope,
     build_count_criteria,
     build_object_list_search_stages,
     render_or_native,
@@ -91,7 +91,7 @@ from cmdb.models.webhook_model.webhook_event_type_enum import WebhookEventType
 from cmdb.models.log_model.log_action_enum import LogAction
 from cmdb.framework.rendering.render_result import RenderResult
 from cmdb.security.license.license_constants import LicenseFeature
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import ScopeOperation
 from tests.utils.ipam_doc_builders import make_type_doc
 from cmdb.errors.manager import BaseManagerGetError, BaseManagerUpdateError
 from cmdb.errors.manager.media_files_manager import MediaFileManagerUpdateError
@@ -538,26 +538,26 @@ class TestValidateAndFillWithAHeldType:
         manager.get_object_type.assert_called_once_with(5, as_dict=True)
 
 
-class TestTheDeniedTypeIdsCache:
-    """The caller's denied type ids, read once per request"""
+class TestTheLocationScopeCache:
+    """The caller's view of the location tree, worked out once per request"""
 
     def test_with_a_cache_they_are_read_once(self) -> None:
         """Two located targets of one request"""
         cache: dict[str, list[int]] = {}
         user = SimpleNamespace(public_id=1)
 
-        with patch(f'{HELPER_PATH}.read_denied_type_ids', return_value=[9]) as read:
-            first = _denied_type_ids(user, cache)
-            second = _denied_type_ids(user, cache)
+        with patch(f'{HELPER_PATH}.read_location_scope', return_value=[9]) as read:
+            first = _location_scope(user, cache)
+            second = _location_scope(user, cache)
 
         assert first == second == [9]
         read.assert_called_once_with(user)
 
     def test_without_a_cache_they_are_read_each_time(self) -> None:
         """The create path passes none"""
-        with patch(f'{HELPER_PATH}.read_denied_type_ids', return_value=[9]) as read:
-            _denied_type_ids(SimpleNamespace(public_id=1), None)
-            _denied_type_ids(SimpleNamespace(public_id=1), None)
+        with patch(f'{HELPER_PATH}.read_location_scope', return_value=[9]) as read:
+            _location_scope(SimpleNamespace(public_id=1), None)
+            _location_scope(SimpleNamespace(public_id=1), None)
 
         assert read.call_count == 2
 
@@ -961,7 +961,7 @@ class TestApplyObjectUpdate:
             _make_object([{'name': 'a', 'value': 1}], special_type='SUBNET'),
         )
 
-        with patch(f'{READ_PATH}.verify_object_access'), pytest.raises(HTTPException) as exc_info:
+        with patch(f'{READ_PATH}.verify_object_allowed'), pytest.raises(HTTPException) as exc_info:
             apply_object_update(5, {'fields': [], 'special_type': 'VLAN'}, None, _context(objects_manager))
 
         assert exc_info.value.code == 400
@@ -1218,7 +1218,7 @@ UPDATE_PIPELINE_STEPS: tuple[str, ...] = (
     'validate_required_object_fields',
     'validate_object_field_values',
     'extract_object_location_parent',
-    'read_denied_type_ids',
+    'read_location_scope',
     'validate_object_location_change',
     'guard_rack_location_change',
     'guard_object_write_license',
@@ -1331,7 +1331,7 @@ class TestApplyObjectUpdateFullPath:
             'validate_required_object_fields',
             'validate_object_field_values',
             'extract_object_location_parent',
-            'read_denied_type_ids',
+            'read_location_scope',
             'validate_object_location_change',
             'guard_rack_location_change',
             'guard_object_write_license',
@@ -1470,7 +1470,7 @@ class TestApplyObjectUpdateFullPath:
         pipeline.provider.get_manager.assert_called_once()
         pipeline.step('validate_object_location_change').assert_called_once_with(
             UPDATE_OBJECT_ID, LOCATION_PARENT_ID, pipeline.locations_manager,
-            pipeline.step('read_denied_type_ids').return_value,
+            pipeline.step('read_location_scope').return_value,
         )
         assert pipeline.step('sync_object_location').call_args.args[-1] is pipeline.locations_manager
         assert pipeline.step('reconcile_object_rack_membership').call_args.args[2] == LOCATION_PARENT_ID
@@ -1921,7 +1921,7 @@ class TestBuildObjectListSearchStages:
     @pytest.mark.parametrize('term', [None, '', '   '], ids=repr)
     def test_no_term_resolves_no_acl_and_builds_nothing(self, term) -> None:
         """An unsearched listing runs no extra query - not even the ACL resolution"""
-        with patch(f'{HELPER_PATH}.build_acl_pipeline') as acl, \
+        with patch(f'{HELPER_PATH}.scope_match_stages') as acl, \
              patch(f'{HELPER_PATH}.build_object_search_stages') as stages:
             assert build_object_list_search_stages(term, MagicMock(name='objects_manager'), MagicMock()) == []
 
@@ -1935,11 +1935,11 @@ class TestBuildObjectListSearchStages:
         acl_stages: list[dict[str, Any]] = [{'$match': {'type_id': {'$nin': [3]}}}]
         built: list[dict[str, Any]] = [{'$match': {'built': True}}]
 
-        with patch(f'{HELPER_PATH}.build_acl_pipeline', return_value=acl_stages) as acl, \
+        with patch(f'{HELPER_PATH}.scope_match_stages', return_value=acl_stages) as acl, \
              patch(f'{HELPER_PATH}.build_object_search_stages', return_value=built) as stages:
             result = build_object_list_search_stages('needle', objects_manager, user)
 
-        acl.assert_called_once_with(user, AccessControlPermission.READ)
+        acl.assert_called_once_with(user, ScopeOperation.VIEW)
         stages.assert_called_once_with('needle', objects_manager, acl_stages)
         assert result is built
 

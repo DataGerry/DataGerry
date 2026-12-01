@@ -53,6 +53,7 @@ from cmdb.models.special_type_model.ipam_constants import (
 )
 from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
 from cmdb.models.type_model.cmdb_type import CmdbType
+from cmdb.framework.ipam.read_scope import IpamReadScope, UNSCOPED_READ
 from cmdb.framework.ipam.references_constants import (
     REFERENCE_PROJECTION,
     REFERENCE_SORT,
@@ -366,6 +367,7 @@ def load_vlans_by_subnets(
     objects_manager: ObjectsManager,
     types_manager: TypesManager,
     subnet_ids: list[int],
+    read_scope: IpamReadScope = UNSCOPED_READ,
 ) -> dict[int, list[dict[str, Any]]]:
     """
     Groups VLAN CmdbObjects by the subnet their 'dg-subnet-ref' field points at
@@ -376,6 +378,10 @@ def load_vlans_by_subnets(
     (small) per-subnet bucket by ascending public_id via $sortArray (MongoDB 5.2+) - cheaper
     than the previous blocking $sort over the whole match set before grouping
 
+    Only the VLANs the reader may view are read: the first ``$match`` is narrowed through ``read_scope`` (the
+    engine's VIEW filter for the VLAN Type, judged per object), so a hidden VLAN is neither named nor counted - as
+    ``/objects/<id>`` refuses it
+
     Returns an empty dict when no VLAN CmdbType is defined yet or no subnet_ids were supplied;
     subnets without referencing VLANs do not appear in the returned dict (callers should treat
     a missing key as an empty list)
@@ -384,6 +390,10 @@ def load_vlans_by_subnets(
         objects_manager (ObjectsManager): db interface for CmdbObjects
         types_manager (TypesManager): db interface for CmdbTypes
         subnet_ids (list[int]): The subnet public_ids whose referencing VLANs should be loaded
+        read_scope (IpamReadScope): The reader's scope (``resolve_read_scope``). Defaults to ``UNSCOPED_READ``
+
+    Raises:
+        BaseManagerGetError: When the reader's access rules could not be read
 
     Returns:
         dict[int, list[dict[str, Any]]]: {subnet_id: [{public_id, name}, ...]} with each list
@@ -399,7 +409,7 @@ def load_vlans_by_subnets(
 
     subnet_ref_key: str = VlanField.SUBNET_REF.value
     pipeline: list[dict[str, Any]] = [
-        Builder.match_({
+        Builder.match_(read_scope.narrow({
             CmdbObjectKey.TYPE_ID: vlan_type_id,
             CmdbObjectKey.FIELDS: {
                 '$elemMatch': {
@@ -407,7 +417,7 @@ def load_vlans_by_subnets(
                     CmdbObjectFieldKey.VALUE: {'$in': subnet_ids},
                 },
             },
-        }),
+        }, vlan_type_id)),
         Builder.project_({
             '_id': 0,
             CmdbObjectKey.PUBLIC_ID: 1,

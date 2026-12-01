@@ -35,7 +35,7 @@ from cmdb.framework.access_engine import (
     type_entries,
     type_id_of,
 )
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 from tests.utils.type_acl_scenarios import EXISTING_GROUP_IDS as SCENARIO_GROUP_IDS, scenario
 # -------------------------------------------------------------------------------------------------------------------- #
 

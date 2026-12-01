@@ -132,7 +132,7 @@ class TestInsert:
 
         assert caught.value.code == HTTP_BAD_REQUEST
 
-    def test_a_failing_read_back_is_a_400(self, flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any) -> None:
+    def test_a_failing_read_back_is_a_500(self, flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any) -> None:
         """The read back has its own error arm, separate from the write's."""
         del patched_manager_provider
         mgr.insert_item.return_value = NEW_ID
@@ -141,7 +141,7 @@ class TestInsert:
         with flask_app.test_request_context('/', method='POST'), pytest.raises(HTTPException) as caught:
             _unwrap(insert_cmdb_object_group)(data=dict(PAYLOAD), request_user=SimpleNamespace(public_id=1))
 
-        assert caught.value.code == HTTP_BAD_REQUEST
+        assert caught.value.code == HTTP_SERVER_ERROR
 
     def test_an_unexpected_error_is_a_500(self, flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any) -> None:
         """The generic tail."""
@@ -157,7 +157,7 @@ class TestInsert:
 class TestRead:
     """The two read routes."""
 
-    def test_a_failing_list_read_is_a_400(self, flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any) -> None:
+    def test_a_failing_list_read_is_a_500(self, flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any) -> None:
         """The iteration error the collection route maps."""
         del patched_manager_provider
         mgr.iterate_items.side_effect = ObjectGroupsManagerIterationError('nope')
@@ -165,7 +165,7 @@ class TestRead:
         with flask_app.test_request_context('/'), pytest.raises(HTTPException) as caught:
             _unwrap(get_cmdb_object_groups)(params=MagicMock(), request_user=SimpleNamespace(public_id=1))
 
-        assert caught.value.code == HTTP_BAD_REQUEST
+        assert caught.value.code == HTTP_SERVER_ERROR
 
     def test_an_unexpected_list_error_is_a_500(self, flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any) -> None:
         """The generic tail of the collection route."""
@@ -187,7 +187,7 @@ class TestRead:
 
         assert caught.value.code == HTTP_NOT_FOUND
 
-    def test_a_failing_single_read_is_a_400(self, flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any) -> None:
+    def test_a_failing_single_read_is_a_500(self, flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any) -> None:
         """A get error names the id it could not read."""
         del patched_manager_provider
         mgr.get_item.side_effect = ObjectGroupsManagerGetError('nope')
@@ -195,7 +195,7 @@ class TestRead:
         with flask_app.test_request_context('/'), pytest.raises(HTTPException) as caught:
             _unwrap(get_cmdb_object_group)(public_id=PUBLIC_ID, request_user=SimpleNamespace(public_id=1))
 
-        assert caught.value.code == HTTP_BAD_REQUEST
+        assert caught.value.code == HTTP_SERVER_ERROR
 
     def test_an_unexpected_single_read_error_is_a_500(
         self, flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any,

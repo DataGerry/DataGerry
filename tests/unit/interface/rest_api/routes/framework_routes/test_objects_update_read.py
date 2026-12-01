@@ -69,20 +69,20 @@ class TestReadUpdateTarget:
         cached = MagicMock()
         context = _context(_document(), {TYPE_ID: cached})
 
-        with patch(f'{READ_PATH}.verify_object_access') as verify:
+        with patch(f'{READ_PATH}.verify_object_allowed') as verify:
             target = read_update_target(OBJECT_ID, context)
 
         assert target.current_type is cached
         context.objects_manager.get_object_type.assert_not_called()
         verify.assert_called_once()
-        assert verify.call_args.args[0] == _document()
+        assert verify.call_args.args[2] == _document()
 
     def test_the_raw_document_is_left_untouched(self) -> None:
         """It is the write ledger's snapshot - the object is built from a copy"""
         document = _document()
         context = _context(document, {TYPE_ID: MagicMock()})
 
-        with patch(f'{READ_PATH}.verify_object_access'):
+        with patch(f'{READ_PATH}.verify_object_allowed'):
             target = read_update_target(OBJECT_ID, context)
 
         assert target.stored_document is document
@@ -93,7 +93,7 @@ class TestReadUpdateTarget:
         """No get_object - the raw read is the only object read"""
         context = _context(_document(), {TYPE_ID: MagicMock()})
 
-        with patch(f'{READ_PATH}.verify_object_access'):
+        with patch(f'{READ_PATH}.verify_object_allowed'):
             read_update_target(OBJECT_ID, context)
 
         context.objects_manager.get_one.assert_called_once_with(OBJECT_ID)
@@ -123,7 +123,7 @@ class TestReadUpdateTarget:
         """The routes answer it 403, as for get_object"""
         context = _context(_document(), {TYPE_ID: MagicMock()})
 
-        with patch(f'{READ_PATH}.verify_object_access', side_effect=AccessDeniedError('no')), \
+        with patch(f'{READ_PATH}.verify_object_allowed', side_effect=AccessDeniedError('no')), \
                 pytest.raises(AccessDeniedError):
             read_update_target(OBJECT_ID, context)
 
@@ -138,7 +138,7 @@ class TestReadUpdateTarget:
         """The three parts, named"""
         context = _context(_document(), {TYPE_ID: MagicMock()})
 
-        with patch(f'{READ_PATH}.verify_object_access'):
+        with patch(f'{READ_PATH}.verify_object_allowed'):
             assert isinstance(read_update_target(OBJECT_ID, context), UpdateTarget)
 
 

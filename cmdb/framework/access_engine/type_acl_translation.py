@@ -33,8 +33,7 @@ from cmdb.models.access_model import (
     UNCONDITIONAL_SCOPE,
 )
 from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
-from cmdb.security.acl.acl_constants import AclKey
-from cmdb.security.acl.acl_groups import group_permissions
+from cmdb.framework.access_engine.legacy_type_acl import ACL_FIELD, AclKey, group_permissions
 from cmdb.framework.access_engine.access_engine_constants import (
     PERMISSION_OPERATIONS,
     TRANSLATED_DESCRIPTION,
@@ -81,7 +80,7 @@ def acl_is_activated(type_document: Mapping[str, Any]) -> bool:
     Returns:
         bool: True when it is
     """
-    acl: Any = type_document.get(TypeSchemaKey.ACL.value)
+    acl: Any = type_document.get(ACL_FIELD)
 
     return isinstance(acl, dict) and acl.get(AclKey.ACTIVATED.value) is True
 
@@ -125,7 +124,7 @@ def group_rows(type_documents: Iterable[Mapping[str, Any]], existing_group_ids: 
 
         granted: bool = False
 
-        for group_id, values in group_permissions(type_document.get(TypeSchemaKey.ACL.value)).items():
+        for group_id, values in group_permissions(type_document.get(ACL_FIELD)).items():
             operations: frozenset[ScopeOperation] = granted_operations(values)
 
             if group_id in existing and operations:

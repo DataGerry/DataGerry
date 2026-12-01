@@ -23,7 +23,7 @@ Integration tests for how the IPAM assignable-objects picker reads, against a re
 - both paths list in public_id order (the candidates are stored in reverse, so the natural order would not be)
 - only what a row reads is loaded: a candidate carrying a large ``multi_data_sections`` (its interface rows) still
   gets its row and summary line, and the documents the page reads carry no ``multi_data_sections``
-- the caller's READ ACL scopes the count and the page alike: a denied type's objects are neither counted nor listed,
+- the caller's VIEW access scopes the count and the page alike: a denied type's objects are neither counted nor listed,
   with and without a search
 """
 from datetime import datetime, timezone
@@ -35,12 +35,13 @@ from cmdb.database import MongoDatabaseManager
 from cmdb.framework.ipam.assignable_objects import build_assignable_objects_page
 from cmdb.manager import ObjectsManager, TypesManager
 from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID, USER_GROUP_ID
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.special_type_model.ipam_constants import IpamOverviewKey, IpamSection
 from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
-from tests.utils.type_access_seed import SeededAccess, remove_type_access, store_type_access
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 # Every test here reaches the database through ManagerProvider, which reads the REST app's context
@@ -57,7 +58,7 @@ HEAVY_ROWS: int = 500
 PAGE_SIZE: int = 3
 
 
-def _type_doc(public_id: int, label: str, acl: dict[str, Any]) -> dict[str, Any]:
+def _type_doc(public_id: int, label: str) -> dict[str, Any]:
     """An IPAM-capable type (it carries the dg-ipam-interface section)"""
     return {
         'public_id': public_id, 'name': f'paging-{public_id}', 'label': label, 'author_id': 1,
@@ -68,7 +69,8 @@ def _type_doc(public_id: int, label: str, acl: dict[str, Any]) -> dict[str, Any]
             'sections': [{'name': IpamSection.INTERFACE, 'type': 'multi-data-section', 'label': 'IPAM Interface'}],
             'summary': {'fields': [NAME_FIELD]},
         },
-        'ci_explorer_label': NAME_FIELD, 'ci_explorer_color': '#888', 'acl': acl, 'version': '1.0.0',
+        'ci_explorer_label': NAME_FIELD, 'ci_explorer_color': '#888',
+        'acl': {'activated': False, 'groups': {'includes': {}}}, 'version': '1.0.0',
     }
 
 
@@ -84,8 +86,8 @@ def _object_doc(public_id: int, type_id: int, **extra: Any) -> dict[str, Any]:
 @pytest.fixture(autouse=True)
 def _seed(database_manager: MongoDatabaseManager, database_name: str):
     """
-    Only this module's IPAM-capable types (with the access rules their ACLs translate to) and candidates, in a clean
-    slate
+    Only this module's IPAM-capable types (the hidden one restricted by a seeded role granting the admin group VIEW)
+    and candidates, in a clean slate
     """
     types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
     objects = database_manager.get_collection(CmdbObject.COLLECTION, database_name)
@@ -99,9 +101,8 @@ def _seed(database_manager: MongoDatabaseManager, database_name: str):
     # Other modules' IPAM-capable types would add their objects to the candidates; park them for the test
     types.delete_many({'render_meta.sections.name': IpamSection.INTERFACE})
     types.insert_many([
-        _type_doc(OPEN_TYPE_ID, 'Open', {'activated': False, 'groups': {'includes': {}}}),
-        _type_doc(HIDDEN_TYPE_ID, 'Hidden',
-                  {'activated': True, 'groups': {'includes': {str(ADMIN_GROUP_ID): ['READ']}}}),
+        _type_doc(OPEN_TYPE_ID, 'Open'),
+        _type_doc(HIDDEN_TYPE_ID, 'Hidden'),
     ])
     heavy_mds: list[dict[str, Any]] = [{'section_id': IpamSection.INTERFACE, 'highest_id': HEAVY_ROWS, 'values': [
         {'multi_data_id': row, 'data': [{'name': 'ip', 'value': f'10.0.{row // 256}.{row % 256}'}]}
@@ -113,8 +114,8 @@ def _seed(database_manager: MongoDatabaseManager, database_name: str):
         *[_object_doc(public_id, OPEN_TYPE_ID) for public_id in OPEN_OBJECT_IDS[1:]],
         *[_object_doc(public_id, HIDDEN_TYPE_ID) for public_id in HIDDEN_OBJECT_IDS],
     ])))
-    access: SeededAccess = store_type_access(database_manager.connector.client[database_name],
-                                             [OPEN_TYPE_ID, HIDDEN_TYPE_ID])
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
+                                            [HIDDEN_TYPE_ID], [ScopeOperation.VIEW])
     yield
     remove_type_access(database_manager.connector.client[database_name], access)
     _purge()

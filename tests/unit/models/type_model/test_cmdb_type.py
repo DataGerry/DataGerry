@@ -31,12 +31,12 @@ from typing import Any
 import pytest
 from cerberus import Validator
 
-from cmdb.security.acl.access_control_list import AccessControlList
 from cmdb.models.type_model.cmdb_type import CmdbType
 from cmdb.models.type_model.field_key_enum import FieldKey
 from cmdb.models.type_model.field_type_enum import FieldType
 from cmdb.models.type_model.section_type_enum import SectionType
 from cmdb.models.type_model.type_constants import (
+    LEGACY_ACL_KEY,
     DEFAULT_PORT_SECTION_INDEX,
     NESTED_SUMMARY_PREFIX_DEFAULT,
     NestedSummaryKey,
@@ -89,12 +89,11 @@ def _type(**overrides: Any) -> CmdbType:
 # -------------------------------------------------------------------------------------------------------------------- #
 #                                                      __init__                                                        #
 # -------------------------------------------------------------------------------------------------------------------- #
-@pytest.mark.parametrize('stored', [None, {}, 'on', ['READ']], ids=['null', 'empty', 'string', 'list'])
-def test_an_acl_that_is_no_usable_document_reads_as_no_access_control(stored: Any) -> None:
-    """A stored null or non-document used to fail the whole type; it reads as an absent one"""
-    acl_dict = CmdbType.to_json(_type(**{TypeSchemaKey.ACL.value: stored}))[TypeSchemaKey.ACL.value]
-
-    assert acl_dict == AccessControlList.default_json()
+@pytest.mark.parametrize('stored', [None, {}, 'on', {'activated': True, 'groups': {'includes': {'2': ['READ']}}}],
+                         ids=['null', 'empty', 'string', 'activated'])
+def test_a_stored_acl_is_no_part_of_the_type(stored: Any) -> None:
+    """A leftover acl - whatever its shape - neither fails the type nor comes back out of it"""
+    assert LEGACY_ACL_KEY not in CmdbType.to_json(_type(**{LEGACY_ACL_KEY: stored}))
 
 
 def test_defaults_are_applied() -> None:
@@ -194,21 +193,13 @@ def test_to_json_emits_every_schema_key() -> None:
 
     assert TypeSchemaKey.PUBLIC_ID.value in document
     assert TypeSchemaKey.RENDER_META.value in document
-    assert TypeSchemaKey.ACL.value in document
+    assert LEGACY_ACL_KEY not in document
 
 
 def test_to_json_wraps_a_failure() -> None:
     """A wrong argument is reported as CmdbTypeToJsonError, not an AttributeError"""
     with pytest.raises(CmdbTypeToJsonError):
         CmdbType.to_json({'public_id': PUBLIC_ID})
-
-
-def test_an_acl_key_that_is_no_group_id_does_not_fail_the_type() -> None:
-    """The type loads; the key is left out of its ACL, the group keys beside it stay"""
-    stored_acl: dict[str, Any] = {'activated': True, 'groups': {'includes': {'admin': ['READ'], '2': ['UPDATE']}}}
-    acl_dict = CmdbType.to_json(_type(**{TypeSchemaKey.ACL.value: stored_acl}))[TypeSchemaKey.ACL.value]
-
-    assert acl_dict == {'activated': True, 'groups': {'includes': {'2': ['UPDATE']}}}
 
 
 def test_from_data_and_to_json_round_trip() -> None:

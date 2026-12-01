@@ -118,12 +118,12 @@ class TestRelationTabsRoute:
         assert response.status_code == HTTPStatus.OK
         assert response.get_json()['results'] == []
 
-    def test_iteration_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """An ObjectRelationsManagerIterationError surfaces as 400."""
+    def test_iteration_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """An ObjectRelationsManagerIterationError surfaces as 500."""
         monkeypatch.setattr(ObjectRelationsManager, 'get_relation_tabs',
                             _raiser(ObjectRelationsManagerIterationError('boom')))
 
-        assert rest_api.get(f'{TABS_URL}/{MAIN_OBJ}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{TABS_URL}/{MAIN_OBJ}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error surfaces as 500."""
@@ -144,12 +144,12 @@ class TestRelationTabsRoute:
 class TestTheTabsUnderANarrowedManager:
     """The manager wraps only the aggregation's typed failure; a bug under it is the server's"""
 
-    def test_a_database_failure_is_a_400(self, rest_api, monkeypatch) -> None:
-        """The aggregation's failure is the manager's iteration error, the route's 400"""
+    def test_a_database_failure_is_a_500(self, rest_api, monkeypatch) -> None:
+        """The aggregation's failure is the manager's iteration error, the route's 500"""
         monkeypatch.setattr(ObjectRelationsManager, 'aggregate_all',
                             _raiser(BaseManagerIterationError('the read failed')))
 
-        assert rest_api.get(f'{TABS_URL}/{MAIN_OBJ}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{TABS_URL}/{MAIN_OBJ}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_a_programming_error_is_a_500(self, rest_api, monkeypatch) -> None:
         """Not dressed up as the 400 a failed read gets"""

@@ -31,7 +31,7 @@ object rights - the picker included, although it lists objects
 from logging import Logger, getLogger
 from typing import Any
 
-from flask import request, abort
+from flask import request
 from werkzeug import Response
 
 from cmdb.manager import ObjectsManager, TypesManager
@@ -73,11 +73,12 @@ from cmdb.interface.rest_api.routes.rack_routes.rack_route_constants import (
     RackMountParam,
     RackRight,
 )
+from cmdb.interface.iteration_error_answer import abort_on_iteration_error, abort_on_manager_error
 from cmdb.interface.rest_api.routes.rack_routes.rack_mount_helper import (
     get_rack_or_abort,
     shape_assignable_page,
 )
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.framework.ipam.reference_disclosure import HiddenObjects, hidden_types_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LOGGER: Logger = getLogger(__name__)
@@ -155,16 +156,16 @@ def get_assignable_objects(params: CollectionParameters, rack_id: int, request_u
 
         builder_params = BuilderParameters(**CollectionParameters.get_builder_params(params))
 
-        # Read once: it narrows the candidates (rows and total alike) and masks the holding racks' names
-        denied_type_ids: list[int] = types_manager.get_denied_type_ids(request_user, AccessControlPermission.READ)
+        # The candidates the caller may read (rows and total alike); the same reader masks the holding racks' names
+        hidden: HiddenObjects = hidden_types_of(request_user)
 
         # The raw aggregation documents, not hydrated CmdbObjects: a picker row is six keys, so building
         # a model instance per candidate only to project it away would be wasted work
-        object_docs, total = objects_manager.iterate_documents(builder_params, denied_type_ids)
+        object_docs, total = objects_manager.iterate_documents(builder_params, hidden.object_criteria())
 
         return GetMultiResponse(
             shape_assignable_page(
-                objects_manager, types_manager, rack_mounts_manager, object_docs, denied_type_ids,
+                objects_manager, types_manager, rack_mounts_manager, object_docs, hidden,
             ),
             total=total,
             params=params,
@@ -175,14 +176,14 @@ def get_assignable_objects(params: CollectionParameters, rack_id: int, request_u
         # The candidate read; a run past its time budget is the shared 503
         abort_if_query_too_slow(err)
         LOGGER.error("[get_assignable_objects] %s", err, exc_info=True)
-        abort(400, RackAssignableError.CANDIDATES_FAILED.value)
+        abort_on_iteration_error(err, RackAssignableError.CANDIDATES_FAILED.value)
     except ObjectsManagerGetError as err:
         # The Rack itself, the candidates' summary lines and the holding racks' names
         LOGGER.error("[get_assignable_objects] %s", err, exc_info=True)
-        abort(400, RackAssignableError.DETAILS_FAILED.value)
+        abort_on_manager_error(err, RackAssignableError.DETAILS_FAILED.value)
     except RackMountsManagerGetError as err:
         LOGGER.error("[get_assignable_objects] %s", err, exc_info=True)
-        abort(400, RackAssignableError.MOUNTS_FAILED.value)
+        abort_on_manager_error(err, RackAssignableError.MOUNTS_FAILED.value)
     except TypesManagerGetError as err:
         LOGGER.error("[get_assignable_objects] %s", err, exc_info=True)
-        abort(400, RackAssignableError.TYPES_FAILED.value)
+        abort_on_manager_error(err, RackAssignableError.TYPES_FAILED.value)

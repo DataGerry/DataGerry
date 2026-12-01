@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Integration tests for the object ACL inside a DocAPI document, against a real MongoDB
+Integration tests for the object access rules inside a DocAPI document, against a real MongoDB
 
 A document is built from more than its root object: the objects it references, the objects the
 template names by id, the partners of the relations it follows and the rows of the report tables it
@@ -35,12 +35,13 @@ from cmdb.models.docapi_model.default_template_data import DefaultTemplateData
 from cmdb.models.docapi_model.docapi_cache_helper import cache_objects_and_types
 from cmdb.models.docapi_model.docapi_template_type_enum import DocapiTemplateType
 from cmdb.models.docapi_model.object_template_data import ObjectTemplateData
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID, USER_GROUP_ID
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
 from tests.utils.ipam_doc_builders import make_type_doc
-from tests.utils.type_access_seed import SeededAccess, remove_type_access, store_type_access
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 # Every test here reaches the database through ManagerProvider, which reads the REST app's context
@@ -61,8 +62,8 @@ REFERENCE_DEPTH: int = 2
 @pytest.fixture(autouse=True)
 def _seed(database_manager: MongoDatabaseManager, database_name: str):
     """
-    A visible type whose object references an object of a type only the admin group may read - the ACLs also stored
-    as the access rules they translate to.
+    A visible type whose object references an object of a type only the admin group may read - the hidden type
+    restricted by a seeded role granting the admin group VIEW.
     """
     types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
     objects = database_manager.get_collection(CmdbObject.COLLECTION, database_name)
@@ -79,10 +80,9 @@ def _seed(database_manager: MongoDatabaseManager, database_name: str):
     sections: list[dict[str, Any]] = [
         {'type': 'section', 'name': 'main', 'label': 'Main', 'fields': [NAME_FIELD, UPLINK_FIELD]},
     ]
-    hidden_type: dict[str, Any] = make_type_doc(HIDDEN_TYPE_ID, 'docapi-acl-hidden', fields=fields, sections=sections)
-    hidden_type['acl'] = {'activated': True, 'groups': {'includes': {str(ADMIN_GROUP_ID): ['READ']}}}
     types.insert_many([
-        make_type_doc(VISIBLE_TYPE_ID, 'docapi-acl-visible', fields=fields, sections=sections), hidden_type,
+        make_type_doc(VISIBLE_TYPE_ID, 'docapi-acl-visible', fields=fields, sections=sections),
+        make_type_doc(HIDDEN_TYPE_ID, 'docapi-acl-hidden', fields=fields, sections=sections),
     ])
     now: datetime = datetime.now(timezone.utc)
     objects.insert_many([
@@ -92,8 +92,8 @@ def _seed(database_manager: MongoDatabaseManager, database_name: str):
          'creation_time': now, 'fields': [{'type': 'text', 'name': NAME_FIELD, 'value': VISIBLE_VALUE},
                                           {'type': 'ref', 'name': UPLINK_FIELD, 'value': HIDDEN_ID}]},
     ])
-    access: SeededAccess = store_type_access(database_manager.connector.client[database_name],
-                                             [VISIBLE_TYPE_ID, HIDDEN_TYPE_ID])
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
+                                            [HIDDEN_TYPE_ID], [ScopeOperation.VIEW])
     yield
     remove_type_access(database_manager.connector.client[database_name], access)
     _purge()
@@ -146,7 +146,7 @@ class TestAReferencedObject:
         Across the whole extraction of the visible object, the hidden value appears nowhere
 
         The hidden type configures no summary on purpose: a summary is what the RENDERER's reference
-        expansion carries, and that expansion reads the referenced object without the ACL - a
+        expansion carries, and that expansion reads the referenced object without the access check - a
         separate problem from the document's own reads, which is what this pins
         """
         assert HIDDEN_VALUE not in repr(_object_template_data(DEFAULT_USER).get_template_data())
@@ -182,4 +182,3 @@ class TestAReportTable:
         rows = template_data._run_report_query(report)
 
         assert {row.public_id for row in rows} == expected
-

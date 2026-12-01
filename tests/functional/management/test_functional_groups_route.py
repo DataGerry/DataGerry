@@ -708,11 +708,11 @@ class TestErrorMapping:
                              json=_group_payload(GROUP_ID_FOR_CREATE)).status_code \
             == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_list_iteration_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A GroupsManagerIterationError on list surfaces as 400."""
+    def test_list_iteration_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A GroupsManagerIterationError on list surfaces as 500."""
         monkeypatch.setattr(GroupsManager, 'iterate', _raiser(GroupsManagerIterationError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_list_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error on list surfaces as 500."""
@@ -720,11 +720,11 @@ class TestErrorMapping:
 
         assert rest_api.get(f'{ROUTE_URL}/').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_get_single_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A GroupsManagerGetError on get-single surfaces as 400."""
+    def test_get_single_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A GroupsManagerGetError on get-single surfaces as 500."""
         _patch_get_group(monkeypatch, GROUP_ID_FOR_GET, raises=GroupsManagerGetError('boom'))
 
-        assert rest_api.get(f'{ROUTE_URL}/{GROUP_ID_FOR_GET}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/{GROUP_ID_FOR_GET}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_get_single_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error on get-single surfaces as 500."""
@@ -732,12 +732,12 @@ class TestErrorMapping:
 
         assert rest_api.get(f'{ROUTE_URL}/{GROUP_ID_FOR_GET}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_update_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A GroupsManagerGetError while checking that the group to update exists surfaces as 400."""
+    def test_update_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A GroupsManagerGetError while checking that the group to update exists surfaces as 500."""
         _patch_group_snapshot(monkeypatch, GROUP_ID_FOR_UPDATE, raises=GroupsManagerGetError('boom'))
 
         assert rest_api.put(f'{ROUTE_URL}/{GROUP_ID_FOR_UPDATE}',
-                            json=_group_payload(GROUP_ID_FOR_UPDATE)).status_code == HTTPStatus.BAD_REQUEST
+                            json=_group_payload(GROUP_ID_FOR_UPDATE)).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_an_update_error_that_is_no_duplicate_returns_500(self, rest_api, monkeypatch) -> None:
         """A GroupsManagerUpdateError alone says nothing about the request - a 500, not the old 400."""
@@ -757,11 +757,11 @@ class TestErrorMapping:
                             json=_group_payload(GROUP_ID_FOR_UPDATE)).status_code \
             == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_delete_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A GroupsManagerGetError while loading the group to delete surfaces as 400."""
+    def test_delete_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A GroupsManagerGetError while loading the group to delete surfaces as 500."""
         _patch_get_group(monkeypatch, GROUP_ID_FOR_DELETE_NONE, raises=GroupsManagerGetError('boom'))
 
-        assert rest_api.delete(f'{ROUTE_URL}/{GROUP_ID_FOR_DELETE_NONE}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.delete(f'{ROUTE_URL}/{GROUP_ID_FOR_DELETE_NONE}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_delete_error_returns_500(self, rest_api, monkeypatch) -> None:
         """A GroupsManagerDeleteError is the server failing its own write: 500, after the undo."""
@@ -797,8 +797,8 @@ class TestErrorMapping:
             query_string={'action': GroupDeleteMode.MOVE.value, 'group_id': GROUP_ID_FOR_DELETE_MOVE_TARGET},
         ).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_delete_user_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A UsersManagerGetError while resolving members surfaces as 400."""
+    def test_delete_user_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A UsersManagerGetError while resolving members surfaces as 500."""
         _patch_get_group(monkeypatch, GROUP_ID_FOR_DELETE_MODE, returns=object())
         _patch_group_snapshot(monkeypatch, GROUP_ID_FOR_DELETE_MODE)
         monkeypatch.setattr(GroupsManager, 'is_protected_group', lambda *_a, **_k: False)
@@ -807,7 +807,7 @@ class TestErrorMapping:
         assert rest_api.delete(
             f'{ROUTE_URL}/{GROUP_ID_FOR_DELETE_MODE}',
             query_string={'action': GroupDeleteMode.DELETE.value},
-        ).status_code == HTTPStatus.BAD_REQUEST
+        ).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_a_group_gone_before_its_snapshot_is_a_404(self, rest_api, monkeypatch) -> None:
         """Found by the first read, gone by the snapshot read: nothing to delete and nothing written."""

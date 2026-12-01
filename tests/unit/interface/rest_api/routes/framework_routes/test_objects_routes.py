@@ -49,7 +49,7 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_routes
     delete_many_cmdb_objects,
 )
 from cmdb.models.object_model import CmdbObject, ObjectWriteVerb
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 from cmdb.errors.manager.objects_manager import ObjectsManagerGetError, ObjectsManagerDeleteError
 from cmdb.errors.security import AccessDeniedError
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -214,10 +214,10 @@ class TestUpdateCmdbObjectNotFoundMessage:
 class TestDeleteCmdbObjectGetErrorMapping:
     """A get failure resolving the delete target maps to 400, aligned with the sibling delete routes."""
 
-    def test_get_error_returns_400(
+    def test_get_error_returns_500(
         self, flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any,
     ) -> None:
-        """ObjectsManagerGetError while fetching the target aborts 400."""
+        """ObjectsManagerGetError while fetching the target aborts 500."""
         del patched_manager_provider
         mgr.get_object.side_effect = ObjectsManagerGetError("boom")
 
@@ -225,7 +225,7 @@ class TestDeleteCmdbObjectGetErrorMapping:
             with pytest.raises(HTTPException) as exc_info:
                 _unwrap(delete_cmdb_object)(public_id=MISSING_ID, request_user=SimpleNamespace(public_id=1))
 
-        assert exc_info.value.code == 400
+        assert exc_info.value.code == 500
 
 
 # -------------------------------------------------------------------------------------------------------------------- #

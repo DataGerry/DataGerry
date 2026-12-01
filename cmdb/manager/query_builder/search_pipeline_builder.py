@@ -28,7 +28,7 @@ Turns the search bar's parameters into the aggregation that answers `GET|POST /r
    one `$match` each, which is AND;
 5. the CATEGORY parameters, resolved BY ID into the union of their categories' type ids (one query);
 6. the PUBLIC_ID parameters;
-7. **the ACL stages last** (`build_acl_pipeline`) - they must be part of the pipeline BEFORE the
+7. **the ACL stages last** (`access_engine.scope_match_stages`) - they must be part of the pipeline BEFORE the
    caller appends its `$facet`, or the page and the counts would be taken from unfiltered documents.
 
 `SearcherFramework` appends that `$facet` and runs the result; it also reads the `$regex` values back
@@ -64,8 +64,8 @@ from cmdb.framework.search.search_constants import (
 from cmdb.models.category_model.category_constants import CategoryKey
 from cmdb.framework.search.search_pattern import as_executable_pattern
 from cmdb.framework.search.search_reference_match import build_text_term_stages
-from cmdb.security.acl.permission import AccessControlPermission
-from cmdb.security.acl.builder import build_acl_pipeline
+from cmdb.models.access_model import AccessControlPermission
+from cmdb.manager.access_engine_reach import access_engine
 
 if TYPE_CHECKING:
     # Imported for type checking only - importing at module level would create a circular import
@@ -160,7 +160,8 @@ class SearchPipelineBuilder(PipelineBuilder):
 
         # Resolved once: the text stages restrict the referenced objects by it, and the hits are
         # restricted by it last
-        acl_stages: list[dict[str, Any]] = build_acl_pipeline(user, permission) if user and permission else []
+        acl_stages: list[dict[str, Any]] = access_engine().scope_match_stages(
+            user, access_engine().permission_operations(permission)) if user and permission else []
 
         self.pipeline = [self.sort_(CmdbObjectKey.PUBLIC_ID.value, 1)]
 

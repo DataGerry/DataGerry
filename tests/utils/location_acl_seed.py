@@ -28,13 +28,14 @@ the write routes apply
 * a LOCATION_EDITOR - a group holding the location rights alone (view, add, edit, delete), reading neither
   HIDDEN's objects nor anything else the ACL grants the admin group only
 
-Everything is written straight into the collections, with the access rules the seeded type ACLs translate to
+Everything is written straight into the collections, with the access rules restricting HIDDEN and READ_ONLY
 """
 from datetime import datetime, timezone
 from typing import Any
 
 from cmdb.database import MongoDatabaseManager
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_constants import LocationRight
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.group_model import CmdbUserGroup
 from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
 from cmdb.models.location_model.cmdb_location import CmdbLocation
@@ -43,7 +44,7 @@ from cmdb.models.type_model import CmdbType
 from cmdb.models.type_model.field_type_enum import FieldType
 from cmdb.models.type_model.section_type_enum import SectionType
 from cmdb.models.user_model import CmdbUser
-from tests.utils.type_access_seed import remove_type_access_of_types, store_type_access
+from tests.utils.type_access_seed import remove_type_access_of_types, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 VISIBLE_TYPE_ID: int = 89501
@@ -120,7 +121,7 @@ def _type_doc(public_id: int, with_location: bool = True, summary: list[str] | N
             'summary': {'fields': summary or [NAME_FIELD]},
             'externals': [],
         },
-        'acl': {'activated': False, 'groups': {'includes': {}}}, 'version': '1.0.0',
+        'version': '1.0.0',
     }
 
 
@@ -154,11 +155,7 @@ def seed(database_manager: MongoDatabaseManager, database_name: str, root_id: in
     reference_field: dict[str, Any] = {'type': FieldType.REFERENCE.value, 'name': REF_FIELD, 'label': 'Ref',
                                        'ref_types': [VISIBLE_TYPE_ID]}
     hidden: dict[str, Any] = _type_doc(HIDDEN_TYPE_ID)
-    hidden['acl'] = {'activated': True, 'groups': {'includes': {str(ADMIN_GROUP_ID): ['READ', 'UPDATE']}}}
     read_only: dict[str, Any] = _type_doc(READ_ONLY_TYPE_ID)
-    read_only['acl'] = {'activated': True, 'groups': {'includes': {
-        str(ADMIN_GROUP_ID): ['READ', 'UPDATE'], str(EDITOR_GROUP_ID): ['READ'],
-    }}}
     deactivated: dict[str, Any] = _type_doc(DEACTIVATED_TYPE_ID)
     deactivated['active'] = False
 
@@ -168,7 +165,10 @@ def seed(database_manager: MongoDatabaseManager, database_name: str, root_id: in
                   extra_fields=[reference_field]),
         read_only, deactivated,
     ])
-    store_type_access(database_manager.connector.client[database_name], ALL_TYPE_IDS)
+    database = database_manager.connector.client[database_name]
+    seed_type_access(database, ADMIN_GROUP_ID, [HIDDEN_TYPE_ID, READ_ONLY_TYPE_ID],
+                     [ScopeOperation.VIEW, ScopeOperation.EDIT])
+    seed_type_access(database, EDITOR_GROUP_ID, [READ_ONLY_TYPE_ID], [ScopeOperation.VIEW])
     database_manager.get_collection(CmdbObject.COLLECTION, database_name).insert_many([
         _object_doc(VISIBLE_ID, VISIBLE_TYPE_ID, VISIBLE_VALUE),
         _object_doc(HIDDEN_ID, HIDDEN_TYPE_ID, HIDDEN_VALUE),

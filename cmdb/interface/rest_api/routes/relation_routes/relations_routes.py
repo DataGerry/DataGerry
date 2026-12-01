@@ -101,6 +101,7 @@ from cmdb.errors.manager.relations_manager import (
     RelationsManagerDeleteError,
 )
 from cmdb.errors.manager.types_manager import TypesManagerGetError
+from cmdb.interface.iteration_error_answer import abort_on_iteration_error, abort_on_manager_error
 from cmdb.interface.rest_api.routes.routes_helper import (
     abort_if_duplicate,
     build_searchable_builder_params,
@@ -189,14 +190,14 @@ def insert_cmdb_relation(data: dict[str, Any], request_user: CmdbUser) -> Respon
         abort(500, "The Relation was created but could not be retrieved from the database!")
     except TypesManagerGetError as err:
         LOGGER.error("[insert_cmdb_relation] TypesManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to validate the Types referenced by the Relation!")
+        abort_on_manager_error(err, "Failed to validate the Types referenced by the Relation!")
     except RelationsManagerInsertError as err:
         abort_if_too_large(err)
         LOGGER.error("[insert_cmdb_relation] RelationsManagerInsertError: %s", err, exc_info=True)
         abort(400, "Failed to insert the new Relation in the database!")
     except RelationsManagerGetError as err:
         LOGGER.error("[insert_cmdb_relation] RelationsManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the created Relation from the database!")
+        abort_on_manager_error(err, "Failed to retrieve the created Relation from the database!")
 
 # ---------------------------------------------------- CRUD - READ --------------------------------------------------- #
 
@@ -244,7 +245,7 @@ def get_cmdb_relations(params: CollectionParameters, request_user: CmdbUser) -> 
     except RelationsManagerIterationError as err:
         abort_if_query_too_slow(err)
         LOGGER.error("[get_cmdb_relations] RelationsManagerIterationError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve Relations from the database!")
+        abort_on_iteration_error(err, "Failed to retrieve Relations from the database!")
 
 
 @relations_blueprint.route('/<int:public_id>', methods=['GET', 'HEAD'])
@@ -281,7 +282,7 @@ def get_cmdb_relation(public_id: int, request_user: CmdbUser) -> Response:
         abort(404, f"The Relation with ID:{public_id} was not found!")
     except RelationsManagerGetError as err:
         LOGGER.error("[get_cmdb_relation] RelationsManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the Relation with ID: {public_id} from the database!")
+        abort_on_manager_error(err, f"Failed to retrieve the Relation with ID: {public_id} from the database!")
 
 # --------------------------------------------------- CRUD - UPDATE -------------------------------------------------- #
 
@@ -372,10 +373,10 @@ def update_cmdb_relation(public_id: int, data: dict[str, Any], request_user: Cmd
         ).make_response()
     except TypesManagerGetError as err:
         LOGGER.error("[update_cmdb_relation] TypesManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to validate the Types referenced by the Relation!")
+        abort_on_manager_error(err, "Failed to validate the Types referenced by the Relation!")
     except RelationsManagerGetError as err:
         LOGGER.error("[update_cmdb_relation] RelationsManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the Relation with ID: {public_id} from the database!")
+        abort_on_manager_error(err, f"Failed to retrieve the Relation with ID: {public_id} from the database!")
     except RelationsManagerUpdateError as err:
         abort_if_too_large(err)
         LOGGER.error("[update_cmdb_relation] RelationsManagerUpdateError: %s", err, exc_info=True)
@@ -456,11 +457,11 @@ def delete_cmdb_relation(public_id: int, request_user: CmdbUser) -> Response:
         abort(400, f"Failed to delete the Relation with ID:{public_id}!")
     except RelationsManagerGetError as err:
         LOGGER.error("[delete_cmdb_relation] RelationsManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the Relation with ID:{public_id} from the database!")
+        abort_on_manager_error(err, f"Failed to retrieve the Relation with ID:{public_id} from the database!")
     except BaseManagerGetError as err:
         # The in-use probe failed, so whether the relation may be deleted is unknown - nothing written
         LOGGER.error("[delete_cmdb_relation] In-use check failed: %s", err, exc_info=True)
-        abort(400, f"Failed to check whether the Relation with ID:{public_id} is still in use!")
+        abort_on_manager_error(err, f"Failed to check whether the Relation with ID:{public_id} is still in use!")
     except CiExplorerProfileManagerUpdateError as err:
         # The relation is already deleted at this point - report the partial application
         abort_if_too_large(err)

@@ -48,7 +48,6 @@ def _base() -> dict[str, Any]:
                    {'type': 'select', 'name': 's', 'label': 'S', 'options': [{'name': 'x', 'label': 'X'}]}],
         'render_meta': {'icon': 'fa-cube', 'summary': {'fields': ['a']}, 'externals': [],
                         'sections': [{'type': 'section', 'name': 'main', 'label': 'Main', 'fields': ['a', 'b', 's']}]},
-        'acl': {'activated': False, 'groups': {'includes': {}}},
     }
 
 

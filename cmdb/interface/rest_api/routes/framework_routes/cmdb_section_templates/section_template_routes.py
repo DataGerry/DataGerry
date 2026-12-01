@@ -91,6 +91,7 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_section_templates.sect
     TEMPLATE_NAME_TAKEN_MESSAGE,
 )
 from cmdb.interface.rest_api.routes.routes_helper import request_wants_body
+from cmdb.interface.iteration_error_answer import abort_on_iteration_error, abort_on_manager_error
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LOGGER: Logger = getLogger(__name__)
@@ -186,7 +187,7 @@ def create_section_template(params: dict[str, Any], request_user: CmdbUser) -> R
         return DefaultResponse(created_section_template_id).make_response()
     except SectionTemplatesManagerGetError as err:
         LOGGER.error("[create_section_template] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, "Failed to check the name or reserve the ID of the new SectionTemplate!")
+        abort_on_manager_error(err, "Failed to check the name or reserve the ID of the new SectionTemplate!")
     except SectionTemplatesManagerInsertError as err:
         abort_if_too_large(err)
 
@@ -243,7 +244,7 @@ def get_all_section_templates(params: CollectionParameters, request_user: CmdbUs
     except SectionTemplatesManagerIterationError as err:
         abort_if_query_too_slow(err)
         LOGGER.error("[get_all_section_templates] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, "Failed to iterate SectionTemplates!")
+        abort_on_iteration_error(err, "Failed to iterate SectionTemplates!")
 
 
 @section_template_blueprint.route('/<int:public_id>', methods=['GET'])
@@ -281,7 +282,7 @@ def get_section_template(public_id: int, request_user: CmdbUser) -> Response:
         return DefaultResponse(CmdbSectionTemplate.to_json(section_template_instance)).make_response()
     except SectionTemplatesManagerGetError as err:
         LOGGER.error("[get_section_template] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, f"Failed to retrieve SectionTemplate with public_id: {public_id}!")
+        abort_on_manager_error(err, f"Failed to retrieve SectionTemplate with public_id: {public_id}!")
 
 
 @section_template_blueprint.route('/<int:public_id>/count', methods=['GET'])
@@ -332,7 +333,7 @@ def get_global_section_template_count(public_id: int, request_user: CmdbUser) ->
         return DefaultResponse(counts).make_response()
     except SectionTemplatesManagerGetError as err:
         LOGGER.error("[get_global_section_template_count] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, f"Failed to retrieve global SectionTemplate count for ID: {public_id}!")
+        abort_on_manager_error(err, f"Failed to retrieve global SectionTemplate count for ID: {public_id}!")
 
 # --------------------------------------------------- CRUD - UPDATE -------------------------------------------------- #
 
@@ -468,7 +469,7 @@ def update_section_template(params: dict[str, Any], request_user: CmdbUser) -> R
         return UpdateSingleResponse(True).make_response()
     except SectionTemplatesManagerGetError as err:
         LOGGER.error("[update_section_template] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, f"Failed to retrieve SectionTemplate with ID: {public_id}!")
+        abort_on_manager_error(err, f"Failed to retrieve SectionTemplate with ID: {public_id}!")
     except SectionTemplatesManagerUpdateError as err:
         abort_if_too_large(err)
         LOGGER.error("[update_section_template] %s: %s", type(err).__name__, err, exc_info=True)
@@ -543,7 +544,7 @@ def delete_section_template(public_id: int, request_user: CmdbUser) -> Response:
         return DefaultResponse(ack).make_response()
     except SectionTemplatesManagerGetError as err:
         LOGGER.error("[delete_section_template] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, f"Failed to retrieve SectionTemplate with public_id: {public_id}!")
+        abort_on_manager_error(err, f"Failed to retrieve SectionTemplate with public_id: {public_id}!")
     except SectionTemplatesManagerDeleteError as err:
         LOGGER.error("[delete_section_template] %s: %s", type(err).__name__, err, exc_info=True)
         abort(400, f"Failed to delete SectionTemplate with public_id: {public_id}!")

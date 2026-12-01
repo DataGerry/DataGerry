@@ -40,7 +40,7 @@ from cmdb.manager import ObjectsManager, TypesManager
 from cmdb.models.object_model.cmdb_object_key_enum import CmdbObjectKey, CmdbObjectFieldKey
 from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
 from cmdb.models.type_model.person_selector_rules import is_multiple, selectable_kinds
-from cmdb.framework.ipam.reference_disclosure import HiddenTypeIds
+from cmdb.framework.ipam.reference_disclosure import HiddenObjects
 from cmdb.framework.person_selector.person_selector_constants import PersonSelectorWriteError
 from cmdb.framework.person_selector.selector_values import (
     SelectorPlace,
@@ -141,7 +141,7 @@ def read_introduced_objects(objects_manager: ObjectsManager, object_ids: set[int
 
 
 def _keep_hidden_stored_ids(objects_manager: ObjectsManager,
-                            hidden_types: HiddenTypeIds,
+                            hidden_types: HiddenObjects,
                             entries: list[tuple[SelectorPlace, dict[str, Any]]],
                             stored: dict[SelectorPlace, Any],
                             selectors: dict[str, dict[str, Any]]) -> None:
@@ -153,7 +153,7 @@ def _keep_hidden_stored_ids(objects_manager: ObjectsManager,
 
     Args:
         objects_manager (ObjectsManager): db interface for CmdbObjects
-        hidden_types (HiddenTypeIds): The writer's denied Types
+        hidden_types (HiddenObjects): The objects the writer may not see
         entries (list[tuple[SelectorPlace, dict[str, Any]]]): The candidate's selector entries (changed in place)
         stored (dict[SelectorPlace, Any]): The stored values by place
         selectors (dict[str, dict[str, Any]]): The type's person selectors, by name
@@ -164,7 +164,7 @@ def _keep_hidden_stored_ids(objects_manager: ObjectsManager,
         return
 
     type_ids: dict[int, int] = read_object_type_ids(objects_manager, stored_ids)
-    hidden: set[int] = {object_id for object_id, type_id in type_ids.items() if type_id in hidden_types()}
+    hidden: frozenset[int] = hidden_types.hidden_ids(type_ids)
 
     for place, entry in entries:
         kept: list[int] = [object_id for object_id in ids_of(stored.get(place)) if object_id in hidden]
@@ -228,7 +228,7 @@ def _inactive_refusal(introduced: dict[str, set[int]], inactive_ids: set[int]) -
 
 
 def _judge_introduced(types_manager: TypesManager,
-                      hidden_types: HiddenTypeIds,
+                      hidden_types: HiddenObjects,
                       introduced: dict[str, set[int]],
                       objects: IntroducedObjects,
                       selectors: dict[str, dict[str, Any]]) -> SelectorRefusal | None:
@@ -238,7 +238,7 @@ def _judge_introduced(types_manager: TypesManager,
 
     Args:
         types_manager (TypesManager): db interface for CmdbTypes
-        hidden_types (HiddenTypeIds): The writer's denied Types
+        hidden_types (HiddenObjects): The objects the writer may not see
         introduced (dict[str, set[int]]): The introduced ids by selector name
         objects (IntroducedObjects): The type and the state of every introduced id that names an object
         selectors (dict[str, dict[str, Any]]): The type's person selectors, by name
@@ -255,11 +255,11 @@ def _judge_introduced(types_manager: TypesManager,
     if unknown:
         return SelectorRefusal(HTTPStatus.BAD_REQUEST, REFUSAL_SEPARATOR.join(unknown))
 
+    hidden: frozenset[int] = hidden_types.hidden_ids({object_id: type_ids[object_id]
+                                                      for ids in introduced.values() for object_id in ids})
     unreadable: list[str] = [
-        PersonSelectorWriteError.NOT_READABLE.format(
-            name=name, ids=sorted(object_id for object_id in ids if type_ids[object_id] in hidden_types()),
-        )
-        for name, ids in introduced.items() if any(type_ids[object_id] in hidden_types() for object_id in ids)
+        PersonSelectorWriteError.NOT_READABLE.format(name=name, ids=sorted(ids & hidden))
+        for name, ids in introduced.items() if ids & hidden
     ]
 
     if unreadable:
@@ -289,7 +289,7 @@ def _judge_introduced(types_manager: TypesManager,
 
 def check_person_selector_values(objects_manager: ObjectsManager,
                                  types_manager: TypesManager,
-                                 hidden_types: HiddenTypeIds,
+                                 hidden_types: HiddenObjects,
                                  candidate: dict[str, Any],
                                  type_fields: list[dict[str, Any]] | None,
                                  previous_object: dict[str, Any] | None = None) -> SelectorRefusal | None:
@@ -299,7 +299,7 @@ def check_person_selector_values(objects_manager: ObjectsManager,
     Args:
         objects_manager (ObjectsManager): db interface for CmdbObjects
         types_manager (TypesManager): db interface for CmdbTypes
-        hidden_types (HiddenTypeIds): The writer's denied Types, read once when needed
+        hidden_types (HiddenObjects): The objects the writer may not see, read once when needed
         candidate (dict[str, Any]): The document about to be stored (changed in place)
         type_fields (list[dict[str, Any]] | None): The field definitions of the candidate's type
         previous_object (dict[str, Any] | None): The stored document on an update; None on a create

@@ -101,20 +101,20 @@ class TestAFailedTemplateRead:
     """The read of the addressed template on update, delete and render"""
 
     @pytest.mark.parametrize('call', TEMPLATE_READERS, ids=TEMPLATE_READER_IDS)
-    def test_a_database_failure_answers_400(self, rest_api, call: Any) -> None:
+    def test_a_database_failure_answers_500(self, rest_api, call: Any) -> None:
         """The read's own message, not the generic 500"""
         with patch.object(DocapiTemplatesManager, TEMPLATE_READ_DELEGATE, side_effect=BaseManagerGetError(DB_FAILURE)):
             response = call(rest_api, TEMPLATE_ID)
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.get_json()['message'] == TEMPLATE_NOT_READABLE_MSG
 
     @pytest.mark.parametrize('call', TEMPLATE_READERS, ids=TEMPLATE_READER_IDS)
-    def test_a_stored_template_without_its_name_answers_400(self, rest_api, call: Any) -> None:
+    def test_a_stored_template_without_its_name_answers_500(self, rest_api, call: Any) -> None:
         """Unpatched: the stored document does not fit the model, which is the read's failure too"""
         response = call(rest_api, NAMELESS_TEMPLATE_ID)
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.get_json()['message'] == TEMPLATE_NOT_READABLE_MSG
 
     @pytest.mark.parametrize('call', TEMPLATE_READERS, ids=TEMPLATE_READER_IDS)
@@ -138,12 +138,12 @@ class TestAFailedTemplateRead:
 class TestAFailedObjectRead:
     """The render's read of its object"""
 
-    def test_a_database_failure_answers_400(self, rest_api) -> None:
+    def test_a_database_failure_answers_500(self, rest_api) -> None:
         """The object read's own message, naming the object"""
         with patch.object(ObjectsManager, 'get_object', side_effect=ObjectsManagerGetError(DB_FAILURE)):
             response = _render(rest_api, TEMPLATE_ID)
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.get_json()['message'] == RENDER_OBJECT_NOT_READABLE_MSG.format(object_id=OBJECT_ID)
 
     def test_a_programming_error_still_answers_500(self, rest_api) -> None:

@@ -38,13 +38,11 @@ from cmdb.framework.access_engine import (
     role_documents,
     translate_type_acls,
 )
-from cmdb.models.access_model import ScopeOperation
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
 from cmdb.models.group_model import ADMIN_GROUP_ID
 from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
 from cmdb.models.user_model import CmdbUser
-from cmdb.security.acl.access_control_list import AccessControlList
-from cmdb.security.acl.helpers import acl_grants_access
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.framework.access_engine.legacy_type_acl import ACL_FIELD, acl_grants_access
 from tests.utils.type_acl_scenarios import (
     EXISTING_GROUP_IDS,
     GONE_GROUP_ID,
@@ -88,9 +86,8 @@ def _acl_allows(type_document: dict[str, Any], user: CmdbUser, permissions: list
     Returns:
         bool: True when the type ACL grants every permission
     """
-    acl: AccessControlList = AccessControlList.from_data(type_document.get(TypeSchemaKey.ACL.value) or {})
-
-    return all(acl_grants_access(acl, user.group_ids, permission) for permission in permissions)
+    return all(acl_grants_access(type_document.get(ACL_FIELD), user.group_ids, permission)
+               for permission in permissions)
 
 
 def _object_states(operation: ScopeOperation, type_id: int) -> dict[str, Any]:

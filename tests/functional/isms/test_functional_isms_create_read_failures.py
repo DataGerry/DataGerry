@@ -104,7 +104,7 @@ def fixture_goals(database_manager: MongoDatabaseManager, database_name: str):
 
 
 @pytest.mark.parametrize('route, body, label, collection', CAPPED_CREATES, ids=[entry[0] for entry in CAPPED_CREATES])
-def test_a_failed_cap_count_is_the_cap_check_400(rest_api, monkeypatch, database_manager: MongoDatabaseManager,
+def test_a_failed_cap_count_is_the_cap_check_500(rest_api, monkeypatch, database_manager: MongoDatabaseManager,
                                                  database_name: str, route: str, body: dict[str, Any], label: str,
                                                  collection: str) -> None:
     """Not the route's 500 - and nothing is inserted"""
@@ -112,7 +112,7 @@ def test_a_failed_cap_count_is_the_cap_check_400(rest_api, monkeypatch, database
 
     response = rest_api.post(f'{ISMS_PREFIX}/{route}/', json=body)
 
-    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
     assert response.get_json()[MESSAGE_KEY] == IsmsManagerErrorMessage.CAP_CHECK.value.format(entities=label)
     assert database_manager.get_collection(collection, database_name).count_documents({'name': PROBE_NAME}) == 0
 

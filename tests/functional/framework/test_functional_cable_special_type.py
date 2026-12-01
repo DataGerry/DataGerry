@@ -182,7 +182,6 @@ def _cable_type_payload(public_id: int, cable_type_options: list[dict[str, Any]]
             }],
             'summary': {'fields': [CableField.NAME.value]},
         },
-        'acl': {'activated': False, 'groups': {'includes': None}},
         'version': SEED_VERSION,
     }
 

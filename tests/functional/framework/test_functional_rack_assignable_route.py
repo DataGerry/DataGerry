@@ -46,7 +46,7 @@ from cmdb.models.special_type_model.special_type_enum import SpecialType
 from cmdb.models.special_type_model.rack_constants import RackField, RackSection
 from cmdb.manager.license_manager.license_service import LicenseService
 from cmdb.interface.rest_api.routes.rack_routes.rack_route_constants import RackAssignableError
-from cmdb.security.acl import builder as acl_builder
+from cmdb.framework import access_engine
 from cmdb.security.license.license_constants import LicenseFeature
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -520,36 +520,36 @@ class TestRefusals:
         """An ordinary object has nothing to assign to"""
         assert _get(rest_api, rack_id=OBJECT_ID).status_code == HTTPStatus.BAD_REQUEST
 
-    def test_a_failed_member_read_is_a_400(self, rest_api) -> None:
+    def test_a_failed_member_read_is_a_500(self, rest_api) -> None:
         """Without the exclusion list the listing would be wrong, so it is refused rather than guessed"""
         with patch(
             'cmdb.manager.rack_mounts_manager.RackMountsManager.get_member_object_ids',
             side_effect=RackMountsManagerGetError('boom'),
         ):
-            assert _get(rest_api).status_code == HTTPStatus.BAD_REQUEST
+            assert _get(rest_api).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_a_failed_hint_read_is_a_400(self, rest_api) -> None:
+    def test_a_failed_hint_read_is_a_500(self, rest_api) -> None:
         """A row would otherwise claim a candidate is free when it sits in another rack"""
         with patch(
             'cmdb.manager.rack_mounts_manager.RackMountsManager.get_mounts_of_objects',
             side_effect=RackMountsManagerGetError('boom'),
         ):
-            assert _get(rest_api).status_code == HTTPStatus.BAD_REQUEST
+            assert _get(rest_api).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_a_failed_location_type_read_is_a_400(self, rest_api) -> None:
+    def test_a_failed_location_type_read_is_a_500(self, rest_api) -> None:
         """Without the mountable type ids the listing could offer an unmountable object"""
         with patch(
             'cmdb.manager.types_manager.TypesManager.get_type_ids_with_location_field',
             side_effect=TypesManagerGetError('boom'),
         ):
-            assert _get(rest_api).status_code == HTTPStatus.BAD_REQUEST
+            assert _get(rest_api).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_a_failed_candidate_read_is_a_400(self, rest_api) -> None:
+    def test_a_failed_candidate_read_is_a_500(self, rest_api) -> None:
         """
         The aggregation is the listing - a failure there has no partial answer worth returning
 
-        Injected as what iterate_query really raises: the route used to catch a class it never raises, so a
-        failed candidate read was the generic 500
+        Injected as what iterate_query really raises, without MongoDB refusing the query: a server fault, not the
+        caller's - the 500 with the picker's message
         """
         with patch(
             'cmdb.manager.objects_manager.ObjectsManager.iterate_query',
@@ -557,7 +557,7 @@ class TestRefusals:
         ):
             response = _get(rest_api)
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.get_json()['message'] == RackAssignableError.CANDIDATES_FAILED.value
 
     def test_a_real_failed_candidate_read_is_a_400(self, rest_api) -> None:
@@ -567,18 +567,18 @@ class TestRefusals:
         assert response.status_code == HTTPStatus.BAD_REQUEST
         assert response.get_json()['message'] == RackAssignableError.CANDIDATES_FAILED.value
 
-    def test_a_failed_rack_read_is_a_400(self, rest_api) -> None:
-        """The Rack itself is read first; its failed read is the picker's details refusal, not a 500"""
+    def test_a_failed_rack_read_is_a_500(self, rest_api) -> None:
+        """The Rack itself is read first; its failed read is the picker's details message, a 500"""
         with patch(
             'cmdb.manager.objects_manager.ObjectsManager.get_one',
             side_effect=BaseManagerGetError('boom'),
         ):
             response = _get(rest_api)
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.get_json()['message'] == RackAssignableError.DETAILS_FAILED.value
 
-    def test_a_failed_summary_type_read_is_a_400(self, rest_api) -> None:
+    def test_a_failed_summary_type_read_is_a_500(self, rest_api) -> None:
         """The candidates' summary lines read their types - that read failing used to escape as a raw 500"""
         with patch(
             'cmdb.manager.objects_manager.ObjectsManager.get_many_from_other_collection',
@@ -586,40 +586,35 @@ class TestRefusals:
         ):
             response = _get(rest_api, f'?filter={_own_ids_filter()}')
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.get_json()['message'] == RackAssignableError.DETAILS_FAILED.value
 
-    def test_a_failed_denied_types_read_is_a_400(self, rest_api) -> None:
-        """The caller's type denial narrows the candidates; without it the listing could show too much"""
-        with patch(
-            'cmdb.manager.types_manager.resolve_denied_type_ids',
-            side_effect=BaseManagerGetError('boom'),
-        ):
+    def test_a_failed_access_read_is_a_500(self, rest_api) -> None:
+        """The caller's object filter narrows the candidates; without it the listing could show too much - a fault,
+        not the caller's"""
+        with patch('cmdb.framework.ipam.reference_disclosure.scope_filter', side_effect=BaseManagerGetError('boom')):
             response = _get(rest_api)
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
-        assert response.get_json()['message'] == RackAssignableError.TYPES_FAILED.value
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_the_denied_types_are_read_once(self, rest_api) -> None:
-        """One read serves both the candidate narrowing and the holding-rack masking"""
-        real = acl_builder.resolve_denied_type_ids
-
-        with patch('cmdb.manager.types_manager.resolve_denied_type_ids', side_effect=real) as reads, \
-             patch('cmdb.manager.base_manager.build_scope_criteria',
-                   side_effect=acl_builder.build_scope_criteria) as query_reads:
+    def test_the_object_filter_is_worked_out_once(self, rest_api) -> None:
+        """One filter narrows the candidates; the holding-rack masking reads no denied-Type list"""
+        with patch('cmdb.framework.ipam.reference_disclosure.scope_filter',
+                   side_effect=access_engine.scope_filter) as filters, \
+             patch('cmdb.framework.ipam.reference_disclosure.denied_type_ids') as denials:
             response = _get(rest_api, f'?filter={_own_ids_filter()}')
 
         assert response.status_code == HTTPStatus.OK
-        assert reads.call_count == 1
-        assert query_reads.call_count == 0
+        assert filters.call_count == 1
+        denials.assert_not_called()
 
-    def test_a_failed_rack_type_read_is_a_400(self, rest_api) -> None:
+    def test_a_failed_rack_type_read_is_a_500(self, rest_api) -> None:
         """Without the rack type ids the listing could offer a Rack, so it is refused instead"""
         with patch(
             'cmdb.manager.types_manager.TypesManager.get_type_ids_of_special_type',
             side_effect=TypesManagerGetError('boom'),
         ):
-            assert _get(rest_api).status_code == HTTPStatus.BAD_REQUEST
+            assert _get(rest_api).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_an_unexpected_error_is_a_500(self, rest_api) -> None:
         """Anything unforeseen is an internal error, not a misleading empty page"""

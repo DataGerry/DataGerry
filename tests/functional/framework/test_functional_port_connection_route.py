@@ -1037,13 +1037,13 @@ class TestErrorMapping:
         assert _create(rest_api, [SERVER_PORT_ID, FRONT_PORT_ID]).status_code \
             == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_single_read_manager_error_is_400(self, rest_api, monkeypatch) -> None:
+    def test_single_read_manager_error_is_500(self, rest_api, monkeypatch) -> None:
         """A failed read is reported as a bad request, not as a crash."""
         monkeypatch.setattr(
             PortConnectionsManager, 'get_item', _raiser(PortConnectionsManagerGetError('boom')),
         )
 
-        assert rest_api.get(f'{ROUTE_URL}/1').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/1').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_single_read_unexpected_error_is_500(self, rest_api, monkeypatch) -> None:
         """Anything else is a server error."""
@@ -1051,14 +1051,14 @@ class TestErrorMapping:
 
         assert rest_api.get(f'{ROUTE_URL}/1').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_port_read_manager_error_is_400(self, rest_api, monkeypatch) -> None:
+    def test_port_read_manager_error_is_500(self, rest_api, monkeypatch) -> None:
         """The per-port list route maps its own manager error."""
         monkeypatch.setattr(
             PortConnectionsManager, 'get_connections_of_port',
             _raiser(PortConnectionsManagerGetError('boom')),
         )
 
-        assert rest_api.get(f'{ROUTE_URL}/port/{SERVER_PORT_ID}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/port/{SERVER_PORT_ID}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_port_read_unexpected_error_is_500(self, rest_api, monkeypatch) -> None:
         """Anything else is a server error."""
@@ -1109,7 +1109,7 @@ class TestErrorMapping:
         assert rest_api.delete(f'{ROUTE_URL}/{new_id}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
 
-    def test_object_read_ports_manager_error_is_400(self, rest_api, monkeypatch) -> None:
+    def test_object_read_ports_manager_error_is_500(self, rest_api, monkeypatch) -> None:
         """
         The object route reads twice, and each read has its own arm
 
@@ -1120,10 +1120,10 @@ class TestErrorMapping:
 
         response = rest_api.get(f'{ROUTE_URL}/object/{OWNER_OBJECT_ID}')
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert 'Ports' in response.get_json()['message']
 
-    def test_object_read_connections_manager_error_is_400(self, rest_api, monkeypatch) -> None:
+    def test_object_read_connections_manager_error_is_500(self, rest_api, monkeypatch) -> None:
         """The second read's own arm."""
         monkeypatch.setattr(
             PortConnectionsManager, 'get_connections_of_ports',
@@ -1132,7 +1132,7 @@ class TestErrorMapping:
 
         response = rest_api.get(f'{ROUTE_URL}/object/{OWNER_OBJECT_ID}')
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert 'Port connections' in response.get_json()['message']
 
     def test_object_read_denied_by_the_object_acl_is_403(self, rest_api, monkeypatch) -> None:
@@ -1560,17 +1560,18 @@ class TestUnassignedCablePickerErrorTails:
 
     @pytest.mark.parametrize('manager, method, error, expected', [
         (PortConnectionsManager, 'get_assigned_cable_ci_ids',
-         PortConnectionsManagerGetError('boom'), HTTPStatus.BAD_REQUEST),
+         PortConnectionsManagerGetError('boom'), HTTPStatus.INTERNAL_SERVER_ERROR),
         (TypesManager, 'get_type_ids_of_special_type',
-         TypesManagerGetError('boom'), HTTPStatus.BAD_REQUEST),
+         TypesManagerGetError('boom'), HTTPStatus.INTERNAL_SERVER_ERROR),
         (ObjectsManager, 'iterate_query',
-         BaseManagerIterationError('boom'), HTTPStatus.BAD_REQUEST),
+         BaseManagerIterationError('boom'), HTTPStatus.INTERNAL_SERVER_ERROR),
         (ObjectsManager, 'iterate_query', RuntimeError('boom'), HTTPStatus.INTERNAL_SERVER_ERROR),
     ], ids=['claimed-cables', 'cable-types', 'candidates', 'unexpected'])
     def test_a_failing_read_maps_to_its_own_status(
             self, rest_api, monkeypatch, manager: Any, method: str, error: Exception, expected: int,
     ) -> None:
-        """The three reads are told apart, and anything else is a 500"""
+        """The two lookups are told apart; a candidate read that fails without MongoDB refusing the query, and anything
+        else, is a 500"""
         monkeypatch.setattr(manager, method, _raiser(error))
 
         assert rest_api.get(f'{ROUTE_URL}{UNASSIGNED_ROUTE}').status_code == expected

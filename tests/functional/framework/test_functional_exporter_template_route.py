@@ -19,8 +19,8 @@ Functional coverage for `GET /export/object/template/<type_id>`
 Pins the object-import template a user downloads: a CSV holding exactly one row - the self-describing
 header - built from a seeded CmdbType with a regular section and a multi-data-section. Asserts the
 column layout and order, the CSV content type and the download filename (timestamp, sanitised type
-label, template marker), plus the guards: an unknown type is 404, a type without fields is 400, and an
-unauthorized request never reaches either.
+label, template marker), plus the guards: an unknown type is 404, a type the caller may not read is 403 (also
+when it has no fields), a type without fields is 400, and an unauthorized request never reaches either.
 """
 import csv
 from datetime import datetime, timezone
@@ -32,6 +32,7 @@ import pytest
 
 from cmdb.database import MongoDatabaseManager
 from cmdb.models.type_model import CmdbType
+from tests.utils.type_access_seed import lock_types, remove_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 TEMPLATE_URL: str = '/export/object/template'
@@ -161,3 +162,36 @@ class TestObjectImportTemplate:
         response = rest_api.get(f'{TEMPLATE_URL}/{TYPE_ID}', unauthorized=True)
 
         assert response.status_code == HTTPStatus.UNAUTHORIZED
+
+
+@pytest.fixture(name='locked_types')
+def fixture_locked_types(database_manager: MongoDatabaseManager, database_name: str):
+    """Restricts both seeded types so nobody - the suite's admin included - may read them; removed afterwards."""
+    database = database_manager.connector.client.get_database(database_name)
+    seeded = lock_types(database, ALL_TYPE_IDS)
+
+    yield
+
+    remove_type_access(database, seeded)
+
+
+@pytest.mark.usefixtures('locked_types')
+class TestTemplateOfAnUnreadableType:
+    """The template is the type's field layout, so it is as readable as the type itself."""
+
+    def test_an_unreadable_type_returns_403(self, rest_api) -> None:
+        """A caller the access rules deny the type gets no header row, only the refusal."""
+        response = rest_api.get(f'{TEMPLATE_URL}/{TYPE_ID}')
+
+        assert response.status_code == HTTPStatus.FORBIDDEN
+        assert NAME_FIELD not in response.get_data(as_text=True)
+
+    def test_an_unreadable_type_without_fields_returns_403_not_400(self, rest_api) -> None:
+        """The read check runs first, so the no-fields refusal tells nothing about a hidden type."""
+        response = rest_api.get(f'{TEMPLATE_URL}/{TYPE_WITHOUT_FIELDS_ID}')
+
+        assert response.status_code == HTTPStatus.FORBIDDEN
+
+    def test_an_unknown_type_is_still_404(self, rest_api) -> None:
+        """Only an existing type is judged; a missing one answers as before."""
+        assert rest_api.get(f'{TEMPLATE_URL}/{MISSING_TYPE_ID}').status_code == HTTPStatus.NOT_FOUND

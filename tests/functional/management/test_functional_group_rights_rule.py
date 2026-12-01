@@ -180,9 +180,9 @@ class TestRepairOfAStoredBadGroup:
         users.delete_many({'public_id': MEMBER_USER_ID})
 
     def test_locked_before_the_repair(self, rest_api, member) -> None:
-        """GET and DELETE answer 400, and the member's own request a 500"""
-        assert rest_api.get(f'{ROUTE_URL}/{BROKEN_GROUP_ID}').status_code == HTTPStatus.BAD_REQUEST
-        assert rest_api.delete(f'{ROUTE_URL}/{BROKEN_GROUP_ID}').status_code == HTTPStatus.BAD_REQUEST
+        """GET and DELETE answer 500, and the member's own request a 500"""
+        assert rest_api.get(f'{ROUTE_URL}/{BROKEN_GROUP_ID}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+        assert rest_api.delete(f'{ROUTE_URL}/{BROKEN_GROUP_ID}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert rest_api.get(
             f'{ROUTE_URL}/{BROKEN_GROUP_ID}', user=member,
         ).status_code == HTTPStatus.INTERNAL_SERVER_ERROR

@@ -22,11 +22,15 @@ beyond the one rule read
 """
 from collections.abc import Collection
 from datetime import datetime, timezone
+from http import HTTPStatus
 from typing import Any
+
+from flask import abort
 
 from cmdb.manager import FieldRulesManager, ObjectsManager
 from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
 from cmdb.models.access_model import FieldRuleKey
+from cmdb.models.type_model import CmdbType
 from cmdb.models.object_model import CmdbObjectKey
 from cmdb.models.user_model import CmdbUser
 from cmdb.utils.request_scoped_cache import request_cache
@@ -36,6 +40,8 @@ from cmdb.framework.field_rules.rule_engine import RuleApplication, apply_rules,
 # -------------------------------------------------------------------------------------------------------------------- #
 
 __all__: list[str] = [
+    'apply_field_rules_or_refuse',
+    'detach_field_entries',
     'load_active_rules',
     'run_field_rules',
 ]
@@ -104,3 +110,52 @@ def run_field_rules(user: CmdbUser, before: dict[str, Any] | None, after: dict[s
         person_id = person_ids[0] if person_ids else None
 
     return apply_rules(covering, before, after, type_fields, mds_names, datetime.now(timezone.utc), person_id)
+
+
+def detach_field_entries(state: dict[str, Any]) -> None:
+    """
+    Gives a state its own ``fields`` list and entries, so a rule value written into it reaches no other document
+
+    A state built as a shallow copy of the stored object (the IPAM and placement writes build theirs that way) shares
+    the stored field entries; the rules write into an entry in place, which would change the stored document too -
+    and with it the diff and the change log's before
+
+    Args:
+        state (dict[str, Any]): The object as it would be stored (its ``fields`` replaced in place)
+    """
+    entries: Any = state.get(CmdbObjectKey.FIELDS.value)
+
+    if isinstance(entries, list):
+        state[CmdbObjectKey.FIELDS.value] = [dict(entry) if isinstance(entry, dict) else entry for entry in entries]
+
+
+def apply_field_rules_or_refuse(user: CmdbUser, before: dict[str, Any] | None, after: dict[str, Any],
+                                object_type: CmdbType) -> list[dict[str, Any]]:
+    """
+    Runs the active rules on an object write that passed its write check - their values written into the state - and
+    refuses the write when a value a rule sets would be invalid
+
+    Every user-initiated object write runs it: the object routes, the location moves, the Rack membership and the IPAM
+    unassigns (the import refuses its row itself, through ``run_field_rules``)
+
+    Args:
+        user (CmdbUser): The writing user
+        before (dict[str, Any] | None): The stored object; None for a create
+        after (dict[str, Any]): The object as it would be stored (changed in place)
+        object_type (CmdbType): The Type the object is stored as
+
+    Raises:
+        HTTPException: 400 naming the rule whose value the field would refuse
+        FieldRulesManagerGetError | ScopeResolutionError: When a read fails
+
+    Returns:
+        list[dict[str, Any]]: What the rules changed - the object log records it; empty when nothing
+    """
+    detach_field_entries(after)
+    application: RuleApplication = run_field_rules(user, before, after, object_type.get_fields() or [],
+                                                   object_type.get_all_mds_fields())
+
+    if application.problems:
+        abort(HTTPStatus.BAD_REQUEST, ' '.join(application.problems))
+
+    return application.changes

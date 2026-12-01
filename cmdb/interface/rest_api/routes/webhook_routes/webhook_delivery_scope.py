@@ -30,8 +30,8 @@ hidden object changed
 from typing import Any
 
 from cmdb.models.user_model import CmdbUser
-from cmdb.security.acl.helpers import has_type_document_reach, object_access_allowed
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.framework.access_engine import object_allows, type_document_reachable
+from cmdb.models.access_model import ScopeOperation
 
 from cmdb.models.webhook_model.webhook_constants import WebhookKey
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -84,10 +84,10 @@ def owner_may_receive(owner: CmdbUser | None, type_document: dict[str, Any] | No
 
     # The Type gate first: a Type document without its public_id, or one the owner reaches no object of, refuses even
     # an event without states
-    if not has_type_document_reach(type_document, owner, AccessControlPermission.READ):
+    if not type_document_reachable(owner, ScopeOperation.VIEW, type_document):
         return False
 
-    return all(object_access_allowed(state, owner, AccessControlPermission.READ) for state in states)
+    return all(object_allows(owner, ScopeOperation.VIEW, state) for state in states)
 
 
 def scope_webhooks_to_owners(

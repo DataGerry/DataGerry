@@ -95,7 +95,7 @@ from cmdb.interface.rest_api.routes.routes_helper import (
     request_wants_body,
 )
 
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 from cmdb.security.license.license_constants import LicenseFeature
 
 from cmdb.errors.security import AccessDeniedError

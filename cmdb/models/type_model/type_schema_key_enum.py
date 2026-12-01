@@ -34,7 +34,7 @@ class TypeSchemaKey(BaseStrEnum):
 
     The identity / audit / presentation members (PUBLIC_ID, NAME, LABEL, ACTIVE, AUTHOR_ID,
     EDITOR_ID, CREATION_TIME, LAST_EDIT_TIME, GLOBAL_TEMPLATE_IDS, SELECTABLE_AS_PARENT,
-    VERSION, DESCRIPTION, CI_EXPLORER_LABEL, CI_EXPLORER_COLOR, ACL) are the remaining
+    VERSION, DESCRIPTION, CI_EXPLORER_LABEL, CI_EXPLORER_COLOR) are the remaining
     top-level keys a stored CmdbType document carries
 
     PORT_SECTION_INDEX is the companion of USES_PORTS: where among the type's sections the frontend
@@ -73,4 +73,3 @@ class TypeSchemaKey(BaseStrEnum):
     DESCRIPTION = 'description'
     CI_EXPLORER_LABEL = 'ci_explorer_label'
     CI_EXPLORER_COLOR = 'ci_explorer_color'
-    ACL = 'acl'

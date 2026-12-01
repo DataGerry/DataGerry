@@ -36,7 +36,7 @@ from cmdb.database.database_constants import QUERY_TIME_LIMIT_MS
 from cmdb.errors.manager import BaseManagerIterationError
 from cmdb.framework.access_engine import DeniedTypes
 from cmdb.models.object_model import CmdbObject
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
 from cmdb.models.log_model.log_action_enum import LogAction
 from cmdb.models.log_model.object_log_constants import OBJECT_LOG_TYPE
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_logs.logs_constants import (
@@ -417,7 +417,7 @@ ADMITTING_LOGGED: DeniedTypes = DeniedTypes(admitted=frozenset({LOGGED_TYPE_ID})
 def _denial(monkeypatch: pytest.MonkeyPatch, denied: DeniedTypes) -> MagicMock:
     """Lets the caller's READ denial be the given one; answers the stand-in to assert its call"""
     resolve = MagicMock(return_value=denied)
-    monkeypatch.setattr(f'{HELPER_PATH}.resolve_denied_types', resolve)
+    monkeypatch.setattr(f'{HELPER_PATH}.denied_types', resolve)
 
     return resolve
 
@@ -448,7 +448,7 @@ class TestIsLogReadable:
 
         is_log_readable(_log(), REQUEST_USER_STUB)
 
-        resolve.assert_called_once_with(REQUEST_USER_STUB, AccessControlPermission.READ)
+        resolve.assert_called_once_with(REQUEST_USER_STUB, ScopeOperation.VIEW)
 
     @pytest.mark.parametrize('log', [_log(None), _log(GONE_TYPE_ID), {LogKey.PUBLIC_ID.value: LOG_ID}],
                              ids=['null-type', 'gone-type', 'no-key'])

@@ -35,13 +35,11 @@ __all__: list[str] = [
 # NOTE the renderer resolves the same field by the naming convention `<section name>-field`
 # (cmdb_multi_render._merge_reference_section); the type is what identifies it here
 
-# Fields an import UPDATE must never write. `acl` is managed through the access rules, so the stored block stays;
-# `author_id` / `creation_time` / `version` describe how the
+# Fields an import UPDATE must never write. `author_id` / `creation_time` / `version` describe how the
 # type came to exist on THIS system, `special_type` is immutable by design - it may only be set
 # when the type is created - and `system_type` is server-owned. The uploaded values are dropped from
 # the update payload; because the update is a `$set`, omitting a field leaves the stored value untouched
 IMPORT_UPDATE_PRESERVED_FIELDS: tuple[str, ...] = (
-    TypeSchemaKey.ACL.value,
     TypeSchemaKey.AUTHOR_ID.value,
     TypeSchemaKey.CREATION_TIME.value,
     TypeSchemaKey.SPECIAL_TYPE.value,

@@ -40,7 +40,7 @@ from cmdb.interface.rest_api.routes.rack_routes.rack_access_helper import (
 )
 from cmdb.interface.rest_api.routes.rack_routes.rack_route_constants import RackAccessError
 from cmdb.errors.security import AccessDeniedError
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import ScopeOperation
 # -------------------------------------------------------------------------------------------------------------------- #
 
 MODULE: str = 'cmdb.interface.rest_api.routes.rack_routes.rack_access_helper'
@@ -80,18 +80,19 @@ class TestRackAccessBlocker:
     """READ for a read, the write rule with the Rack's own messages for a membership write."""
 
     def test_a_readable_rack_is_none(self) -> None:
-        """READ asked on the rack's type"""
+        """READ asked on the Rack itself - a conditional grant reads exactly the Racks it matches"""
         objects_manager = _objects_manager()
+        rack = _rack()
 
-        with patch(f'{MODULE}.verify_access') as read_check:
-            assert rack_access_blocker(_rack(), objects_manager, USER, write=False) is None
+        with patch(f'{MODULE}.verify_object_allowed') as read_check:
+            assert rack_access_blocker(rack, objects_manager, USER, write=False) is None
 
-        read_check.assert_called_once()
+        read_check.assert_called_once_with(USER, ScopeOperation.VIEW, rack)
         objects_manager.get_object_type.assert_called_once_with(RACK_TYPE_ID)
 
     def test_an_unreadable_rack_names_itself(self) -> None:
         """The Rack message, not the object one"""
-        with patch(f'{MODULE}.verify_access', side_effect=AccessDeniedError('no')):
+        with patch(f'{MODULE}.verify_object_allowed', side_effect=AccessDeniedError('no')):
             assert rack_access_blocker(_rack(), _objects_manager(), USER, write=False) == \
                 RackAccessError.RACK_READ_DENIED.format(object_id=RACK_ID)
 
@@ -142,15 +143,14 @@ class TestMemberAccessBlocker:
         objects_manager = _objects_manager()
 
         with patch(f'{MODULE}.object_write_blocker', return_value=None) as write_rule, \
-                patch(f'{MODULE}.verify_object_access') as judged:
+                patch(f'{MODULE}.verify_object_allowed') as judged:
             assert member_access_blocker(_member(), objects_manager, USER) is None
 
         write_rule.assert_called_once_with(
             MEMBER_ID, MEMBER_TYPE_ID, objects_manager.get_object_type.return_value, objects_manager, USER,
         )
         # Then the member itself
-        assert [call.args[2] for call in judged.call_args_list] == [AccessControlPermission.READ,
-                                                                    AccessControlPermission.UPDATE]
+        assert [call.args[1] for call in judged.call_args_list] == [ScopeOperation.VIEW, ScopeOperation.EDIT]
 
     def test_a_member_without_a_type_is_left_to_the_mount_rules(self) -> None:
         """They refuse it as having no location field"""
@@ -227,7 +227,7 @@ class TestAuthorizeObjectReadOrAbort:
     def test_an_unreadable_object_is_a_403(self, flask_app: Flask) -> None:
         """Its own message"""
         with flask_app.test_request_context(), \
-             patch(f'{MODULE}.verify_access', side_effect=AccessDeniedError('no')), \
+             patch(f'{MODULE}.verify_object_allowed', side_effect=AccessDeniedError('no')), \
              pytest.raises(HTTPException) as raised:
             authorize_object_read_or_abort(MEMBER_ID, _objects_manager({MEMBER_ID: _member()}), USER)
 
@@ -236,15 +236,19 @@ class TestAuthorizeObjectReadOrAbort:
 
     def test_a_missing_object_passes(self, flask_app: Flask) -> None:
         """It is in no rack - the read answers nothing"""
-        with flask_app.test_request_context(), patch(f'{MODULE}.verify_access') as read_check:
+        with flask_app.test_request_context(), patch(f'{MODULE}.verify_object_allowed') as read_check:
             authorize_object_read_or_abort(MEMBER_ID, _objects_manager(), USER)
 
         read_check.assert_not_called()
 
     def test_a_readable_object_passes(self, flask_app: Flask) -> None:
-        """Nothing raised"""
-        with flask_app.test_request_context(), patch(f'{MODULE}.verify_access'):
-            authorize_object_read_or_abort(MEMBER_ID, _objects_manager({MEMBER_ID: _member()}), USER)
+        """Nothing raised; the object itself was judged"""
+        member: dict[str, Any] = _member()
+
+        with flask_app.test_request_context(), patch(f'{MODULE}.verify_object_allowed') as read_check:
+            authorize_object_read_or_abort(MEMBER_ID, _objects_manager({MEMBER_ID: member}), USER)
+
+        read_check.assert_called_once_with(USER, ScopeOperation.VIEW, member)
 
 
 
@@ -254,13 +258,13 @@ class TestObjectScopeBlocker:
     READ_DENIED: str = 'read {object_id}'
     UPDATE_DENIED: str = 'update {object_id}'
 
-    def _blocker(self, refused: AccessControlPermission | None, user: Any = USER) -> str | None:
-        """Runs the blocker with the object judgement refusing one permission"""
-        def _judge(_document: Any, _user: Any, permission: AccessControlPermission) -> None:
-            if permission is refused:
+    def _blocker(self, refused: ScopeOperation | None, user: Any = USER) -> str | None:
+        """Runs the blocker with the object judgement refusing one operation"""
+        def _judge(_user: Any, operation: ScopeOperation, _document: Any) -> None:
+            if operation is refused:
                 raise AccessDeniedError('outside')
 
-        with patch(f'{MODULE}.verify_object_access', side_effect=_judge):
+        with patch(f'{MODULE}.verify_object_allowed', side_effect=_judge):
             return object_scope_blocker(_member(), user, self.READ_DENIED, self.UPDATE_DENIED)
 
     def test_an_object_within_the_scope_passes(self) -> None:
@@ -269,22 +273,22 @@ class TestObjectScopeBlocker:
 
     def test_an_unreadable_object_names_the_read_refusal(self) -> None:
         """READ first"""
-        assert self._blocker(AccessControlPermission.READ) == self.READ_DENIED.format(object_id=MEMBER_ID)
+        assert self._blocker(ScopeOperation.VIEW) == self.READ_DENIED.format(object_id=MEMBER_ID)
 
     def test_an_object_outside_the_edit_scope_names_the_update_refusal(self) -> None:
         """Readable, not changeable"""
-        assert self._blocker(AccessControlPermission.UPDATE) == self.UPDATE_DENIED.format(object_id=MEMBER_ID)
+        assert self._blocker(ScopeOperation.EDIT) == self.UPDATE_DENIED.format(object_id=MEMBER_ID)
 
     def test_an_internal_caller_is_not_judged(self) -> None:
         """No user, no ACL"""
-        assert self._blocker(AccessControlPermission.READ, user=None) is None
+        assert self._blocker(ScopeOperation.VIEW, user=None) is None
 
     def test_a_rack_write_judges_the_rack_itself(self) -> None:
         """After its Type's rule, the Rack object - with the Rack's own messages"""
         objects_manager = _objects_manager()
 
         with patch(f'{MODULE}.object_write_blocker', return_value=None), \
-                patch(f'{MODULE}.verify_object_access', side_effect=AccessDeniedError('outside')):
+                patch(f'{MODULE}.verify_object_allowed', side_effect=AccessDeniedError('outside')):
             reason = rack_access_blocker(_rack(), objects_manager, USER, write=True)
 
         assert reason == RackAccessError.RACK_READ_DENIED.format(object_id=RACK_ID)

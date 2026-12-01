@@ -61,7 +61,7 @@ from cmdb.interface.rest_api.routes.ipam_routes.ipam_supernet_routes import (
     unassign_subnets_route,
     export_supernet_subnets,
 )
-from tests.utils.type_acl_engine_stub import decide_by_type_acls
+from tests.utils.type_acl_engine_stub import decide_by_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 MANAGER_PROVIDER_PATH: str = (
@@ -268,8 +268,8 @@ def test_export_route_body_parses_as_valid_csv(
     # The real builder also resolves the caller's ACL read scope, which reaches ManagerProvider deep in
     # the framework - patched at ITS OWN path rather than through the route module
     # patched by accident (patching an attribute of the shared class silences it everywhere). The access engine
-    # answers from no Type ACL, so no Type is denied
-    decide_by_type_acls(monkeypatch, [])
+    # answers from no access rule, so no Type is denied
+    decide_by_type_access(monkeypatch, {})
 
     with patch('cmdb.framework.ipam.subnet_export.load_subnet_usage_rows', return_value=rows), \
          patch('cmdb.framework.ipam.subnet_export.load_supernet_object', return_value={}), \

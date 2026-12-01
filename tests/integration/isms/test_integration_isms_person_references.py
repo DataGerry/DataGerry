@@ -43,6 +43,7 @@ from cmdb.interface.rest_api.routes.isms_routes.isms_person_reference_helper imp
 )
 from tests.utils.ipam_doc_builders import make_object_doc
 from tests.utils.person_objects import TEST_PERSON_TYPE_ID, purge_person_objects, seed_person_objects
+from cmdb.framework.ipam.reference_disclosure import hidden_types_from
 # -------------------------------------------------------------------------------------------------------------------- #
 
 PERSON_ID: int = 97501
@@ -94,7 +95,7 @@ def _check(document: dict[str, Any], manager: ObjectsManager, *hidden: int) -> N
     with Flask(__name__).app_context():
         abort_on_unknown_person_references(
             collect_person_references(document, RISK_ASSESSMENT_PERSON_REFERENCE_KEYS), manager,
-            lambda: frozenset(hidden),
+            hidden_types_from(hidden),
         )
 
 

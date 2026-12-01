@@ -30,8 +30,7 @@ from cmdb.framework.access_engine import (
     OPERATION_STATES,
     PERMISSION_OPERATIONS,
 )
-from cmdb.models.access_model import ScopeOperation
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
 # -------------------------------------------------------------------------------------------------------------------- #
 
 PAIRS: list[tuple[AccessControlPermission, ScopeOperation]] = [

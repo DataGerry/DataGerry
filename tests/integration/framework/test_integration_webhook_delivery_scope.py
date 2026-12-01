@@ -16,8 +16,8 @@
 """
 Integration tests for the owner scope of webhook deliveries, against a real MongoDB and real loopback receivers
 
-An object of a type whose ACL leaves one group out is deleted through the REST app. Two webhooks listen, each with
-its own HTTP server on the loopback interface (let through the destination check the way an operator allowlist
+An object of a type whose access rules leave one group out is deleted through the REST app. Two webhooks listen, each
+with its own HTTP server on the loopback interface (let through the destination check the way an operator allowlist
 would): one owned by the admin, one by a user of the left-out group. Asserted:
 
   - the admin's receiver gets the POST, carrying the deleted object; the other receiver sees no request at all
@@ -36,6 +36,7 @@ import pytest
 
 from cmdb.database import MongoDatabaseManager
 from cmdb.interface.rest_api.routes.webhook_routes import webhook_destination, webhook_helper
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
@@ -43,13 +44,14 @@ from cmdb.models.webhook_model.cmdb_webhook_event import CmdbWebhookEvent
 from cmdb.models.webhook_model.cmdb_webhook_model import CmdbWebhook
 
 from tests.utils.ipam_doc_builders import make_field, make_object_doc, make_type_doc
-from tests.utils.type_access_seed import SeededAccess, remove_type_access, store_type_access
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LOOPBACK: str = '127.0.0.1'
 LOOPBACK_NETWORK: str = '127.0.0.0/8'
 ADMIN_USER_ID: int = 1
-ADMIN_GROUP: str = '1'
+ADMIN_GROUP_ID: int = 1
+ALL_OPERATIONS: list[ScopeOperation] = list(ScopeOperation)
 NARROW_GROUP_ID: int = 2
 
 DENIED_TYPE_ID: int = 98501
@@ -90,8 +92,8 @@ def _url(server: HTTPServer) -> str:
 def fixture_receivers(database_manager: MongoDatabaseManager, database_name: str,
                       monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[int, list[dict[str, Any]]]]:
     """
-    Seeds the type (with the access rules its ACL translates to), objects, owner and two webhooks on two receivers;
-    purges and stops them after
+    Seeds the type (restricted to the admin group by the seeded access rules), objects, owner and two webhooks on two
+    receivers; purges and stops them after
     """
     def _collection(name: str):
         return database_manager.get_collection(name, database_name)
@@ -106,10 +108,7 @@ def fixture_receivers(database_manager: MongoDatabaseManager, database_name: str
     admin_server, admin_received = _receiver()
     narrow_server, narrow_received = _receiver()
     _purge()
-    denied_type = make_type_doc(DENIED_TYPE_ID, 'webhook-scope-integration')
-    denied_type['acl'] = {'activated': True,
-                          'groups': {'includes': {ADMIN_GROUP: ['CREATE', 'READ', 'UPDATE', 'DELETE']}}}
-    _collection(CmdbType.COLLECTION).insert_one(denied_type)
+    _collection(CmdbType.COLLECTION).insert_one(make_type_doc(DENIED_TYPE_ID, 'webhook-scope-integration'))
     _collection(CmdbObject.COLLECTION).insert_many([
         make_object_doc(OBJECT_ID, DENIED_TYPE_ID, [make_field('dg-name', 'first')]),
         make_object_doc(SECOND_OBJECT_ID, DENIED_TYPE_ID, [make_field('dg-name', 'second')]),
@@ -130,7 +129,8 @@ def fixture_receivers(database_manager: MongoDatabaseManager, database_name: str
         LOOPBACK_NETWORK if (section, name) == ('Webhooks', 'allowed_hosts') else default)
     monkeypatch.setattr(webhook_destination, 'SystemConfigReader', lambda: reader)
 
-    access: SeededAccess = store_type_access(database_manager.connector.client[database_name], [DENIED_TYPE_ID])
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
+                                            [DENIED_TYPE_ID], ALL_OPERATIONS)
 
     yield {ADMIN_HOOK_ID: admin_received, NARROW_HOOK_ID: narrow_received}
 

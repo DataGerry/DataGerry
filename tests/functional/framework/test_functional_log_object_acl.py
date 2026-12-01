@@ -142,8 +142,8 @@ class TestTheObjectsLogs:
         assert _listed_ids(response) == {GONE_VISIBLE_LOG_ID, GONE_VISIBLE_DELETE_LOG_ID}
         assert response.get_json()['total'] == 2
 
-    def test_a_failed_object_read_is_a_400(self, rest_api, monkeypatch) -> None:
-        """The object read is part of the decision - its failure is named, not a 500"""
+    def test_a_failed_object_read_is_a_500(self, rest_api, monkeypatch) -> None:
+        """The object read is part of the decision - its failure is named - the route's 500 with its own message"""
         def _fail(*_args: Any, **_kwargs: Any) -> None:
             raise ObjectsManagerGetError('down')
 
@@ -151,7 +151,7 @@ class TestTheObjectsLogs:
 
         response = rest_api.get(f'/logs/object/{seed.VISIBLE_ID}', **_reader())
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_the_admin_reads_the_hidden_object_logs(self, rest_api) -> None:
         """The HIDDEN type grants the admin group"""

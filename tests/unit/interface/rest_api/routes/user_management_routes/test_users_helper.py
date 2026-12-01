@@ -139,14 +139,14 @@ class TestPrepareCloudUser:
 
         assert exc.value.code == 400
 
-    def test_manager_get_error_aborts_400(self) -> None:
-        """A UsersManagerGetError during the email lookup is mapped to 400."""
+    def test_manager_get_error_aborts_500(self) -> None:
+        """A UsersManagerGetError during the email lookup is mapped to 500."""
         manager = _StubUsersManager(raises=UsersManagerGetError('boom'))
 
         with pytest.raises(HTTPException) as exc:
             prepare_cloud_user(_base_payload(), 'pw', _StubUser(), manager, cloud_mode=True, local_mode=False)
 
-        assert exc.value.code == 400
+        assert exc.value.code == 500
 
     def test_local_mode_writes_new_user_to_file(self) -> None:
         """In local cloud mode a new email is mirrored into the users file."""

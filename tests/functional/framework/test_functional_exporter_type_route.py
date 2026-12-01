@@ -83,11 +83,11 @@ class TestExportAllTypes:
 
         assert exported_ids == sorted(exported_ids)
 
-    def test_manager_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A TypesManagerGetError while fetching types surfaces as 400."""
+    def test_manager_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A TypesManagerGetError while fetching types surfaces as 500."""
         monkeypatch.setattr(TypesManager, 'get_types_by', _raiser(TypesManagerGetError('boom')))
 
-        assert rest_api.post(EXPORT_ALL_URL).status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.post(EXPORT_ALL_URL).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error while fetching types surfaces as 500."""
@@ -144,11 +144,11 @@ class TestExportTypesByIds:
         assert response.status_code == HTTPStatus.OK
         assert _ids_of(response) == []
 
-    def test_manager_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A TypesManagerGetError while fetching the selected types surfaces as 400."""
+    def test_manager_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A TypesManagerGetError while fetching the selected types surfaces as 500."""
         monkeypatch.setattr(TypesManager, 'get_types_by', _raiser(TypesManagerGetError('boom')))
 
-        assert rest_api.post(f'/export/type/{TYPE_ID}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.post(f'/export/type/{TYPE_ID}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error while fetching the selected types surfaces as 500."""

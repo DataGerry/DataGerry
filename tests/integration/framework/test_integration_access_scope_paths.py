@@ -19,9 +19,9 @@ Integration tests: the generic object paths take the access engine's own filter,
 With a role on every Type assigned to another group, every Type is restricted: the user sees only the Type its own
 role grants. Through ``BaseManager.iterate_query`` (rows and total) and ``ObjectsManager.apply_acl_to_criteria`` an
 object of a gone Type is kept out too - the engine admits the granted Types instead of excluding the denied ones. The
-paths handing a denied-Type id list along (``resolve_denied_type_ids``: an exclusion by it, a mask testing ``type_id
+paths handing a denied-Type id list along (``denied_type_ids``: an exclusion by it, a mask testing ``type_id
 in`` it) keep it out as well: the list names the gone Type's id the object carries. History - an object log,
-a relation log, a webhook event - judges its stamped Type by the engine's denial (``resolve_denied_types``): a gone
+a relation log, a webhook event - judges its stamped Type by the engine's denial (``denied_types``): a gone
 Type no object carries, or none, is denied too
 """
 from typing import Any, Iterator
@@ -32,13 +32,12 @@ from cmdb.database import MongoDatabaseManager
 from cmdb.manager import ObjectsManager
 from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
 from cmdb.manager.query_builder import BuilderParameters
-from cmdb.models.access_model import CmdbAccessAssignment, CmdbScopeRole
+from cmdb.models.access_model import AccessControlPermission, CmdbAccessAssignment, CmdbScopeRole, ScopeOperation
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
+from cmdb.framework import access_engine
 from cmdb.framework.access_engine import id_criteria
-from cmdb.security.acl.builder import resolve_denied_type_ids, resolve_denied_types
-from cmdb.security.acl.permission import AccessControlPermission
 # -------------------------------------------------------------------------------------------------------------------- #
 
 # ManagerProvider reads the REST app's context
@@ -115,12 +114,12 @@ def test_without_a_user_nothing_is_narrowed() -> None:
 
 
 class TestTheIdListPaths:
-    """resolve_denied_type_ids names the gone Type too - an exclusion and a mask by it keep its object out"""
+    """denied_type_ids names the gone Type too - an exclusion and a mask by it keep its object out"""
 
     @staticmethod
     def _denied() -> list[int]:
         """The user's denied Type ids for READ"""
-        return resolve_denied_type_ids(USER, AccessControlPermission.READ)
+        return access_engine.denied_type_ids(USER, ScopeOperation.VIEW)
 
     def test_the_list_names_the_other_and_the_gone_type(self) -> None:
         """Not the granted one"""
@@ -129,8 +128,8 @@ class TestTheIdListPaths:
         assert {OTHER_TYPE_ID, GONE_TYPE_ID} <= set(denied) and GRANTED_TYPE_ID not in denied
 
     def test_an_exclusion_by_it_keeps_the_gone_type_out(self) -> None:
-        """ObjectsManager.narrow_criteria_by_denied_types - the IPAM overviews, the reference pages"""
-        criteria = ObjectsManager.narrow_criteria_by_denied_types(dict(OWN_SCOPE), self._denied())
+        """access_engine.excluded_type_ids_criteria - a read narrowed by the denied ids"""
+        criteria = {'$and': [dict(OWN_SCOPE), access_engine.excluded_type_ids_criteria(self._denied())]}
 
         assert [document['public_id'] for document in _objects_manager().find(criteria=criteria)] == [
             GRANTED_OBJECT_ID]
@@ -144,11 +143,11 @@ class TestTheIdListPaths:
 
 
 class TestTheHistoryDenial:
-    """resolve_denied_types judges a stamp of a gone Type no object carries, or of none - the history paths"""
+    """denied_types judges a stamp of a gone Type no object carries, or of none - the history paths"""
 
     def test_the_granted_type_alone_is_readable(self) -> None:
         """The other, a gone one never seen, and none are denied"""
-        denied = resolve_denied_types(USER, AccessControlPermission.READ)
+        denied = access_engine.denied_types(USER, ScopeOperation.VIEW)
 
         assert [type_id for type_id in (GRANTED_TYPE_ID, OTHER_TYPE_ID, HISTORY_ONLY_TYPE_ID, None)
                 if not denied.denies(type_id)] == [GRANTED_TYPE_ID]
@@ -161,7 +160,7 @@ class TestTheHistoryDenial:
                              {'_id': 3, 'type_id': None}, {'_id': 4}])
 
         try:
-            denied = resolve_denied_types(USER, AccessControlPermission.READ)
+            denied = access_engine.denied_types(USER, ScopeOperation.VIEW)
             found = [document['_id'] for document in scratch.find(id_criteria('type_id', denied))]
         finally:
             scratch.drop()

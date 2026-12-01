@@ -207,7 +207,7 @@ class TestEveryEntityNamesItself:
 
         response = rest_api.get(f'{ISMS_PREFIX}/{path}/{SINGLE_GET_ID}')
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.get_json()[MESSAGE_KEY] == _expected(label, IsmsManagerErrorMessage.GET, SINGLE_GET_ID)
 
     @pytest.mark.parametrize('path, manager, _get_error, iteration_error, label', LISTED_ENTITIES,
@@ -220,7 +220,7 @@ class TestEveryEntityNamesItself:
 
         response = rest_api.get(f'{ISMS_PREFIX}/{path}/')
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.get_json()[MESSAGE_KEY] == _expected(label, IsmsManagerErrorMessage.ITERATE)
 
     @pytest.mark.parametrize('path, manager, _get_error, _iteration_error, _label', LISTED_ENTITIES,
@@ -252,7 +252,7 @@ class TestEveryTemplateIsReached:
 
         response = rest_api.post(f'{THREATS_URL}/', json=_threat_payload())
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.get_json()[MESSAGE_KEY] == _expected(THREAT_LABEL, IsmsManagerErrorMessage.GET_CREATED)
 
     def test_update(self, rest_api, monkeypatch, stored_threat: int) -> None:
@@ -294,7 +294,7 @@ class TestEveryTemplateIsReached:
 
         response = rest_api.delete(f'{THREATS_URL}/delete/{BULK_THREAT_ID}')
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.get_json()[MESSAGE_KEY] == _expected(THREAT_LABEL, IsmsManagerErrorMessage.BULK_USAGE)
 
     def test_bulk_delete(self, rest_api, monkeypatch) -> None:
@@ -345,7 +345,7 @@ class TestTheOtherEntitiesTemplates:
         response = rest_api.post(f'{IMPACTS_URL}/',
                                  json={'name': IMPACT_NAME, 'calculation_basis': FREE_CALCULATION_BASIS})
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.get_json()[MESSAGE_KEY] == _expected(
             IMPACT_LABEL, IsmsManagerErrorMessage.CALCULATION_BASIS_CHECK,
         )
@@ -356,7 +356,7 @@ class TestTheOtherEntitiesTemplates:
 
         response = rest_api.delete(f'{RISKS_URL}/delete/{BULK_RISK_ID}')
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.get_json()[MESSAGE_KEY] == _expected(RISK_LABEL, IsmsManagerErrorMessage.GET_SELECTED)
 
 
@@ -364,14 +364,14 @@ class TestReportReadFailures:
     """A report whose data cannot be read is a 400 with the report's own message."""
 
     def test_risk_treatment_plan_aggregation(self, rest_api, monkeypatch) -> None:
-        """The iteration error the aggregation surfaces answers the report's 400."""
+        """The iteration error the aggregation surfaces answers the report's 500."""
         monkeypatch.setattr(
             RiskAssessmentManager, 'aggregate_within_time_limit', _raiser(BaseManagerIterationError('boom')),
         )
 
         response = rest_api.get(f'{REPORTS_URL}/risk_treatment_plan')
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.get_json()[MESSAGE_KEY] == IsmsReportErrorMessage.RISK_TREATMENT_PLAN.value
 
     @pytest.mark.parametrize('report, message', [
@@ -386,7 +386,7 @@ class TestReportReadFailures:
 
         response = rest_api.get(f'{REPORTS_URL}/{report}')
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.get_json()[MESSAGE_KEY] == message.value
 
     def test_risk_assessments_aggregation(self, rest_api, monkeypatch) -> None:
@@ -397,7 +397,7 @@ class TestReportReadFailures:
 
         response = rest_api.get(f'{REPORTS_URL}/risk_assessments')
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.get_json()[MESSAGE_KEY] == IsmsReportErrorMessage.RISK_ASSESSMENTS.value
 
     def test_soa_control_measures(self, rest_api, monkeypatch) -> None:
@@ -406,7 +406,7 @@ class TestReportReadFailures:
 
         response = rest_api.get(f'{REPORTS_URL}/soa')
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.get_json()[MESSAGE_KEY] == IsmsReportErrorMessage.SOA.value
 
     def test_risk_matrix_build(self, rest_api, monkeypatch) -> None:

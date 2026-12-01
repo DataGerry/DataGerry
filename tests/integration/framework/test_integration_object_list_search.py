@@ -17,7 +17,7 @@
 Integration tests for what the object list's ``?search=`` finds, run against a real MongoDB
 
 The stages are built by ``build_object_search_stages`` - its first query runs for real - and executed by the real
-ObjectsManager over documents written straight into the collection, with the caller's ACL applied to the listed
+ObjectsManager over documents written straight into the collection, with the caller's access applied to the listed
 objects the way the listing applies it. What is pinned is the MATCH:
 
 - an object is found by its own public_id, timestamps or field values, or through a REFERENCE row pointing at an
@@ -41,10 +41,10 @@ from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
 from cmdb.framework.search import search_reference_match
 from cmdb.framework.search.object_list_search import build_object_search_stages
-from cmdb.security.acl.builder import build_acl_pipeline
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.framework.access_engine import scope_match_stages
+from cmdb.models.access_model import ScopeOperation
 from tests.utils.ipam_doc_builders import make_type_doc
-from tests.utils.type_access_seed import SeededAccess, remove_type_access, store_type_access
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 # Every test here reaches the database through ManagerProvider, which reads the REST app's context
@@ -100,7 +100,7 @@ def _object(public_id: int, rows: list[dict[str, Any]], type_id: int = OPEN_TYPE
 
 @pytest.fixture(autouse=True)
 def _seed(database_manager: MongoDatabaseManager, database_name: str):
-    """Seeds the two types (with the access rules their ACLs translate to) and the objects; removes them after."""
+    """Seeds the two types (the hidden one restricted, VIEW granted the admin group) and the objects; removes them."""
     types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
     objects = database_manager.get_collection(CmdbObject.COLLECTION, database_name)
 
@@ -109,9 +109,8 @@ def _seed(database_manager: MongoDatabaseManager, database_name: str):
         objects.delete_many({'public_id': {'$in': ALL_OBJECT_IDS}})
 
     _purge()
-    hidden_type: dict[str, Any] = make_type_doc(HIDDEN_TYPE_ID, 'list-search-hidden')
-    hidden_type['acl'] = {'activated': True, 'groups': {'includes': {str(ADMIN_GROUP_ID): ['READ']}}}
-    types.insert_many([make_type_doc(OPEN_TYPE_ID, 'list-search-open'), hidden_type])
+    types.insert_many([make_type_doc(OPEN_TYPE_ID, 'list-search-open'),
+                       make_type_doc(HIDDEN_TYPE_ID, 'list-search-hidden')])
     objects.insert_many([
         _object(TARGET_ID, [_row('hostname', 'Switch-Q')]),
         _object(NUMBER_ID, [_row('hostname', 'iota-host'), _row('rack_units', TARGET_ID, 'number')]),
@@ -127,8 +126,8 @@ def _seed(database_manager: MongoDatabaseManager, database_name: str):
         _object(COUNTED_ID, [_row('hostname', 'pi-host'), _row('ports', PORT_COUNT, 'number')]),
         _object(COUNTED_REFERRER_ID, [_row('hostname', 'rho-host'), _row('uplink', COUNTED_ID, 'ref')]),
     ])
-    access: SeededAccess = store_type_access(database_manager.connector.client[database_name],
-                                             [OPEN_TYPE_ID, HIDDEN_TYPE_ID])
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
+                                            [HIDDEN_TYPE_ID], [ScopeOperation.VIEW])
     yield
     remove_type_access(database_manager.connector.client[database_name], access)
     _purge()
@@ -140,9 +139,9 @@ def _user(group_id: int) -> CmdbUser:
 
 
 def _search(term: str, user: CmdbUser | None = None) -> list[dict[str, Any]]:
-    """Lists this module's objects searched by `term`, the caller's ACL on both the references and the listing."""
+    """Lists this module's objects searched by `term`, the caller's access on both the references and the listing."""
     objects_manager: ObjectsManager = ManagerProvider.get_manager(ManagerType.OBJECTS, user)
-    acl_stages: list[dict[str, Any]] = build_acl_pipeline(user, AccessControlPermission.READ) if user else []
+    acl_stages: list[dict[str, Any]] = scope_match_stages(user, ScopeOperation.VIEW) if user else []
     scope: dict[str, Any] = {'$match': {'public_id': {'$in': ALL_OBJECT_IDS}}}
     stages: list[dict[str, Any]] = build_object_search_stages(term, objects_manager, acl_stages)
 
@@ -256,7 +255,7 @@ class TestTheJoinFallback:
         assert _ids(_search(term)) == with_ids
 
     def test_the_join_respects_the_acl(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """The joined objects pass the same ACL stages"""
+        """The joined objects pass the same access stages"""
         monkeypatch.setattr(search_reference_match, 'MAX_REFERENCED_MATCH_IDS', 0)
 
         assert HIDDEN_REFERRER_ID not in _ids(_search(HIDDEN_TERM, user=_user(USER_GROUP_ID)))

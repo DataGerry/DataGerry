@@ -31,6 +31,8 @@ from cmdb.framework.person_types.person_records import (
 )
 # -------------------------------------------------------------------------------------------------------------------- #
 
+READER_FILTER: dict[str, Any] = {'$or': [{'type_id': {'$nin': [5]}}, {'public_id': {'$in': [8]}}]}
+
 def _object(public_id: int, **values: Any) -> dict[str, Any]:
     """An object document with the given field values"""
     return {'public_id': public_id, 'fields': [{'name': name, 'value': value} for name, value in values.items()]}
@@ -57,12 +59,17 @@ def test_the_field_entries_are_the_keys_the_body_carries() -> None:
     assert field_entries(SpecialType.PERSON, {'groups': [1]}) == []
 
 
-def test_the_stages_match_the_marker_and_the_readable_types_then_reshape() -> None:
+def test_the_stages_match_the_marker_and_the_reader_s_filter_then_reshape() -> None:
     """A $match, then a $project of every record key"""
-    match, project = record_stages(SpecialType.PERSON_GROUP, [7, 3, 7])
+    match, project = record_stages(SpecialType.PERSON_GROUP, READER_FILTER)
 
-    assert match == {'$match': {'special_type': 'PERSON_GROUP', 'type_id': {'$nin': [3, 7]}}}
+    assert match == {'$match': {'$and': [{'special_type': 'PERSON_GROUP'}, READER_FILTER]}}
     assert set(project['$project']) == {'_id', 'public_id', 'name', 'email', 'group_members'}
+
+
+def test_an_empty_filter_matches_the_marker_alone() -> None:
+    """Nothing hidden"""
+    assert record_stages(SpecialType.PERSON, {})[0] == {'$match': {'special_type': 'PERSON'}}
 
 
 def test_the_groups_of_persons_in_one_read() -> None:
@@ -70,11 +77,11 @@ def test_the_groups_of_persons_in_one_read() -> None:
     manager = MagicMock()
     manager.find.return_value = [_object(9, members=[1, 2]), _object(8, members=[1])]
 
-    assert groups_of_persons(manager, [2, 1, 3], [5]) == {1: [8, 9], 2: [9], 3: []}
-    criteria = manager.find.call_args.args[0]
-    assert (criteria['special_type'], criteria['type_id'], criteria['fields']['$elemMatch']['value']) == (
-        'PERSON_GROUP', {'$nin': [5]}, {'$in': [1, 2, 3]})
+    assert groups_of_persons(manager, [2, 1, 3], READER_FILTER) == {1: [8, 9], 2: [9], 3: []}
+    marked, visible = manager.find.call_args.args[0]['$and']
+    assert (marked['special_type'], marked['fields']['$elemMatch']['value'], visible) == (
+        'PERSON_GROUP', {'$in': [1, 2, 3]}, READER_FILTER)
 
     manager.find.reset_mock()
-    assert not groups_of_persons(manager, [], [])
+    assert not groups_of_persons(manager, [], {})
     manager.find.assert_not_called()

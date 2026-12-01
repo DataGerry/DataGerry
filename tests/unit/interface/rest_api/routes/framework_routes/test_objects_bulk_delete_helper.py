@@ -37,7 +37,7 @@ from cmdb.manager.manager_provider_model import ManagerType
 from cmdb.models.log_model.log_action_enum import LogAction
 from cmdb.models.object_model import ObjectWriteVerb
 from cmdb.models.webhook_model.webhook_event_type_enum import WebhookEventType
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_bulk_delete_helper import (
     BulkDeleteManagers,
     cleanup_deleted_selection,

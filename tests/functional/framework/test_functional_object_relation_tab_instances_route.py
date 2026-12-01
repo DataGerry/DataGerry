@@ -152,12 +152,12 @@ class TestTabInstancesRoute:
         assert rest_api.get(f'{BASE_URL}/{MAIN_OBJ}/instances?relation_id={RELATION_ID}&role=bogus').status_code \
             == HTTPStatus.BAD_REQUEST
 
-    def test_manager_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """An ObjectRelationsManagerIterationError surfaces as 400."""
+    def test_manager_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """An ObjectRelationsManagerIterationError surfaces as 500."""
         monkeypatch.setattr(ObjectRelationsManager, 'get_relation_tab_instances',
                             _raiser(ObjectRelationsManagerIterationError('boom')))
 
-        assert rest_api.get(_url(MAIN_OBJ, 'parent')).status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(_url(MAIN_OBJ, 'parent')).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
 
 class TestTabInstancesPagination:
@@ -203,11 +203,11 @@ class TestTheInstancesUnderANarrowedManager:
     """The manager wraps only the reads' typed failure; a bug under it is the server's"""
 
     @pytest.mark.parametrize('delegate', ['count_documents', 'find'])
-    def test_a_database_failure_is_a_400(self, rest_api, monkeypatch, delegate: str) -> None:
-        """Either read's failure is the manager's iteration error, the route's 400"""
+    def test_a_database_failure_is_a_500(self, rest_api, monkeypatch, delegate: str) -> None:
+        """Either read's failure is the manager's iteration error, the route's 500"""
         monkeypatch.setattr(ObjectRelationsManager, delegate, _raiser(BaseManagerGetError('the read failed')))
 
-        assert rest_api.get(_url(MAIN_OBJ, 'parent')).status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(_url(MAIN_OBJ, 'parent')).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_a_programming_error_is_a_500(self, rest_api, monkeypatch) -> None:
         """Not dressed up as the 400 a failed read gets"""

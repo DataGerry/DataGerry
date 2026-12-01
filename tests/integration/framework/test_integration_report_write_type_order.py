@@ -16,7 +16,7 @@
 """
 Integration tests for the order in which a report write judges its type, against a real MongoDB
 
-The write payload is built through the real ``ReportsManager`` from stored types with real ACLs and real fields:
+The write payload is built through the real ``ReportsManager`` from stored types with real access rules and real fields:
 
   - over a type the caller may not READ, a payload naming its Ref-Section-Field or a value its number field cannot
     take is the 403 - the guards that describe the type's fields never run
@@ -32,6 +32,7 @@ from cmdb.database import MongoDatabaseManager
 from cmdb.database.mongo_query_builder import RULE_VALUE_EXPECTS_WHOLE_NUMBER, RULE_VALUE_MISFIT_MSG
 from cmdb.errors.mongo_query_builder import MongoQueryBuilderBuildRuleError
 from cmdb.manager import ReportsManager
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.reports_model.cmdb_report_category import CmdbReportCategory
 from cmdb.models.type_model import CmdbType
 from cmdb.models.type_model.field_type_enum import FieldType
@@ -44,7 +45,7 @@ from cmdb.interface.rest_api.routes.report_routes.report_helper import (
 )
 
 from tests.utils.ipam_doc_builders import make_type_doc
-from tests.utils.type_access_seed import SeededAccess, remove_type_access, store_type_access
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 # The access engine reads the stored access rules through the ManagerProvider - it needs the REST app's context
@@ -61,6 +62,7 @@ NUMBER_FIELD: str = 'order-num'
 NOT_A_NUMBER: str = 'abc'
 HTTP_BAD_REQUEST: int = 400
 HTTP_FORBIDDEN: int = 403
+VIEW_ONLY: list[ScopeOperation] = [ScopeOperation.VIEW]
 
 READER: CmdbUser = CmdbUser(public_id=1, user_name='report-order-reader', active=True, group_ids=[READER_GROUP_ID])
 FIELDS: list[dict[str, Any]] = [
@@ -70,12 +72,9 @@ FIELDS: list[dict[str, Any]] = [
 ]
 
 
-def _type(public_id: int, granted_group: int) -> dict[str, Any]:
-    """A type with the probe fields whose activated ACL grants READ to one group"""
-    return {
-        **make_type_doc(public_id, f'report-order-{public_id}', fields=FIELDS),
-        'acl': {'activated': True, 'groups': {'includes': {str(granted_group): ['READ']}}},
-    }
+def _type(public_id: int) -> dict[str, Any]:
+    """A type with the probe fields - its access is the seeded rules'"""
+    return make_type_doc(public_id, f'report-order-{public_id}', fields=FIELDS)
 
 
 def _params(type_id: int, **overrides: Any) -> dict[str, Any]:
@@ -101,8 +100,8 @@ PROBES: dict[str, dict[str, Any]] = {
 @pytest.fixture(name='manager')
 def fixture_manager(database_manager: MongoDatabaseManager, database_name: str):
     """
-    A readable and a denied type (with the access rules their ACLs translate to) and a category, purged before and
-    after
+    A readable and a denied type (each restricted by the seeded access rules to one group that may view it) and a
+    category, purged before and after
     """
     types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
     categories = database_manager.get_collection(CmdbReportCategory.COLLECTION, database_name)
@@ -112,15 +111,16 @@ def fixture_manager(database_manager: MongoDatabaseManager, database_name: str):
         categories.delete_many({'public_id': CATEGORY_ID})
 
     _purge()
-    types.insert_many([_type(READABLE_TYPE_ID, READER_GROUP_ID), _type(DENIED_TYPE_ID, OTHER_GROUP_ID)])
+    types.insert_many([_type(READABLE_TYPE_ID), _type(DENIED_TYPE_ID)])
     categories.insert_one({'public_id': CATEGORY_ID, 'name': 'report-order', 'predefined': False})
 
-    access: SeededAccess = store_type_access(database_manager.connector.client[database_name],
-                                             [READABLE_TYPE_ID, DENIED_TYPE_ID])
+    database = database_manager.connector.client[database_name]
+    access: SeededAccess = seed_type_access(database, READER_GROUP_ID, [READABLE_TYPE_ID], VIEW_ONLY).merged(
+        seed_type_access(database, OTHER_GROUP_ID, [DENIED_TYPE_ID], VIEW_ONLY))
 
     yield ReportsManager(database_manager)
 
-    remove_type_access(database_manager.connector.client[database_name], access)
+    remove_type_access(database, access)
     _purge()
 
 

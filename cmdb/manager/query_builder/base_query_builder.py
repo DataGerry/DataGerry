@@ -19,8 +19,8 @@ Implementation of BaseQueryBuilder
 from logging import Logger, getLogger
 from typing import Any
 
-from cmdb.security.acl.permission import AccessControlPermission
-from cmdb.security.acl.builder import build_acl_pipeline
+from cmdb.models.access_model import AccessControlPermission
+from cmdb.manager.access_engine_reach import access_engine
 from cmdb.models.user_model import CmdbUser
 
 from cmdb.utils import Builder
@@ -81,7 +81,8 @@ class BaseQueryBuilder(Builder):
         self.query = self.__init_query(builder_params.get_criteria())
 
         if user and permission:
-            self.query.extend(build_acl_pipeline(user, permission))
+            self.query.extend(access_engine().scope_match_stages(
+                user, access_engine().permission_operations(permission)))
 
         self._append_sort_stage(builder_params.get_sort(), builder_params.get_order())
 
@@ -96,26 +97,18 @@ class BaseQueryBuilder(Builder):
         return self.query
 
 
-    def count(self,
-              criteria: dict[str, Any] | list[dict[str, Any]],
-              user: CmdbUser | None = None,
-              permission: AccessControlPermission | None = None) -> list[dict[str, Any]]:
+    def count(self, criteria: dict[str, Any] | list[dict[str, Any]]) -> list[dict[str, Any]]:
         """
-        Count the number of documents
+        Count the number of documents - an access rule is part of the criteria (``BaseManager``
+        ``_apply_acl_to_builder_params``), so the count and the rows it belongs to are filtered alike
 
         Args:
             criteria (dict[str, Any] | list[dict[str, Any]]): Filter for documents
-            user (CmdbUser | None): The user the ACL stages are built for
-            permission (AccessControlPermission | None): The permission the ACL stages check
 
         Returns:
             list[dict[str, Any]]: Query with count stages
         """
         self.query = self.__init_query(criteria)
-
-        if user and permission:
-            self.query.extend(build_acl_pipeline(user, permission))
-
         self.query.append(self.count_('total'))
 
         return self.query

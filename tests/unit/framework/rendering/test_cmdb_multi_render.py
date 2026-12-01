@@ -171,7 +171,7 @@ def _managers(monkeypatch) -> SimpleNamespace:
     Patches ManagerProvider.get_manager to hand out per-type mock managers (empty lookups)
 
     The render user's denied types are patched too - nothing denied unless a test sets
-    `managers.denied_type_ids` - so the read scope never reaches the database
+    `managers.object_criteria` - so the read scope never reaches the database
     """
     objects_m = Mock(name='objects_manager')
     types_m = Mock(name='types_manager')
@@ -186,9 +186,9 @@ def _managers(monkeypatch) -> SimpleNamespace:
         mr_module.ManagerProvider, 'get_manager',
         staticmethod(lambda manager_type, request_user: mapping[manager_type]),
     )
-    namespace = SimpleNamespace(objects=objects_m, types=types_m, users=users_m, denied_type_ids=[])
+    namespace = SimpleNamespace(objects=objects_m, types=types_m, users=users_m, object_criteria={})
     monkeypatch.setattr(
-        scope_module, 'resolve_denied_type_ids', lambda _user, _permission: namespace.denied_type_ids,
+        scope_module, 'scope_filter', lambda _user, _operations: namespace.object_criteria,
     )
     return namespace
 
@@ -2134,15 +2134,15 @@ class TestTheReadScopeOfARender:
 
         assert render.read_scope.user is render.render_user
 
-    def test_the_prefetch_leaves_out_the_denied_types(self, managers) -> None:
-        """The bulk load of the referenced objects is narrowed by the user's denied types"""
-        managers.denied_type_ids = [REF_TYPE_ID]
+    def test_the_prefetch_is_narrowed_by_the_users_object_filter(self, managers) -> None:
+        """The bulk load of the referenced objects is narrowed by the user's object filter"""
+        managers.object_criteria = {'type_id': {'$nin': [REF_TYPE_ID]}}
         render = _render(managers, [], types_cache={MAIN_TYPE_ID: _main_type()}, ref_render=True)
         render.to_render_objects = [_main_obj()]
 
         render.get_all_linked_objects()
 
-        render.objects_manager.get_objects_lookup.assert_called_once_with([REF_OBJ_ID], [REF_TYPE_ID])
+        render.objects_manager.get_objects_lookup.assert_called_once_with([REF_OBJ_ID], managers.object_criteria)
 
 class TestTheMdsReferenceOfARenderedObject:
     """get_mds_reference asked for the object the render was built for."""

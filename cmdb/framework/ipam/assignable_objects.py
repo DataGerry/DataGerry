@@ -40,7 +40,7 @@ from cmdb.manager import ObjectsManager, TypesManager
 from cmdb.manager.objects_summary_helper import PersonLabeller, compose_summary_lines
 from cmdb.models.cmdb_dao import CmdbDAO
 from cmdb.models.user_model import CmdbUser
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 from cmdb.models.object_model import CmdbObjectKey
 from cmdb.models.type_model.section_key_enum import SectionKey
 from cmdb.models.type_model.cmdb_type import CmdbType
@@ -51,7 +51,7 @@ from cmdb.models.special_type_model.ipam_constants import (
 )
 from cmdb.framework.ipam.pagination import clamp_page
 from cmdb.framework.ipam.search import active_search
-from cmdb.framework.ipam.reference_disclosure import hidden_types_of, no_hidden_types
+from cmdb.framework.ipam.reference_disclosure import hidden_types_of, NO_HIDDEN_OBJECTS
 from cmdb.framework.person_selector.selector_labeller import person_labeller
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -136,7 +136,8 @@ def reader_labeller(
         PersonLabeller: The labeller the picker's summary lines are composed with
     """
     return person_labeller(
-        objects_manager, types_manager, hidden_types_of(request_user) if request_user is not None else no_hidden_types,
+        objects_manager, types_manager,
+        hidden_types_of(request_user) if request_user is not None else NO_HIDDEN_OBJECTS,
     )
 
 

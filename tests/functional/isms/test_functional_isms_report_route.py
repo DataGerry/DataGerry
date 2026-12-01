@@ -657,9 +657,9 @@ class TestReportErrorMapping:
 
         assert rest_api.get(f'{ROUTE_URL}/risk_assessments').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_risk_treatment_plan_iteration_error_returns_400(self, rest_api, monkeypatch) -> None:
+    def test_risk_treatment_plan_iteration_error_returns_500(self, rest_api, monkeypatch) -> None:
         """
-        A manager iteration failure is the report's typed arm: 400, as on every ISMS list route
+        A manager iteration failure is the report's typed arm: 500, as on every ISMS list route
 
         Anything the route does not name is the generic arm above and stays a 500.
         """
@@ -668,7 +668,7 @@ class TestReportErrorMapping:
 
         monkeypatch.setattr(RiskAssessmentManager, 'aggregate_within_time_limit', _raise_iteration_error)
 
-        assert rest_api.get(f'{ROUTE_URL}/risk_treatment_plan').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/risk_treatment_plan').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_risk_matrix_report_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """The RiskMatrix report has no pagination and no aggregation, so its builder is what can fail."""

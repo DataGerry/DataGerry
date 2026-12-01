@@ -21,9 +21,8 @@ from types import MappingProxyType
 from collections.abc import Mapping
 
 from cmdb.utils import BaseStrEnum
-from cmdb.models.access_model import ScopeOperation
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
 from cmdb.models.right_model.right_constants import ObjectRightName
-from cmdb.security.acl.permission import AccessControlPermission
 # -------------------------------------------------------------------------------------------------------------------- #
 
 
@@ -95,6 +94,9 @@ TRANSLATED_ROLE_NAME_SUFFIX: str = ' #{number}'
 
 # The description of every scope role and assignment translated from the type ACLs
 TRANSLATED_DESCRIPTION: str = 'Translated from the type ACL'
+
+# What a refused access check says - a Type or an object the user may not access
+ACCESS_DENIED_MESSAGE: str = 'Protected by ACL permission!'
 
 # What a refused object write says: the Type the operation is not allowed on, or the fields that may not be written
 OPERATION_REFUSED_MESSAGE: str = "You may not {operation} objects of Type {type_id}!"

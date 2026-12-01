@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Functional coverage for the type ACL on persons and groups named by an ISMS document
+Functional coverage for the access rules on persons and groups named by an ISMS document
 
 Persons are objects of a Type carrying PERSON. A reader holding the ISMS rights but no READ on a person's Type:
 
@@ -34,6 +34,7 @@ from cmdb.database import MongoDatabaseManager
 from cmdb.manager.license_manager.license_service import LicenseService
 from cmdb.models.group_model import CmdbUserGroup
 from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.isms_model import IsmsRiskAssessment
 from cmdb.models.isms_model.isms_risk_assessment_constants import RiskAssessmentKey
 from cmdb.models.object_model import CmdbObject
@@ -59,7 +60,7 @@ from tests.functional.isms.test_functional_risk_assessment_route import (
     seed_referenced_risks,
 )
 from tests.utils.person_objects import person_object_doc
-from tests.utils.type_access_seed import SeededAccess, remove_type_access, store_type_access
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 RA_URL: str = '/isms/risk_assessments'
@@ -78,14 +79,13 @@ READER_ID: int = 96621
 READER_NAME: str = 'isms-person-acl-reader'
 READER_RIGHTS: list[str] = ['base.isms.*', 'base.framework.object.view']
 
-HIDDEN_ACL: dict[str, Any] = {'activated': True, 'groups': {'includes': {
-    str(ADMIN_GROUP_ID): ['CREATE', 'READ', 'UPDATE', 'DELETE']}}}
+ALL_OPERATIONS: list[ScopeOperation] = list(ScopeOperation)
 
 
 def _hidden_type() -> dict[str, Any]:
-    """A PERSON Type only the administrators may read"""
+    """A PERSON Type - restricted to the administrators by the seeded role"""
     document: dict[str, Any] = build_default_person_type(SpecialType.PERSON, 'isms-hidden-person', HIDDEN_TYPE_ID)
-    document.update({'system_type': False, 'acl': HIDDEN_ACL})
+    document.update({'system_type': False})
 
     return document
 
@@ -122,7 +122,7 @@ def _isms_licensed(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(autouse=True)
 def _seeded(database_manager: MongoDatabaseManager, database_name: str):
     """
-    The open person (the shared seed), the hidden Type (with the access rules its ACL translates to) and person, the
+    The open person (the shared seed), the hidden Type (restricted to the administrators) and person, the
     assessment and the reader
     """
     collection = partial(database_manager.get_collection, db_name=database_name)
@@ -142,7 +142,8 @@ def _seeded(database_manager: MongoDatabaseManager, database_name: str):
     for name, docs in SEEDS.items():
         collection(name).insert_many([dict(doc) for doc in docs])
 
-    access: SeededAccess = store_type_access(database_manager.connector.client[database_name], [HIDDEN_TYPE_ID])
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
+                                            [HIDDEN_TYPE_ID], ALL_OPERATIONS)
 
     yield collection(IsmsRiskAssessment.COLLECTION)
 

@@ -16,7 +16,7 @@
 """
 Integration tests for the CmdbObjectRelation endpoint check, against the real collections
 
-The real ObjectsManager answers the endpoints and the real ACL builder the caller's denied types. Pinned is why
+The real ObjectsManager answers the endpoints and the real access engine the caller's denied types. Pinned is why
 the stored type ids must be the endpoints' own: the definition-update cascade deletes instances BY those ids, so
 when a relation stops allowing a child type, exactly the instances whose child really is of that type go - one
 stamped by ``resolve_object_relation_endpoints`` is reached, a forged one would not have been
@@ -28,6 +28,7 @@ from werkzeug.exceptions import HTTPException
 
 from cmdb.database import MongoDatabaseManager
 from cmdb.manager import ObjectRelationsManager, ObjectsManager
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.object_relation_model import CmdbObjectRelation
 from cmdb.models.type_model import CmdbType
@@ -38,7 +39,7 @@ from cmdb.interface.rest_api.routes.relation_routes.relations_helper import (
     resolve_unreadable_type_ids_or_abort,
 )
 from tests.utils.ipam_doc_builders import make_object_doc, make_type_doc
-from tests.utils.type_access_seed import SeededAccess, remove_type_access, store_type_access
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 # Every test here reaches the database through ManagerProvider, which reads the REST app's context
@@ -56,6 +57,7 @@ PROTECTED_ID: int = 98024
 STAMPED_INSTANCE_ID: int = 98031
 KEPT_INSTANCE_ID: int = 98032
 ADMIN_GROUP_ID: int = 1
+PROTECTED_READER_GROUP_ID: int = 2   # the one group the protected type grants VIEW
 
 ALL_TYPE_IDS: list[int] = [PARENT_TYPE_ID, CHILD_TYPE_ID, SECOND_CHILD_TYPE_ID, PROTECTED_TYPE_ID]
 ALL_OBJECTS: dict[int, int] = {
@@ -73,7 +75,7 @@ REQUEST_USER: CmdbUser = CmdbUser(public_id=1, user_name='relation-endpoints', a
 @pytest.fixture(name='collections', autouse=True)
 def fixture_collections(database_manager: MongoDatabaseManager, database_name: str):
     """
-    Types (one ACL-protected against the admin group, also by the access rules the ACL translates to), their objects;
+    Types (one restricted by a seeded role granting VIEW to another group than the admin group), their objects;
     instances purged after
     """
     types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
@@ -87,23 +89,19 @@ def fixture_collections(database_manager: MongoDatabaseManager, database_name: s
 
     _purge()
 
-    for type_id in ALL_TYPE_IDS:
-        type_doc = make_type_doc(type_id, f'relation-endpoint-integration-{type_id}')
-
-        if type_id == PROTECTED_TYPE_ID:
-            type_doc['acl'] = {'activated': True, 'groups': {'includes': {'2': ['READ']}}}
-
-        types.insert_one(type_doc)
+    types.insert_many([make_type_doc(type_id, f'relation-endpoint-integration-{type_id}')
+                       for type_id in ALL_TYPE_IDS])
 
     objects.insert_many([make_object_doc(object_id, type_id, []) for object_id, type_id in ALL_OBJECTS.items()])
-    access: SeededAccess = store_type_access(database_manager.connector.client[database_name], ALL_TYPE_IDS)
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name],
+                                            PROTECTED_READER_GROUP_ID, [PROTECTED_TYPE_ID], [ScopeOperation.VIEW])
     yield instances
     remove_type_access(database_manager.connector.client[database_name], access)
     _purge()
 
 
 def _resolve(database_manager: MongoDatabaseManager, child_id: int) -> tuple[int, int]:
-    """The real check, with the real managers and the caller's denied types from the real ACL builder"""
+    """The real check, with the real managers and the caller's denied types from the real access engine"""
     return resolve_object_relation_endpoints(
         RELATION, PARENT_ID, child_id, ObjectsManager(database_manager),
         resolve_unreadable_type_ids_or_abort(REQUEST_USER),
@@ -116,7 +114,7 @@ def test_the_real_types_are_answered(database_manager) -> None:
 
 
 def test_an_endpoint_the_group_may_not_read_is_refused(database_manager) -> None:
-    """The real ACL builder denies the protected type to the admin group"""
+    """The real access engine denies the protected type to the admin group"""
     with pytest.raises(HTTPException) as caught:
         _resolve(database_manager, PROTECTED_ID)
 

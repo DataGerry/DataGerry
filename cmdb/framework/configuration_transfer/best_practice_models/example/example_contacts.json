@@ -77,12 +77,6 @@
               ]
             }
           },
-          "acl": {
-            "activated": false,
-            "groups": {
-              "includes": {}
-            }
-          },
           "version": "1.0.0",
           "special_type": "",
           "global_template_ids": [],
@@ -142,12 +136,6 @@
               "fields": [
                 "person-name"
               ]
-            }
-          },
-          "acl": {
-            "activated": false,
-            "groups": {
-              "includes": {}
             }
           },
           "version": "1.0.0",

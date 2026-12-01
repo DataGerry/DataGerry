@@ -178,6 +178,11 @@ def _refused(response: Any, message: str) -> None:
     assert (response.status_code, response.get_json()[MESSAGE_KEY]) == (HTTPStatus.BAD_REQUEST, message)
 
 
+def _failed(response: Any, message: str) -> None:
+    """A 500 with exactly this message - a failed read is the server's, answered with the route's own message"""
+    assert (response.status_code, response.get_json()[MESSAGE_KEY]) == (HTTPStatus.INTERNAL_SERVER_ERROR, message)
+
+
 def _unknown(*reasons: str) -> str:
     """The unknown-reference 400's message"""
     return UNKNOWN_RISK_CALCULATION_REFERENCES_MSG.format(reasons=RISK_CALCULATION_REASON_SEPARATOR.join(reasons))
@@ -264,24 +269,24 @@ class TestCreate:
                  UNKNOWN_IMPLEMENTATION_STATES_MSG.format(unknown=[OTHER_LIST_OPTION_ID]))
         assert _written(assessments) == 0
 
-    def test_a_failed_category_read_is_its_own_400(self, rest_api, assessments, monkeypatch) -> None:
-        """Not a 500"""
+    def test_a_failed_category_read_is_its_own_500(self, rest_api, assessments, monkeypatch) -> None:
+        """The server's 500 - with the lookup's own message, not the generic one"""
         def _failing(*_args: Any, **_kwargs: Any) -> Any:
             raise BaseManagerGetError('categories unreadable')
 
         monkeypatch.setattr(RiskAssessmentManager, 'get_missing_impact_category_ids', _failing)
 
-        _refused(rest_api.post(f'{ROUTE_URL}/', json=_rated()), IMPACT_CATEGORY_LOOKUP_FAILED_MSG)
+        _failed(rest_api.post(f'{ROUTE_URL}/', json=_rated()), IMPACT_CATEGORY_LOOKUP_FAILED_MSG)
         assert _written(assessments) == 0
 
-    def test_a_failed_option_read_is_its_own_400(self, rest_api, assessments, monkeypatch) -> None:
-        """Not a 500"""
+    def test_a_failed_option_read_is_its_own_500(self, rest_api, assessments, monkeypatch) -> None:
+        """The server's 500 - with the lookup's own message, not the generic one"""
         def _failing(*_args: Any, **_kwargs: Any) -> Any:
             raise ExtendableOptionsManagerGetError('options unreadable')
 
         monkeypatch.setattr(ExtendableOptionsManager, 'get_missing_option_ids', _failing)
 
-        _refused(rest_api.post(f'{ROUTE_URL}/', json=_rated()), IMPLEMENTATION_STATE_LOOKUP_FAILED_MSG)
+        _failed(rest_api.post(f'{ROUTE_URL}/', json=_rated()), IMPLEMENTATION_STATE_LOOKUP_FAILED_MSG)
         assert _written(assessments) == 0
 
 

@@ -19,7 +19,7 @@ ACL does
 
 Per generated scenario the Types, an object of each and an object of a gone Type are stored, and the translated
 roles and assignments with them. For every membership and permission list, the type ACL's query (the denied Types read
-with ``build_denied_types_criteria``, the objects excluded by ``build_denied_types_condition``) and the engine's
+with ``build_denied_types_criteria``, the objects excluded by ``excluded_type_ids_criteria``) and the engine's
 (``scope_filter``, ``denied_type_ids``) answer the same objects and the same denied Types
 """
 from typing import Any, Iterator
@@ -40,7 +40,8 @@ from cmdb.models.group_model import ADMIN_GROUP_ID
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
-from cmdb.security.acl.builder import build_denied_types_condition, build_denied_types_criteria
+from cmdb.framework.access_engine import excluded_type_ids_criteria
+from cmdb.framework.access_engine.legacy_type_acl import build_denied_types_criteria
 from tests.utils.type_acl_scenarios import EXISTING_GROUP_IDS, PERMISSION_LISTS, USER_GROUP_SETS, scenario
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -113,7 +114,7 @@ def test_the_engine_filters_as_the_type_acl(database: Any, number: int) -> None:
             acl_denied: list[int] = _acl_denied_type_ids(database, user, permissions)
             engine_denied: list[int] = [type_id for type_id in denied_type_ids(user, operations)
                                         if type_id in TYPE_IDS]
-            acl_objects: list[int] = _object_ids(database, build_denied_types_condition(acl_denied))
+            acl_objects: list[int] = _object_ids(database, excluded_type_ids_criteria(acl_denied))
             engine_objects: list[int] = _object_ids(database, scope_filter(user, operations))
 
             if (acl_denied, acl_objects) != (engine_denied, engine_objects):

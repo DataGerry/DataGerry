@@ -102,6 +102,7 @@ from cmdb.errors.manager.users_manager import (
 )
 from cmdb.interface.rest_api.routes.user_management_routes.cmdb_groups.groups_constants import USER_GROUP_LABEL
 from cmdb.interface.rest_api.routes.user_management_routes.person_sync_hook_helper import write_with_person_sync
+from cmdb.interface.iteration_error_answer import abort_on_iteration_error
 from cmdb.interface.rest_api.routes.routes_helper import (
     abort_on_unknown_references,
     abort_if_duplicate,
@@ -258,7 +259,7 @@ def get_cmdb_users(params: CollectionParameters, request_user: CmdbUser) -> Resp
     except UsersManagerIterationError as err:
         abort_if_query_too_slow(err)
         LOGGER.error("[get_cmdb_users] %s", err, exc_info=True)
-        abort(400, "Could not iterate the requested Users!")
+        abort_on_iteration_error(err, "Could not iterate the requested Users!")
 
 
 @users_blueprint.route('/<int:public_id>', methods=['GET', 'HEAD'])
