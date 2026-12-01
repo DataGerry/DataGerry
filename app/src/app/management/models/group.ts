@@ -29,6 +29,13 @@ export class Group implements CmdbDao {
 
 }
 
+/** A group the user form offers; disabled when it holds a right the caller lacks. */
+export interface GroupSelectOption {
+  public_id: number;
+  label: string;
+  disabled: boolean;
+}
+
 export interface GroupUsage {
   members: number;
   /** Members for whom this is their only group; a delete action applies only to them. */

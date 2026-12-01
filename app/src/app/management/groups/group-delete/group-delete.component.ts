@@ -28,6 +28,8 @@ import { LoaderService } from 'src/app/core/services/loader.service';
 import { TypeService } from 'src/app/framework/services/type.service';
 import { AccessSafeguardService } from 'src/app/settings/access-data-rules/services/access-safeguard.service';
 import { describeTypes, opensTypesMessage } from 'src/app/settings/access-data-rules/utils/access-types.utils';
+import { PermissionService } from 'src/app/modules/auth/services/permission.service';
+import { groupHoldsUnheldRight } from '../../utils/group-rights.util';
 
 @Component({
     selector: 'cmdb-group-delete',
@@ -56,18 +58,25 @@ export class GroupDeleteComponent implements OnInit, OnDestroy {
     private typeService: TypeService,
     private safeguardService: AccessSafeguardService,
     private toast: ToastService,
-    private loaderService: LoaderService) {
+    private loaderService: LoaderService,
+    private permissionService: PermissionService) {
     this.group = this.route.snapshot.data.group as Group;
     this.groups = this.route.snapshot.data.groups as Array<Group>;
 
     this.deleteForm = new UntypedFormGroup({
       deleteGroupAction: new UntypedFormControl('', Validators.required),
-      deleteGroupOption: new UntypedFormControl(2)
+      deleteGroupOption: new UntypedFormControl(this.defaultMoveTarget())
     });
   }
 
   public ngOnInit(): void {
     this.loadUsage();
+  }
+
+  /** Moving members into a group holding more than the caller is refused by the backend. */
+  public isBeyondCaller(group: Group): boolean {
+    return groupHoldsUnheldRight(group, name => this.permissionService.hasRight(name)
+      || this.permissionService.hasExtendedRight(name));
   }
 
   public get soleMembers(): number {
@@ -139,6 +148,13 @@ export class GroupDeleteComponent implements OnInit, OnDestroy {
     const send = (confirmed: boolean) => this.groupService.deleteGroup(this.group.public_id, action, groupID, confirmed);
 
     return unrestrict ? send(true) : this.safeguardService.withUnrestrictConfirm(send, this.typeLabels);
+  }
+
+  /** The default 'user' group, or the first group the caller may move members into. */
+  private defaultMoveTarget(): number | null {
+    const targets = (this.groups ?? []).filter(group => group.public_id !== this.group?.public_id && !this.isBeyondCaller(group));
+
+    return targets.find(group => group.public_id === 2)?.public_id ?? targets[0]?.public_id ?? null;
   }
 
   private loadUsage(): void {
