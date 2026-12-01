@@ -126,12 +126,12 @@ export class TypeAccessStatusComponent implements OnDestroy {
             return;
         }
 
-        const focusInside = this.contains(document.activeElement);
-        this.close();
-
-        if (focusInside) {
+        // Focusing the chip reopens the card, so it moves before the close.
+        if (this.contains(document.activeElement)) {
             this.elementRef.nativeElement.querySelector('app-button button')?.focus();
         }
+
+        this.close();
     }
 
 /* ------------------------------------------------ PRIVATE FUNCTIONS ----------------------------------------------- */

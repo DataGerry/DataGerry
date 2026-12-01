@@ -133,5 +133,20 @@ describe('TypeAccessStatusComponent', () => {
             expect(host.textContent).toContain('Who else has access?');
             expect(host.querySelector('a')?.getAttribute('href')).toBe('/settings/access-data-rules/assignments');
         });
+
+        it('closes on Escape from inside the card and returns focus to the chip', () => {
+            fixture.autoDetectChanges();
+            document.body.appendChild(host);
+            render(['view'], true);
+            chip().focus();
+            (host.querySelector('a') as HTMLElement).focus();
+
+            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+            fixture.detectChanges();
+
+            expect(document.activeElement).toBe(chip());
+            expect(card().hidden).toBeTrue();
+            host.remove();
+        });
     });
 });
