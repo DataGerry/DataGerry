@@ -35,7 +35,7 @@ from cmdb.models.object_model.cmdb_object_key_enum import CmdbObjectKey, CmdbObj
 from cmdb.models.type_model.cmdb_type import CmdbType
 from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
 from cmdb.models.special_type_model.special_type_enum import SpecialType
-from cmdb.framework.ipam.reference_disclosure import HiddenTypeIds
+from cmdb.framework.ipam.reference_disclosure import HiddenObjects
 from cmdb.framework.rendering.render_result import RenderResult
 from cmdb.framework.person_selector.person_selector_constants import LABEL_FIELD_BY_KIND, PersonSelectionKey
 from cmdb.framework.person_selector.selector_surfaces import (
@@ -88,7 +88,7 @@ def selection_entry(document: dict[str, Any], type_document: dict[str, Any]) -> 
 
 def resolve_person_selections(objects_manager: ObjectsManager,
                               types_manager: TypesManager,
-                              hidden_types: HiddenTypeIds,
+                              hidden_types: HiddenObjects,
                               object_ids: set[int]) -> dict[int, dict[str, Any]]:
     """
     The selections the reader may see among the given ids: existing objects of a readable type carrying a person marker
@@ -96,7 +96,7 @@ def resolve_person_selections(objects_manager: ObjectsManager,
     Args:
         objects_manager (ObjectsManager): db interface for CmdbObjects
         types_manager (TypesManager): db interface for CmdbTypes
-        hidden_types (HiddenTypeIds): The reader's denied Types
+        hidden_types (HiddenObjects): The objects the reader may not see
         object_ids (set[int]): The ids to resolve
 
     Raises:
@@ -113,7 +113,12 @@ def resolve_person_selections(objects_manager: ObjectsManager,
         projection={MONGO_ID: 0, CmdbObjectKey.PUBLIC_ID.value: 1, CmdbObjectKey.TYPE_ID.value: 1,
                     CmdbObjectKey.FIELDS.value: 1, CmdbObjectKey.ACTIVE.value: 1, CmdbObjectKey.SYSTEM_REF.value: 1},
     )
-    type_ids: set[int] = {document.get(CmdbObjectKey.TYPE_ID.value) for document in documents} - set(hidden_types())
+    hidden: frozenset[Any] = hidden_types.hidden_ids({
+        document.get(CmdbObjectKey.PUBLIC_ID.value): document.get(CmdbObjectKey.TYPE_ID.value)
+        for document in documents
+    })
+    documents = [document for document in documents if document.get(CmdbObjectKey.PUBLIC_ID.value) not in hidden]
+    type_ids: set[int] = {document.get(CmdbObjectKey.TYPE_ID.value) for document in documents}
 
     if not type_ids:
         return {}
@@ -137,7 +142,7 @@ def resolve_person_selections(objects_manager: ObjectsManager,
 def apply_person_selector_render(rendered: list[tuple[RenderResult, CmdbType]],
                                  objects_manager: ObjectsManager,
                                  types_manager: TypesManager,
-                                 hidden_types: HiddenTypeIds,
+                                 hidden_types: HiddenObjects,
                                  known: dict[int, dict[str, Any] | None] | None = None) -> None:
     """
     Rewrites every person surface of the rendered objects to what the render user may see
@@ -149,7 +154,7 @@ def apply_person_selector_render(rendered: list[tuple[RenderResult, CmdbType]],
         rendered (list[tuple[RenderResult, CmdbType]]): Each render result with its object's type (changed in place)
         objects_manager (ObjectsManager): db interface for CmdbObjects
         types_manager (TypesManager): db interface for CmdbTypes
-        hidden_types (HiddenTypeIds): The render user's denied Types
+        hidden_types (HiddenObjects): The objects the render user may not see
         known (dict[int, dict[str, Any] | None] | None): The selections earlier renders of the request resolved,
             extended in place - only the ids it does not hold are read (``RenderLookups.selections``); None reads all
 
@@ -172,7 +177,7 @@ def apply_person_selector_render(rendered: list[tuple[RenderResult, CmdbType]],
 def apply_person_selector_reference(reference: dict[str, Any],
                                     objects_manager: ObjectsManager,
                                     types_manager: TypesManager,
-                                    hidden_types: HiddenTypeIds) -> None:
+                                    hidden_types: HiddenObjects) -> None:
     """
     Rewrites the person summary values and the line of one reference payload built outside a render
 
@@ -180,7 +185,7 @@ def apply_person_selector_reference(reference: dict[str, Any],
         reference (dict[str, Any]): The reference payload (changed in place)
         objects_manager (ObjectsManager): db interface for CmdbObjects
         types_manager (TypesManager): db interface for CmdbTypes
-        hidden_types (HiddenTypeIds): The reader's denied Types
+        hidden_types (HiddenObjects): The objects the reader may not see
 
     Raises:
         BaseManagerGetError: When a read fails

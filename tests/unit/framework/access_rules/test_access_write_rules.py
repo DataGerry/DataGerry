@@ -40,7 +40,7 @@ from cmdb.framework.access_rules import (
 )
 from cmdb.framework.access_rules.access_rule_reads import CLASH_COUNT_LIMIT
 from cmdb.models.user_model import CmdbUser
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 # -------------------------------------------------------------------------------------------------------------------- #
 
 CLASS_ID: int = 11

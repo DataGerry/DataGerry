@@ -30,10 +30,12 @@ from cmdb.framework.person_types.person_object_references import (
     marked_object_names,
     resolve_marked_objects,
 )
+from cmdb.framework.ipam.reference_disclosure import NO_HIDDEN_OBJECTS, hidden_types_from
 # -------------------------------------------------------------------------------------------------------------------- #
 
 PERSON_TYPE: int = 3
 HIDDEN_TYPE: int = 4
+READER_FILTER: dict[str, Any] = {'$or': [{'type_id': {'$nin': [HIDDEN_TYPE]}}, {'public_id': {'$in': [1]}}]}
 
 
 def _manager(*documents: dict[str, Any]) -> MagicMock:
@@ -57,7 +59,7 @@ class TestResolveMarkedObjects:
         """public_id $in (sorted, once each) and the marker"""
         manager = _manager()
 
-        resolve_marked_objects(manager, SpecialType.PERSON, [2, 1, 2], lambda: frozenset())
+        resolve_marked_objects(manager, SpecialType.PERSON, [2, 1, 2], NO_HIDDEN_OBJECTS)
 
         assert manager.find.call_args.args[0] == {'public_id': {'$in': [1, 2]}, 'special_type': 'PERSON'}
 
@@ -65,7 +67,7 @@ class TestResolveMarkedObjects:
         """Sorted, apart"""
         manager = _manager(_person(1), _person(2, HIDDEN_TYPE))
 
-        assert resolve_marked_objects(manager, SpecialType.PERSON, [3, 2, 1], lambda: frozenset({HIDDEN_TYPE})) == \
+        assert resolve_marked_objects(manager, SpecialType.PERSON, [3, 2, 1], hidden_types_from({HIDDEN_TYPE})) == \
             MarkedObjects(unknown=[3], unreadable=[2])
 
     def test_no_ids_read_nothing(self) -> None:
@@ -95,26 +97,36 @@ class TestNames:
         assert label_of({'fields': None}, SpecialType.PERSON) is None
         assert label_of({'fields': ['junk']}, SpecialType.PERSON) is None
 
-    def test_a_denied_type_gets_no_name(self) -> None:
-        """Left out of the answer"""
-        manager = _manager(_person(1), _person(2, HIDDEN_TYPE, 'Hidden'))
+    def test_the_read_runs_through_the_reader_s_filter(self) -> None:
+        """The filter ANDed into the one projected read"""
+        manager = _manager(_person(1))
 
-        assert marked_object_names(manager, SpecialType.PERSON, {1, 2}, [HIDDEN_TYPE]) == {1: 'Ada'}
+        assert marked_object_names(manager, SpecialType.PERSON, {2, 1}, READER_FILTER) == {1: 'Ada'}
+        assert manager.find.call_args.args[0] == {'$and': [
+            {'public_id': {'$in': [1, 2]}, 'special_type': 'PERSON'}, READER_FILTER]}
+
+    def test_an_empty_filter_reads_the_ids_alone(self) -> None:
+        """Nothing hidden"""
+        manager = _manager(_person(1))
+
+        marked_object_names(manager, SpecialType.PERSON, {1}, {})
+
+        assert manager.find.call_args.args[0] == {'public_id': {'$in': [1]}, 'special_type': 'PERSON'}
 
     def test_no_ids_read_nothing(self) -> None:
         """An empty page costs no read"""
         manager = _manager()
 
-        assert not marked_object_names(manager, SpecialType.PERSON, set(), [])
+        assert not marked_object_names(manager, SpecialType.PERSON, set(), {})
         manager.find.assert_not_called()
 
 
 def test_the_lookup_joins_on_public_id_and_projects_the_name_under_its_key() -> None:
-    """Index-backed equality join; marker and readable Types matched; the name under the label field's key"""
-    stage = marked_object_lookup('risk_owner_id', 'owner', SpecialType.PERSON_GROUP, [5, 4, 5])['$lookup']
+    """Index-backed equality join; marker and the reader's filter matched; the name under the label field's key"""
+    stage = marked_object_lookup('risk_owner_id', 'owner', SpecialType.PERSON_GROUP, READER_FILTER)['$lookup']
 
     assert (stage['from'], stage['localField'], stage['foreignField'], stage['as']) == (
         'framework.objects', 'risk_owner_id', 'public_id', 'owner')
-    assert stage['pipeline'][0] == {'$match': {'special_type': 'PERSON_GROUP', 'type_id': {'$nin': [4, 5]}}}
+    assert stage['pipeline'][0] == {'$match': {'$and': [{'special_type': 'PERSON_GROUP'}, READER_FILTER]}}
     projection = stage['pipeline'][1]['$project']
     assert set(projection) == {'_id', 'public_id', 'name'}

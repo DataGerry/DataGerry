@@ -70,6 +70,7 @@ from cmdb.interface.rest_api.routes.relation_routes.relation_log_access import (
     readable_log_condition,
 )
 from cmdb.interface.rest_api.routes.routes_helper import request_wants_body
+from cmdb.interface.iteration_error_answer import abort_on_iteration_error, abort_on_manager_error
 
 from cmdb.errors.manager import BaseManagerDeleteError
 from cmdb.errors.manager.object_relation_logs_manager import (
@@ -138,7 +139,7 @@ def get_cmdb_object_relation_logs(params: CollectionParameters, request_user: Cm
     except ObjectRelationLogsManagerIterationError as err:
         abort_if_query_too_slow(err)
         LOGGER.error("[get_cmdb_object_relation_logs] %s", err, exc_info=True)
-        abort(400, "Failed to retrieve ObjectRelationLogs from database!")
+        abort_on_iteration_error(err, "Failed to retrieve ObjectRelationLogs from database!")
 
 
 @object_relation_logs_blueprint.route('/<int:public_id>', methods=['GET', 'HEAD'])
@@ -179,7 +180,7 @@ def get_cmdb_object_relation_log(public_id: int, request_user: CmdbUser) -> Resp
         return GetSingleResponse(requested_object_relation_log, body=request_wants_body()).make_response()
     except ObjectRelationLogsManagerGetError as err:
         LOGGER.error("[get_cmdb_object_relation_log] %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the ObjectRelationLog with ID: {public_id} from the database!")
+        abort_on_manager_error(err, f"Failed to retrieve the ObjectRelationLog with ID: {public_id} from the database!")
 
 # --------------------------------------------------- CRUD - DELETE -------------------------------------------------- #
 
@@ -232,4 +233,4 @@ def delete_object_relation_log(public_id: int, request_user: CmdbUser) -> Respon
         abort(400, f"Failed to delete the ObjectRelationLog with ID:{public_id}!")
     except ObjectRelationLogsManagerGetError as err:
         LOGGER.error("[delete_object_relation_log] %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the ObjectRelationLog ID:{public_id} from the database!")
+        abort_on_manager_error(err, f"Failed to retrieve the ObjectRelationLog ID:{public_id} from the database!")

@@ -202,13 +202,13 @@ class TestQuickSearchCounter:
         assert response.status_code == HTTPStatus.OK
         assert response.get_json() == counts
 
-    def test_iteration_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """An ObjectsManagerIterationError during aggregation surfaces as 400."""
+    def test_iteration_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """An ObjectsManagerIterationError during aggregation surfaces as 500."""
         monkeypatch.setattr(
             ObjectsManager, 'aggregate_objects_within_time_limit', _raiser(ObjectsManagerIterationError('boom')),
         )
 
-        assert rest_api.get(QUICK_COUNT_URL).status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(QUICK_COUNT_URL).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error during aggregation surfaces as 500."""
@@ -258,15 +258,15 @@ class TestSearchFramework:
 
         assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_an_aggregation_failure_is_a_400(self, rest_api, monkeypatch) -> None:
-        """The database refusing the pipeline is the caller's problem, and says so"""
+    def test_an_aggregation_failure_is_a_500(self, rest_api, monkeypatch) -> None:
+        """A failed aggregation MongoDB did not refuse as a malformed query is the server's fault: a 500"""
         monkeypatch.setattr(
             SearcherFramework, 'aggregate', _raiser(ObjectsManagerIterationError('bad pipeline')),
         )
 
         response = rest_api.get(f'{SEARCH_URL}?query={{}}')
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_limit_zero_returns_every_match(self, rest_api) -> None:
         """

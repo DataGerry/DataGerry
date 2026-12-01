@@ -56,8 +56,8 @@ from cmdb.models.object_model import CmdbObject
 from cmdb.models.log_model.log_action_enum import LogAction
 from cmdb.models.log_model.cmdb_object_log import CmdbObjectLog
 from cmdb.models.log_model.object_log_constants import OBJECT_LOG_TYPE
-from cmdb.security.acl.builder import resolve_denied_types
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.framework.access_engine import denied_types
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
 from cmdb.interface.rest_api.responses import GetMultiResponse
 from cmdb.interface.rest_api.routes.routes_helper import read_boolean_value, request_wants_body
 from cmdb.interface.rest_api.responses.response_parameters import CollectionParameters
@@ -376,7 +376,7 @@ def is_log_readable(log: dict[str, Any], request_user: CmdbUser) -> bool:
     Returns:
         bool: True when the caller may read the log
     """
-    return not resolve_denied_types(request_user, AccessControlPermission.READ).denies(log.get(LogKey.TYPE_ID.value))
+    return not denied_types(request_user, ScopeOperation.VIEW).denies(log.get(LogKey.TYPE_ID.value))
 
 
 def abort_unless_log_readable(log: dict[str, Any], request_user: CmdbUser) -> None:

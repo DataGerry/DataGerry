@@ -70,7 +70,7 @@ from cmdb.manager import (
     TypesManager,
 )
 
-from cmdb.models.access_model import ScopeOperation
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
 from cmdb.models.type_model.cmdb_type import CmdbType
 from cmdb.models.type_model.field_type_enum import FieldType
 from cmdb.models.type_model.field_key_enum import FieldKey
@@ -126,8 +126,7 @@ from cmdb.interface.rest_api.routes.rack_routes.rack_object_hooks import (
     handle_object_deleted as handle_rack_object_deleted,
     handle_rack_object_updated,
 )
-from cmdb.security.acl.builder import build_acl_pipeline
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.framework.access_engine import scope_match_stages
 from cmdb.interface.rest_api.routes.cmdb_license.license_guard import abort_if_feature_locked
 from cmdb.interface.rest_api.routes.routes_helper import pin_public_id
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_person_selector_helper import (
@@ -150,14 +149,17 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_delete
     run_delete_cleanup_step,
 )
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_constants import (
-    DENIED_TYPE_IDS_CACHE_KEY,
+    LOCATION_SCOPE_CACHE_KEY,
     DeleteCleanupStep,
     ObjectViewMode,
     ObjectPatchKey,
     REQUIRED_FIELD_ERROR_SEPARATOR,
     FIELD_VALUE_ERROR_SEPARATOR,
 )
-from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_read_scope import read_denied_type_ids
+from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_read_scope import (
+    LocationReadScope,
+    read_location_scope,
+)
 from cmdb.framework.rendering.render_lookups import RenderLookups
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_update_read import (
     UpdateTarget,
@@ -411,7 +413,7 @@ def build_object_list_search_stages(
     if not (search_term or '').strip():
         return []
 
-    acl_stages: list[dict[str, Any]] = build_acl_pipeline(request_user, AccessControlPermission.READ)
+    acl_stages: list[dict[str, Any]] = scope_match_stages(request_user, ScopeOperation.VIEW)
 
     return build_object_search_stages(search_term, objects_manager, acl_stages)
 
@@ -1420,7 +1422,7 @@ def _prepare_location_change(
 
     locations_manager: LocationsManager = ManagerProvider.get_manager(ManagerType.LOCATIONS, request_user)
     validate_object_location_change(
-        obj_id, location_parent, locations_manager, _denied_type_ids(request_user, read_scope_cache),
+        obj_id, location_parent, locations_manager, _location_scope(request_user, read_scope_cache),
     )
     rack_target: RackLocationTarget = guard_rack_location_change(
         request_user, obj_id, location_parent, locations_manager,
@@ -1429,24 +1431,25 @@ def _prepare_location_change(
     return LocationChange(location_parent, locations_manager, rack_target)
 
 
-def _denied_type_ids(request_user: CmdbUser, read_scope_cache: dict[str, list[int]] | None) -> list[int]:
+def _location_scope(request_user: CmdbUser,
+                    read_scope_cache: dict[str, LocationReadScope] | None) -> LocationReadScope:
     """
-    The caller's denied type ids, resolved once per request when a cache is given
+    The caller's view of the location tree, worked out once per request when a cache is given
 
     Args:
         request_user (CmdbUser): The CmdbUser making the request
-        read_scope_cache (dict[str, list[int]] | None): The request's cache, extended in place; None reads each time
+        read_scope_cache (dict[str, LocationReadScope] | None): The request's cache, extended in place; None: each time
 
     Returns:
-        list[int]: The public_ids of the CmdbTypes the caller's groups may not READ
+        LocationReadScope: What the caller may see of the tree
     """
     if read_scope_cache is None:
-        return read_denied_type_ids(request_user)
+        return read_location_scope(request_user)
 
-    if DENIED_TYPE_IDS_CACHE_KEY not in read_scope_cache:
-        read_scope_cache[DENIED_TYPE_IDS_CACHE_KEY] = read_denied_type_ids(request_user)
+    if LOCATION_SCOPE_CACHE_KEY not in read_scope_cache:
+        read_scope_cache[LOCATION_SCOPE_CACHE_KEY] = read_location_scope(request_user)
 
-    return read_scope_cache[DENIED_TYPE_IDS_CACHE_KEY]
+    return read_scope_cache[LOCATION_SCOPE_CACHE_KEY]
 
 
 def _run_update_consequences(

@@ -141,9 +141,9 @@ class TestCreate:
         assert case.key in response.get_json()[MESSAGE_KEY]
         assert _written(collection) == 0
 
-    def test_a_failed_option_read_is_its_own_400(self, rest_api, collection: Any, case: OptionCase,
+    def test_a_failed_option_read_is_its_own_500(self, rest_api, collection: Any, case: OptionCase,
                                                  monkeypatch) -> None:
-        """Not a 500"""
+        """The route's own 500 with its message"""
         def _failing(*_args: Any, **_kwargs: Any) -> Any:
             raise ExtendableOptionsManagerGetError('options unreadable')
 
@@ -152,7 +152,7 @@ class TestCreate:
         response = rest_api.post(f'{case.url}/', json={**case.body, case.key: case.own_option})
 
         assert (response.status_code, response.get_json()[MESSAGE_KEY]) == (
-            HTTPStatus.BAD_REQUEST, OPTION_LOOKUP_FAILED_MSG.format(label=case.option_field.label),
+            HTTPStatus.INTERNAL_SERVER_ERROR, OPTION_LOOKUP_FAILED_MSG.format(label=case.option_field.label),
         )
         assert _written(collection) == 0
 

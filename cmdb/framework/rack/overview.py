@@ -64,33 +64,33 @@ LOGGER: Logger = getLogger(__name__)
 def mask_unreadable_members(
         summary_lines: dict[int, str],
         type_meta: dict[int, dict[str, Any]],
-        object_types: dict[int, int],
-        denied_type_ids: Collection[int]) -> tuple[dict[int, str], dict[int, dict[str, Any]]]:
+        hidden_object_ids: Collection[int],
+        hidden_type_ids: Collection[int]) -> tuple[dict[int, str], dict[int, dict[str, Any]]]:
     """
-    Blanks what the overview would say about members of a type the caller may not READ
+    Blanks what the overview would say about the members the caller may not READ
 
-    The summary line of every such member is dropped and the type's label, icon and colour are emptied; the
-    object id, the type id and the row itself stay, so the slot reads as occupied. The inputs are not changed
+    The summary line of every hidden member is dropped; the label, icon and colour of a Type the caller reaches no
+    object of are emptied - a Type it reaches on some objects (a conditional assignment) keeps them, its definition
+    being readable. The object id, the type id and the row itself stay, so the slot reads as occupied. The inputs are
+    not changed
 
     Args:
         summary_lines (dict[int, str]): {object_id: summary_line}, batch-resolved
         type_meta (dict[int, dict[str, Any]]): {type_id: {label, icon, color}}, batch-resolved
-        object_types (dict[int, int]): {object_id: type_id}, from the same batch
-        denied_type_ids (Collection[int]): public_ids of the CmdbTypes the caller may not read
+        hidden_object_ids (Collection[int]): The members the caller may not read
+        hidden_type_ids (Collection[int]): The Types the caller reaches no object of
 
     Returns:
         tuple[dict[int, str], dict[int, dict[str, Any]]]: The masked summary lines and type metadata
     """
-    denied: set[int] = set(denied_type_ids)
-
-    if not denied:
+    if not hidden_object_ids and not hidden_type_ids:
         return summary_lines, type_meta
 
     masked_lines: dict[int, str] = {
-        object_id: line for object_id, line in summary_lines.items() if object_types.get(object_id) not in denied
+        object_id: line for object_id, line in summary_lines.items() if object_id not in hidden_object_ids
     }
     masked_meta: dict[int, dict[str, Any]] = {
-        type_id: ({} if type_id in denied else meta) for type_id, meta in type_meta.items()
+        type_id: ({} if type_id in hidden_type_ids else meta) for type_id, meta in type_meta.items()
     }
 
     return masked_lines, masked_meta

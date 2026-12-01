@@ -33,7 +33,7 @@ from cmdb.manager.objects_summary_helper import PersonLabeller
 from cmdb.models.object_model.cmdb_object_key_enum import CmdbObjectFieldKey, CmdbObjectKey
 from cmdb.models.type_model.type_constants import DG_LOCATION_FIELD_NAME
 from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
-from cmdb.framework.ipam.reference_disclosure import HiddenTypeIds
+from cmdb.framework.ipam.reference_disclosure import HiddenObjects
 from cmdb.framework.person_selector.selector_render import resolve_person_selections
 from cmdb.framework.person_selector.selector_text import visible_labels_text
 from cmdb.framework.person_selector.selector_values import ids_of, selector_fields
@@ -205,7 +205,7 @@ def collect_person_ids(
 def build_person_lookup(
     objects_manager: ObjectsManager,
     types_manager: TypesManager,
-    hidden_types: HiddenTypeIds,
+    hidden_types: HiddenObjects,
     person_ids: set[int],
 ) -> dict[int, dict[str, Any]]:
     """
@@ -214,7 +214,7 @@ def build_person_lookup(
     Args:
         objects_manager (ObjectsManager): db interface for CmdbObjects
         types_manager (TypesManager): db interface for CmdbTypes
-        hidden_types (HiddenTypeIds): The reader's denied Types
+        hidden_types (HiddenObjects): The objects the reader may not see
         person_ids (set[int]): The ids from ``collect_person_ids``; empty reads nothing
 
     Returns:

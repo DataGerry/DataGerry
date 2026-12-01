@@ -16,12 +16,12 @@
 """
 Functional tests for a Cable CI the caller may not READ, on every route that shows a connection's cable
 
-The connection rights govern the link (Q13): who may read, create and change a connection. A Cable CI's values -
-name, type, length, colour, description - are an object's contents, and follow the CI's type ACL. Measured before:
+The connection rights govern the link (Q13): who may read, create and change a connection. A Cable CI's values - name,
+type, length, colour, description - are an object's contents, and follow the CI type's access rules. Measured before:
 with READ on the Cable type denied, `GET /objects/<ci>` answered 403 while every connection read, the ports overview,
-both cabling views, the CI Explorer's physical edge and the write answers showed the CI's values, and the cable
-picker listed it. Now the block keeps `cable_ci_id` and says `restricted: true`, with no value, and the picker does
-not offer the cable; a caller who may read the type sees everything as before.
+both cabling views, the CI Explorer's physical edge and the write answers showed the CI's values, and the cable picker
+listed it. Now the block keeps `cable_ci_id` and says `restricted: true`, with no value, and the picker does not offer
+the cable; a caller who may read the type sees everything as before.
 
 The seeded types, objects and ports are those of the connection route tests, reused by their fixtures
 """
@@ -31,8 +31,8 @@ from typing import Any, Iterator
 import pytest
 
 from cmdb.database import MongoDatabaseManager
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.port_connection_model import CableViewKey
-from cmdb.models.type_model import CmdbType
 from tests.functional.framework.test_functional_port_connection_route import (  # pylint: disable=unused-import
     CABLE_CI_ID,
     CABLE_TYPE_ID,
@@ -48,7 +48,7 @@ from tests.functional.framework.test_functional_port_connection_route import (  
     _ipam_licensed,
     fixture_seeded,
 )
-from tests.utils.type_access_seed import SeededAccess, remove_type_access, store_type_access
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 SECRET_NAME: str = 'SECRET-CABLE'
@@ -57,8 +57,8 @@ CI_VALUE_KEYS: list[str] = [
     CableViewKey.NAME.value, CableViewKey.TYPE.value, CableViewKey.LENGTH.value,
     CableViewKey.COLOR.value, CableViewKey.DESCRIPTION.value,
 ]
-# READ for a group the requesting admin is not in
-DENIED_ACL: dict[str, Any] = {'activated': True, 'groups': {'includes': {'99': ['READ']}}}
+# The group the seeded role grants VIEW to - the requesting admin is not in it
+OTHER_GROUP_ID: int = 99
 
 # Every read route that renders the connection between SERVER_PORT_ID and FRONT_PORT_ID
 READ_URLS: dict[str, str] = {
@@ -103,10 +103,9 @@ def fixture_connection_id(rest_api, database_manager: MongoDatabaseManager, data
 
 @pytest.fixture(name='denied')
 def fixture_denied(database_manager: MongoDatabaseManager, database_name: str) -> Iterator[None]:
-    """The Cable type's READ denied to the requesting admin's group - also as the access rules the ACL translates to"""
-    types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
-    types.update_one({'public_id': CABLE_TYPE_ID}, {'$set': {'acl': DENIED_ACL}})
-    access: SeededAccess = store_type_access(database_manager.connector.client[database_name], [CABLE_TYPE_ID])
+    """The Cable type restricted, VIEW granted to another group only - denied to the requesting admin's group"""
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], OTHER_GROUP_ID,
+                                            [CABLE_TYPE_ID], [ScopeOperation.VIEW])
 
     yield
 
@@ -180,7 +179,7 @@ class TestTheWritesAnswerWithheld:
 
 
 class TestThePicker:
-    """GET /port_connections/cables/unassigned/ reads its candidates through the caller's READ ACL"""
+    """GET /port_connections/cables/unassigned/ reads its candidates through the caller's access rules"""
 
     def _offered(self, rest_api) -> list[int]:
         response = rest_api.get(f'{ROUTE_URL}{UNASSIGNED_ROUTE}')

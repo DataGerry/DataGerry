@@ -32,6 +32,7 @@ from cmdb.manager.objects_reference_helper import (
     MDS_TYPE_OBJECTS_ALIAS,
     SORT_MISSING_KEY,
     as_stage_list,
+    MdsReferenceScope,
     build_mds_reference_pipeline,
     build_reference_page_criteria,
     build_reference_id_criteria,
@@ -54,6 +55,8 @@ OTHER_OWNER_OBJECT_ID: int = 701
 
 # The caller's denied Types, and a Type the client filters on
 DENIED_TYPE_IDS: list[int] = [91, 92]
+OBJECT_SCOPE: dict[str, Any] = {'type_id': {'$nin': DENIED_TYPE_IDS}}
+TYPE_SCOPE: MdsReferenceScope = MdsReferenceScope(type_criteria={'public_id': {'$nin': DENIED_TYPE_IDS}})
 FILTERED_TYPE_ID: int = 61
 
 
@@ -349,7 +352,7 @@ def _operators(stages: list[dict[str, Any]]) -> list[str]:
 
 def test_the_type_stage_keeps_the_types_with_a_ref_field_to_the_referenced_type() -> None:
     """Nothing denied: the two conditions alone"""
-    stages = build_mds_reference_pipeline(REFERENCED, None, [])
+    stages = build_mds_reference_pipeline(REFERENCED, None, MdsReferenceScope())
 
     assert stages[0] == {'$match': {'$and': [
         {'fields.type': FieldType.REFERENCE.value}, {'fields.ref_types': OWNER_TYPE_ID},
@@ -357,17 +360,26 @@ def test_the_type_stage_keeps_the_types_with_a_ref_field_to_the_referenced_type(
     assert stages[1] == {'$project': {'public_id': 1, '_id': 0}}
 
 
-def test_the_denied_types_leave_at_the_type_stage() -> None:
+def test_the_unreached_types_leave_at_the_type_stage() -> None:
     """Before the join, so no object of theirs is loaded - matched on the Type's own public_id"""
-    stages = build_mds_reference_pipeline(REFERENCED, None, DENIED_TYPE_IDS)
+    stages = build_mds_reference_pipeline(REFERENCED, None, TYPE_SCOPE)
 
-    assert {'public_id': {'$nin': DENIED_TYPE_IDS}} in stages[0]['$match']['$and']
+    assert TYPE_SCOPE.type_criteria in stages[0]['$match']['$and']
     assert _operators(stages).index('$match') < _operators(stages).index('$lookup')
+
+
+def test_the_join_reads_only_the_objects_the_caller_may_read() -> None:
+    """The object filter joins the row-value match inside the join - a conditionally granted Type's objects judged"""
+    object_filter: dict[str, Any] = {'fields': {'$elemMatch': {'name': 'site', 'value': 'fulda'}}}
+    lookup = _stage(build_mds_reference_pipeline(REFERENCED, None, MdsReferenceScope(object_criteria=object_filter)),
+                    '$lookup')
+
+    assert lookup['pipeline'] == [{'$match': {'$and': [{MDS_ROW_VALUE_PATH: OWNER_OBJECT_ID}, object_filter]}}]
 
 
 def test_the_join_loads_only_the_objects_holding_the_referenced_id() -> None:
     """The join keeps the type_id equality and narrows each Type's objects to a row value equal to the id"""
-    lookup = _stage(build_mds_reference_pipeline(REFERENCED, None, []), '$lookup')
+    lookup = _stage(build_mds_reference_pipeline(REFERENCED, None, MdsReferenceScope()), '$lookup')
 
     assert lookup == {
         'from': CmdbObject.COLLECTION, 'localField': 'public_id', 'foreignField': 'type_id',
@@ -378,7 +390,7 @@ def test_the_join_loads_only_the_objects_holding_the_referenced_id() -> None:
 
 def test_the_joined_objects_become_the_documents() -> None:
     """Unwound - a Type without a candidate drops out - then promoted to the root, the _id projected away"""
-    stages = build_mds_reference_pipeline(REFERENCED, None, [])
+    stages = build_mds_reference_pipeline(REFERENCED, None, MdsReferenceScope())
 
     assert stages[2:] == [
         stages[2],
@@ -395,7 +407,7 @@ def test_the_joined_objects_become_the_documents() -> None:
 ], ids=['one-stage', 'stages'])
 def test_the_callers_stages_run_on_the_objects(criteria: Any, expected: list[dict[str, Any]]) -> None:
     """After the objects are promoted, unchanged - a type_id filter is the object's own type_id"""
-    stages = build_mds_reference_pipeline(REFERENCED, criteria, DENIED_TYPE_IDS)
+    stages = build_mds_reference_pipeline(REFERENCED, criteria, TYPE_SCOPE)
     promoted: int = _operators(stages).index('$replaceRoot')
 
     assert stages[promoted + 1:-1] == expected
@@ -406,7 +418,7 @@ def test_the_callers_stages_are_not_changed_in_place() -> None:
     """The field half reads the same list"""
     criteria: list[dict[str, Any]] = [{'$match': {'type_id': FILTERED_TYPE_ID}}]
 
-    build_mds_reference_pipeline(REFERENCED, criteria, [])
+    build_mds_reference_pipeline(REFERENCED, criteria, MdsReferenceScope())
 
     assert criteria == [{'$match': {'type_id': FILTERED_TYPE_ID}}]
 
@@ -418,30 +430,30 @@ def test_the_page_criteria_without_denied_types_is_the_ids() -> None:
     assert build_reference_page_criteria(PAGE_IDS, []) == {'public_id': {'$in': PAGE_IDS}}
 
 
-def test_the_page_criteria_leaves_the_denied_types_out() -> None:
-    """The ids, and not an object of a denied Type"""
-    assert build_reference_page_criteria(PAGE_IDS, DENIED_TYPE_IDS) == {'$and': [
-        {'public_id': {'$in': PAGE_IDS}}, {'type_id': {'$nin': DENIED_TYPE_IDS}},
+def test_the_page_criteria_is_narrowed_by_the_object_filter() -> None:
+    """The ids, and only an object the caller may read"""
+    assert build_reference_page_criteria(PAGE_IDS, OBJECT_SCOPE) == {'$and': [
+        {'public_id': {'$in': PAGE_IDS}}, OBJECT_SCOPE,
     ]}
 
 
 def test_the_page_stages_are_narrowed_first() -> None:
     """The first stage, ahead of the sort and the paging"""
-    stages = build_reference_page_stages(PAGE_IDS, 2, 1, 'author_id', 1, DENIED_TYPE_IDS)
+    stages = build_reference_page_stages(PAGE_IDS, 2, 1, 'author_id', 1, OBJECT_SCOPE)
 
-    assert stages[0] == {'$match': build_reference_page_criteria(PAGE_IDS, DENIED_TYPE_IDS)}
+    assert stages[0] == {'$match': build_reference_page_criteria(PAGE_IDS, OBJECT_SCOPE)}
 
 
 def test_a_fields_sort_page_is_narrowed_too() -> None:
     """The query builder's branch gets the same criteria"""
     with patch('cmdb.manager.objects_reference_helper.BuilderParameters') as builder_params:
-        build_reference_page_query(MagicMock(), [3, 4], 5, 0, 'fields.name', 1, DENIED_TYPE_IDS)
+        build_reference_page_query(MagicMock(), [3, 4], 5, 0, 'fields.name', 1, OBJECT_SCOPE)
 
-    assert builder_params.call_args.kwargs['criteria'] == build_reference_page_criteria([3, 4], DENIED_TYPE_IDS)
+    assert builder_params.call_args.kwargs['criteria'] == build_reference_page_criteria([3, 4], OBJECT_SCOPE)
 
 
 def test_any_other_sort_page_hands_the_denied_types_on() -> None:
     """The stages branch gets them as well"""
-    stages = build_reference_page_query(MagicMock(), [3], 5, 0, 'author_id', 1, DENIED_TYPE_IDS)
+    stages = build_reference_page_query(MagicMock(), [3], 5, 0, 'author_id', 1, OBJECT_SCOPE)
 
-    assert stages == build_reference_page_stages([3], 5, 0, 'author_id', 1, DENIED_TYPE_IDS)
+    assert stages == build_reference_page_stages([3], 5, 0, 'author_id', 1, OBJECT_SCOPE)

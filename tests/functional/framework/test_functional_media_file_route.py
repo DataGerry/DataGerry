@@ -411,12 +411,12 @@ def _raiser(exc: Exception):
 class TestErrorMapping:
     """The routes map manager failures to the documented HTTP statuses."""
 
-    def test_list_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A MediaFileManagerGetError while listing surfaces as 400."""
+    def test_list_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A MediaFileManagerGetError while listing surfaces as 500."""
         monkeypatch.setattr(MediaFilesManager, 'get_many_media_files',
                             _raiser(MediaFileManagerGetError('boom')))
 
-        assert rest_api.get(f'{BASE_URL}/?metadata={EMPTY_METADATA}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{BASE_URL}/?metadata={EMPTY_METADATA}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_list_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error while listing surfaces as 500."""
@@ -606,15 +606,15 @@ class TestDownloadHeader:
 class TestRouteErrorMapping:
     """Every route maps a manager failure to a status instead of leaking it as a 500."""
 
-    def test_upload_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A failure while looking for the file the upload would replace is a 400."""
+    def test_upload_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A failure while looking for the file the upload would replace is a 500."""
         monkeypatch.setattr(MediaFilesManager, 'get_file', _raiser(MediaFileManagerGetError('boom')))
 
         response = rest_api.post(
             f'{BASE_URL}/', data=_upload_form('dg-func-get-err.txt'), content_type='multipart/form-data',
         )
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_upload_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """Anything unmapped while storing is a 500."""
@@ -748,14 +748,14 @@ class TestDeleteAFolder:
         assert response.status_code == HTTPStatus.OK
         assert not self._stored(database_manager, database_name, [outer, inner])
 
-    def test_a_failed_subtree_read_is_a_400(self, rest_api, monkeypatch) -> None:
-        """The walk's read failing is the route's 400 - it used to be the generic 500"""
+    def test_a_failed_subtree_read_is_a_500(self, rest_api, monkeypatch) -> None:
+        """The walk's read failing is the route's 500 - it used to be the generic 500"""
         root = _upload_into(rest_api, 'dg-del-read-fail', folder=True)
         monkeypatch.setattr(
             MediaFilesManager, 'get_many_from_other_collection', _raiser(BaseManagerGetError('boom')),
         )
 
-        assert rest_api.delete(f'{BASE_URL}/{root}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.delete(f'{BASE_URL}/{root}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
 
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -890,12 +890,13 @@ class TestDriverErrorStatus:
     """
     The driver's own errors, raised where GridFS raises them, end where they belong
 
-    A refused GridFS call is the route's 400; a lost server the app's 503; a programming error the generic 500 -
+    A refused GridFS read is the route's 500 with its message; a lost server the app's 503; a programming error the
+    generic 500 -
     the manager catches only the driver's errors now, so a bug is no longer reported as a failed read
     """
 
     @pytest.mark.parametrize('failure, status', [
-        (PyMongoError('refused'), HTTPStatus.BAD_REQUEST),
+        (PyMongoError('refused'), HTTPStatus.INTERNAL_SERVER_ERROR),
         (AutoReconnect('server gone'), HTTPStatus.SERVICE_UNAVAILABLE),
         (RuntimeError('bug'), HTTPStatus.INTERNAL_SERVER_ERROR),
     ])
@@ -920,11 +921,12 @@ class TestDriverErrorStatus:
         assert rest_api.get(f'{BASE_URL}/download/{MISSING_NAME}?metadata={AUTHOR_METADATA}').status_code == status
 
     @pytest.mark.parametrize('failure, status', [
-        (BaseManagerGetError('refused'), HTTPStatus.BAD_REQUEST),
+        (BaseManagerGetError('refused'), HTTPStatus.INTERNAL_SERVER_ERROR),
         (RuntimeError('bug'), HTTPStatus.INTERNAL_SERVER_ERROR),
     ])
     def test_the_update_name_check(self, rest_api, monkeypatch, failure: Exception, status: HTTPStatus) -> None:
-        """PUT /media_file/ - the folder's names could not be read: the route's own 400, a bug the 500"""
+        """PUT /media_file/ - the folder's names could not be read: the route's own 500 with its message, a bug the
+        generic 500"""
         public_id = _upload(rest_api, 'dg-func-status-upd.txt')
         monkeypatch.setattr(MediaFilesManager, 'get_many_from_other_collection', _raiser(failure))
         attachment = json.dumps({'reference': False})

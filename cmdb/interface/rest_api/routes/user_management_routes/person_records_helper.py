@@ -47,8 +47,8 @@ from cmdb.models.type_model import CmdbType, TypeSchemaKey
 from cmdb.models.user_model import CmdbUser
 from cmdb.models.special_type_model.special_type_enum import SpecialType
 from cmdb.models.special_type_model.person_type_constants import PersonGroupField
-from cmdb.security.acl.builder import resolve_denied_type_ids
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.framework.access_engine import permission_operations, scope_filter
+from cmdb.models.access_model import AccessControlPermission
 from cmdb.utils import Builder
 from cmdb.framework.person_types.person_records import (
     PERSON_GROUPS_KEY,
@@ -91,9 +91,10 @@ def _objects(request_user: CmdbUser) -> ObjectsManager:
     return ManagerProvider.get_manager(ManagerType.OBJECTS, request_user)
 
 
-def _denied(request_user: CmdbUser, permission: AccessControlPermission = AccessControlPermission.READ) -> list[int]:
-    """The Types the caller may not access with the permission"""
-    return resolve_denied_type_ids(request_user, permission)
+def _visible(request_user: CmdbUser,
+             permission: AccessControlPermission = AccessControlPermission.READ) -> dict[str, Any]:
+    """The filter of the objects the caller may access with the permission - a conditional assignment's included"""
+    return scope_filter(request_user, permission_operations(permission))
 
 
 def with_groups(records: list[dict[str, Any]], marker: SpecialType, objects_manager: ObjectsManager,
@@ -114,7 +115,7 @@ def with_groups(records: list[dict[str, Any]], marker: SpecialType, objects_mana
         return records
 
     groups: dict[int, list[int]] = groups_of_persons(
-        objects_manager, [record[CmdbObjectKey.PUBLIC_ID.value] for record in records], _denied(request_user),
+        objects_manager, [record[CmdbObjectKey.PUBLIC_ID.value] for record in records], _visible(request_user),
     )
 
     for record in records:
@@ -149,7 +150,7 @@ def list_records(marker: SpecialType, params: CollectionParameters,
 
     builder_params = BuilderParameters(**{
         **CollectionParameters.get_builder_params(params),
-        'criteria': [*record_stages(marker, _denied(request_user)), *(client or [])],
+        'criteria': [*record_stages(marker, _visible(request_user)), *(client or [])],
     })
     records, total = objects_manager.iterate_query(builder_params)
 
@@ -259,7 +260,7 @@ def update_record(marker: SpecialType, public_id: int, body: dict[str, Any], req
 
     if selected is not None:
         current: set[int] = set(
-            groups_of_persons(context.objects_manager, [public_id], _denied(request_user))[public_id])
+            groups_of_persons(context.objects_manager, [public_id], _visible(request_user))[public_id])
         change = plan_membership_change(context, current, selected - current, current - selected)
 
     write_membership_change(stored.get_public_id(), change, context, _fields_payload(field_entries(marker, body)))

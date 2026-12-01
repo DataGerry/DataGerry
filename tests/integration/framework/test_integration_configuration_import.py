@@ -50,7 +50,6 @@ from cmdb.models.category_model import CmdbCategory
 from cmdb.models.relation_model import CmdbRelation
 from cmdb.models.section_template_model.cmdb_section_template import CmdbSectionTemplate
 from cmdb.models.settings_model.cmdb_user_setting import CmdbUserSetting
-from cmdb.security.acl.access_control_list import AccessControlList
 # -------------------------------------------------------------------------------------------------------------------- #
 
 # What the transfer file is called in its information section
@@ -178,9 +177,9 @@ def test_a_type_gets_the_default_acl_and_the_importer(database_manager: MongoDat
 
     router, switch = _user_types(database_manager, target)
 
-    assert router == {**ROUTER, 'acl': AccessControlList.default_json(), 'author_id': IMPORTER_ID,
+    assert router == {**{key: value for key, value in ROUTER.items() if key != 'acl'}, 'author_id': IMPORTER_ID,
                       'editor_id': IMPORTER_ID}
-    assert switch == {**SWITCH, 'acl': AccessControlList.default_json(), 'author_id': IMPORTER_ID}
+    assert switch == {**SWITCH, 'author_id': IMPORTER_ID}
 
 
 def test_counters_are_the_exported_ones(database_manager: MongoDatabaseManager, databases: tuple[str, str]) -> None:

@@ -79,9 +79,9 @@ def test_the_rows_are_the_raw_documents_with_their_total(objects_manager: Object
     assert all(isinstance(row, dict) for row in rows)
 
 
-def test_the_denied_types_narrow_the_rows_and_the_total_alike(objects_manager: ObjectsManager) -> None:
-    """A denied type's object is in neither, so a pager never counts a row it cannot show"""
-    rows, total = objects_manager.iterate_documents(_own_objects(), [DENIED_TYPE_ID])
+def test_the_object_filter_narrows_the_rows_and_the_total_alike(objects_manager: ObjectsManager) -> None:
+    """An object outside the filter is in neither, so a pager never counts a row it cannot show"""
+    rows, total = objects_manager.iterate_documents(_own_objects(), {'type_id': {'$nin': [DENIED_TYPE_ID]}})
 
     assert total == len(READABLE_OBJECT_IDS)
     assert sorted(row['public_id'] for row in rows) == READABLE_OBJECT_IDS

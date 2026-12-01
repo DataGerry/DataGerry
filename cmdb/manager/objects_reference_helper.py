@@ -31,7 +31,7 @@ OBJECTS in both halves.
 type, the two queries, the denied Types) and passes their results in, so deciding whether a row references an
 object, and merging the two result sets, can be read and tested without a database.
 """
-from typing import Any
+from typing import Any, NamedTuple
 
 from cmdb.models.object_model.cmdb_object import CmdbObject
 from cmdb.models.object_model import (
@@ -46,8 +46,10 @@ from cmdb.models.type_model.section_type_enum import SectionType
 from cmdb.models.type_model.cmdb_type import CmdbType
 from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
 from cmdb.manager.query_builder import BaseQueryBuilder, BuilderParameters
+from cmdb.manager.access_engine_reach import access_engine
+from cmdb.models.access_model import AccessControlPermission
+from cmdb.models.user_model import CmdbUser
 from cmdb.manager.query_builder.query_builder_constants import SortPipeline
-from cmdb.security.acl.builder import build_denied_types_condition
 from cmdb.utils import Builder
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -118,24 +120,64 @@ def as_stage_list(criteria: dict[str, Any] | list[dict[str, Any]] | None) -> lis
     return []
 
 
+class MdsReferenceScope(NamedTuple):
+    """
+    What the multi-data half of a reference listing may read
+
+    Attributes:
+        object_criteria (dict[str, Any] | None): The filter of the objects the caller may read (``scope_filter``) -
+            applied inside the join; None reads every object
+        type_criteria (dict[str, Any] | None): The filter of the Types the caller reaches some objects of
+            (``permitted_types_criteria``) - the Type stage, so a Type reached on no object never joins its objects;
+            None keeps every Type
+    """
+    object_criteria: dict[str, Any] | None = None
+    type_criteria: dict[str, Any] | None = None
+
+
+def reference_scope(user: CmdbUser | None, permission: AccessControlPermission | None) -> MdsReferenceScope:
+    """
+    What a reference listing may read: the caller's object filter, and the Types it reaches some objects of
+
+    Args:
+        user (CmdbUser | None): The requesting user; None reads unscoped
+        permission (AccessControlPermission | None): The required permission; None reads unscoped
+
+    Raises:
+        BaseManagerGetError: When the grants or a condition's references could not be read
+
+    Returns:
+        MdsReferenceScope: The CmdbObject filter (empty when nothing is denied) and the CmdbType filter (None when
+            unscoped or every Type is reached)
+    """
+    if user is None or permission is None:
+        return MdsReferenceScope({}, None)
+
+    operations: list[Any] = access_engine().permission_operations(permission)
+
+    return MdsReferenceScope(access_engine().scope_filter(user, operations),
+                             access_engine().permitted_types_criteria(user, operations) or None)
+
+
 def build_mds_reference_pipeline(
         referenced_object: CmdbObject,
         criteria: dict[str, Any] | list[dict[str, Any]] | None,
-        denied_type_ids: list[int],
+        scope: MdsReferenceScope,
 ) -> list[dict[str, Any]]:
     """
     The aggregation on ``framework.types`` finding the objects whose MDS rows may reference ``referenced_object``
 
-    The Types with a ``ref`` field naming the referenced Type are kept - minus the caller's denied Types, so their
-    objects are never loaded - and each one's objects are joined, narrowed in the join to those holding the
-    referenced public_id in some MDS row value. The caller's stages then run on those OBJECTS, as they do in the
+    The Types with a ``ref`` field naming the referenced Type are kept - minus the Types the caller reaches no object
+    of, so their objects are never loaded - and each one's objects are joined, narrowed in the join to those holding
+    the referenced public_id in some MDS row value and readable by the caller. The caller's stages then run on those
+    OBJECTS, as they do in the
     field half. The candidates still have to be confirmed row by row (``filter_mds_results_referencing``): the
     value has to sit in a field of the object's Type that is a ``ref`` field
 
     Args:
         referenced_object (CmdbObject): The object being referenced
         criteria (dict[str, Any] | list[dict[str, Any]] | None): The caller's filter / search stages, for objects
-        denied_type_ids (list[int]): public_ids of the CmdbTypes the caller may not read; empty narrows nothing
+        scope (MdsReferenceScope): The caller's object and Type filters; empty ones narrow nothing
 
     Returns:
         list[dict[str, Any]]: The aggregation stages, answering CmdbObject documents without ``_id``
@@ -145,9 +187,11 @@ def build_mds_reference_pipeline(
         {f'{TypeSchemaKey.FIELDS.value}.{FieldKey.REF_TYPES.value}': referenced_object.type_id},
     ]
 
-    if denied_type_ids:
-        # The stage runs on the Types themselves, so the denied ids are matched on their own public_id
-        referencing_types.append({TypeSchemaKey.PUBLIC_ID.value: {'$nin': denied_type_ids}})
+    if scope.type_criteria:
+        # The stage runs on the Types themselves, so the filter is on their own public_id
+        referencing_types.append(scope.type_criteria)
+
+    joined: dict[str, Any] = {MDS_ROW_VALUE_PATH: referenced_object.public_id}
 
     return [
         Builder.match_(Builder.and_(referencing_types)),
@@ -156,7 +200,8 @@ def build_mds_reference_pipeline(
                         local_field=TypeSchemaKey.PUBLIC_ID.value,
                         foreign_field=CmdbObjectKey.TYPE_ID.value,
                         as_field=MDS_TYPE_OBJECTS_ALIAS,
-                        pipeline=[Builder.match_({MDS_ROW_VALUE_PATH: referenced_object.public_id})]),
+                        pipeline=[Builder.match_(Builder.and_([joined, scope.object_criteria])
+                                                 if scope.object_criteria else joined)]),
         Builder.unwind_({'path': f'${MDS_TYPE_OBJECTS_ALIAS}'}),
         Builder.replace_root_(f'${MDS_TYPE_OBJECTS_ALIAS}'),
         *as_stage_list(criteria),
@@ -256,26 +301,27 @@ def is_sortable_path(sort: str) -> bool:
     return bool(sort) and not sort.startswith(FIELD_PATH_OPERATOR_PREFIX) and NUL_CHARACTER not in sort
 
 
-def build_reference_page_criteria(public_ids: list[int], denied_type_ids: list[int]) -> dict[str, Any]:
+def build_reference_page_criteria(public_ids: list[int], scope_criteria: dict[str, Any] | None) -> dict[str, Any]:
     """
-    The criteria of the page read: the referencing ids, minus the objects of the caller's denied Types
+    The criteria of the page read: the referencing ids, narrowed to the objects the caller may read
 
     The ids come from reads that are scoped themselves; the page read asks again, so an id that reached the merge any
     other way can still not answer an object the caller may not read
 
     Args:
         public_ids (list[int]): Every referencing CmdbObject
-        denied_type_ids (list[int]): public_ids of the CmdbTypes the caller may not read; empty narrows nothing
+        scope_criteria (dict[str, Any] | None): The filter of the objects the caller may read (``scope_filter``);
+            None or empty narrows nothing
 
     Returns:
         dict[str, Any]: The filter document
     """
     criteria: dict[str, Any] = Builder.in_(CmdbObjectKey.PUBLIC_ID.value, public_ids)
 
-    if not denied_type_ids:
+    if not scope_criteria:
         return criteria
 
-    return Builder.and_([criteria, build_denied_types_condition(denied_type_ids)])
+    return Builder.and_([criteria, scope_criteria])
 
 
 def build_reference_page_stages(
@@ -284,7 +330,7 @@ def build_reference_page_stages(
         skip: int,
         sort: str,
         order: int,
-        denied_type_ids: list[int] | None = None,
+        scope_criteria: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """
     The aggregation answering one page of the referencing CmdbObjects, sorted and paged in the database
@@ -300,8 +346,8 @@ def build_reference_page_stages(
         skip (int): Rows passed over first; only applied together with a limit
         sort (str): The sort key; one that is no usable field path sorts by public_id
         order (int): 1 ascending, -1 descending
-        denied_type_ids (list[int] | None): public_ids of the CmdbTypes the caller may not read; None or empty
-            narrows nothing
+        scope_criteria (dict[str, Any] | None): The filter of the objects the caller may read; None or empty narrows
+            nothing
 
     Returns:
         list[dict[str, Any]]: The stages, ending in the page's CmdbObject documents
@@ -313,7 +359,7 @@ def build_reference_page_stages(
         sort_specification[CmdbObjectKey.PUBLIC_ID.value] = ASCENDING
 
     stages: list[dict[str, Any]] = [
-        Builder.match_(build_reference_page_criteria(public_ids, denied_type_ids or [])),
+        Builder.match_(build_reference_page_criteria(public_ids, scope_criteria)),
         Builder.add_fields_({SORT_MISSING_KEY: {'$eq': [{'$ifNull': [f'${sort_key}', None]}, None]}}),
         Builder.sort_(sort_specification),
     ]
@@ -363,7 +409,7 @@ def build_reference_page_query(
         skip: int,
         sort: str,
         order: int,
-        denied_type_ids: list[int] | None = None,
+        scope_criteria: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """
     The aggregation reading one page of the referencing CmdbObjects
@@ -378,17 +424,17 @@ def build_reference_page_query(
         skip (int): Rows passed over first; only applied together with a limit
         sort (str): The sort key
         order (int): 1 ascending, -1 descending
-        denied_type_ids (list[int] | None): public_ids of the CmdbTypes the caller may not read; None or empty
-            narrows nothing
+        scope_criteria (dict[str, Any] | None): The filter of the objects the caller may read; None or empty narrows
+            nothing
 
     Returns:
         list[dict[str, Any]]: The aggregation stages
     """
     if not sort.startswith(SortPipeline.FIELDS_PREFIX):
-        return build_reference_page_stages(public_ids, limit, skip, sort, order, denied_type_ids)
+        return build_reference_page_stages(public_ids, limit, skip, sort, order, scope_criteria)
 
     return query_builder.build(BuilderParameters(
-        criteria=build_reference_page_criteria(public_ids, denied_type_ids or []),
+        criteria=build_reference_page_criteria(public_ids, scope_criteria),
         limit=limit,
         skip=skip if limit > 0 else 0,
         sort=sort,

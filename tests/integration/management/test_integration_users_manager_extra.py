@@ -259,7 +259,7 @@ class TestErrorWrapping:
                             _raiser(BaseManagerIterationError('x')))
 
         with pytest.raises(UsersManagerIterationError):
-            users_manager.iterate(None)
+            users_manager.iterate(BuilderParameters(criteria={}))
 
     def test_update_wraps(self, users_manager: UsersManager, monkeypatch) -> None:
         """update_user wraps a failure as UsersManagerUpdateError."""

@@ -45,10 +45,11 @@ from cmdb.errors.manager import BaseManagerGetError
 from cmdb.models.user_model import CmdbUser
 from cmdb.models.special_type_model.special_type_enum import SpecialType
 from cmdb.models.person_group_model.person_reference_type_enum import PersonReferenceType
-from cmdb.framework.ipam.reference_disclosure import HiddenTypeIds, hidden_types_of
+from cmdb.framework.ipam.reference_disclosure import HiddenObjects, hidden_types_of
 from cmdb.framework.person_types.person_object_references import MarkedObjects, resolve_marked_objects
 from cmdb.interface.rest_api.routes.routes_helper import UNKNOWN_REFERENCES_MSG
 from cmdb.interface.rest_api.routes.user_management_routes.person_constants import PERSON_GROUP_LABEL, PERSON_LABEL
+from cmdb.interface.iteration_error_answer import abort_on_manager_error
 from cmdb.interface.rest_api.routes.isms_routes.isms_routes_constants import (
     INVALID_PERSON_REFERENCE_ID_MSG,
     PERSON_REFERENCES_LABEL,
@@ -182,7 +183,7 @@ def _is_public_id(value: Any) -> bool:
 def abort_on_unknown_person_references(
         references: list[PersonReference],
         objects_manager: ObjectsManager,
-        hidden_types: HiddenTypeIds) -> None:
+        hidden_types: HiddenObjects) -> None:
     """
     Refuses the request when a person reference does not resolve to a readable object of the marker it names
 
@@ -193,7 +194,7 @@ def abort_on_unknown_person_references(
     Args:
         references (list[PersonReference]): The references to resolve; nothing is queried for an empty list
         objects_manager (ObjectsManager): db interface for CmdbObjects
-        hidden_types (HiddenTypeIds): The writer's denied Types
+        hidden_types (HiddenObjects): The objects the writer may not see
 
     Raises:
         werkzeug.exceptions.BadRequest: Aborts with 400 when a reference is not a public_id, names no known
@@ -257,4 +258,4 @@ def check_person_references(references: list[PersonReference], request_user: Cmd
         abort_on_unknown_person_references(references, objects_manager, hidden_types_of(request_user))
     except BaseManagerGetError as err:
         LOGGER.error("[check_person_references] BaseManagerGetError: %s", err, exc_info=True)
-        abort(HTTPStatus.BAD_REQUEST, REFERENCE_LOOKUP_FAILED_MSG.format(label=PERSON_REFERENCES_LABEL))
+        abort_on_manager_error(err, REFERENCE_LOOKUP_FAILED_MSG.format(label=PERSON_REFERENCES_LABEL))

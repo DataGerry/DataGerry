@@ -14,66 +14,95 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Lets a unit test's in-memory Types decide access through their type ACLs - the engine stubbed
+Lets a unit test's in-memory Types decide access through given access rules - the engine stubbed
 
-A unit test of a caller (a filter, a refusal) that hands Type documents carrying an ``acl`` around without a database
-calls ``decide_by_type_acls(monkeypatch, documents)``: the access engine's ``type_allows``, ``type_reachable``,
-``denied_type_ids``, ``scope_filter``, ``permitted_types_criteria`` and ``can`` (each state judged by its Type) then
-answer from those ACLs, read by the type ACL's own frozen rule
-(``acl_grants_access``). The engine itself is proven to decide alike (``test_type_acl_equivalence``); here only the
-caller is under test. A Type not registered is unrestricted.
+A unit test of a caller (a filter, a refusal) that works on Types without a database calls
+``decide_by_type_access(monkeypatch, {type_id: {group_id: [operations]}})``: the access engine's ``type_allows``,
+``type_reachable``, ``denied_type_ids``, ``scope_filter``, ``scope_match_stages``, ``permitted_types_criteria`` and
+``can`` (each state judged by its Type), ``unreachable_type_ids`` and ``object_reach`` (no conditional assignment) -
+wherever a caller reaches them - then answer from those rules: a Type given
+is restricted, held by the union of the user's groups; a Type mapped to no group is granted nobody; a Type not given is
+unrestricted. Only the caller is under test, not the engine.
 
 ``decide_without_assignments(monkeypatch)`` lets the engine's own reads - ``can()`` (the object write check) and
 ``allowed_operation_values`` (a Type answer's ``allowed_operations``) - run without a database: no assignment exists, so
 every Type is unrestricted, every operation allowed and every field writable, and no Field Rule is stored. For unit
 tests whose subject is not access (the write funnels, the importer, the render, the Type routes)
+
+``no_field_rules(monkeypatch)`` stores no Field Rule and nothing else - for a write that runs the rules but whose test
+stubs its access judgement itself
 """
-from collections.abc import Iterable, Mapping
+import sys
+from collections.abc import Callable, Iterable, Mapping
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from cmdb.framework import access_engine
+from cmdb.models.access_model import ScopeOperation
 from cmdb.framework.access_engine import (
-    OPERATION_PERMISSIONS,
     AccessGrants,
+    ObjectReach,
     access_decision,
     access_filters,
     access_grants_reads,
     build_grants,
     operation_list,
 )
+from cmdb.framework.access_engine.access_denial import DeniedTypes
 from cmdb.models.object_model.cmdb_object_key_enum import CmdbObjectKey
 from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
-from cmdb.security.acl.access_control_list import AccessControlList
-from cmdb.security.acl.helpers import acl_grants_access
 from cmdb.framework.field_rules import rule_reads
 from cmdb.interface.rest_api.routes.access_routes import access_scope_guard, field_rule_guard
 # -------------------------------------------------------------------------------------------------------------------- #
 
+CMDB_PACKAGE: str = 'cmdb.'
+ENGINE_PACKAGE: str = 'cmdb.framework.access_engine'
+GUARDS_MODULE: str = 'cmdb.framework.access_engine.access_guards'
 
-def decide_by_type_acls(monkeypatch: pytest.MonkeyPatch, type_documents: Iterable[Mapping[str, Any]]) -> None:
+
+def decide_by_type_access(monkeypatch: pytest.MonkeyPatch,
+                          access: Mapping[int, Mapping[int, Iterable[ScopeOperation]]]) -> None:
     """
-    Makes the access engine answer from the given Types' ACLs for the rest of the test
+    Makes the access engine answer from the given access rules for the rest of the test - per restricted Type, the
+    operations each group holds on it; a Type mapped to no group is restricted and granted nobody, a Type not given is
+    unrestricted
 
     Args:
         monkeypatch (pytest.MonkeyPatch): The test's monkeypatch
-        type_documents (Iterable[Mapping[str, Any]]): The Types (``public_id`` and ``acl`` are read)
+        access (Mapping[int, Mapping[int, Iterable[ScopeOperation]]]): Type id -> group id -> operations
     """
-    acls: dict[Any, Any] = {document.get(TypeSchemaKey.PUBLIC_ID.value): document.get(TypeSchemaKey.ACL.value)
-                            for document in type_documents}
+    held: dict[int, dict[int, frozenset[ScopeOperation]]] = {
+        type_id: {group_id: frozenset(operations) for group_id, operations in groups.items()}
+        for type_id, groups in access.items()}
 
     def type_allows(user: Any, operations: Any, type_id: Any) -> bool:
-        """The ACL's answer, every operation held"""
-        acl: AccessControlList = AccessControlList.from_data(acls.get(type_id) or {})
+        """Open unless restricted; a restricted Type by the union of the user's groups"""
+        if type_id not in held:
+            return True
 
-        return all(acl_grants_access(acl, user.group_ids, OPERATION_PERMISSIONS[operation])
-                   for operation in operation_list(operations))
+        granted: set[ScopeOperation] = {operation for group_id in user.group_ids
+                                        for operation in held[type_id].get(group_id, frozenset())}
 
+        return all(operation in granted for operation in operation_list(operations))
+
+    _install(monkeypatch, type_allows, list(held))
+
+
+def _install(monkeypatch: pytest.MonkeyPatch, type_allows: Callable[[Any, Any, Any], bool],
+             type_ids: list[Any]) -> None:
+    """
+    Puts the engine's answers on one per-Type decision: denied ids, filters, the Type lists and can()
+
+    Args:
+        monkeypatch (pytest.MonkeyPatch): The test's monkeypatch
+        type_allows (Callable[[Any, Any, Any], bool]): The decision for one Type
+        type_ids (list[Any]): The Types the decision knows - the others are unrestricted
+    """
     def denied_type_ids(user: Any, operations: Any) -> list[int]:
         """The registered Types denied"""
-        return sorted(type_id for type_id in acls if not type_allows(user, operations, type_id))
+        return sorted(type_id for type_id in type_ids if not type_allows(user, operations, type_id))
 
     def scope_filter(user: Any, operations: Any, type_id: Any = None) -> dict[str, Any]:
         """An exclusion of the denied Types; for one Type none or one matching nothing"""
@@ -97,13 +126,58 @@ def decide_by_type_acls(monkeypatch: pytest.MonkeyPatch, type_documents: Iterabl
         return SimpleNamespace(allowed=all(type_allows(user, operation, state.get(CmdbObjectKey.TYPE_ID.value))
                                            for state in states))
 
-    monkeypatch.setattr(access_engine, 'type_allows', type_allows)
-    monkeypatch.setattr(access_engine, 'type_reachable', type_allows)
-    monkeypatch.setattr(access_engine, 'can', can)
-    monkeypatch.setattr(access_engine, 'denied_type_ids', denied_type_ids)
-    monkeypatch.setattr(access_engine, 'scope_filter', scope_filter)
-    monkeypatch.setattr(access_engine, 'permitted_types_criteria', permitted_types_criteria)
+    def scope_match_stages(user: Any, operations: Any) -> list[dict[str, Any]]:
+        """The exclusion as one $match stage, none when nothing is denied"""
+        criteria: dict[str, Any] = scope_filter(user, operations)
+
+        return [{'$match': criteria}] if criteria else []
+
+    def object_reach(user: Any, operations: Any) -> ObjectReach:
+        """No conditional assignment: the denied Types are reached on no object, every other in full"""
+        denied: DeniedTypes = DeniedTypes(ids=frozenset(denied_type_ids(user, operations)))
+
+        return ObjectReach(full=denied, unreachable=denied, conditional=False)
+
+    stand_ins: dict[str, Any] = {
+        'type_allows': type_allows,
+        'type_reachable': type_allows,
+        'can': can,
+        'denied_type_ids': denied_type_ids,
+        'unreachable_type_ids': denied_type_ids,
+        'object_reach': object_reach,
+        'scope_filter': scope_filter,
+        'scope_match_stages': scope_match_stages,
+        'permitted_types_criteria': permitted_types_criteria,
+    }
+
+    for name, stand_in in stand_ins.items():
+        _replace_everywhere(monkeypatch, name, stand_in)
+
     no_conditional_assignments(monkeypatch)
+
+
+def _replace_everywhere(monkeypatch: pytest.MonkeyPatch, name: str, stand_in: Any) -> None:
+    """
+    Replaces an access engine function wherever a caller reaches it: on the engine package (a manager's
+    ``access_engine()``, a module importing the package), in every loaded ``cmdb`` module that imported the function by
+    name, and inside the engine's guards (``access_guards`` asks ``type_allows``, ``type_reachable`` and ``can``). The
+    engine's other modules keep their own - what the engine decides internally is not the caller under test
+
+    Args:
+        monkeypatch (pytest.MonkeyPatch): The test's monkeypatch
+        name (str): The function's name
+        stand_in (Any): What answers instead
+    """
+    original: Any = getattr(access_engine, name)
+
+    for module_name, module in list(sys.modules.items()):
+        internal: bool = module_name.startswith(ENGINE_PACKAGE) and module_name != GUARDS_MODULE
+        reaches: bool = module_name.startswith(CMDB_PACKAGE) and getattr(module, name, None) is original
+
+        if reaches and not internal:
+            monkeypatch.setattr(module, name, stand_in)
+
+    monkeypatch.setattr(access_engine, name, stand_in)
 
 
 def decide_without_assignments(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -121,8 +195,19 @@ def decide_without_assignments(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(access_filters, 'load_grants', lambda _user: no_assignments)
     monkeypatch.setattr(access_grants_reads, 'load_access_rules', lambda _user: ([], []))
     # No Field Rule either - the write funnels and the importer run none
-    monkeypatch.setattr(rule_reads, 'load_active_rules', lambda _user: [])
+    no_field_rules(monkeypatch)
     no_conditional_assignments(monkeypatch)
+
+
+def no_field_rules(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    Makes the Field Rules read no rule for the rest of the test - a write that runs them (an IPAM unassign, a placement)
+    changes nothing through them and reads no database for them
+
+    Args:
+        monkeypatch (pytest.MonkeyPatch): The test's monkeypatch
+    """
+    monkeypatch.setattr(rule_reads, 'load_active_rules', lambda _user: [])
 
 
 def no_conditional_assignments(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -135,4 +220,3 @@ def no_conditional_assignments(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     monkeypatch.setattr(access_scope_guard, '_conditional_assignments', lambda _user: [])
     monkeypatch.setattr(field_rule_guard, '_stored_rules', lambda _user: [])
-

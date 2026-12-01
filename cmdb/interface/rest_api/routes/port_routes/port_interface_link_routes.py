@@ -57,7 +57,7 @@ from cmdb.framework.ipam.reference_disclosure import hidden_types_of
 from cmdb.models.port_interface_link_model import PortInterfaceLinkKey
 from cmdb.models.user_model import CmdbUser
 
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 
 from cmdb.errors.security import AccessDeniedError
 from cmdb.errors.manager.port_interface_links_manager import (
@@ -83,6 +83,7 @@ from cmdb.interface.rest_api.responses import (
 
 from cmdb.interface.rest_api.routes.port_routes.port_route_constants import PortRight
 from cmdb.interface.rest_api.routes.port_routes.port_route_helper import order_by_ids
+from cmdb.interface.iteration_error_answer import abort_on_manager_error
 from cmdb.interface.rest_api.routes.port_routes.port_interface_link_constants import (
     LINK_ALREADY_EXISTS_MESSAGE,
     LINK_CREATED_NOT_READABLE_MESSAGE,
@@ -90,6 +91,7 @@ from cmdb.interface.rest_api.routes.port_routes.port_interface_link_constants im
 from cmdb.interface.rest_api.routes.port_routes.port_interface_link_helper import (
     enforce_interface_on_port_object,
     build_link_candidate,
+    drop_links_of_hidden_objects,
     read_assignable_interface_rows,
     enforce_link_is_new,
     get_accessible_port_or_abort,
@@ -227,6 +229,9 @@ def get_dangling_port_interface_links(request_user: CmdbUser) -> Response:
     same read repeatedly. The links are first read as their address only (`get_all_link_references`), and only the
     dangling ones are then read in full for the answer (`get_links_by_ids`), in the order the scan met them.
 
+    A dangling link is listed only when the caller may view its object - the port owner every other link read judges
+    (`drop_links_of_hidden_objects`); a link whose object is gone is listed, as nothing is left to judge it by.
+
     Declared before the `/<public_id>` route because 'dangling' is not an integer and would otherwise
     have to compete with it - Flask matches an int converter first, but stating the order makes the
     intent explicit
@@ -235,10 +240,11 @@ def get_dangling_port_interface_links(request_user: CmdbUser) -> Response:
         request_user (CmdbUser): CmdbUser requesting this data
 
     Raises:
-        HTTPException: 400 when the links could not be read; 500 on an unexpected error
+        HTTPException: 400 when the links could not be read; 500 when the access rules could not be read or on an
+                       unexpected error
 
     Returns:
-        DefaultResponse: The dangling CmdbPortInterfaceLinks as a list, empty when nothing is broken
+        DefaultResponse: The dangling CmdbPortInterfaceLinks the caller may see, as a list, empty when none
     """
     try:
         objects_manager: ObjectsManager = ManagerProvider.get_manager(ManagerType.OBJECTS, request_user)
@@ -247,9 +253,12 @@ def get_dangling_port_interface_links(request_user: CmdbUser) -> Response:
 
         # Judged on each link's address alone; only the dangling ones are then read in full for the report
         references: list[dict[str, Any]] = port_interface_links_manager.get_all_link_references()
+        interface_objects: dict[int, dict[str, Any]] = read_interface_objects(objects_manager, references)
+        visible: list[dict[str, Any]] = drop_links_of_hidden_objects(
+            collect_dangling_links(references, interface_objects), interface_objects, request_user,
+        )
         dangling_ids: list[int] = [
-            reference[PortInterfaceLinkKey.PUBLIC_ID.value]
-            for reference in collect_dangling_links(references, read_interface_objects(objects_manager, references))
+            reference[PortInterfaceLinkKey.PUBLIC_ID.value] for reference in visible
             if isinstance(reference.get(PortInterfaceLinkKey.PUBLIC_ID.value), int)
         ]
 
@@ -259,7 +268,7 @@ def get_dangling_port_interface_links(request_user: CmdbUser) -> Response:
         )).make_response()
     except PortInterfaceLinksManagerGetError as err:
         LOGGER.error("[get_dangling_port_interface_links] PortInterfaceLinksManagerGetError: %s", err, exc_info=True)
-        abort(400, 'Failed to retrieve the Port interface links from the database!')
+        abort_on_manager_error(err, 'Failed to retrieve the Port interface links from the database!')
 
 
 @port_interface_link_blueprint.route('/interface_links/<int:public_id>', methods=['GET', 'HEAD'])
@@ -307,7 +316,9 @@ def get_port_interface_link(public_id: int, request_user: CmdbUser) -> Response:
         abort(403, str(err))
     except PortInterfaceLinksManagerGetError as err:
         LOGGER.error("[get_port_interface_link] PortInterfaceLinksManagerGetError: %s", err, exc_info=True)
-        abort(400, f'Failed to retrieve the Port interface link with ID: {public_id} from the database!')
+        abort_on_manager_error(
+            err, f'Failed to retrieve the Port interface link with ID: {public_id} from the database!',
+        )
 
 
 @port_interface_link_blueprint.route('/<int:port_id>/interface_links/', methods=['GET', 'HEAD'])
@@ -351,7 +362,7 @@ def get_port_interface_links_of_port(port_id: int, request_user: CmdbUser) -> Re
         abort(403, str(err))
     except PortInterfaceLinksManagerGetError as err:
         LOGGER.error("[get_port_interface_links_of_port] PortInterfaceLinksManagerGetError: %s", err, exc_info=True)
-        abort(400, f'Failed to retrieve the interface links of Port ID: {port_id} from the database!')
+        abort_on_manager_error(err, f'Failed to retrieve the interface links of Port ID: {port_id} from the database!')
 
 @port_interface_link_blueprint.route('/<int:port_id>/assignable_interfaces/', methods=['GET', 'HEAD'])
 @insert_request_user
@@ -419,7 +430,7 @@ def get_assignable_interfaces(port_id: int, request_user: CmdbUser) -> Response:
         abort(403, str(err))
     except PortInterfaceLinksManagerGetError as err:
         LOGGER.error("[get_assignable_interfaces] PortInterfaceLinksManagerGetError: %s", err, exc_info=True)
-        abort(400, f'Failed to retrieve the interface links of Port ID: {port_id} from the database!')
+        abort_on_manager_error(err, f'Failed to retrieve the interface links of Port ID: {port_id} from the database!')
 
 # -------------------------------------------------------------------------------------------------------------------- #
 #                                                   CRUD - UPDATE                                                      #

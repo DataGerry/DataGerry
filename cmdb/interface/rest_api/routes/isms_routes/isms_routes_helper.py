@@ -40,8 +40,9 @@ from cmdb.errors.manager import BaseManagerGetError, BaseManagerInitError
 from cmdb.errors.manager.extendable_options_manager import ExtendableOptionsManagerGetError
 from cmdb.interface.blueprints.schema_error_format import ERRORS_SEPARATOR, flatten_schema_errors
 from cmdb.interface.rest_api.routes import routes_helper
-from cmdb.security.acl.builder import resolve_denied_type_ids
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.interface.iteration_error_answer import abort_on_manager_error
+from cmdb.framework.access_engine import scope_filter
+from cmdb.models.access_model import ScopeOperation
 from cmdb.interface.rest_api.routes.isms_routes.isms_routes_constants import (
     ASSESSED_OBJECT_LOOKUP_FAILED_MSG,
     BULK_ITEM_INVALID_ID_REASON,
@@ -212,7 +213,7 @@ def abort_if_isms_cap_reached(manager: GenericManager, cap: int, entity_label: s
         entry_count: int = manager.count_documents()
     except BaseManagerGetError as err:
         LOGGER.error("[abort_if_isms_cap_reached] %s: %s", type(err).__name__, err)
-        abort(400, IsmsManagerErrorMessage.CAP_CHECK.value.format(entities=entity_label))
+        abort_on_manager_error(err, IsmsManagerErrorMessage.CAP_CHECK.value.format(entities=entity_label))
 
     if entry_count >= cap:
         abort(400, ISMS_CAP_REACHED_MSG.format(cap=cap, entity_label=entity_label))
@@ -591,7 +592,7 @@ def abort_on_unknown_control_measures(cm_assignment_manager: Any, assignments: l
         missing_control_measures: set[int] = cm_assignment_manager.get_missing_control_measure_ids(assignments)
     except BaseManagerGetError as err:
         LOGGER.error("[abort_on_unknown_control_measures] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, CONTROL_MEASURE_LOOKUP_FAILED_MSG)
+        abort_on_manager_error(err, CONTROL_MEASURE_LOOKUP_FAILED_MSG)
 
     if missing_control_measures:
         abort(400, UNKNOWN_CONTROL_MEASURES_MSG.format(unknown=sorted(missing_control_measures)))
@@ -625,7 +626,7 @@ def read_assessment_assignments(
         )
     except BaseManagerGetError as err:
         LOGGER.error("[read_assessment_assignments] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, failure_message)
+        abort_on_manager_error(err, failure_message)
 
 
 def abort_on_unknown_risks(risk_assessment_manager: Any, risk_ids: set[int]) -> None:
@@ -687,7 +688,7 @@ def abort_on_unknown_options(
         missing: set[int] = extendable_options_manager.get_missing_option_ids(option_field.option_type.value, named)
     except ExtendableOptionsManagerGetError as err:
         LOGGER.error("[abort_on_unknown_options] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, OPTION_LOOKUP_FAILED_MSG.format(label=option_field.label))
+        abort_on_manager_error(err, OPTION_LOOKUP_FAILED_MSG.format(label=option_field.label))
 
     if missing:
         abort(400, UNKNOWN_OPTIONS_MSG.format(
@@ -734,11 +735,12 @@ def assessed_object_changed(data: dict[str, Any], stored: dict[str, Any]) -> boo
     )
 
 
-def readable_type_exclusions(reference_type: str, request_user: CmdbUser) -> list[int]:
+def readable_object_filter(reference_type: str, request_user: CmdbUser) -> dict[str, Any]:
     """
-    The CmdbTypes whose objects a RiskAssessment write may not assess: the ones the caller may not READ
+    The objects a RiskAssessment write may assess: the ones the caller may see (``access_engine.scope_filter`` - a
+    conditionally held Type's objects its condition matches)
 
-    Read only for an OBJECT - a CmdbObjectGroup carries no ACL, so naming one costs no read of the types
+    Read only for an OBJECT - a CmdbObjectGroup carries no ACL, so naming one costs no read of the grants
 
     Args:
         reference_type (str): The assessment's ``object_id_ref_type``
@@ -749,12 +751,12 @@ def readable_type_exclusions(reference_type: str, request_user: CmdbUser) -> lis
         BaseManagerInitError: If the types manager could not be built
 
     Returns:
-        list[int]: public_ids of the denied CmdbTypes; empty for an OBJECT_GROUP or when nothing is denied
+        dict[str, Any]: The CmdbObject filter; empty for an OBJECT_GROUP or when nothing is hidden
     """
     if reference_type == ObjectReferenceType.OBJECT_GROUP:
-        return []
+        return {}
 
-    return resolve_denied_type_ids(request_user, AccessControlPermission.READ)
+    return scope_filter(request_user, ScopeOperation.VIEW)
 
 
 def abort_on_unknown_assessed_objects(
@@ -765,7 +767,7 @@ def abort_on_unknown_assessed_objects(
     """
     Refuses a RiskAssessment write assessing a CmdbObject or CmdbObjectGroup that is not there for the caller
 
-    An object that does not exist and an object of a type the caller may not READ get the same 400, so the answer says
+    An object that does not exist and an object the caller may not see get the same 400, so the answer says
     nothing about objects the caller cannot see; a group is judged by its existence alone. One read of the types (for
     an OBJECT) and one projected read for every id, before anything is written. A failed read is answered here with
     its own 400, like ``abort_on_unknown_control_measures``
@@ -785,11 +787,11 @@ def abort_on_unknown_assessed_objects(
 
     try:
         missing: set[int] = risk_assessment_manager.get_missing_assessed_ids(
-            ObjectReferenceType(reference_type), object_ids, readable_type_exclusions(reference_type, request_user),
+            ObjectReferenceType(reference_type), object_ids, readable_object_filter(reference_type, request_user),
         )
     except (BaseManagerGetError, BaseManagerInitError) as err:
         LOGGER.error("[abort_on_unknown_assessed_objects] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, ASSESSED_OBJECT_LOOKUP_FAILED_MSG)
+        abort_on_manager_error(err, ASSESSED_OBJECT_LOOKUP_FAILED_MSG)
 
     if missing:
         template: str = (UNKNOWN_ASSESSED_OBJECT_GROUPS_MSG if reference_type == ObjectReferenceType.OBJECT_GROUP

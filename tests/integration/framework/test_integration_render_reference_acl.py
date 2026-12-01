@@ -171,16 +171,16 @@ class TestANestedReferenceSection:
 class TestWhatTheScopeCosts:
     """One read of the denied types per render, one read of an unreadable id."""
 
-    def test_the_denied_types_are_read_once(self, database_manager, database_name, monkeypatch) -> None:
-        """Two objects, nested renders and all - one query for the denied types"""
+    def test_the_object_filter_is_worked_out_once(self, database_manager, database_name, monkeypatch) -> None:
+        """Two objects, nested renders and all - one object filter for the whole render"""
         reads: list[Any] = []
-        original = scope_module.resolve_denied_type_ids
+        original = scope_module.scope_filter
 
-        def _spy(user: CmdbUser, permission: Any) -> list[int]:
+        def _spy(user: CmdbUser, operations: Any) -> dict[str, Any]:
             reads.append(user)
-            return original(user, permission)
+            return original(user, operations)
 
-        monkeypatch.setattr(scope_module, 'resolve_denied_type_ids', _spy)
+        monkeypatch.setattr(scope_module, 'scope_filter', _spy)
 
         _render_main(seed.default_user(), database_manager, database_name, seed.MAIN_ID, seed.SECOND_MAIN_ID)\
             .result()

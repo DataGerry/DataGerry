@@ -34,6 +34,7 @@ from cmdb.framework.ci_explorer.graph import enrich_in_scope_objects
 from cmdb.framework.rendering.render_result import RenderResult
 from cmdb.framework.person_selector.person_selector_constants import PersonLineMarkerKey, PersonRenderMarker
 from cmdb.framework.person_selector.selector_render import apply_person_selector_render
+from cmdb.framework.ipam.reference_disclosure import HiddenObjects, hidden_types_from
 # -------------------------------------------------------------------------------------------------------------------- #
 
 PERSON_TYPE: int = 48601
@@ -49,9 +50,7 @@ HOLDER_FIELDS: list[dict[str, Any]] = [
 ]
 
 
-def _hidden() -> frozenset[int]:
-    """The reader's denied Types"""
-    return frozenset({HIDDEN_TYPE})
+_hidden: HiddenObjects = hidden_types_from({HIDDEN_TYPE})
 
 
 def _type(public_id: int, marker: str, fields: list[dict[str, Any]]) -> dict[str, Any]:

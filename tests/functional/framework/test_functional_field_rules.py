@@ -64,8 +64,7 @@ def _type(type_id: int, fields: list[dict[str, Any]]) -> dict[str, Any]:
             'fields': fields,
             'render_meta': {'icon': '', 'externals': [], 'summary': {'fields': ['host']},
                             'sections': [{'type': 'section', 'name': 'main', 'label': 'Main',
-                                          'fields': [field['name'] for field in fields]}]},
-            'acl': {'activated': False, 'groups': {'includes': {}}}}
+                                          'fields': [field['name'] for field in fields]}]}}
 
 
 def _role(role_id: int, operations: list[str]) -> dict[str, Any]:

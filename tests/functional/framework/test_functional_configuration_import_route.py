@@ -407,7 +407,7 @@ class TestTheImport:
         assert [row[PUBLIC_ID_KEY] for row in _user_types(database_manager, target)] == [4]
         assert response.get_json()[ImportResponseKey.ACCESS_NOT_IMPORTED.value] == 0
 
-    def test_an_activated_acl_is_counted_and_the_default_stored(
+    def test_an_activated_acl_is_counted_and_dropped(
             self, rest_api, database_manager: MongoDatabaseManager, databases: tuple[str, str]) -> None:
         """The file's Type carried one - access is set under the access rules"""
         source, target = databases
@@ -418,8 +418,7 @@ class TestTheImport:
         response = _upload(rest_api, transfer_file)
 
         assert response.get_json()[ImportResponseKey.ACCESS_NOT_IMPORTED.value] == 1
-        assert [row['acl'] for row in _user_types(database_manager, target)] == [
-            {'activated': False, 'groups': {'includes': {}}}]
+        assert all('acl' not in row for row in _user_types(database_manager, target))
 
     def test_stores_no_default_person_type(
             self, rest_api, database_manager: MongoDatabaseManager, databases: tuple[str, str]) -> None:

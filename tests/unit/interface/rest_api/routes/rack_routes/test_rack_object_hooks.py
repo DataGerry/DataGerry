@@ -43,12 +43,12 @@ from cmdb.interface.rest_api.routes.rack_routes.rack_object_hooks import (
     resolve_rack_of_location_node,
 )
 from cmdb.interface.rest_api.routes.rack_routes.rack_mount_helper import MemberCheck
-from tests.utils.type_acl_engine_stub import decide_by_type_acls
+from tests.utils.type_acl_engine_stub import decide_by_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 HOOKS_PATH: str = 'cmdb.interface.rest_api.routes.rack_routes.rack_object_hooks'
 
-# The request user's groups - what the stubbed access engine reads (no Type carries an ACL here)
+# The request user's groups - what the stubbed access engine reads (no Type is restricted here)
 REQUEST_USER_GROUP_IDS: list[int] = [2]
 RACK_ID: int = 700
 RACK_TYPE_ID: int = 70
@@ -61,8 +61,8 @@ app = Flask(__name__)
 
 @pytest.fixture(name='no_type_restricted', autouse=True)
 def fixture_no_type_restricted(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The access engine answers from no Type ACL - every Type unrestricted, no database read"""
-    decide_by_type_acls(monkeypatch, [])
+    """The access engine answers from no access rule - every Type unrestricted, no database read"""
+    decide_by_type_access(monkeypatch, {})
 
 
 def _types_manager() -> MagicMock:
@@ -546,7 +546,7 @@ def test_no_requested_parent_resolves_to_nothing() -> None:
 
 
 def _request_user() -> MagicMock:
-    """A CmdbUser stub answering the accessor the membership row records, in one group for the type ACL"""
+    """A CmdbUser stub answering the accessor the membership row records, in one group for the access rules"""
     request_user = MagicMock()
     request_user.get_public_id.return_value = 1
     request_user.group_ids = REQUEST_USER_GROUP_IDS

@@ -30,6 +30,7 @@ from cmdb.database import MongoDatabaseManager
 from cmdb.manager.object_relations_manager import ObjectRelationsManager
 from cmdb.models.object_relation_model import CmdbObjectRelation
 from cmdb.interface.rest_api.routes.relation_routes.relations_helper import (
+    RelationReadScope,
     abort_if_selection_holds_hidden_relation,
     build_readable_object_relation_criteria,
     delete_object_relations,
@@ -46,6 +47,8 @@ SEEDED_IDS: list[int] = [READABLE_ID, HIDDEN_CHILD_ID, HIDDEN_PARENT_ID, UNSTAMP
 READABLE_TYPE_ID: int = 88711
 DENIED_TYPE_ID: int = 88712
 DENIED: list[int] = [DENIED_TYPE_ID]
+DENIED_SCOPE: RelationReadScope = RelationReadScope(DENIED)
+OPEN_SCOPE: RelationReadScope = RelationReadScope([])
 
 
 def _document(public_id: int, parent_type_id: int | None, child_type_id: int | None) -> dict[str, Any]:
@@ -95,14 +98,14 @@ class TestTheBulkCheck:
                                                                    hidden_id: int) -> None:
         """A denied type on either side"""
         with pytest.raises(HTTPException) as caught:
-            abort_if_selection_holds_hidden_relation(manager, [READABLE_ID, hidden_id, MISSING_ID], DENIED)
+            abort_if_selection_holds_hidden_relation(manager, [READABLE_ID, hidden_id, MISSING_ID], DENIED_SCOPE)
 
         assert caught.value.code == HTTPStatus.FORBIDDEN
         assert str(hidden_id) in caught.value.description
 
     def test_readable_unstamped_and_missing_relations_pass(self, manager: ObjectRelationsManager) -> None:
         """A null stamped type is not a denied one"""
-        abort_if_selection_holds_hidden_relation(manager, [READABLE_ID, UNSTAMPED_ID, MISSING_ID], DENIED)
+        abort_if_selection_holds_hidden_relation(manager, [READABLE_ID, UNSTAMPED_ID, MISSING_ID], DENIED_SCOPE)
 
 
 class TestTheDeletes:
@@ -112,14 +115,14 @@ class TestTheDeletes:
         """The guard behind the route's check: only the readable and the unstamped ones go"""
         deleted: list[dict[str, Any]] = []
 
-        delete_object_relations(manager, SEEDED_IDS, deleted, DENIED)
+        delete_object_relations(manager, SEEDED_IDS, deleted, DENIED_SCOPE, {})
 
         assert [document['public_id'] for document in deleted] == [READABLE_ID, UNSTAMPED_ID]
         assert _stored_ids(collection) == {HIDDEN_CHILD_ID, HIDDEN_PARENT_ID}
 
     def test_with_nothing_denied_every_relation_is_deleted(self, collection, manager: ObjectRelationsManager) -> None:
         """The admin's case"""
-        delete_object_relations(manager, SEEDED_IDS, [], [])
+        delete_object_relations(manager, SEEDED_IDS, [], OPEN_SCOPE, {})
 
         assert not _stored_ids(collection)
 
@@ -129,7 +132,7 @@ class TestTheDeletes:
     def test_the_single_delete_criteria(self, collection, manager: ObjectRelationsManager, public_id: int,
                                         deleted: bool) -> None:
         """What the single DELETE route's atomic read-and-delete matches"""
-        answer = manager.find_one_and_delete(build_readable_object_relation_criteria(public_id, DENIED))
+        answer = manager.find_one_and_delete(build_readable_object_relation_criteria(public_id, DENIED_SCOPE))
 
         assert (answer is not None) is deleted
         assert (public_id in _stored_ids(collection)) is not deleted

@@ -34,6 +34,7 @@ from cmdb.utils import ValidationErrorKey
 from cmdb.framework.ipam.enforcement import enforce_delete_guards
 from cmdb.framework.ipam.references_constants import SUBNET_REFERENCED_BY_INTERFACES_MSG
 from tests.utils.ipam_doc_builders import make_field, make_object_doc, make_type_doc
+from cmdb.framework.ipam.reference_disclosure import hidden_types_from
 # -------------------------------------------------------------------------------------------------------------------- #
 
 SUBNET_TYPE_ID: int = 943701
@@ -85,7 +86,7 @@ def test_the_hidden_carriers_block_but_are_only_counted(managers: Any) -> None:
     objects_manager, types_manager, subnet = managers
 
     errors = enforce_delete_guards(objects_manager, types_manager, subnet,
-                                   hidden_types=lambda: frozenset({HIDDEN_TYPE_ID}))
+                                   hidden_types=hidden_types_from({HIDDEN_TYPE_ID}))
 
     assert _messages(errors) == [SUBNET_REFERENCED_BY_INTERFACES_MSG.format(
         ids=f'{OPEN_CARRIER_IDS[0]}, {OPEN_CARRIER_IDS[1]}, plus 2 object(s) you cannot see',

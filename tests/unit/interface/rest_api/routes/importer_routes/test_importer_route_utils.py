@@ -142,7 +142,7 @@ class TestVerifyImportAccessUsesTheSharedRule:
     """
     The import guard asks the shared access rule, not a query of its own
 
-    ``build_permitted_types_criteria`` hands the question to the access engine. These pin that the guard asks it for
+    ``access_engine.permitted_types_criteria`` answers the question. These pin that the guard asks it for
     the importing user and for all three permissions at once (view + create + edit), and adds nothing but the type's
     own id beside the answer.
     """
@@ -170,7 +170,7 @@ class TestVerifyImportAccessUsesTheSharedRule:
             captured['criteria'] = params.get_criteria()
             return SimpleNamespace(total=1, results=[], count=0)
 
-        monkeypatch.setattr(access_engine, 'permitted_types_criteria', _permitted_types_criteria)
+        monkeypatch.setattr(f'{MODULE_PATH}.permitted_types_criteria', _permitted_types_criteria)
         captured['user'] = SimpleNamespace(group_ids=[2])
 
         verify_import_access(

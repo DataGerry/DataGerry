@@ -23,7 +23,7 @@ the type was exported from and mean nothing here.
 in `importer_type_rules` have passed and before the entry is written
 
 Two of them read the database - cross-type references and global section templates - each with a single
-query per entry. An uploaded ``acl`` is replaced by the default block: access is managed through the access rules
+query per entry. An uploaded ``acl`` is dropped: a CmdbType carries none, access is managed through the access rules
 """
 from typing import Any
 from logging import Logger, getLogger
@@ -32,6 +32,7 @@ from cmdb.manager import TypesManager, SectionTemplatesManager
 
 from cmdb.models.type_model import (
     CmdbType,
+    LEGACY_ACL_KEY,
     DEFAULT_PORT_SECTION_INDEX,
     MIN_PORT_SECTION_INDEX,
     TypeSchemaKey,
@@ -49,7 +50,6 @@ from cmdb.framework.section_templates.global_template_reconcile import (
     resolve_global_templates,
 )
 from cmdb.framework.object_field_value_rules import find_default_value_errors
-from cmdb.security.acl.access_control_list import AccessControlList
 from cmdb.models.type_model.type_structure_rules import TypeStructure, read_type_structure
 from cmdb.interface.rest_api.routes.importer_routes.importer_type_constants import (
     DEFAULT_TYPE_ICON,
@@ -93,9 +93,8 @@ def apply_type_defaults(type_entry: Any) -> None:
     * `ci_explorer_label` - None, i.e. the CI Explorer draws its nodes with no label until a field is
       nominated (a nomination the upload DOES bring is checked by clear_dangling_ci_explorer_label)
     * `ci_explorer_color` - a random '#RRGGBB' color, so the type is distinguishable in the graph
-    * `acl` - always the default block, whatever the upload carries: another system's ACL names its groups, and
-      access here is managed through the access rules. On the update path the stored block wins: the field is in
-      IMPORT_UPDATE_PRESERVED_FIELDS
+    * `acl` - dropped, whatever the upload carries: a CmdbType carries none (another system's ACL named its groups),
+      access here is managed through the access rules
 
     Args:
         type_entry (Any): A single entry of the uploaded payload, modified in place
@@ -114,7 +113,7 @@ def apply_type_defaults(type_entry: Any) -> None:
     if not type_entry.get(TypeSchemaKey.CI_EXPLORER_COLOR.value):
         type_entry[TypeSchemaKey.CI_EXPLORER_COLOR.value] = random_hex_color()
 
-    type_entry[TypeSchemaKey.ACL.value] = AccessControlList.default_json()
+    type_entry.pop(LEGACY_ACL_KEY, None)
 
 
 def apply_port_section_index_default(type_entry: Any) -> None:

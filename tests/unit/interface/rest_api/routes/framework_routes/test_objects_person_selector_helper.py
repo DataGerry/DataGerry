@@ -44,6 +44,7 @@ from cmdb.framework.person_selector.person_selector_constants import (
 from cmdb.framework.person_selector.selector_picker import PickerQuery
 from cmdb.framework.person_selector.selector_write_rule import SelectorRefusal
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects import objects_person_selector_helper as module
+from cmdb.framework.ipam.reference_disclosure import hidden_types_from
 # -------------------------------------------------------------------------------------------------------------------- #
 
 VISIBLE_TYPE: int = 5
@@ -96,7 +97,7 @@ def test_a_delete_blocker_is_named_only_when_readable() -> None:
     blockers: list[tuple[int, int]] = [(11, VISIBLE_TYPE), (12, HIDDEN_TYPE), (13, VISIBLE_TYPE)]
 
     with patch.object(module, 'find_required_selector_blockers', return_value=blockers), \
-            patch.object(module, 'hidden_types_of', return_value=lambda: frozenset({HIDDEN_TYPE})), \
+            patch.object(module, 'hidden_types_of', return_value=hidden_types_from({HIDDEN_TYPE})), \
             pytest.raises(HTTPException) as caught:
         module.guard_person_selector_delete(MagicMock(), MagicMock(), MagicMock(), [1])
 

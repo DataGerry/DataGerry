@@ -22,7 +22,7 @@ has to find an object by its own field value **and** by the field values of the 
 but only through a REFERENCE row (a number equal to an id is a number) and only through an object the
 caller may read - and what it does not do: it is a literal, it drops no fields from the documents it
 returns, and the total counts what it returned. The reference listing builds its search only after the
-object it lists the references of was found. A seeded ACL is also stored as the access rules it translates to.
+object it lists the references of was found. The hidden Type is restricted by seeded access rules.
 """
 from datetime import datetime, timezone
 from http import HTTPStatus
@@ -32,6 +32,8 @@ from typing import Any
 import pytest
 
 from cmdb.database import MongoDatabaseManager
+from cmdb.models.access_model import ScopeOperation
+from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.type_model import CmdbType
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects import objects_routes
@@ -44,7 +46,7 @@ from tests.functional.framework.objects.objects_route_helpers import (
     TYPE_ID,
     object_doc,
 )
-from tests.utils.type_access_seed import SeededAccess, remove_type_access, store_type_access
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 REF_TYPE_ID: int = 9470
@@ -308,8 +310,7 @@ class TestTheReferencedObjectsAcl:
         users = database_manager.get_collection('management.users', database_name)
 
         hidden_type = _ref_type_doc()
-        hidden_type.update({'public_id': HIDDEN_TYPE_ID, 'name': 'search-hidden-type', 'label': 'Hidden',
-                            'acl': {'activated': True, 'groups': {'includes': {'1': ['READ']}}}})
+        hidden_type.update({'public_id': HIDDEN_TYPE_ID, 'name': 'search-hidden-type', 'label': 'Hidden'})
         types.insert_one(hidden_type)
         hidden = object_doc(HIDDEN_ID, HIDDEN_VALUE)
         hidden['type_id'] = HIDDEN_TYPE_ID
@@ -319,7 +320,8 @@ class TestTheReferencedObjectsAcl:
         users.insert_one({'public_id': VIEWER_USER_ID, 'user_name': 'search-viewer', 'active': True,
                           'group_ids': [VIEWER_GROUP_ID], 'password': 'hashed-stub',
                           'registration_time': datetime.now(timezone.utc)})
-        access: SeededAccess = store_type_access(database_manager.connector.client[database_name], [HIDDEN_TYPE_ID])
+        access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
+                                                [HIDDEN_TYPE_ID], [ScopeOperation.VIEW])
 
         yield SimpleNamespace(public_id=VIEWER_USER_ID)
 

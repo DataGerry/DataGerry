@@ -63,7 +63,7 @@ from cmdb.models.port_connection_model import PortConnectionKey
 from cmdb.models.port_interface_link_model import PortInterfaceLinkKey
 from cmdb.models.user_model import CmdbUser
 
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 
 from cmdb.errors.security import AccessDeniedError
 from cmdb.errors.manager.ports_manager import PortsManagerGetError, PortsManagerUpdateError
@@ -95,6 +95,7 @@ from cmdb.interface.rest_api.api_level_enum import ApiLevel
 from cmdb.interface.rest_api.responses import DefaultResponse
 
 from cmdb.interface.rest_api.routes.routes_helper import undone_on_failure
+from cmdb.interface.iteration_error_answer import abort_on_manager_error
 from cmdb.interface.rest_api.routes.port_routes.port_route_constants import (
     PORT_DELETE_RESIDUE_MESSAGE,
     PortRequestKey,
@@ -215,7 +216,7 @@ def bulk_create_ports(object_id: int, request_user: CmdbUser) -> Response:
         abort(403, str(err))
     except PortsManagerGetError as err:
         LOGGER.error("[bulk_create_ports] PortsManagerGetError: %s", err, exc_info=True)
-        abort(400, f'Failed to retrieve the existing Ports of CmdbObject ID: {object_id}!')
+        abort_on_manager_error(err, f'Failed to retrieve the existing Ports of CmdbObject ID: {object_id}!')
 
 
 def _abort_for_failed_batch(result: BulkCreateResult) -> None:
@@ -320,7 +321,7 @@ def bulk_edit_ports(object_id: int, request_user: CmdbUser) -> Response:
     except (PortsManagerGetError, PortsManagerUpdateError) as err:
         abort_if_too_large(err)
         LOGGER.error("[bulk_edit_ports] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, f'Failed to update the selected Ports of CmdbObject ID: {object_id}!')
+        abort_on_manager_error(err, f'Failed to update the selected Ports of CmdbObject ID: {object_id}!')
 
 
 @port_bulk_blueprint.route('/object/<int:object_id>/bulk/delete_preview', methods=['POST'])

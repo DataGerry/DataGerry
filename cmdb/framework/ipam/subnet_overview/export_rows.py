@@ -24,7 +24,6 @@ from typing import Any
 from flask import abort
 
 from cmdb.manager import ObjectsManager, TypesManager
-from cmdb.framework.ipam.reference_disclosure import hidden_types_from
 from cmdb.framework.person_selector.selector_labeller import person_labeller
 from cmdb.models.special_type_model.ipam_constants import IpAddressFamily, IpamSubnetIpsExport
 from cmdb.framework.ipam.cidr import Network, network_family, assignable_address_count
@@ -39,6 +38,7 @@ from cmdb.framework.ipam.subnet_overview.assigned_rows import (
 )
 from cmdb.framework.ipam.subnet_overview.candidates import list_all_assignable_ips
 from cmdb.framework.ipam.subnet_overview.rows import compose_ip_row
+from cmdb.framework.ipam.read_scope import IpamReadScope, UNSCOPED_READ
 # -------------------------------------------------------------------------------------------------------------------- #
 
 
@@ -69,7 +69,7 @@ def build_subnet_ip_export_rows(
     objects_manager: ObjectsManager,
     types_manager: TypesManager,
     public_id: int,
-    denied_type_ids: list[int] | None = None,
+    read_scope: IpamReadScope | None = None,
 ) -> list[dict[str, Any]]:
     """
     Builds every IP-table row of a subnet for the Excel export, in ascending IP order
@@ -98,13 +98,13 @@ def build_subnet_ip_export_rows(
             400 when the subnet's network range is missing / unparsable, and 400 when the
             export would exceed IpamSubnetIpsExport.MAX_EXPORT_ROWS
     """
-    subnet_obj: dict[str, Any] = load_subnet_object(objects_manager, types_manager, public_id, denied_type_ids)
+    subnet_obj: dict[str, Any] = load_subnet_object(objects_manager, types_manager, public_id, read_scope)
     network: Network | None = parse_subnet_network(subnet_obj)
 
     if network is None:
         abort(400, f"Subnet with ID {public_id} has no exportable IPs: its network range is missing or invalid!")
 
-    assigned: dict[str, dict[str, Any]] = load_assigned_rows_map(objects_manager, public_id, network, denied_type_ids)
+    assigned: dict[str, dict[str, Any]] = load_assigned_rows_map(objects_manager, public_id, network, read_scope)
 
     if network_family(network) == IpAddressFamily.IPV6:
         candidate_ips: list[str] = sorted_assigned_ips(assigned, valid=True)
@@ -121,7 +121,7 @@ def build_subnet_ip_export_rows(
 
     summary_lines: dict[str, str] = resolve_summary_lines_for_ips(
         candidate_ips, assigned, objects_manager,
-        person_labeller(objects_manager, types_manager, hidden_types_from(denied_type_ids)),
+        person_labeller(objects_manager, types_manager, (read_scope or UNSCOPED_READ).hidden),
     )
 
     return [compose_ip_row(ip, assigned, type_meta, summary_lines) for ip in candidate_ips]

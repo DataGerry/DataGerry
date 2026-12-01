@@ -40,8 +40,8 @@ from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
 from cmdb.models.special_type_model.special_type_enum import SpecialType
 from cmdb.models.special_type_model.person_type_constants import PersonGroupField
-from cmdb.security.acl.builder import resolve_denied_type_ids
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.framework.access_engine import scope_filter
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
 from cmdb.framework.ipam.reference_disclosure import hidden_types_of
 from cmdb.framework.person_selector.selector_render import resolve_person_selections
 from cmdb.framework.person_types.person_memberships import group_members, members_after, membership_targets
@@ -130,13 +130,13 @@ def judge_group_changes(context: ObjectWriteContext, changed: set[int]) -> None:
     if marked.unreadable:
         abort(HTTPStatus.FORBIDDEN, MEMBERSHIP_NOT_READABLE_MESSAGE.format(ids=marked.unreadable))
 
-    not_updatable: set[int] = set(resolve_denied_type_ids(context.request_user, AccessControlPermission.UPDATE))
-    refused: list[int] = sorted(
+    editable_filter: dict[str, Any] = scope_filter(context.request_user, ScopeOperation.EDIT) if changed else {}
+    refused: list[int] = sorted(changed - {
         document[CmdbObjectKey.PUBLIC_ID.value] for document in context.objects_manager.find(
-            {CmdbObjectKey.PUBLIC_ID.value: {'$in': sorted(changed)}},
-            projection={CmdbObjectKey.PUBLIC_ID.value: 1, CmdbObjectKey.TYPE_ID.value: 1},
-        ) if document.get(CmdbObjectKey.TYPE_ID.value) in not_updatable
-    ) if changed and not_updatable else []
+            {'$and': [{CmdbObjectKey.PUBLIC_ID.value: {'$in': sorted(changed)}}, editable_filter]},
+            projection={CmdbObjectKey.PUBLIC_ID.value: 1},
+        )
+    }) if editable_filter else []
 
     if refused:
         abort(HTTPStatus.FORBIDDEN, MEMBERSHIP_NOT_UPDATABLE_MESSAGE.format(ids=refused))
@@ -144,8 +144,7 @@ def judge_group_changes(context: ObjectWriteContext, changed: set[int]) -> None:
 
 def _current_groups(objects_manager: ObjectsManager, person_id: int, request_user: CmdbUser) -> list[int]:
     """The groups the reader may READ whose members hold the person, ascending"""
-    return groups_of_persons(objects_manager, [person_id], resolve_denied_type_ids(
-        request_user, AccessControlPermission.READ))[person_id]
+    return groups_of_persons(objects_manager, [person_id], scope_filter(request_user, ScopeOperation.VIEW))[person_id]
 
 
 def read_person_groups(person_id: int, request_user: CmdbUser) -> list[dict[str, Any]]:

@@ -41,9 +41,9 @@ from cmdb.models.user_model import CmdbUser
 from cmdb.framework.search import search_reference_match
 from cmdb.framework.search.search_constants import SearchFormType
 from cmdb.framework.search.search_param import SearchParam
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
 from tests.utils.ipam_doc_builders import make_type_doc
-from tests.utils.type_access_seed import SeededAccess, remove_type_access, store_type_access
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 # Every test here reaches the database through ManagerProvider, which reads the REST app's context
@@ -69,6 +69,7 @@ ALL_OBJECT_IDS: list[int] = [
     EDITED_ID, HIDDEN_ID, HIDDEN_REFERRER_ID, UNSET_REFERENCE_ID, NO_FIELDS_ID,
 ]
 PUBLIC_ID_INDEX: str = 'public_id'
+VIEW_ONLY: list[ScopeOperation] = [ScopeOperation.VIEW]
 
 
 TARGET_TERM: str = 'Router'
@@ -100,7 +101,7 @@ def _object(public_id: int, rows: list[dict[str, Any]], type_id: int = OPEN_TYPE
 
 @pytest.fixture(autouse=True)
 def _seed(database_manager: MongoDatabaseManager, database_name: str):
-    """Seeds the two types (with the access rules their ACLs translate to) and the objects; removes them after."""
+    """Seeds the two types (the hidden one restricted to the administrators) and the objects; removes them after."""
     types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
     objects = database_manager.get_collection(CmdbObject.COLLECTION, database_name)
 
@@ -109,9 +110,8 @@ def _seed(database_manager: MongoDatabaseManager, database_name: str):
         objects.delete_many({'public_id': {'$in': ALL_OBJECT_IDS}})
 
     _purge()
-    hidden_type: dict[str, Any] = make_type_doc(HIDDEN_TYPE_ID, 'search-ref-hidden')
-    hidden_type['acl'] = {'activated': True, 'groups': {'includes': {str(ADMIN_GROUP_ID): ['READ']}}}
-    types.insert_many([make_type_doc(OPEN_TYPE_ID, 'search-ref-open'), hidden_type])
+    types.insert_many([make_type_doc(OPEN_TYPE_ID, 'search-ref-open'),
+                       make_type_doc(HIDDEN_TYPE_ID, 'search-ref-hidden')])
     objects.insert_many([
         _object(TARGET_ID, [_row('hostname', 'Router-X'), _row(SHARED_FIELD, 'NetOps')]),
         _object(NUMBER_ID, [_row('hostname', 'alpha-host'), _row('rack_units', TARGET_ID, 'number')]),
@@ -126,8 +126,8 @@ def _seed(database_manager: MongoDatabaseManager, database_name: str):
         _object(UNSET_REFERENCE_ID, [_row('hostname', 'eta-host'), _row('uplink', None, 'ref')]),
         {key: value for key, value in _object(NO_FIELDS_ID, []).items() if key != 'fields'},
     ])
-    access: SeededAccess = store_type_access(database_manager.connector.client[database_name],
-                                             [OPEN_TYPE_ID, HIDDEN_TYPE_ID])
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
+                                            [HIDDEN_TYPE_ID], VIEW_ONLY)
     yield
     remove_type_access(database_manager.connector.client[database_name], access)
     _purge()
@@ -236,7 +236,7 @@ class TestTheJoinFallback:
         assert _ids(_search(terms)) == with_ids
 
     def test_the_join_respects_the_acl(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """The joined objects pass the same ACL stages"""
+        """The joined objects pass the same access stages"""
         monkeypatch.setattr(search_reference_match, 'MAX_REFERENCED_MATCH_IDS', 0)
 
         assert HIDDEN_REFERRER_ID not in _ids(_search([HIDDEN_TERM], user=_user(USER_GROUP_ID)))

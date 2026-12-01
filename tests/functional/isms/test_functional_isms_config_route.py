@@ -135,9 +135,9 @@ def test_status_reports_an_empty_risk_matrix_as_unfinished(
     (LikelihoodManager, 'count_documents', BaseManagerGetError('down')),
     (RiskMatrixManager, 'get_item', RiskMatrixManagerGetError('down')),
 ], ids=['risk-class-ids', 'count', 'risk-matrix-read'])
-def test_status_read_failure_returns_400(rest_api, monkeypatch, manager: Any, method: str,
+def test_status_read_failure_returns_500(rest_api, monkeypatch, manager: Any, method: str,
                                          error: Exception) -> None:
-    """A failed read is named, like every other ISMS route's, not a 500"""
+    """A failed read is named, like every other ISMS route's - a 500 with its message"""
     def _fail(*_args: Any, **_kwargs: Any) -> None:
         raise error
 
@@ -145,7 +145,7 @@ def test_status_read_failure_returns_400(rest_api, monkeypatch, manager: Any, me
 
     response = rest_api.get(STATUS_URL)
 
-    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
     assert response.get_json()['message'] == ISMS_CONFIG_STATUS_READ_FAILED_MESSAGE
 
 

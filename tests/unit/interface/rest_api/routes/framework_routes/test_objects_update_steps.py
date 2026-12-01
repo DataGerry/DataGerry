@@ -171,7 +171,7 @@ class TestPrepareLocationChange:
 
         with patch(f'{HELPER_PATH}.extract_object_location_parent', return_value=(True, parent)), \
              patch(f'{HELPER_PATH}.ManagerProvider.get_manager', return_value=locations_manager), \
-             patch(f'{HELPER_PATH}.read_denied_type_ids', return_value=DENIED_TYPE_IDS) as denied, \
+             patch(f'{HELPER_PATH}.read_location_scope', return_value=DENIED_TYPE_IDS) as denied, \
              patch(f'{HELPER_PATH}.validate_object_location_change') as validate, \
              patch(f'{HELPER_PATH}.guard_rack_location_change') as rack_guard:
             change = _prepare_location_change(OBJECT_ID, {'fields': []}, request_user)

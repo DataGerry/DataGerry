@@ -31,6 +31,7 @@ It is driven here with a stub manager, since what matters is how many times it a
 the answer.
 """
 from typing import Any
+from unittest.mock import MagicMock
 
 from cmdb.interface.rest_api.routes.isms_routes.isms_report_constants import (
     HIDDEN_OBJECT_LABEL,
@@ -41,7 +42,8 @@ from cmdb.interface.rest_api.routes.isms_routes.isms_report_helper import hidden
 from cmdb.interface.rest_api.routes.isms_routes.isms_report_routes import SOA_PROJECTION, sort_key
 from cmdb.models.isms_model.isms_control_measure_constants import ControlMeasureKey
 from cmdb.models.object_group_model.object_reference_type_enum import ObjectReferenceType
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
+from cmdb.framework.ipam.reference_disclosure import hidden_types_from
 # -------------------------------------------------------------------------------------------------------------------- #
 
 ISO_SOURCE: str = 'ISO 27001:2022'
@@ -154,18 +156,17 @@ class _StubObjectsManager:
             as_dict: bool = False,
             projection: dict[str, Any] | None = None,
         ) -> list[dict[str, Any]]:
-        """Records the existence read and answers the stored ids matching both of its $in clauses"""
-        self.existence_reads.append(criteria)
+        """Records the existence read and answers the stored ids it names, with their types"""
+        self.existence_reads.append((criteria, projection))
         ids: list[int] = criteria['public_id']['$in']
-        type_ids: list[int] = criteria['type_id']['$in']
 
-        return [{'public_id': object_id} for object_id, type_id in self._stored.items()
-                if object_id in ids and type_id in type_ids]
+        return [{'public_id': object_id, 'type_id': type_id} for object_id, type_id in self._stored.items()
+                if object_id in ids]
 
 
 def _resolve(rows: list[dict[str, Any]], manager: Any, denied: list[int] | None = None) -> None:
-    """Runs resolve_assessed_objects for READER with the given denied types (none by default)"""
-    resolve_assessed_objects(rows, OBJECT_KEY, manager, READER, denied or [])
+    """Runs resolve_assessed_objects for READER hiding the objects of the given denied types (none by default)"""
+    resolve_assessed_objects(rows, OBJECT_KEY, manager, READER, hidden_types_from(denied or []))
 
 
 REF_KEY: str = 'object_id_ref_type'
@@ -369,18 +370,28 @@ def test_the_hidden_label_is_blank() -> None:
 
 # ------------------------------------------------ hidden_object_ids ----------------------------------------------- #
 
-def test_hidden_ids_asks_only_for_the_unresolved_ids_of_denied_types() -> None:
-    """One read, narrowed to the unresolved ids and to the denied types, both sorted"""
+def test_hidden_ids_judges_the_unresolved_objects_that_exist() -> None:
+    """One read of the unresolved ids (sorted, id and type), each judged by the hidden objects"""
     manager = _StubObjectsManager({}, stored={11: DENIED_TYPE, 12: READABLE_TYPE})
 
-    assert hidden_object_ids({12, 11}, manager, [9, DENIED_TYPE]) == {11}
-    assert manager.existence_reads == [{'public_id': {'$in': [11, 12]}, 'type_id': {'$in': [DENIED_TYPE, 9]}}]
+    assert hidden_object_ids({12, 11}, manager, hidden_types_from([9, DENIED_TYPE])) == {11}
+    assert manager.existence_reads == [({'public_id': {'$in': [11, 12]}}, {'_id': 0, 'public_id': 1, 'type_id': 1})]
+
+
+def test_hidden_ids_asks_the_reader_s_judgement_per_object() -> None:
+    """A conditionally held Type: the objects the judgement names, not the whole Type"""
+    manager = _StubObjectsManager({}, stored={11: DENIED_TYPE, 12: DENIED_TYPE})
+    hidden = MagicMock(return_value=frozenset({DENIED_TYPE}))
+    hidden.hidden_ids.return_value = frozenset({12})
+
+    assert hidden_object_ids({11, 12}, manager, hidden) == {12}
+    hidden.hidden_ids.assert_called_once_with({11: DENIED_TYPE, 12: DENIED_TYPE})
 
 
 def test_hidden_ids_asks_nothing_when_nothing_is_unresolved_or_denied() -> None:
     """A fully named page, or a reader who may read every type, costs no extra read"""
     manager = _StubObjectsManager({}, stored={11: DENIED_TYPE})
 
-    assert hidden_object_ids(set(), manager, [DENIED_TYPE]) == set()
-    assert hidden_object_ids({11}, manager, []) == set()
+    assert hidden_object_ids(set(), manager, hidden_types_from([DENIED_TYPE])) == set()
+    assert hidden_object_ids({11}, manager, hidden_types_from([])) == set()
     assert not manager.existence_reads

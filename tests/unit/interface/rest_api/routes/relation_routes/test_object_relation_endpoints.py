@@ -35,6 +35,7 @@ from werkzeug.exceptions import HTTPException
 from cmdb.models.relation_model import RelationKey
 from cmdb.interface.rest_api.routes.relation_routes import object_relation_routes, relations_helper
 from cmdb.interface.rest_api.routes.relation_routes.relations_helper import (
+    RelationReadScope,
     ENDPOINT_PROJECTION,
     guard_object_relation_field_values,
     object_relation_field_values_blocker,
@@ -61,9 +62,16 @@ RELATION: dict[str, Any] = {
 
 
 def _objects(stored: dict[int, int]) -> MagicMock:
-    """An objects manager whose find answers the given object -> type pairs"""
+    """An objects manager whose find answers the given object -> type pairs the read's Type filter admits"""
+    def _find(criteria: dict[str, Any], **_kwargs: Any) -> list[dict[str, Any]]:
+        denied: list[int] = next((part['type_id']['$nin'] for part in criteria.get('$and', []) if 'type_id' in part),
+                                 [])
+
+        return [{'public_id': object_id, 'type_id': type_id} for object_id, type_id in stored.items()
+                if type_id not in denied]
+
     manager = MagicMock()
-    manager.find.return_value = [{'public_id': object_id, 'type_id': type_id} for object_id, type_id in stored.items()]
+    manager.find.side_effect = _find
 
     return manager
 
@@ -71,7 +79,8 @@ def _objects(stored: dict[int, int]) -> MagicMock:
 def _resolve(stored: dict[int, int], parent_id: Any = PARENT_ID, child_id: Any = CHILD_ID,
              denied: list[int] | None = None) -> tuple[int, int]:
     """Runs the resolver against the given stored objects, with nothing denied unless given"""
-    return resolve_object_relation_endpoints(RELATION, parent_id, child_id, _objects(stored), denied or [])
+    return resolve_object_relation_endpoints(RELATION, parent_id, child_id, _objects(stored),
+                                             RelationReadScope(denied or []))
 
 
 class TestResolveObjectRelationEndpoints:
@@ -84,7 +93,7 @@ class TestResolveObjectRelationEndpoints:
     def test_the_denied_types_are_not_read_again(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """The route resolves them once and hands them in, so an update reads them once for both of its checks"""
         resolver = MagicMock()
-        monkeypatch.setattr(relations_helper, 'resolve_denied_type_ids', resolver)
+        monkeypatch.setattr(relations_helper.access_engine, 'unreachable_type_ids', resolver)
 
         _resolve({PARENT_ID: PARENT_TYPE, CHILD_ID: CHILD_TYPE})
 
@@ -94,7 +103,7 @@ class TestResolveObjectRelationEndpoints:
         """Existence and type, nothing more"""
         manager = _objects({PARENT_ID: PARENT_TYPE, CHILD_ID: CHILD_TYPE})
 
-        resolve_object_relation_endpoints(RELATION, PARENT_ID, CHILD_ID, manager, [])
+        resolve_object_relation_endpoints(RELATION, PARENT_ID, CHILD_ID, manager, RelationReadScope([]))
 
         manager.find.assert_called_once_with(
             criteria={'public_id': {'$in': [PARENT_ID, CHILD_ID]}}, projection=ENDPOINT_PROJECTION,
@@ -123,6 +132,16 @@ class TestResolveObjectRelationEndpoints:
 
         assert unreadable.value.description == missing.value.description
 
+    def test_the_read_runs_through_the_caller_s_object_filter(self) -> None:
+        """The denied Type is left out by the query itself"""
+        manager = _objects({PARENT_ID: PARENT_TYPE, CHILD_ID: CHILD_TYPE})
+
+        with pytest.raises(HTTPException):
+            resolve_object_relation_endpoints(RELATION, PARENT_ID, CHILD_ID, manager, RelationReadScope([CHILD_TYPE]))
+
+        assert manager.find.call_args.kwargs['criteria'] == {'$and': [
+            {'public_id': {'$in': [PARENT_ID, CHILD_ID]}}, {'type_id': {'$nin': [CHILD_TYPE]}}]}
+
     @pytest.mark.parametrize('stored, type_id, role', [
         ({PARENT_ID: OTHER_TYPE, CHILD_ID: CHILD_TYPE}, OTHER_TYPE, 'parent'),
         ({PARENT_ID: PARENT_TYPE, CHILD_ID: OTHER_TYPE}, OTHER_TYPE, 'child'),
@@ -144,7 +163,7 @@ class TestResolveObjectRelationEndpoints:
         manager = _objects({})
 
         with pytest.raises(HTTPException):
-            resolve_object_relation_endpoints(RELATION, parent_id, child_id, manager, [])
+            resolve_object_relation_endpoints(RELATION, parent_id, child_id, manager, RelationReadScope([]))
 
         manager.find.assert_not_called()
 
@@ -194,7 +213,7 @@ def test_the_route_stamps_the_real_types_over_the_body(monkeypatch: pytest.Monke
         'field_values': [{'name': 'cable', 'value': 'x'}],
     }
 
-    stamp_object_relation_references(data, RELATION, REQUEST_USER, [])
+    stamp_object_relation_references(data, RELATION, REQUEST_USER, RelationReadScope([]))
 
     assert data['relation_parent_type_id'] == PARENT_TYPE
     assert data['relation_child_type_id'] == CHILD_TYPE

@@ -15,7 +15,7 @@
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
 The access engine: decides from the stored scope roles and assignments which objects a user may view, create, edit
-and delete. Every access decision goes through it - the type ACL functions in ``cmdb.security.acl`` delegate here
+and delete. Every access decision goes through it
 """
 from cmdb.models.access_model import ScopeOperation
 from .access_engine_constants import (
@@ -33,6 +33,7 @@ from .access_engine_constants import (
     TRANSLATED_ROLE_NO_OPERATION,
     TRANSLATED_ROLE_NAME_SUFFIX,
     TRANSLATED_DESCRIPTION,
+    ACCESS_DENIED_MESSAGE,
     OPERATION_REFUSED_MESSAGE,
     FIELDS_REFUSED_MESSAGE,
     ALLOWED_OPERATIONS_KEY,
@@ -59,27 +60,29 @@ from .access_grants_reads import (
     grants_cache_key,
     load_grants,
     load_access_rules,
-    load_synthesised_acls,
     forget_grants,
 )
-from .acl_synthesis import group_entries, held_permission_values, synthesised_acls
 from .access_denial import (
     NO_OPERATION_MESSAGE,
     DeniedTypes,
     operation_list,
     permission_operations,
+    optional_permission_operations,
     denied_for,
     denied_types_of,
     object_criteria,
     id_criteria,
     type_criteria,
     no_object_criteria,
+    excluded_type_ids_criteria,
     operations_allowed,
 )
 from .access_filters import (
     denied_types,
     denied_type_ids,
+    unreachable_type_ids,
     scope_filter,
+    scope_match_stages,
     record_scope_filter,
     type_reachable,
     permitted_types_criteria,
@@ -87,7 +90,6 @@ from .access_filters import (
     operations_on_types,
     allowed_operation_values,
     object_operation_values,
-    synthesised_acl_values,
 )
 from .object_field_changes import TOP_LEVEL, field_values, changed_field_names, same_value
 from .scope_evaluation import ConditionalGrant, ScopeEvaluation, load_scope_evaluation
@@ -102,6 +104,24 @@ from .access_decision import (
     object_field_access,
 )
 from .field_class_lookup import classes_of_fields, type_field_classes
+from .access_guards import (
+    type_id_allows,
+    type_document_allows,
+    verify_type_allowed,
+    type_id_reachable,
+    type_document_reachable,
+    verify_type_reachable,
+    object_allows,
+    verify_object_allowed,
+)
+from .access_reach import (
+    ObjectReach,
+    admitted_object_ids,
+    object_reach,
+    reach_of,
+    reachable_records_filter,
+    visible_object_ids,
+)
 from .type_acl_translation import (
     VALUE_OPERATIONS,
     TranslatedRole,
@@ -169,16 +189,19 @@ __all__: list[str] = [
     'DeniedTypes',
     'operation_list',
     'permission_operations',
+    'optional_permission_operations',
     'denied_for',
     'denied_types_of',
     'object_criteria',
     'id_criteria',
     'type_criteria',
     'no_object_criteria',
+    'excluded_type_ids_criteria',
     'operations_allowed',
     'denied_types',
     'denied_type_ids',
     'scope_filter',
+    'scope_match_stages',
     'record_scope_filter',
     'type_reachable',
     'ScopeOperation',
@@ -190,13 +213,8 @@ __all__: list[str] = [
     'operations_on_types',
     'allowed_operation_values',
     'object_operation_values',
-    'synthesised_acl_values',
     'EVERY_ASSIGNMENT_KEY',
     'load_access_rules',
-    'load_synthesised_acls',
-    'group_entries',
-    'held_permission_values',
-    'synthesised_acls',
     'ALLOWED_OPERATIONS_KEY',
     'FIELD_WRITING_OPERATIONS',
     'MISSING_STATE_MESSAGE',
@@ -214,7 +232,23 @@ __all__: list[str] = [
     'FieldAccess',
     'classes_of_fields',
     'type_field_classes',
+    'type_id_allows',
+    'type_document_allows',
+    'verify_type_allowed',
+    'type_id_reachable',
+    'type_document_reachable',
+    'verify_type_reachable',
+    'object_allows',
+    'verify_object_allowed',
+    'ObjectReach',
+    'admitted_object_ids',
+    'object_reach',
+    'reach_of',
+    'reachable_records_filter',
+    'unreachable_type_ids',
+    'visible_object_ids',
     'refusal_message',
+    'ACCESS_DENIED_MESSAGE',
     'OPERATION_REFUSED_MESSAGE',
     'FIELDS_REFUSED_MESSAGE',
     'TRANSLATED_ROLE_NAME',

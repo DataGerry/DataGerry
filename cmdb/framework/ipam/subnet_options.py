@@ -163,7 +163,7 @@ def build_subnet_options_page(
     """
     subnet_objs: list[dict[str, Any]] = load_all_special_type_objects(
         objects_manager, types_manager, SpecialType.SUBNET,
-        denied_type_ids=resolve_read_scope(request_user),
+        read_scope=resolve_read_scope(request_user),
     )
     subnet_icon: str | None = resolve_special_type_icon(types_manager, SpecialType.SUBNET)
 

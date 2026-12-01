@@ -221,13 +221,13 @@ class TestErrorMapping:
 
         assert rest_api.post(f'{OBJECT_GROUPS_URL}/', json=_payload()).status_code == HTTPStatus.NOT_FOUND
 
-    def test_insert_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """An ObjectGroupsManagerGetError during the create re-read surfaces as 400."""
+    def test_insert_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """An ObjectGroupsManagerGetError during the create re-read surfaces as 500."""
         monkeypatch.setattr(ObjectGroupsManager, 'insert_item', lambda *_a, **_k: GROUP_ID)
         monkeypatch.setattr(ObjectGroupsManager, 'get_item',
                             _raiser(ObjectGroupsManagerGetError('boom')))
 
-        assert rest_api.post(f'{OBJECT_GROUPS_URL}/', json=_payload()).status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.post(f'{OBJECT_GROUPS_URL}/', json=_payload()).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_insert_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error on create surfaces as 500."""
@@ -236,12 +236,12 @@ class TestErrorMapping:
         assert rest_api.post(f'{OBJECT_GROUPS_URL}/', json=_payload()).status_code \
             == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_list_iteration_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """An ObjectGroupsManagerIterationError on list surfaces as 400."""
+    def test_list_iteration_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """An ObjectGroupsManagerIterationError on list surfaces as 500."""
         monkeypatch.setattr(ObjectGroupsManager, 'iterate_items',
                             _raiser(ObjectGroupsManagerIterationError('boom')))
 
-        assert rest_api.get(f'{OBJECT_GROUPS_URL}/').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{OBJECT_GROUPS_URL}/').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_list_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error on list surfaces as 500."""
@@ -249,12 +249,12 @@ class TestErrorMapping:
 
         assert rest_api.get(f'{OBJECT_GROUPS_URL}/').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_get_single_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """An ObjectGroupsManagerGetError on get-single surfaces as 400."""
+    def test_get_single_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """An ObjectGroupsManagerGetError on get-single surfaces as 500."""
         monkeypatch.setattr(ObjectGroupsManager, 'get_item',
                             _raiser(ObjectGroupsManagerGetError('boom')))
 
-        assert rest_api.get(f'{OBJECT_GROUPS_URL}/{GROUP_ID}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{OBJECT_GROUPS_URL}/{GROUP_ID}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_get_single_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error on get-single surfaces as 500."""
@@ -272,13 +272,13 @@ class TestErrorMapping:
         assert rest_api.put(f'{OBJECT_GROUPS_URL}/{GROUP_ID}', json=_payload()).status_code \
             == HTTPStatus.BAD_REQUEST
 
-    def test_update_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """An ObjectGroupsManagerGetError on the update existence-check surfaces as 400."""
+    def test_update_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """An ObjectGroupsManagerGetError on the update existence-check surfaces as 500."""
         monkeypatch.setattr(ObjectGroupsManager, 'get_item',
                             _raiser(ObjectGroupsManagerGetError('boom')))
 
         assert rest_api.put(f'{OBJECT_GROUPS_URL}/{GROUP_ID}', json=_payload()).status_code \
-            == HTTPStatus.BAD_REQUEST
+            == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_update_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error on update surfaces as 500."""
@@ -296,12 +296,12 @@ class TestErrorMapping:
 
         assert rest_api.delete(f'{OBJECT_GROUPS_URL}/{GROUP_ID}').status_code == HTTPStatus.BAD_REQUEST
 
-    def test_delete_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """An ObjectGroupsManagerGetError on the delete existence-check surfaces as 400."""
+    def test_delete_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """An ObjectGroupsManagerGetError on the delete existence-check surfaces as 500."""
         monkeypatch.setattr(ObjectGroupsManager, 'get_item',
                             _raiser(ObjectGroupsManagerGetError('boom')))
 
-        assert rest_api.delete(f'{OBJECT_GROUPS_URL}/{GROUP_ID}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.delete(f'{OBJECT_GROUPS_URL}/{GROUP_ID}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_delete_unexpected_error_returns_500(self, rest_api, monkeypatch,
                                                 database_manager: MongoDatabaseManager,

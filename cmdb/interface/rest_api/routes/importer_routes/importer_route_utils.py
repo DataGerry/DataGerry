@@ -29,8 +29,8 @@ from cmdb.manager import TypesManager
 from cmdb.framework.importer.helper.importer_helper import load_parser_class
 from cmdb.models.user_model import CmdbUser
 from cmdb.models.type_model import CmdbType
-from cmdb.security.acl.builder import build_permitted_types_criteria
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.framework.access_engine import permitted_types_criteria
+from cmdb.models.access_model import ScopeOperation
 from cmdb.interface.rest_api.routes.importer_routes.importer_constants import IMPORTER_KIND_OBJECT
 
 from cmdb.errors.security import AccessDeniedError
@@ -79,8 +79,8 @@ def verify_import_access(user: CmdbUser, _type: CmdbType, types_manager: TypesMa
     """
     Ensures the user may import (view / create / edit) objects of the given type
 
-    The rule is `build_permitted_types_criteria` - the access engine's, the same one every types listing applies -
-    asked for all three permissions at once (all must be held), as `?acl=READ,CREATE,UPDATE` does
+    The rule is `access_engine.permitted_types_criteria` - the same one every types listing applies - asked for all
+    three operations at once (all must be held), as `?acl=READ,CREATE,UPDATE` does
 
     Args:
         user (CmdbUser): The user requesting the import
@@ -91,12 +91,12 @@ def verify_import_access(user: CmdbUser, _type: CmdbType, types_manager: TypesMa
         AccessDeniedError: If the user may not import into the type
     """
     query = {'$and': [
-        build_permitted_types_criteria(
+        permitted_types_criteria(
             user,
             [
-                AccessControlPermission.READ,
-                AccessControlPermission.CREATE,
-                AccessControlPermission.UPDATE,
+                ScopeOperation.VIEW,
+                ScopeOperation.CREATE,
+                ScopeOperation.EDIT,
             ],
         ),
         {'public_id': _type.public_id},

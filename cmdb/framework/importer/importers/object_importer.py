@@ -45,7 +45,7 @@ from cmdb.models.type_model.cmdb_type import CmdbType
 from cmdb.models.type_model.field_key_enum import FieldKey
 from cmdb.models.special_type_model.special_type_enum import SpecialType
 from cmdb.framework.importer.importers.base_importer import BaseImporter
-from cmdb.framework.ipam.reference_disclosure import HiddenTypeIds, hidden_types_of
+from cmdb.framework.ipam.reference_disclosure import HiddenObjects, hidden_types_of
 from cmdb.framework.person_selector.selector_write_rule import SelectorRefusal, check_person_selector_values
 from cmdb.framework.person_sync.sync_lock import enforce_sync_lock
 from cmdb.framework.importer.configs.object_importer_config import ObjectImporterConfig
@@ -140,7 +140,7 @@ class ObjectImporter(BaseImporter):
         # `resolve_target_type` falls back to reading it for any other caller
         self.target_type: CmdbType | None = None
         # The importer's denied Types, read once - when a person selector's ids are first judged
-        self.hidden_types: HiddenTypeIds | None = None
+        self.hidden_types: HiddenObjects | None = None
         # How many CmdbObjects are stored, counted once when the ConfigItem limit is first checked
         # (cloud mode) and then kept current by this import's own deletes and inserts - see
         # `_stored_object_count`. None until that first check

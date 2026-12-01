@@ -422,13 +422,13 @@ class TestErrorMapping:
 
         assert _preview(rest_api).status_code == HTTPStatus.FORBIDDEN
 
-    def test_a_manager_error_reading_the_existing_ports_is_400(self, rest_api, monkeypatch) -> None:
+    def test_a_manager_error_reading_the_existing_ports_is_500(self, rest_api, monkeypatch) -> None:
         """A failed read is reported as a bad request, not as a crash"""
         monkeypatch.setattr(
             PortsManager, 'get_ports_of_object', _raiser(PortsManagerGetError('boom')),
         )
 
-        assert _preview(rest_api).status_code == HTTPStatus.BAD_REQUEST
+        assert _preview(rest_api).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_an_unexpected_error_is_500(self, rest_api, monkeypatch) -> None:
         """Not a 400: nothing is wrong with the request"""

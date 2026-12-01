@@ -18,9 +18,9 @@ Functional tests: `GET /types/count_objects/<id>` is the pre-check of the Type d
 
 The delete page shows the number and offers the delete only at 0, and `DELETE /types/<id>` refuses a Type that
 still has objects. So the route must answer what the guard counts: every object of the Type, active or not,
-whatever the request's active-only flag. A caller whose group the Type's ACL denies READ is refused (403) rather
-than given a count: an ACL lives on the Type, so a scoped count would be the total or 0, and a 0 would offer a delete
-the guard refuses.
+whatever the request's active-only flag. A caller whose group the Type's access rules deny view is refused (403)
+rather than given a count: the restriction is per Type, so a scoped count would be the total or 0, and a 0 would
+offer a delete the guard refuses.
 """
 from datetime import datetime, timezone
 from http import HTTPStatus
@@ -29,6 +29,7 @@ from typing import Any
 import pytest
 
 from cmdb.database import MongoDatabaseManager
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.group_model import CmdbUserGroup
 from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
 from cmdb.models.object_model import CmdbObject
@@ -37,7 +38,7 @@ from cmdb.models.type_model.field_type_enum import FieldType
 from cmdb.models.type_model.section_type_enum import SectionType
 from cmdb.models.type_model.type_constants import TypeRight
 from cmdb.models.user_model import CmdbUser
-from tests.utils.type_access_seed import SeededAccess, remove_type_access, store_type_access
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 ROUTE_URL: str = '/types'
@@ -56,7 +57,7 @@ ACTIVE_ONLY_QUERY: str = '?onlyActiveObjCookie=true'
 
 
 def _type_doc() -> dict[str, Any]:
-    """A Type whose objects only the admin group may READ."""
+    """The counted Type - the seeded rules let only the admin group view its objects."""
     return {
         'public_id': COUNTED_TYPE_ID, 'name': f'type-count-{COUNTED_TYPE_ID}', 'label': 'Counted',
         'author_id': 1, 'creation_time': datetime.now(timezone.utc), 'active': True, 'version': '1.0.0',
@@ -65,7 +66,7 @@ def _type_doc() -> dict[str, Any]:
             'icon': 'fa-cube', 'summary': {'fields': [NAME_FIELD]}, 'externals': [],
             'sections': [{'type': SectionType.SECTION.value, 'name': 'main', 'label': 'Main', 'fields': [NAME_FIELD]}],
         },
-        'acl': {'activated': True, 'groups': {'includes': {str(ADMIN_GROUP_ID): ['READ']}}},
+        'acl': {'activated': False, 'groups': {'includes': {}}},
     }
 
 
@@ -79,7 +80,7 @@ def _object_doc(public_id: int, active: bool) -> dict[str, Any]:
 
 
 def _viewer() -> CmdbUser:
-    """A member of a group holding the Type view right alone - the Type's ACL grants it nothing."""
+    """A member of a group holding the Type view right alone - the seeded role grants it nothing on the Type."""
     return CmdbUser(public_id=VIEWER_ID, user_name=VIEWER_NAME, active=True, group_ids=[VIEWER_GROUP_ID])
 
 
@@ -91,8 +92,8 @@ def _count(rest_api, query: str = '', **user: Any) -> Any:
 @pytest.fixture(name='collections')
 def fixture_collections(database_manager: MongoDatabaseManager, database_name: str):
     """
-    Seeds the Type (with the access rules its ACL translates to), the viewer group and user; each test adds the objects
-    it needs; everything is removed.
+    Seeds the Type (restricted to the admin group's view by access rules), the viewer group and user; each test adds
+    the objects it needs; everything is removed.
     """
     types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
     objects = database_manager.get_collection(CmdbObject.COLLECTION, database_name)
@@ -111,7 +112,8 @@ def fixture_collections(database_manager: MongoDatabaseManager, database_name: s
                        'rights': [TypeRight.VIEW.value]})
     users.insert_one({'public_id': VIEWER_ID, 'user_name': VIEWER_NAME, 'active': True, 'group_ids': [VIEWER_GROUP_ID],
                       'registration_time': datetime.now(timezone.utc)})
-    access: SeededAccess = store_type_access(database_manager.connector.client[database_name], [COUNTED_TYPE_ID])
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
+                                            [COUNTED_TYPE_ID], [ScopeOperation.VIEW])
     yield types, objects
     remove_type_access(database_manager.connector.client[database_name], access)
     _purge()
@@ -147,7 +149,7 @@ class TestTheCountIsTheDeleteGuards:
         assert types.find_one({'public_id': COUNTED_TYPE_ID}) is not None
 
 
-class TestACallerTheTypeAclHidesItFromIsRefused:
+class TestACallerTheAccessRulesHideItFromIsRefused:
     """A Type the caller's group may not READ is refused by id, its count included."""
 
     def test_a_caller_who_may_not_read_the_type_is_refused(self, rest_api, collections) -> None:
@@ -161,7 +163,7 @@ class TestACallerTheTypeAclHidesItFromIsRefused:
         assert str(COUNTED_TYPE_ID) in response.get_json()['message']
 
     def test_the_same_caller_reads_none_of_them(self, rest_api, collections) -> None:
-        """The control: the Type's ACL really does deny the viewer its objects"""
+        """The control: the access rules really do deny the viewer its objects"""
         _, objects = collections
         objects.insert_one(_object_doc(ACTIVE_OBJECT_ID, True))
 

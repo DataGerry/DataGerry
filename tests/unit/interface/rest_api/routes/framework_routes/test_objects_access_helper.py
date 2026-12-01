@@ -32,9 +32,8 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_access
     abort_unless_write_allowed,
     read_object_or_abort,
 )
-from cmdb.models.access_model import ScopeOperation
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
 from cmdb.models.user_model import CmdbUser
-from cmdb.security.acl.permission import AccessControlPermission
 
 from cmdb.errors.manager.objects_manager import ObjectsManagerGetError
 from cmdb.errors.security import AccessDeniedError

@@ -620,16 +620,16 @@ class TestBulkActionErrorMapping:
 
         assert response.status_code == HTTPStatus.FORBIDDEN
 
-    @pytest.mark.parametrize('manager, method, error', [
-        (PortsManager, 'find', BaseManagerGetError('boom')),
-        (PortsManager, 'update_many', BaseManagerUpdateError('boom')),
+    @pytest.mark.parametrize('manager, method, error, expected', [
+        (PortsManager, 'find', BaseManagerGetError('boom'), HTTPStatus.INTERNAL_SERVER_ERROR),
+        (PortsManager, 'update_many', BaseManagerUpdateError('boom'), HTTPStatus.BAD_REQUEST),
     ], ids=['selection-read', 'write'])
-    def test_an_edit_database_failure_is_a_400(self, rest_api, monkeypatch, manager: type, method: str,
-                                               error: Exception) -> None:
-        """The selection read and the one write both go through the manager, so both answer the route's 400"""
+    def test_an_edit_database_failure_answers_its_status(self, rest_api, monkeypatch, manager: type, method: str,
+                                                         error: Exception, expected: HTTPStatus) -> None:
+        """The failed selection read is the server's 500, the failed write the route's 400 - both with its message"""
         monkeypatch.setattr(manager, method, _raiser(error))
 
-        assert rest_api.patch(_bulk_url(), json=self.EDIT_BODY).status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.patch(_bulk_url(), json=self.EDIT_BODY).status_code == expected
 
     def test_an_edit_unexpected_error_is_a_500(self, rest_api, monkeypatch) -> None:
         """A bug in the write is not reported as a failed write"""
@@ -687,13 +687,13 @@ class TestBulkActionErrorMapping:
         assert seeded['connections'].count_documents(
             {PortConnectionKey.PUBLIC_ID.value: {'$in': [INTERNAL_CONNECTION_ID, CABLE_CONNECTION_ID]}}) == 2
 
-    @pytest.mark.parametrize('manager, method, error', [
-        (PortConnectionsManager, 'delete_many', BaseManagerDeleteError('boom')),
-        (PortConnectionsManager, 'find', BaseManagerGetError('boom')),
-        (PortsManager, 'find', BaseManagerGetError('boom')),
+    @pytest.mark.parametrize('manager, method, error, expected', [
+        (PortConnectionsManager, 'delete_many', BaseManagerDeleteError('boom'), HTTPStatus.BAD_REQUEST),
+        (PortConnectionsManager, 'find', BaseManagerGetError('boom'), HTTPStatus.INTERNAL_SERVER_ERROR),
+        (PortsManager, 'find', BaseManagerGetError('boom'), HTTPStatus.INTERNAL_SERVER_ERROR),
     ], ids=['delete', 'connection-read', 'port-read'])
-    def test_a_resolve_database_failure_is_a_400(
-        self, rest_api, monkeypatch, manager: type, method: str, error: Exception,
+    def test_a_resolve_database_failure_answers_its_status(
+        self, rest_api, monkeypatch, manager: type, method: str, error: Exception, expected: HTTPStatus,
     ) -> None:
         """The resolve consults no object ACL (Q13), so its tails are the two managers' errors"""
         monkeypatch.setattr(manager, method, _raiser(error))
@@ -702,7 +702,7 @@ class TestBulkActionErrorMapping:
             f'{CONNECTIONS_URL}/object/{PANEL_OBJECT_ID}/bulk', json=self.RESOLVE_BODY,
         )
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == expected
 
     def test_a_resolve_unexpected_error_is_a_500(self, rest_api, monkeypatch) -> None:
         """Anything else"""

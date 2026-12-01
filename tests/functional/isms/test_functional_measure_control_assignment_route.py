@@ -345,19 +345,19 @@ class TestErrorMapping:
 
         assert response.status_code == HTTPStatus.BAD_REQUEST
 
-    def test_list_iteration_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A ControlMeasureAssignmentManagerIterationError on list surfaces as 400."""
+    def test_list_iteration_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A ControlMeasureAssignmentManagerIterationError on list surfaces as 500."""
         monkeypatch.setattr(ControlMeasureAssignmentManager, 'iterate_items',
                             _raiser(ControlMeasureAssignmentManagerIterationError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_get_single_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A ControlMeasureAssignmentManagerGetError on get-single surfaces as 400."""
+    def test_get_single_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A ControlMeasureAssignmentManagerGetError on get-single surfaces as 500."""
         monkeypatch.setattr(ControlMeasureAssignmentManager, 'get_item',
                             _raiser(ControlMeasureAssignmentManagerGetError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/{CMA_ID_FOR_GET}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/{CMA_ID_FOR_GET}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_update_error_returns_400(self, rest_api, monkeypatch,
                                      database_manager: MongoDatabaseManager, database_name: str) -> None:
@@ -392,14 +392,14 @@ class TestErrorMapping:
             CONTROL_MEASURE_ASSIGNMENT_LABEL, IsmsManagerErrorMessage.GET_CREATED,
         )
 
-    def test_insert_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A ManagerGetError while re-reading the created assignment surfaces as 400."""
+    def test_insert_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A ManagerGetError while re-reading the created assignment surfaces as 500."""
         monkeypatch.setattr(ControlMeasureAssignmentManager, 'get_missing_control_measure_ids', lambda *_a, **_k: [])
         monkeypatch.setattr(ControlMeasureAssignmentManager, 'insert_item', lambda *_a, **_k: CMA_ID_FOR_GET)
         monkeypatch.setattr(ControlMeasureAssignmentManager, 'get_item',
                             _raiser(ControlMeasureAssignmentManagerGetError('boom')))
 
-        assert rest_api.post(f'{ROUTE_URL}/', json=_cma_payload(CMA_ID_FOR_GET)).status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.post(f'{ROUTE_URL}/', json=_cma_payload(CMA_ID_FOR_GET)).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_insert_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error on create surfaces as 500."""
@@ -423,13 +423,13 @@ class TestErrorMapping:
 
         assert rest_api.get(f'{ROUTE_URL}/{CMA_ID_FOR_GET}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_update_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A ManagerGetError during the update existence check surfaces as 400."""
+    def test_update_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A ManagerGetError during the update existence check surfaces as 500."""
         monkeypatch.setattr(ControlMeasureAssignmentManager, 'get_item',
                             _raiser(ControlMeasureAssignmentManagerGetError('boom')))
 
         assert rest_api.put(f'{ROUTE_URL}/{CMA_ID_FOR_UPDATE}',
-                            json=_cma_payload(CMA_ID_FOR_UPDATE)).status_code == HTTPStatus.BAD_REQUEST
+                            json=_cma_payload(CMA_ID_FOR_UPDATE)).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_update_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error while updating surfaces as 500."""
@@ -441,12 +441,12 @@ class TestErrorMapping:
         assert rest_api.put(f'{ROUTE_URL}/{CMA_ID_FOR_UPDATE}',
                             json=_cma_payload(CMA_ID_FOR_UPDATE)).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_delete_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A ManagerGetError during the delete existence check surfaces as 400."""
+    def test_delete_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A ManagerGetError during the delete existence check surfaces as 500."""
         monkeypatch.setattr(ControlMeasureAssignmentManager, 'get_item',
                             _raiser(ControlMeasureAssignmentManagerGetError('boom')))
 
-        assert rest_api.delete(f'{ROUTE_URL}/{CMA_ID_FOR_DELETE}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.delete(f'{ROUTE_URL}/{CMA_ID_FOR_DELETE}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_delete_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error while deleting surfaces as 500."""

@@ -34,7 +34,7 @@ from cmdb.interface.rest_api.responses.response_parameters.lookup_scope import (
     scope_object_lookups,
 )
 from cmdb.interface.rest_api.responses.response_parameters.response_parameters_constants import OBJECTS_LOOKUP_TARGET
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import ScopeOperation
 # -------------------------------------------------------------------------------------------------------------------- #
 
 PATH: str = 'cmdb.interface.rest_api.responses.response_parameters.lookup_scope'
@@ -138,7 +138,7 @@ class TestScopeClientFilterLookups:
         """No join, no denied-type read, the same criteria"""
         criteria = [OUTER_MATCH]
 
-        with patch(f'{PATH}.build_scope_criteria') as resolve:
+        with patch(f'{PATH}.scope_filter') as resolve:
             assert scope_client_filter_lookups(criteria, MagicMock()) is criteria
 
         resolve.assert_not_called()
@@ -147,10 +147,10 @@ class TestScopeClientFilterLookups:
         """READ is the permission a filter is judged by"""
         user = MagicMock()
 
-        with patch(f'{PATH}.build_scope_criteria', return_value=SCOPE) as resolve:
+        with patch(f'{PATH}.scope_filter', return_value=SCOPE) as resolve:
             scoped = scope_client_filter_lookups([_pipeline_join()], user)
 
-        resolve.assert_called_once_with(user, AccessControlPermission.READ)
+        resolve.assert_called_once_with(user, ScopeOperation.VIEW)
         assert scoped[0]['$lookup']['pipeline'] == [DENIED_MATCH]
 
     def test_an_object_join_without_a_user_is_refused(self) -> None:

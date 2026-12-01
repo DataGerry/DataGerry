@@ -21,6 +21,8 @@ the caller's types filter (allow-list) and the types the caller may not read (de
 """
 from typing import Any
 
+from unittest.mock import MagicMock
+
 import pytest
 
 from cmdb.framework.ci_explorer.type_scope import NeighbourTypeScope
@@ -72,3 +74,34 @@ class TestAdmits:
     def test_allowed_and_not_denied(self, scope: NeighbourTypeScope, type_id: int, expected: bool) -> None:
         """A denied type is refused even when the caller's filter names it"""
         assert scope.admits(type_id) is expected
+
+
+class TestTheObjectLevelHalf:
+    """The object filter on reads, and an object judged itself"""
+
+    def test_the_object_filter_joins_the_criteria_beside_the_type_clause(self) -> None:
+        """An '$and' key, merged into a read's criteria beside its own keys"""
+        scope = NeighbourTypeScope(allowed=frozenset({1}), object_filter={'x': 1})
+
+        assert scope.object_criteria() == {'type_id': {'$in': [1]}, '$and': [{'x': 1}]}
+
+    def test_without_an_object_filter_nothing_is_added(self) -> None:
+        """Nobody hidden"""
+        assert '$and' not in NeighbourTypeScope(allowed=frozenset({1})).object_criteria()
+
+    def test_an_object_is_judged_itself_beyond_its_type(self) -> None:
+        """Its type admitted, the object hidden"""
+        hidden = MagicMock()
+        hidden.hides.side_effect = lambda object_id, _type_id: object_id == 2
+        scope = NeighbourTypeScope(hidden=hidden)
+
+        assert scope.admits_object({'public_id': 1, 'type_id': 5}) is True
+        assert scope.admits_object({'public_id': 2, 'type_id': 5}) is False
+
+    def test_a_type_not_admitted_is_refused_before_the_object(self) -> None:
+        """The caller's filter or an unreached Type"""
+        hidden = MagicMock()
+        scope = NeighbourTypeScope(denied=frozenset({5}), hidden=hidden)
+
+        assert scope.admits_object({'public_id': 1, 'type_id': 5}) is False
+        hidden.hides.assert_not_called()

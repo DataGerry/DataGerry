@@ -136,7 +136,7 @@ class TestTheAssignmentDiffOfAnUpdate:
         assert _without_id(assignments.find_one({'public_id': CMA_DELETED_ID})) == before[CMA_DELETED_ID]
         assert _without_id(assessments.find_one({'public_id': RA_ID})) == stored_assessment
 
-    def test_a_failed_read_of_its_own_assignments_is_a_400_before_any_write(
+    def test_a_failed_read_of_its_own_assignments_is_a_500_before_any_write(
             self, rest_api, monkeypatch, collections) -> None:
         """Before: 500. Nothing was written - the read is the ownership rule's input"""
         assessments, assignments = collections
@@ -146,7 +146,7 @@ class TestTheAssignmentDiffOfAnUpdate:
 
         response = rest_api.put(f'{ROUTE_URL}/{RA_ID}', json=_body(control_measure_assignments=_diff()))
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.get_json()['message'] == OWNED_ASSIGNMENTS_READ_MSG.format(public_id=RA_ID)
         assert _created_count(assignments) == 0
         assert _without_id(assignments.find_one({'public_id': CMA_UPDATED_ID})) == before[CMA_UPDATED_ID]
@@ -172,7 +172,7 @@ class TestTheControlMeasureLookup:
 
         response = rest_api.post(f'{ROUTE_URL}/', json=_body(control_measure_assignments=[assignment_entry(CM_ID)]))
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.get_json()['message'] == CONTROL_MEASURE_LOOKUP_FAILED_MSG
         assert assessments.find_one({'public_id': RA_ID}) is None
 
@@ -184,7 +184,7 @@ class TestTheControlMeasureLookup:
 
         response = rest_api.put(f'{ROUTE_URL}/{RA_ID}', json=_body(control_measure_assignments=_diff()))
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.get_json()['message'] == CONTROL_MEASURE_LOOKUP_FAILED_MSG
         assert _created_count(assignments) == 0
 
@@ -197,7 +197,7 @@ class TestTheControlMeasureLookup:
         response = rest_api.post(f'{ASSIGNMENT_ROUTE_URL}/',
                                  json={**assignment_entry(CM_ID), 'risk_assessment_id': RA_ID})
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.get_json()['message'] == CONTROL_MEASURE_LOOKUP_FAILED_MSG
         assert _created_count(assignments) == 0
 
@@ -212,6 +212,6 @@ class TestTheControlMeasureLookup:
             json={**assignment_entry(CM_ID, priority=CHANGED_PRIORITY), 'risk_assessment_id': RA_ID},
         )
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.get_json()['message'] == CONTROL_MEASURE_LOOKUP_FAILED_MSG
         assert _without_id(assignments.find_one({'public_id': CMA_UPDATED_ID})) == before[CMA_UPDATED_ID]

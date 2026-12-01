@@ -46,6 +46,7 @@ from cmdb.manager.query_builder import BuilderParameters
 from cmdb.manager.base_manager import BaseManager
 from cmdb.manager.users_manager_constants import (
     MINIMAL_USER_PROJECTION,
+    PASSWORD_EXCLUSION_PROJECTION,
     USER_ID_PROJECTION,
     WITHOUT_PASSWORD_PROJECTION,
 )
@@ -81,6 +82,28 @@ USER_DOCUMENT_ERRORS: tuple[type[Exception], ...] = (CmdbUser.INIT_FROM_DATA_ERR
 # -------------------------------------------------------------------------------------------------------------------- #
 #                                                 UsersManager - CLASS                                                 #
 # -------------------------------------------------------------------------------------------------------------------- #
+def without_password_digest(criteria: dict[str, Any] | list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """
+    The criteria of a user list as a pipeline that drops the password digest first - every stage the client sent runs
+    on users without it
+
+    Args:
+        criteria (dict[str, Any] | list[dict[str, Any]]): The list's criteria - a filter or the client's stages
+
+    Returns:
+        list[dict[str, Any]]: The projection, then the filter as a ``$match`` (left out when empty) or the stages
+    """
+    stages: list[dict[str, Any]] = [Builder.project_(PASSWORD_EXCLUSION_PROJECTION)]
+
+    if isinstance(criteria, list):
+        return [*stages, *criteria]
+
+    if criteria:
+        stages.append(Builder.match_(criteria))
+
+    return stages
+
+
 class UsersManager(BaseManager):
     """
     The UsersManager handles the interaction between the CmdbUsers-API and the database
@@ -208,10 +231,14 @@ class UsersManager(BaseManager):
 
     def iterate(self, builder_params: BuilderParameters) -> IterationResult[CmdbUser]:
         """
-        Iterate CmdbUsers
+        Iterate CmdbUsers - never their password digest
+
+        The digest is projected away **ahead of the client's criteria** (``without_password_digest``), in the rows and
+        the count alike: a client stage can then neither copy it into another field (``$addFields`` / ``$project``),
+        nor match or sort on it as an oracle - it is not there any more when the client's stages run
 
         Args:
-            builder_params (BuilderParameters): Filter for iteration
+            builder_params (BuilderParameters): Filter for iteration - its criteria are put behind the projection
 
         Raises:
             UsersManagerIterationError: When the iteration failed
@@ -219,6 +246,8 @@ class UsersManager(BaseManager):
         Returns:
             IterationResult: IterationResult with CmdbUsers matching the filter
         """
+        builder_params.criteria = without_password_digest(builder_params.get_criteria())
+
         try:
             aggregation_result, total = self.iterate_query(builder_params)
 

@@ -30,7 +30,7 @@ import pytest
 from markupsafe import Markup
 
 from cmdb.models.docapi_model import docapi_cache_helper
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 from cmdb.models.docapi_model.default_template_data import DefaultTemplateData
 from cmdb.models.docapi_model.docapi_template_type_enum import DocapiTemplateType
 from cmdb.models.docapi_model.safe_object import SafeObject
@@ -52,7 +52,7 @@ def _bare() -> DefaultTemplateData:
 @pytest.fixture(autouse=True)
 def _nothing_denied(monkeypatch: pytest.MonkeyPatch) -> None:
     """The caller's group may read every type unless a test says otherwise."""
-    monkeypatch.setattr(docapi_cache_helper, 'build_scope_criteria', lambda _user, _permission: {})
+    monkeypatch.setattr(docapi_cache_helper, 'scope_filter', lambda _user, _operations: {})
 
 
 def _report_object(public_id: int = 1, fields=None, mds=None) -> SimpleNamespace:

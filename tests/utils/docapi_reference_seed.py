@@ -27,7 +27,7 @@ The seed of the DocAPI reference tests: a root object whose document reads into 
 * a location node LOCATION_NODE_ID named LOCATION_NAME, a DEFAULT and an OBJECT (legacy) template reading every
   value, and a member of the default user group (who may not read HIDDEN)
 
-Everything is written straight into the collections, with the access rules the type ACLs translate to
+Everything is written straight into the collections, with the access rules restricting HIDDEN
 """
 from datetime import datetime, timezone
 from typing import Any
@@ -35,6 +35,7 @@ from typing import Any
 from cmdb.database import MongoDatabaseManager
 from cmdb.framework.docapi.docapi_template.docapi_template import DocapiTemplate
 from cmdb.models.docapi_model.docapi_template_type_enum import DocapiTemplateType
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID, USER_GROUP_ID
 from cmdb.models.location_model.cmdb_location import CmdbLocation
 from cmdb.models.location_model.location_constants import RootLocationDefault
@@ -44,7 +45,7 @@ from cmdb.models.type_model.field_type_enum import FieldType
 from cmdb.models.type_model.section_type_enum import SectionType
 from cmdb.models.user_model import CmdbUser
 from tests.utils.ipam_doc_builders import make_type_doc
-from tests.utils.type_access_seed import remove_type_access_of_types, store_type_access
+from tests.utils.type_access_seed import remove_type_access_of_types, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 ROOT_TYPE_ID: int = 89601
@@ -125,7 +126,7 @@ def _main(*fields: str) -> dict[str, Any]:
 
 
 def _type_docs() -> list[dict[str, Any]]:
-    """ROOT, MID, LEAF and HIDDEN; only HIDDEN carries an ACL, granting READ to the admin group alone."""
+    """ROOT, MID, LEAF and HIDDEN; only HIDDEN is restricted, the admin group alone may view it."""
     root = make_type_doc(
         ROOT_TYPE_ID, 'docref-root',
         fields=[
@@ -145,7 +146,6 @@ def _type_docs() -> list[dict[str, Any]]:
                         sections=[_main(NAME_FIELD, LEAF_REF)])
     leaf = make_type_doc(LEAF_TYPE_ID, 'docref-leaf', fields=[_name()], sections=[_main(NAME_FIELD)])
     hidden = make_type_doc(HIDDEN_TYPE_ID, 'docref-hidden', fields=[_name()], sections=[_main(NAME_FIELD)])
-    hidden['acl'] = {'activated': True, 'groups': {'includes': {str(ADMIN_GROUP_ID): ['READ']}}}
 
     return [root, mid, leaf, hidden]
 
@@ -176,7 +176,8 @@ def seed(database_manager: MongoDatabaseManager, database_name: str) -> None:
     """Writes the types, the objects, the location node, the two templates and the default-group user."""
     purge(database_manager, database_name)
     database_manager.get_collection(CmdbType.COLLECTION, database_name).insert_many(_type_docs())
-    store_type_access(database_manager.connector.client[database_name], ALL_TYPE_IDS)
+    seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID, [HIDDEN_TYPE_ID],
+                     [ScopeOperation.VIEW])
     database_manager.get_collection(CmdbObject.COLLECTION, database_name).insert_many([
         _object_doc(ROOT_ID, ROOT_TYPE_ID, ROOT_VALUE,
                     _stored(FieldType.REFERENCE, MID_REF, MID_ID),

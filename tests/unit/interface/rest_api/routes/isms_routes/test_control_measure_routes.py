@@ -150,17 +150,17 @@ class TestDeleteManyControlMeasures:
 
         assert excinfo.value.code == HTTP_BAD_REQUEST
 
-    def test_used_lookup_error_maps_to_400(
+    def test_used_lookup_error_maps_to_500(
         self, flask_app: Flask, manager: MagicMock, patched_provider: Any,
     ) -> None:
-        """A ControlMeasureManagerGetError from the used-check surfaces as 400."""
+        """A ControlMeasureManagerGetError from the used-check surfaces as 500."""
         del patched_provider
         manager.get_used_control_measure_ids.side_effect = ControlMeasureManagerGetError('boom')
 
         with pytest.raises(HTTPException) as excinfo:
             self._call(flask_app, str(CONTROL_ID_A))
 
-        assert excinfo.value.code == HTTP_BAD_REQUEST
+        assert excinfo.value.code == HTTP_SERVER_ERROR
 
     def test_delete_error_maps_to_400(
         self, flask_app: Flask, manager: MagicMock, patched_provider: Any,

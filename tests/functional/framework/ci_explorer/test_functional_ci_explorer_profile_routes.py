@@ -376,14 +376,14 @@ class TestErrorMapping:
         assert rest_api.post(f'{ROUTE_URL}/profile',
                              json=_profile_payload(PROFILE_FOR_CREATE)).status_code == HTTPStatus.BAD_REQUEST
 
-    def test_insert_created_retrieval_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A get error while re-reading the created profile surfaces as 400."""
+    def test_insert_created_retrieval_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A get error while re-reading the created profile surfaces as 500."""
         monkeypatch.setattr(CiExplorerProfileManager, 'insert_item', lambda *_a, **_k: 999)
         monkeypatch.setattr(CiExplorerProfileManager, 'get_item',
                             _raiser(CiExplorerProfileManagerGetError('boom')))
 
         assert rest_api.post(f'{ROUTE_URL}/profile',
-                             json=_profile_payload(PROFILE_FOR_CREATE)).status_code == HTTPStatus.BAD_REQUEST
+                             json=_profile_payload(PROFILE_FOR_CREATE)).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_insert_created_retrieval_none_returns_500(self, rest_api, monkeypatch) -> None:
         """
@@ -407,12 +407,12 @@ class TestErrorMapping:
                              json=_profile_payload(PROFILE_FOR_CREATE)).status_code \
             == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_list_iteration_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A CiExplorerProfileManagerIterationError on list surfaces as 400."""
+    def test_list_iteration_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A CiExplorerProfileManagerIterationError on list surfaces as 500."""
         monkeypatch.setattr(CiExplorerProfileManager, 'iterate_items',
                             _raiser(CiExplorerProfileManagerIterationError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/profile').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/profile').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_list_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error on list surfaces as 500."""
@@ -420,13 +420,13 @@ class TestErrorMapping:
 
         assert rest_api.get(f'{ROUTE_URL}/profile').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_update_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A get error while loading the profile to update surfaces as 400."""
+    def test_update_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A get error while loading the profile to update surfaces as 500."""
         monkeypatch.setattr(CiExplorerProfileManager, 'get_item',
                             _raiser(CiExplorerProfileManagerGetError('boom')))
 
         assert rest_api.put(f'{ROUTE_URL}/profile/{PROFILE_FOR_UPDATE}',
-                            json=_profile_payload(PROFILE_FOR_UPDATE)).status_code == HTTPStatus.BAD_REQUEST
+                            json=_profile_payload(PROFILE_FOR_UPDATE)).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_update_error_returns_400(self, rest_api, monkeypatch) -> None:
         """A CiExplorerProfileManagerUpdateError on update surfaces as 400."""
@@ -450,12 +450,12 @@ class TestErrorMapping:
         """DELETE against a missing profile id returns 404."""
         assert rest_api.delete(f'{ROUTE_URL}/profile/{MISSING_ID}').status_code == HTTPStatus.NOT_FOUND
 
-    def test_delete_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A get error while loading the profile to delete surfaces as 400."""
+    def test_delete_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A get error while loading the profile to delete surfaces as 500."""
         monkeypatch.setattr(CiExplorerProfileManager, 'get_item',
                             _raiser(CiExplorerProfileManagerGetError('boom')))
 
-        assert rest_api.delete(f'{ROUTE_URL}/profile/{PROFILE_FOR_DELETE}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.delete(f'{ROUTE_URL}/profile/{PROFILE_FOR_DELETE}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_delete_error_returns_400(self, rest_api, monkeypatch) -> None:
         """A CiExplorerProfileManagerDeleteError on delete surfaces as 400."""
@@ -476,12 +476,12 @@ class TestErrorMapping:
 
 
 
-    def test_label_field_manager_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A TypesManager error while loading the Type surfaces as 400."""
+    def test_label_field_manager_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A TypesManager error while loading the Type surfaces as 500."""
         monkeypatch.setattr(TypesManager, 'get_type', _raiser(TypesManagerGetError('boom')))
 
         assert rest_api.put(f'{ROUTE_URL}/label_field/{TYPE_FOR_LABEL}',
-                            json={'ci_explorer_label': LABEL_TEXT}).status_code == HTTPStatus.BAD_REQUEST
+                            json={'ci_explorer_label': LABEL_TEXT}).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_label_field_update_error_returns_400(self, rest_api, monkeypatch) -> None:
         """A TypesManagerUpdateError while persisting the nomination surfaces as 400."""

@@ -1040,7 +1040,7 @@ class TestOptionalTypeFields:
         assert stored['label'] == NEW_TYPE_NAME.title()
         assert stored['ci_explorer_label'] is None
         assert re.fullmatch(r'#[0-9A-F]{6}', stored['ci_explorer_color'])
-        assert stored['acl'] == {'activated': False, 'groups': {'includes': {}}}
+        assert 'acl' not in stored
 
     def test_uploaded_public_id_is_replaced_by_a_fresh_one(
         self, rest_api, database_manager: MongoDatabaseManager, database_name: str
@@ -1081,7 +1081,7 @@ class TestOptionalTypeFields:
         assert stored['label'] == 'Imported Label'
         assert stored['ci_explorer_label'] == 'dg-name'
         assert stored['ci_explorer_color'] == '#123ABC'
-        assert stored['acl'] == {'activated': False, 'groups': {'includes': {}}}
+        assert 'acl' not in stored
 
     def test_string_flags_are_parsed(
         self, rest_api, database_manager: MongoDatabaseManager, database_name: str
@@ -1170,8 +1170,8 @@ class TestOptionalTypeFields:
         assert stored['label'] == NEW_TYPE_NAME.title()
         assert stored['ci_explorer_label'] is None
         assert re.fullmatch(r'#[0-9A-F]{6}', stored['ci_explorer_color'])
-        # The stored block stays: an import update never writes the acl
-        assert stored['acl'] == make_type_doc(UPDATE_TYPE_ID, NEW_TYPE_NAME)['acl']
+        # An import update never writes an acl
+        assert 'acl' not in stored
 
 
 class TestImportUpdateReconcilesStoredData:
@@ -1701,7 +1701,7 @@ class TestCrossSystemReferencesAreCleaned:
         stored = database_manager.get_collection(CmdbType.COLLECTION, database_name)\
             .find_one({'name': NEW_TYPE_NAME})
 
-        assert stored['acl'] == {'activated': False, 'groups': {'includes': {}}}
+        assert 'acl' not in stored
         assert response.get_json()['access_not_imported'] == 1
 
     def test_an_unknown_global_template_claim_is_dropped(
@@ -1854,10 +1854,10 @@ class TestUnknownTemplateClaimDoesNotDestroyData:
 class TestEmptyAclIsSwitchedOff:
     """An ACL granting nothing would hide the Type from everyone."""
 
-    def test_an_acl_left_without_a_grant_is_deactivated(
+    def test_an_acl_left_without_a_grant_is_dropped(
         self, rest_api, database_manager: MongoDatabaseManager, database_name: str
     ) -> None:
-        """Every grant named a group of the exporting system, so the list is switched off."""
+        """Every grant named a group of the exporting system - the block is dropped, a Type carries none."""
         payload = make_type_doc(0, NEW_TYPE_NAME)
         payload.pop('public_id')
         payload['acl'] = {'activated': True, 'groups': {'includes': {'4711': ['READ']}}}
@@ -1869,12 +1869,12 @@ class TestEmptyAclIsSwitchedOff:
         stored = database_manager.get_collection(CmdbType.COLLECTION, database_name)\
             .find_one({'name': NEW_TYPE_NAME})
 
-        assert stored['acl'] == {'activated': False, 'groups': {'includes': {}}}
+        assert 'acl' not in stored
 
-    def test_an_upload_carrying_an_empty_active_acl_is_deactivated_too(
+    def test_an_upload_carrying_an_empty_active_acl_is_dropped_too(
         self, rest_api, database_manager: MongoDatabaseManager, database_name: str
     ) -> None:
-        """The same state, reached without the repair - equally unusable, equally switched off."""
+        """An empty active block - equally dropped."""
         payload = make_type_doc(0, NEW_TYPE_NAME)
         payload.pop('public_id')
         payload['acl'] = {'activated': True, 'groups': {'includes': {}}}
@@ -1884,7 +1884,7 @@ class TestEmptyAclIsSwitchedOff:
         stored = database_manager.get_collection(CmdbType.COLLECTION, database_name)\
             .find_one({'name': NEW_TYPE_NAME})
 
-        assert stored['acl']['activated'] is False
+        assert 'acl' not in stored
 
 
 class TestRepairedTypesAreRevalidated:

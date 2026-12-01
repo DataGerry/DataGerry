@@ -35,8 +35,10 @@ import pytest
 from pymongo import UpdateOne
 
 from cmdb.manager.base_manager import BaseManager
-from cmdb.manager.users_manager import UsersManager
+from cmdb.manager.users_manager import UsersManager, without_password_digest
+from cmdb.manager.query_builder import BuilderParameters
 from cmdb.manager.users_manager_constants import (
+    PASSWORD_EXCLUSION_PROJECTION,
     MINIMAL_USER_PROJECTION,
     USER_ID_PROJECTION,
     WITHOUT_PASSWORD_PROJECTION,
@@ -356,6 +358,42 @@ class TestIterate:
 
         with pytest.raises(UsersManagerIterationError):
             UsersManager.iterate(mgr, MagicMock())
+
+    def test_the_digest_is_projected_away_ahead_of_the_client_criteria(self) -> None:
+        """The criteria the query is built from start with the projection - rows and count alike."""
+        mgr = _mock_manager()
+        mgr.iterate_query.return_value = ([], 0)
+        builder_params = BuilderParameters(criteria=[{'$addFields': {'first_name': '$password'}}])
+
+        UsersManager.iterate(mgr, builder_params)
+
+        assert mgr.iterate_query.call_args.args[0].get_criteria() == [
+            {'$project': PASSWORD_EXCLUSION_PROJECTION}, {'$addFields': {'first_name': '$password'}},
+        ]
+
+
+class TestWithoutPasswordDigest:
+    """The criteria of a user list behind the digest projection"""
+
+    def test_a_filter_becomes_a_match_behind_the_projection(self) -> None:
+        """A dict filter"""
+        assert without_password_digest({'user_name': 'a'}) == [
+            {'$project': PASSWORD_EXCLUSION_PROJECTION}, {'$match': {'user_name': 'a'}},
+        ]
+
+    def test_stages_follow_the_projection(self) -> None:
+        """The client's stages, in their order"""
+        stages: list[dict[str, Any]] = [{'$match': {'active': True}}, {'$sort': {'user_name': 1}}]
+
+        assert without_password_digest(stages) == [{'$project': PASSWORD_EXCLUSION_PROJECTION}, *stages]
+
+    def test_an_empty_filter_is_the_projection_alone(self) -> None:
+        """No empty $match"""
+        assert without_password_digest({}) == [{'$project': PASSWORD_EXCLUSION_PROJECTION}]
+
+    def test_the_projection_drops_only_the_digest(self) -> None:
+        """An exclusion of the one key - every other key stays"""
+        assert PASSWORD_EXCLUSION_PROJECTION == {'password': 0}
 
 
 # -------------------------------------------------------------------------------------------------------------------- #

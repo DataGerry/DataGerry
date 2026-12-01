@@ -37,8 +37,8 @@ from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
 from cmdb.models.group_model import CmdbUserGroup
 from cmdb.models.object_model import CmdbObjectKey, SystemRefKind
 from cmdb.models.user_model import CmdbUser
-from cmdb.security.acl.builder import resolve_denied_type_ids
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.framework.access_engine import object_allows, permission_operations
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
 from cmdb.framework.write_ledger import WriteLedger
 from cmdb.framework.person_sync.person_sync_constants import PersonSyncKey, TypeOverrideKey
 from cmdb.framework.person_sync.sync_engine import (
@@ -428,35 +428,36 @@ def _read_user_group(context: SyncContext, user_group_id: int) -> CmdbUserGroup:
     return user_group
 
 
-def _abort_unless_permitted(request_user: CmdbUser, type_id: Any,
+def _abort_unless_permitted(request_user: CmdbUser, document: dict[str, Any],
                             permissions: tuple[AccessControlPermission, ...], message: str) -> None:
     """
-    Refuses a mapping the caller's Type ACL does not allow - the sync writes as the system, so the caller is judged
-    on what it chose
+    Refuses a mapping the caller's access rules do not allow on the object it names - the sync writes as the system,
+    so the caller is judged on what it chose (a conditional assignment's condition on the object itself)
 
     Args:
         request_user (CmdbUser): The caller
-        type_id (Any): The Type judged
+        document (dict[str, Any]): The stored object judged
         permissions (tuple[AccessControlPermission, ...]): Every permission the caller needs on it
         message (str): The 403's message
 
     Raises:
         HTTPException: 403 when one permission is denied
+        BaseManagerGetError: When the grants or a condition's data could not be read
     """
-    if any(type_id in resolve_denied_type_ids(request_user, permission) for permission in permissions):
+    if not object_allows(request_user, permission_operations(permissions), document):
         abort(403, message)
 
 
 def _judge_person_group(context: SyncContext, person_group_id: int) -> dict[str, Any]:
     """
-    Reads and judges the person group a user group adopts: READ and UPDATE on its Type, then the person group rules
+    Reads and judges the person group a user group adopts: READ and UPDATE on the object, then the person group rules
 
     Args:
         context (SyncContext): The managers and the acting user
         person_group_id (int): The person group's public_id
 
     Raises:
-        HTTPException: 400 naming the problem; 403 for a Type the caller's ACL denies
+        HTTPException: 400 naming the problem; 403 for a person group the caller's access rules deny
 
     Returns:
         dict[str, Any]: The person group as stored
@@ -467,7 +468,7 @@ def _judge_person_group(context: SyncContext, person_group_id: int) -> dict[str,
 
     if stored is not None:
         group_type_id: Any = stored.get(CmdbObjectKey.TYPE_ID.value)
-        _abort_unless_permitted(context.acting_user, group_type_id, MAPPED_GROUP_PERMISSIONS,
+        _abort_unless_permitted(context.acting_user, stored, MAPPED_GROUP_PERMISSIONS,
                                 PersonSyncMessage.MAPPED_GROUP_DENIED.value.format(
                                     public_id=person_group_id, type_id=group_type_id))
 
@@ -490,7 +491,7 @@ def map_group(request_user: CmdbUser, user_group_id: int, body: dict[str, Any]) 
 
     Raises:
         HTTPException: 404 for a missing user group; 400 for an unusable person group or a mapping a concurrent
-            request took first; 403 for a person group whose Type the caller's ACL denies; 500 when the sync failed
+            request took first; 403 for a person group the caller's access rules deny; 500 when the sync failed
             (nothing kept)
 
     Returns:
@@ -562,7 +563,7 @@ def user_person_link(request_user: CmdbUser, user_id: int) -> dict[str, Any]:
         user_id (int): The user
 
     Raises:
-        HTTPException: 404 for a missing user; 403 when the person is in a Type the caller may not READ
+        HTTPException: 404 for a missing user; 403 when the caller may not see the person
 
     Returns:
         dict[str, Any]: ``user_id``, ``person_id`` and ``type_id``
@@ -581,7 +582,7 @@ def user_person_link(request_user: CmdbUser, user_id: int) -> dict[str, Any]:
 
     type_id: int = person[CmdbObjectKey.TYPE_ID.value]
 
-    if type_id in resolve_denied_type_ids(request_user, AccessControlPermission.READ):
+    if not object_allows(request_user, ScopeOperation.VIEW, person):
         abort(403, PersonSyncMessage.PERSON_NOT_READABLE.value.format(user_id=user_id))
 
     return {UserPersonKey.USER_ID.value: user_id, UserPersonKey.PERSON_ID.value: person[CmdbObjectKey.PUBLIC_ID.value],

@@ -32,10 +32,10 @@ from cmdb.database import MongoDatabaseManager
 from cmdb.database.updater.versions.updater_20261001 import Update20261001
 from cmdb.manager.types_manager import TypesManager
 from cmdb.models.type_model import CmdbType, TypeSchemaKey
-from cmdb.security.acl.access_control_list import AccessControlList
-from cmdb.security.acl.builder import build_denied_types_criteria
-from cmdb.security.acl.helpers import acl_grants_access
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.framework.access_engine.legacy_type_acl import ACL_FIELD
+from cmdb.framework.access_engine.legacy_type_acl import build_denied_types_criteria
+from cmdb.framework.access_engine.legacy_type_acl import acl_grants_access
+from cmdb.models.access_model import AccessControlPermission
 from tests.utils.ipam_doc_builders import make_type_doc
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -71,7 +71,7 @@ def _type_doc(public_id: int, activated: Any) -> dict[str, Any]:
     if activated is not ABSENT:
         acl['activated'] = activated
 
-    doc[TypeSchemaKey.ACL.value] = acl
+    doc[ACL_FIELD] = acl
 
     return doc
 
@@ -93,7 +93,7 @@ def fixture_types(database_manager: MongoDatabaseManager, database_name: str):
 def _stored_flags(types: Any) -> dict[int, Any]:
     """public_id -> the stored activated value, ABSENT for no key"""
     return {
-        doc[TypeSchemaKey.PUBLIC_ID.value]: doc[TypeSchemaKey.ACL.value].get('activated', ABSENT)
+        doc[TypeSchemaKey.PUBLIC_ID.value]: doc[ACL_FIELD].get('activated', ABSENT)
         for doc in types.find({TypeSchemaKey.PUBLIC_ID.value: {'$in': list(STORED_FLAGS)}})
     }
 
@@ -139,7 +139,7 @@ def test_the_listing_and_the_single_read_agree_afterwards(database_manager, data
         doc[TypeSchemaKey.PUBLIC_ID.value]
         for doc in types.find({TypeSchemaKey.PUBLIC_ID.value: {'$in': list(STORED_FLAGS)}})
         if not acl_grants_access(
-            AccessControlList.from_data(doc[TypeSchemaKey.ACL.value]), [GROUP_ID], AccessControlPermission.READ,
+            doc[ACL_FIELD], [GROUP_ID], AccessControlPermission.READ,
         )
     }
 

@@ -43,6 +43,7 @@ from cmdb.framework.ipam.subnet_overview.orchestrators import (
     build_subnet_overview,
     build_invalid_ips_overview,
 )
+from cmdb.framework.ipam.read_scope import UNSCOPED_READ
 # -------------------------------------------------------------------------------------------------------------------- #
 
 
@@ -528,7 +529,7 @@ def test_build_subnet_overview_invokes_vlan_helper_with_single_subnet_id_list() 
          patch(f'{PATH}.load_vlans_by_subnets', return_value={}) as vlan_loader:
         build_subnet_overview(objects_manager, types_manager, SUBNET_OBJECT_ID)
 
-    vlan_loader.assert_called_once_with(objects_manager, types_manager, [SUBNET_OBJECT_ID])
+    vlan_loader.assert_called_once_with(objects_manager, types_manager, [SUBNET_OBJECT_ID], UNSCOPED_READ)
 
 
 def test_build_subnet_overview_vlans_is_empty_list_on_degenerate_cidr_path() -> None:

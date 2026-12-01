@@ -41,7 +41,7 @@ from cmdb.manager.manager_provider_model import ManagerType
 from cmdb.models.port_connection_model import ConnectionType, PortConnectionKey
 from cmdb.models.port_model import PortKey
 from cmdb.errors.security import AccessDeniedError
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 # -------------------------------------------------------------------------------------------------------------------- #
 
 HOOK_PATH: str = 'cmdb.interface.rest_api.routes.port_routes.port_object_hooks'

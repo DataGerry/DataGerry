@@ -34,7 +34,7 @@ from cmdb.manager.query_builder import BuilderParameters
 
 from cmdb.models.cmdb_dao import CmdbDAO
 from cmdb.models.user_model import CmdbUser
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 
 from cmdb.framework.results import IterationResult
 # -------------------------------------------------------------------------------------------------------------------- #

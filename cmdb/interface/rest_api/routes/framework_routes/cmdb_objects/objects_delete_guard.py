@@ -31,7 +31,7 @@ from cmdb.models.special_type_model.special_type_enum import SpecialType
 from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
 from cmdb.security.license.license_constants import LicenseFeature
-from cmdb.framework.ipam.reference_disclosure import HiddenTypeIds, hidden_types_of
+from cmdb.framework.ipam.reference_disclosure import HiddenObjects, hidden_types_of
 from cmdb.framework.person_sync.sync_guards import enforce_synced_objects_delete
 from cmdb.framework.ipam.enforcement import (
     enforce_delete_guards,
@@ -122,7 +122,7 @@ def guard_objects_delete(
     )
     selection_ids: frozenset[int] = selection_public_ids(target_objects)
     # The caller's denied Types, read once and only if a refusal names a referencing object
-    hidden_types: HiddenTypeIds = hidden_types_of(request_user)
+    hidden_types: HiddenObjects = hidden_types_of(request_user)
 
     for target_object in target_objects:
         target_type: CmdbType | None = (target_types or {}).get(target_object.get(CmdbObjectKey.TYPE_ID.value))

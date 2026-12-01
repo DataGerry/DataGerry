@@ -231,11 +231,11 @@ class TestExportObjects:
 
         assert response.status_code == HTTPStatus.OK
 
-    def test_iteration_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """An ObjectsManagerIterationError while fetching objects surfaces as 400."""
+    def test_iteration_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """An ObjectsManagerIterationError while fetching objects surfaces as 500."""
         monkeypatch.setattr(ObjectsManager, 'iterate', _raiser(ObjectsManagerIterationError('boom')))
 
-        assert rest_api.get(_export_url()).status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(_export_url()).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_access_denied_returns_403(self, rest_api, monkeypatch) -> None:
         """An AccessDeniedError while fetching objects surfaces as 403."""

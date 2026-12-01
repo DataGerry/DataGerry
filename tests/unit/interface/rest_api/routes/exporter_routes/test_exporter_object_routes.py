@@ -17,7 +17,7 @@
 Unit tests for the object-export routes
 
 Covers the status-code mapping and branch selection of `GET /export/object/template/<type_id>`, the one
-export route that reads no CmdbObject: the not-found and no-fields guards, the two manager-error arms,
+export route that reads no CmdbObject: the not-found, type-read and no-fields guards, the two manager-error arms,
 and that a successful call goes through the CSV writer with the built header and never touches an
 object. The handler is unwrapped past its decorators and driven in a Flask test_request_context with the
 manager patched, so no Mongo and no blueprint registration run.
@@ -38,11 +38,14 @@ from cmdb.interface.rest_api.routes.exporter_routes.exporter_object_routes impor
     export_objects,
 )
 from cmdb.errors.manager.types_manager import TypesManagerGetError
+from cmdb.models.type_model import CmdbType
 # -------------------------------------------------------------------------------------------------------------------- #
 
 ROUTE_PATH: str = 'cmdb.interface.rest_api.routes.exporter_routes.exporter_object_routes'
+TYPE_READABLE_PATH: str = 'cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_helper.is_type_readable'
 
 HTTP_BAD_REQUEST: int = 400
+HTTP_FORBIDDEN: int = 403
 HTTP_NOT_FOUND: int = 404
 HTTP_SERVER_ERROR: int = 500
 
@@ -82,6 +85,7 @@ def _types_manager(**attributes: Any) -> MagicMock:
 def _drive(flask_app: Flask, manager: MagicMock) -> tuple[Any, MagicMock]:
     """Drives the unwrapped handler with the manager and the CSV format patched."""
     with patch(f'{ROUTE_PATH}.ManagerProvider.get_manager', return_value=manager), \
+         patch(TYPE_READABLE_PATH, return_value=True), \
          patch(f'{ROUTE_PATH}.type_has_template_fields', return_value=True), \
          patch(f'{ROUTE_PATH}.build_object_template_header', return_value=BUILT_HEADER), \
          patch(f'{ROUTE_PATH}.CsvExportFormat') as csv_format, \
@@ -91,15 +95,18 @@ def _drive(flask_app: Flask, manager: MagicMock) -> tuple[Any, MagicMock]:
     return response, csv_format
 
 
-def _expect_status(flask_app: Flask, manager: MagicMock, expected_code: int, **patches: Any) -> None:
-    """Asserts that driving the handler aborts with the expected status code."""
+def _expect_status(flask_app: Flask, manager: MagicMock, expected_code: int, **patches: Any) -> HTTPException:
+    """Asserts that driving the handler aborts with the expected status code, and answers the abort."""
     with patch(f'{ROUTE_PATH}.ManagerProvider.get_manager', return_value=manager), \
+         patch(TYPE_READABLE_PATH, return_value=patches.get('readable', True)), \
          patch(f'{ROUTE_PATH}.type_has_template_fields', return_value=patches.get('has_fields', True)), \
          flask_app.test_request_context(TEMPLATE_URL):
         with pytest.raises(HTTPException) as exc_info:
             _unwrap(export_object_import_template)(type_id=TYPE_ID, request_user=MagicMock())
 
     assert exc_info.value.code == expected_code
+
+    return exc_info.value
 
 
 def test_template_is_written_through_the_csv_writer(flask_app: Flask) -> None:
@@ -137,6 +144,27 @@ def test_missing_type_maps_to_404(flask_app: Flask) -> None:
     _expect_status(flask_app, manager, HTTP_NOT_FOUND)
 
 
+def _stored_type() -> MagicMock:
+    """A CmdbType stand-in the type-read refusal recognises as a model."""
+    return MagicMock(spec=CmdbType, label='Router', public_id=TYPE_ID)
+
+
+def test_unreadable_type_maps_to_403(flask_app: Flask) -> None:
+    """The header is the Type's field layout, so a caller who may not read the Type gets no template."""
+    manager = _types_manager(get_type_instance=MagicMock(return_value=_stored_type()))
+
+    refusal: HTTPException = _expect_status(flask_app, manager, HTTP_FORBIDDEN, readable=False)
+
+    assert str(TYPE_ID) in refusal.description
+
+
+def test_unreadable_type_is_refused_before_the_field_check(flask_app: Flask) -> None:
+    """A Type without fields that the caller may not read answers 403, so the 400 tells nothing about it."""
+    manager = _types_manager(get_type_instance=MagicMock(return_value=_stored_type()))
+
+    _expect_status(flask_app, manager, HTTP_FORBIDDEN, readable=False, has_fields=False)
+
+
 def test_type_without_fields_maps_to_400(flask_app: Flask) -> None:
     """A type with no field to fill in is refused rather than answered with identity columns only."""
     manager = _types_manager(get_type_instance=MagicMock(return_value=MagicMock(label='Router')))
@@ -144,11 +172,11 @@ def test_type_without_fields_maps_to_400(flask_app: Flask) -> None:
     _expect_status(flask_app, manager, HTTP_BAD_REQUEST, has_fields=False)
 
 
-def test_manager_get_error_maps_to_400(flask_app: Flask) -> None:
-    """A TypesManagerGetError is translated to HTTP 400."""
+def test_manager_get_error_maps_to_500(flask_app: Flask) -> None:
+    """A TypesManagerGetError is translated to HTTP 500."""
     manager = _types_manager(get_type_instance=MagicMock(side_effect=TypesManagerGetError('x')))
 
-    _expect_status(flask_app, manager, HTTP_BAD_REQUEST)
+    _expect_status(flask_app, manager, HTTP_SERVER_ERROR)
 
 
 def test_unexpected_error_maps_to_500(flask_app: Flask) -> None:

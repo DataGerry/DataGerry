@@ -17,7 +17,8 @@
 Functional status census of the narrowed ISMS manager paths
 
 The ISMS managers catch only what their calls raise. Through real requests, per path: a programming error
-under the manager is the route's 500, the database layer's typed failure is the route's 400, and the control
+under the manager is the route's 500, the database layer's typed failure the route's 500 for a failed read and 400 for
+a failed delete, and the control
 request answers its success status. The failure is injected at the BaseManager method the manager wraps, so
 the manager's own arm is what is exercised.
 
@@ -130,6 +131,13 @@ PATHS: list[tuple[str, str, type, str, Exception, HTTPStatus]] = [
      BaseManagerGetError('down'), HTTPStatus.CREATED),
 ]
 PATH_IDS: list[str] = [f'{method} {url}' for method, url, *_rest in PATHS]
+# The paths whose route receives the failure as a failed read - the server's 500; the others' manager reports it as the
+# failed delete it happened in, the route's 400
+READ_FAILURE_PATHS: frozenset[str] = frozenset({
+    f'DELETE {ISMS_PREFIX}/control_measures/delete/{CONTROL_MEASURE_ID}',
+    f'DELETE {ISMS_PREFIX}/threats/delete/{THREAT_ID}',
+    f'POST {ISMS_PREFIX}/impacts/',
+})
 
 
 def _send(rest_api: Any, method: str, url: str) -> Any:
@@ -152,13 +160,17 @@ class TestNarrowedPaths:
 
         assert _send(rest_api, method, url).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_a_database_failure_is_a_400(self, rest_api, monkeypatch, method: str, url: str, manager: type,
-                                         delegate: str, failure: Exception, success: HTTPStatus) -> None:
-        """The database layer's typed failure becomes the manager's error, which the route answers 400."""
+    def test_a_database_failure_answers_its_status(self, rest_api, monkeypatch, method: str, url: str,
+                                                   manager: type, delegate: str, failure: Exception,
+                                                   success: HTTPStatus) -> None:
+        """The database layer's typed failure becomes the manager's error: a failed read the route's 500, a failed
+        delete its 400."""
         del success
         monkeypatch.setattr(manager, delegate, _raiser(failure))
+        expected: HTTPStatus = (HTTPStatus.INTERNAL_SERVER_ERROR if f'{method} {url}' in READ_FAILURE_PATHS
+                                else HTTPStatus.BAD_REQUEST)
 
-        assert _send(rest_api, method, url).status_code == HTTPStatus.BAD_REQUEST
+        assert _send(rest_api, method, url).status_code == expected
 
     def test_the_control_request_succeeds(self, rest_api, method: str, url: str, manager: type, delegate: str,
                                           failure: Exception, success: HTTPStatus) -> None:

@@ -418,12 +418,12 @@ class TestErrorMapping:
 
         assert response.status_code == HTTPStatus.BAD_REQUEST
 
-    def test_insert_read_back_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A RelationsManagerGetError while reading the created relation back surfaces as 400."""
+    def test_insert_read_back_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A RelationsManagerGetError while reading the created relation back surfaces as 500."""
         monkeypatch.setattr(RelationsManager, 'insert_relation', lambda _self, _data: MISSING_REL_ID)
         monkeypatch.setattr(RelationsManager, 'get_relation', _raise(RelationsManagerGetError('boom')))
 
-        assert rest_api.post(f'{ROUTE_URL}/', json=_relation_payload()).status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.post(f'{ROUTE_URL}/', json=_relation_payload()).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_insert_missing_after_create_returns_500(self, rest_api, monkeypatch) -> None:
         """A created relation that cannot be read back is a server-side inconsistency, not a 404."""
@@ -441,31 +441,31 @@ class TestErrorMapping:
         assert rest_api.post(f'{ROUTE_URL}/', json=_relation_payload()).status_code \
                == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_insert_type_validation_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A failed type-existence lookup on create is reported as 400, and nothing is inserted."""
+    def test_insert_type_validation_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A failed type-existence lookup on create is reported as 500, and nothing is inserted."""
         monkeypatch.setattr(TypesManager, 'get_existing_type_ids', _raise(TypesManagerGetError('boom')))
         monkeypatch.setattr(RelationsManager, 'insert_relation', _raise(AssertionError('must not insert')))
 
         response = rest_api.post(f'{ROUTE_URL}/', json=_relation_payload())
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert 'Types' in response.get_json()['message']
 
-    def test_update_type_validation_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A failed type-existence lookup on update is reported as 400, and nothing is written."""
+    def test_update_type_validation_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A failed type-existence lookup on update is reported as 500, and nothing is written."""
         monkeypatch.setattr(RelationsManager, 'get_relation', _found_relation)
         monkeypatch.setattr(TypesManager, 'get_existing_type_ids', _raise(TypesManagerGetError('boom')))
         monkeypatch.setattr(RelationsManager, 'update_relation', _raise(AssertionError('must not update')))
 
         response = rest_api.put(f'{ROUTE_URL}/{MISSING_REL_ID}', json=_relation_payload(MISSING_REL_ID))
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_list_iteration_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A RelationsManagerIterationError on list surfaces as 400."""
+    def test_list_iteration_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A RelationsManagerIterationError on list surfaces as 500."""
         monkeypatch.setattr(RelationsManager, 'iterate', _raise(RelationsManagerIterationError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_list_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unmapped failure on list surfaces as 500."""
@@ -473,11 +473,11 @@ class TestErrorMapping:
 
         assert rest_api.get(f'{ROUTE_URL}/').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_get_single_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A RelationsManagerGetError on get-single surfaces as 400."""
+    def test_get_single_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A RelationsManagerGetError on get-single surfaces as 500."""
         monkeypatch.setattr(RelationsManager, 'get_relation', _raise(RelationsManagerGetError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/{MISSING_REL_ID}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/{MISSING_REL_ID}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_get_single_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unmapped failure on get-single surfaces as 500."""
@@ -494,13 +494,13 @@ class TestErrorMapping:
 
         assert response.status_code == HTTPStatus.BAD_REQUEST
 
-    def test_update_lookup_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A RelationsManagerGetError while loading the relation to update surfaces as 400."""
+    def test_update_lookup_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A RelationsManagerGetError while loading the relation to update surfaces as 500."""
         monkeypatch.setattr(RelationsManager, 'get_relation', _raise(RelationsManagerGetError('boom')))
 
         response = rest_api.put(f'{ROUTE_URL}/{MISSING_REL_ID}', json=_relation_payload(MISSING_REL_ID))
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_update_cascade_failure_returns_500(self, rest_api, monkeypatch) -> None:
         """The relation is already written when the cascade fails, so the partial application is a 500."""
@@ -532,21 +532,21 @@ class TestErrorMapping:
 
         assert rest_api.delete(f'{ROUTE_URL}/{MISSING_REL_ID}').status_code == HTTPStatus.BAD_REQUEST
 
-    def test_delete_lookup_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A RelationsManagerGetError while loading the relation to delete surfaces as 400."""
+    def test_delete_lookup_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A RelationsManagerGetError while loading the relation to delete surfaces as 500."""
         monkeypatch.setattr(RelationsManager, 'get_relation', _raise(RelationsManagerGetError('boom')))
 
-        assert rest_api.delete(f'{ROUTE_URL}/{MISSING_REL_ID}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.delete(f'{ROUTE_URL}/{MISSING_REL_ID}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_delete_in_use_probe_failure_returns_400(self, rest_api, monkeypatch) -> None:
-        """A failed in-use probe leaves it unknown whether the delete is allowed: 400, nothing written."""
+    def test_delete_in_use_probe_failure_returns_500(self, rest_api, monkeypatch) -> None:
+        """A failed in-use probe leaves it unknown whether the delete is allowed: 500, nothing written."""
         monkeypatch.setattr(RelationsManager, 'get_relation', _found_relation)
         monkeypatch.setattr(ObjectRelationsManager, 'count_documents', _raise(BaseManagerGetError('boom')))
         monkeypatch.setattr(RelationsManager, 'delete_relation', _raise(AssertionError('must not delete')))
 
         response = rest_api.delete(f'{ROUTE_URL}/{MISSING_REL_ID}')
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert 'in use' in response.get_json()['message']
 
     def test_delete_profile_cleanup_failure_returns_500(self, rest_api, monkeypatch) -> None:

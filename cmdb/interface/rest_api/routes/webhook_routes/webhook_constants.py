@@ -35,10 +35,10 @@ __all__: list[str] = [
     'WEBHOOKS_ALLOWED_HOSTS_KEY',
     'WEBHOOKS_ALLOWED_HOSTS_SEPARATOR',
     'WEBHOOKS_ALLOWED_HOST_PATTERN',
-    'TYPE_ACL_PROJECTION',
+    'EVENT_TYPE_PROJECTION',
     'SUBSCRIBED_WEBHOOKS_CACHE_KEY',
     'WEBHOOK_OWNERS_CACHE_KEY',
-    'EVENT_TYPE_ACL_CACHE_KEY',
+    'EVENT_TYPE_CACHE_KEY',
     'WEBHOOK_URL_DESTINATION_MSG',
     'WebhookDestinationReason',
     'WEBHOOK_DISPATCH_MAX_WORKERS',
@@ -72,15 +72,15 @@ WEBHOOK_NO_RESPONSE_CODE: int = 0
 #: cosmetic detail - anything outside this set is refused when the webhook is created or updated
 WEBHOOK_ALLOWED_URL_SCHEMES: frozenset[str] = frozenset({'http', 'https'})
 
-# What a delivery reads of the object's CmdbType: its ACL
-TYPE_ACL_PROJECTION: dict[str, int] = {'_id': 0, 'public_id': 1, 'acl': 1}
+# What a delivery reads of the object's CmdbType: its public_id - the access engine judges the owner's access on it
+EVENT_TYPE_PROJECTION: dict[str, int] = {'_id': 0, 'public_id': 1}
 
 # The request-scoped caches of an event's reads (``cmdb.utils.request_cache``): a bulk write emits one event per
-# object, and within one request the subscribed webhooks (per operation), their owners (per owner id) and each type's
-# ACL (per type id) cannot change - so each is read once per request, not once per object
+# object, and within one request the subscribed webhooks (per operation), their owners (per owner id) and each type
+# (per type id) cannot change - so each is read once per request, not once per object
 SUBSCRIBED_WEBHOOKS_CACHE_KEY: str = 'dg_subscribed_webhooks'
 WEBHOOK_OWNERS_CACHE_KEY: str = 'dg_webhook_owners'
-EVENT_TYPE_ACL_CACHE_KEY: str = 'dg_event_type_acl'
+EVENT_TYPE_CACHE_KEY: str = 'dg_event_type'
 
 # The port a URL without one is delivered to, per scheme
 WEBHOOK_DEFAULT_PORTS: dict[str, int] = {'http': 80, 'https': 443}

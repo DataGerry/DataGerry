@@ -61,8 +61,7 @@ def _type(type_id: int, host_kind: str = 'text', with_template: bool = True) -> 
 
     return {'public_id': type_id, 'name': f'fn-scope-{type_id}', 'label': 'T', 'author_id': 1, 'active': True,
             'version': '1.0.0', 'fields': fields, 'global_template_ids': [TEMPLATE_NAME] if with_template else [],
-            'render_meta': {'icon': '', 'externals': [], 'summary': {'fields': []}, 'sections': sections},
-            'acl': {'activated': False, 'groups': {'includes': {}}}}
+            'render_meta': {'icon': '', 'externals': [], 'summary': {'fields': []}, 'sections': sections}}
 
 
 @pytest.fixture(name='db', autouse=True)

@@ -57,7 +57,7 @@ from cmdb.framework.ipam.cidr import (
     is_network_or_broadcast,
 )
 from cmdb.framework.ipam.references import resolve_special_type_id
-from cmdb.framework.ipam.reference_disclosure import HiddenTypeIds, no_hidden_types
+from cmdb.framework.ipam.reference_disclosure import HiddenObjects, NO_HIDDEN_OBJECTS
 from cmdb.framework.ipam.references_constants import (
     INTERFACE_CANDIDATE_PROJECTION,
     IP_ALREADY_USED_MSG,
@@ -243,7 +243,7 @@ def _collect_collision_errors(
     ip_address: str,
     exclude_object_id: int | None,
     exclude_row_index: int | None,
-    hidden_types: HiddenTypeIds = no_hidden_types,
+    hidden_types: HiddenObjects = NO_HIDDEN_OBJECTS,
 ) -> list[dict[str, Any]]:
     """
     Walks the candidate documents' interface rows and reports collisions, honoring the row
@@ -262,8 +262,8 @@ def _collect_collision_errors(
         exclude_object_id (int | None): public_id to skip per (object, row) exclusion
         exclude_row_index (int | None): row IDENTITY to skip per (object, row) exclusion; the
             candidate row's ``multi_data_id`` (see ``interface_row_keys``)
-        hidden_types (HiddenTypeIds): The writer's denied Types, read lazily on the first collision. The collision
-            is judged over every object, but the owner is named only when the writer may READ its Type - otherwise
+        hidden_types (HiddenObjects): The objects the writer may not see, read lazily on the first collision. The
+            collision is judged over every object, but the owner is named only when the writer may READ it - otherwise
             neither its id nor its row is (``reference_disclosure``)
 
     Returns:
@@ -293,7 +293,7 @@ def _collect_collision_errors(
                     continue
 
                 owner: str = (
-                    IP_OWNER_HIDDEN_LABEL if candidate.get(CmdbObjectKey.TYPE_ID) in hidden_types()
+                    IP_OWNER_HIDDEN_LABEL if hidden_types.hides(candidate_id, candidate.get(CmdbObjectKey.TYPE_ID))
                     else IP_OWNER_READABLE_LABEL.format(object_id=candidate_id, row_key=row_key)
                 )
                 errors.append(build_error(IP_ALREADY_USED_MSG.format(
@@ -631,7 +631,7 @@ def validate_interface_rows(
     types_manager: TypesManager,
     rows: list[tuple[int, int | None, str | None, str | None]],
     exclude_object_id: int | None = None,
-    hidden_types: HiddenTypeIds = no_hidden_types,
+    hidden_types: HiddenObjects = NO_HIDDEN_OBJECTS,
 ) -> list[dict[str, Any]]:
     """
     Validates a batch of dg-ipam-interface rows belonging to one (in-flight) object
@@ -666,7 +666,7 @@ def validate_interface_rows(
             ip, interface_type) tuples; row_index is the row's key (see ``interface_row_keys``)
         exclude_object_id (int | None): public_id of the editing object so its own pre-edit
             row (the stored row with the same key) is not flagged as a collision against itself
-        hidden_types (HiddenTypeIds): The writer's denied Types - a colliding object of one is not named
+        hidden_types (HiddenObjects): The objects the writer may not see - a hidden colliding object is not named
             (``hidden_types_of``). Defaults to none hidden
 
     Returns:
@@ -728,7 +728,7 @@ def _validate_complete_row(
     ip: str,
     exclude_object_id: int | None,
     row_index: int,
-    hidden_types: HiddenTypeIds = no_hidden_types,
+    hidden_types: HiddenObjects = NO_HIDDEN_OBJECTS,
 ) -> list[dict[str, Any]]:
     """
     Runs the per-row checks of one complete (subnet_ref + IP) row against pre-batched data
@@ -749,7 +749,7 @@ def _validate_complete_row(
             collision exclusion
         row_index (int): The row's key (its ``multi_data_id``, see ``interface_row_keys``) - the row half
             of the self-exclusion pair
-        hidden_types (HiddenTypeIds): The writer's denied Types - a colliding object of one is not named
+        hidden_types (HiddenObjects): The objects the writer may not see - a hidden colliding object is not named
 
     Returns:
         list[dict[str, Any]]: Structured errors for this row; empty when the row is valid

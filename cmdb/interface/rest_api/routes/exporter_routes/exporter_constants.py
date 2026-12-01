@@ -64,8 +64,7 @@ class ExporterRight(BaseStrEnum):
 
     **Who holds them:** nobody by default. The seeded `user` group carries neither, so a default user
     may read objects and types and may not export them - reading a thing and taking it away as a file
-    are different permissions, and a type export additionally carries every Type's stored `acl`
-    block.
+    are different permissions, and a type export carries every Type's whole definition.
 
     Note the IPAM overview CSVs and the DocAPI render answer the same question differently - they are
     guarded by the feature's own view right, on the grounds that whoever may read the view may take it

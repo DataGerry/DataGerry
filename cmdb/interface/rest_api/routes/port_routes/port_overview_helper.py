@@ -45,7 +45,7 @@ from cmdb.models.port_connection_model.port_connection_constants import (
     ConnectionType,
     PortConnectionKey,
 )
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 
 from cmdb.framework.port.cable_hops import other_endpoint
 from cmdb.framework.ipam.reference_disclosure import hidden_types_of

@@ -85,7 +85,6 @@ def _type_doc() -> dict[str, Any]:
             ],
             'summary': {'fields': [FLAT_FIELD]},
         },
-        'acl': {'activated': False, 'groups': {'includes': None}},
     }
 
 

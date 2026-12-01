@@ -16,7 +16,7 @@
 """
 Functional tests: every render surface outside the own selector fields shows only the persons the reader may see
 
-Seeds a visible person type (Ada) and one only the admin group may READ (Eve), an asset type whose person field
+Seeds a visible person type (Ada) and one only the admin group may VIEW (Eve), an asset type whose person field
 ``owner`` is in its summary, in an external link and its CI Explorer label, two assets (owned by Ada / by Ada + Eve),
 and a ticket type referencing an asset with a nested summary line and pulling the asset's section in. An editor whose
 group holds the object and CI Explorer view rights reads them. Pinned, for the editor and for the admin:
@@ -37,6 +37,7 @@ from typing import Any, Iterator
 import pytest
 
 from cmdb.database import MongoDatabaseManager
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.group_model import CmdbUserGroup
 from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
 from cmdb.models.object_model import CmdbObject
@@ -45,7 +46,7 @@ from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
 from cmdb.framework.person_selector.person_selector_constants import PersonRenderMarker
 from cmdb.interface.rest_api.routes.ci_explorer_routes.ci_explorer_constants import CiExplorerRight
-from tests.utils.type_access_seed import SeededAccess, remove_type_access, store_type_access
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 OBJECTS_URL: str = '/objects'
@@ -75,11 +76,11 @@ REF_SECTION_FIELD: str = f'{REF_SECTION}-field'
 LINK_NAME: str = 'profile'
 LINE_TEMPLATE: str = 'Owned by {}'
 SHARED_ASSET_NAME: str = 'srv-shared'
-ADMIN_PERMISSIONS: list[str] = ['CREATE', 'READ', 'UPDATE', 'DELETE']
+ALL_OPERATIONS: list[ScopeOperation] = list(ScopeOperation)
 
 
 def _type(public_id: int, name: str, fields: list[dict[str, Any]], sections: list[dict[str, Any]],
-          marker: str = '', admin_only: bool = False, **extra: Any) -> dict[str, Any]:
+          marker: str = '', **extra: Any) -> dict[str, Any]:
     """A type document"""
     meta: dict[str, Any] = {'icon': 'fa-cube', 'summary': {'fields': extra.pop('summary', [])},
                             'sections': sections, 'externals': extra.pop('externals', [])}
@@ -88,8 +89,7 @@ def _type(public_id: int, name: str, fields: list[dict[str, Any]], sections: lis
         'public_id': public_id, 'name': name, 'label': name.title(), 'author_id': 1, 'active': True,
         'creation_time': datetime.now(timezone.utc), 'version': '1.0.0', 'special_type': marker, 'fields': fields,
         'render_meta': meta,
-        'acl': {'activated': True, 'groups': {'includes': {str(ADMIN_GROUP_ID): ADMIN_PERMISSIONS}}}
-        if admin_only else {'activated': False, 'groups': {'includes': None}},
+        'acl': {'activated': False, 'groups': {'includes': None}},
         **extra,
     }
 
@@ -99,10 +99,10 @@ def _section(name: str, fields: list[str]) -> dict[str, Any]:
     return {'type': 'section', 'name': name, 'label': name.title(), 'fields': fields}
 
 
-def _person_type(public_id: int, name: str, admin_only: bool = False) -> dict[str, Any]:
+def _person_type(public_id: int, name: str) -> dict[str, Any]:
     """A PERSON type labelled by display_name"""
     return _type(public_id, name, [{'type': 'text', 'name': 'display_name', 'label': 'Name'}],
-                 [_section('main', ['display_name'])], marker='PERSON', admin_only=admin_only)
+                 [_section('main', ['display_name'])], marker='PERSON')
 
 
 def _types() -> list[dict[str, Any]]:
@@ -124,7 +124,7 @@ def _types() -> list[dict[str, Any]]:
 
     return [
         _person_type(PERSON_TYPE, 'fn-surface-person'),
-        _person_type(HIDDEN_TYPE, 'fn-surface-hidden', admin_only=True),
+        _person_type(HIDDEN_TYPE, 'fn-surface-hidden'),
         _type(ASSET_TYPE, 'fn-surface-asset', asset_fields, [_section('main', [NAME, OWNER])],
               summary=[NAME, OWNER], ci_explorer_label=OWNER,
               externals=[{'name': LINK_NAME, 'href': 'https://example.org/{}', 'label': 'Profile', 'icon': 'fa-link',
@@ -142,7 +142,7 @@ def _object(public_id: int, type_id: int, fields: dict[str, Any]) -> dict[str, A
 
 @pytest.fixture(name='seeded')
 def fixture_seeded(database_manager: MongoDatabaseManager, database_name: str) -> Iterator[None]:
-    """The types (with the access rules their ACLs translate to), the objects and the editor; purged before and after"""
+    """The types (the hidden one restricted to the admin group), the objects and the editor; purged before and after"""
     collections = {kind: database_manager.get_collection(kind.COLLECTION, database_name)
                    for kind in (CmdbType, CmdbObject, CmdbUserGroup, CmdbUser)}
 
@@ -167,7 +167,8 @@ def fixture_seeded(database_manager: MongoDatabaseManager, database_name: str) -
     })
     collections[CmdbUser].insert_one({'public_id': EDITOR, 'user_name': 'fn-surface-editor', 'active': True,
                                       'group_ids': [EDITOR_GROUP], 'registration_time': datetime.now(timezone.utc)})
-    access: SeededAccess = store_type_access(database_manager.connector.client[database_name], TYPE_IDS)
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
+                                            [HIDDEN_TYPE], ALL_OPERATIONS)
     yield
     remove_type_access(database_manager.connector.client[database_name], access)
     _purge()

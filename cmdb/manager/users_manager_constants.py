@@ -41,6 +41,12 @@ USER_ID_PROJECTION: dict[str, int] = {
     '_id': 0,
 }
 
+# The stage a user list starts with, ahead of any client stage: the digest is gone before a client stage could copy it,
+# match on it or sort by it
+PASSWORD_EXCLUSION_PROJECTION: dict[str, int] = {
+    CmdbUserKey.PASSWORD.value: 0,
+}
+
 # Projection for reading whole CmdbUsers that are only shown or judged, never written back: every key but the
 # password digest, which no such reader needs and which should not leave the database without a reason
 WITHOUT_PASSWORD_PROJECTION: dict[str, int] = {

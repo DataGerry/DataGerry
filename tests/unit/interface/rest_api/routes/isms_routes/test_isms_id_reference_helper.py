@@ -141,7 +141,7 @@ class TestReadMissingIds:
         assert read_missing_ids(manager, IsmsThreat.COLLECTION, [], MagicMock()) == set()
         manager.get_many_from_other_collection.assert_not_called()
 
-    def test_a_failed_read_is_its_own_400(self) -> None:
+    def test_a_failed_read_is_its_own_500(self) -> None:
         """Named after what was read"""
         manager = MagicMock()
         manager.get_many_from_other_collection.side_effect = BaseManagerGetError('down')
@@ -150,7 +150,7 @@ class TestReadMissingIds:
         refusal: HTTPException = _refusal(lambda: read_missing_ids(manager, IsmsThreat.COLLECTION, [THREAT_A], label))
 
         assert (refusal.code, refusal.description) == (
-            HTTPStatus.BAD_REQUEST, REFERENCE_LOOKUP_FAILED_MSG.format(label='Threat'),
+            HTTPStatus.INTERNAL_SERVER_ERROR, REFERENCE_LOOKUP_FAILED_MSG.format(label='Threat'),
         )
 
 

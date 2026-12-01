@@ -158,8 +158,6 @@ class RenderTypeInfoKey(BaseStrEnum):
         ICON: The type's render_meta icon, or an empty string when it has none
         ACTIVE: The type's active flag
         VERSION: The type's version string
-        ACL: The type's ``acl`` block as the access rules decide it (``access_engine.synthesised_acl_values``), not
-            the stored block, which decides nothing
         ALLOWED_OPERATIONS: What the render user may do with objects of the type - ``view`` / ``create`` / ``edit`` /
             ``delete`` as the access engine allows; what a client shows or hides its actions by
         FIELD_ACCESS: Per field of the object, ``write`` / ``read`` / ``system`` - what the render user may do with
@@ -178,7 +176,6 @@ class RenderTypeInfoKey(BaseStrEnum):
     ICON = 'icon'
     ACTIVE = 'active'
     VERSION = 'version'
-    ACL = 'acl'
     ALLOWED_OPERATIONS = 'allowed_operations'
     FIELD_ACCESS = 'field_access'
     SELECTABLE_AS_PARENT = 'selectable_as_parent'

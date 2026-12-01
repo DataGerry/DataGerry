@@ -30,10 +30,11 @@ import pytest
 from cmdb.manager.query_builder.base_query_builder import BaseQueryBuilder
 from cmdb.manager.query_builder.builder_parameters import BuilderParameters
 from cmdb.manager.query_builder.query_builder_constants import SortPipeline
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
 # -------------------------------------------------------------------------------------------------------------------- #
 
-MODULE_PATH: str = 'cmdb.manager.query_builder.base_query_builder'
+ENGINE_PATH: str = 'cmdb.framework.access_engine'
+ACCESS_STAGE: dict[str, Any] = {'$match': {'type_id': {'$nin': [3]}}}
 
 PUBLIC_ID_FIELD: str = 'public_id'
 TIEBREAK_ORDER: int = 1
@@ -214,32 +215,35 @@ class TestCount:
 
         assert not any('type_id' in str(stage) for stage in query)
 
-    def test_the_acl_filter_precedes_the_count(self) -> None:
-        """
-        A total counted before the ACL filter is the wrong number
 
-        It is what a pager divides into pages, so counting rows the user may not read would show
-        them page links to nothing.
-        """
+class TestTheAccessStages:
+    """build() adds the access engine's stages for a user and a permission - before sort, skip and limit"""
+
+    def test_the_stages_precede_the_page(self) -> None:
+        """A page cut before the access filter would hand out rows the user may not read; asked as the operation"""
         user = MagicMock()
+        params = BuilderParameters(criteria=EMPTY_CRITERIA, sort=PUBLIC_ID_FIELD, order=1, limit=10)
 
-        with patch(f'{MODULE_PATH}.build_acl_pipeline', return_value=[{'$match': {'acl': True}}]) as acl:
-            query = BaseQueryBuilder().count(EMPTY_CRITERIA, user, AccessControlPermission.READ)
+        with patch(f'{ENGINE_PATH}.scope_match_stages', return_value=[ACCESS_STAGE]) as stages:
+            query = BaseQueryBuilder().build(params, user, AccessControlPermission.READ)
 
-        acl.assert_called_once_with(user, AccessControlPermission.READ)
-        assert query.index({'$match': {'acl': True}}) < query.index({'$count': 'total'})
+        stages.assert_called_once_with(user, [ScopeOperation.VIEW])
+        positions: list[int] = [query.index(stage) for stage in query if '$sort' in stage or '$skip' in stage]
+        assert query.index(ACCESS_STAGE) < min(positions)
 
     @pytest.mark.parametrize('user, permission', [
         (None, AccessControlPermission.READ),
         (MagicMock(), None),
         (None, None),
     ], ids=['no-user', 'no-permission', 'neither'])
-    def test_both_are_required_for_the_acl_stages(self, user, permission) -> None:
-        """Half an ACL filter is not a weaker filter - it is one that matches on the wrong thing."""
-        with patch(f'{MODULE_PATH}.build_acl_pipeline') as acl:
-            BaseQueryBuilder().count(EMPTY_CRITERIA, user, permission)
+    def test_both_are_required_for_the_stages(self, user: Any, permission: Any) -> None:
+        """Half an access filter is not a weaker filter - it is one that matches on the wrong thing"""
+        params = BuilderParameters(criteria=EMPTY_CRITERIA)
 
-        acl.assert_not_called()
+        with patch(f'{ENGINE_PATH}.scope_match_stages') as stages:
+            BaseQueryBuilder().build(params, user, permission)
+
+        stages.assert_not_called()
 
 
 class TestTheBuilderProtocol:

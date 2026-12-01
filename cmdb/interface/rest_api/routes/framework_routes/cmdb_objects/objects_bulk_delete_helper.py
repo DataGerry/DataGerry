@@ -42,7 +42,7 @@ from cmdb.models.log_model.log_action_enum import LogAction
 from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
 from cmdb.models.webhook_model.webhook_event_type_enum import WebhookEventType
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 from cmdb.interface.rest_api.routes.port_routes.port_object_hooks import (
     handle_object_deleted as handle_port_object_deleted,
 )

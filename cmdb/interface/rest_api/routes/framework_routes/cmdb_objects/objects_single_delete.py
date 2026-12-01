@@ -21,7 +21,7 @@ from flask import abort
 
 from cmdb.manager import ObjectsManager, TypesManager
 from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 from cmdb.models.type_model.cmdb_type import CmdbType
 from cmdb.models.user_model import CmdbUser
 from cmdb.models.object_model import CmdbObject, ObjectWriteVerb
@@ -104,7 +104,8 @@ def delete_object_with_cleanup(public_id: int, request_user: CmdbUser) -> CmdbOb
                             lambda: objects_manager.delete_all_object_references(public_id))
 
     # Only a person or a group can be selected
-    if selectable_target_ids(types_manager, [deleted_document], {to_delete_object_type.public_id: to_delete_object_type}):
+    if selectable_target_ids(types_manager, [deleted_document],
+                             {to_delete_object_type.public_id: to_delete_object_type}):
         run_delete_cleanup_step(DeleteCleanupStep.PERSON_SELECTORS, [public_id],
                                 lambda: scrub_person_selectors(objects_manager, types_manager, [public_id]))
 

@@ -77,6 +77,7 @@ from cmdb.interface.rest_api.routes.report_routes.report_category_helper import 
     normalize_category_params,
 )
 from cmdb.interface.rest_api.routes.routes_helper import build_searchable_builder_params, request_wants_body
+from cmdb.interface.iteration_error_answer import abort_on_iteration_error, abort_on_manager_error
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LOGGER: Logger = getLogger(__name__)
@@ -160,7 +161,7 @@ def get_cmdb_report_category(public_id: int, request_user: CmdbUser) -> Response
         return DefaultResponse(report_category).make_response()
     except ReportCategoriesManagerGetError as err:
         LOGGER.error("[get_cmdb_report_category] ReportCategoriesManagerGetError: %s", err, exc_info=True)
-        abort(400, CATEGORY_RETRIEVE_FAILED_MSG.format(public_id=public_id))
+        abort_on_manager_error(err, CATEGORY_RETRIEVE_FAILED_MSG.format(public_id=public_id))
 
 
 @report_categories_blueprint.route('/', methods=['GET', 'HEAD'])
@@ -205,7 +206,7 @@ def get_cmdb_report_categories(params: CollectionParameters, request_user: CmdbU
     except ReportCategoriesManagerIterationError as err:
         abort_if_query_too_slow(err)
         LOGGER.error("[get_cmdb_report_categories] ReportCategoriesManagerIterationError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve ReportCategories from the database!")
+        abort_on_iteration_error(err, "Failed to retrieve ReportCategories from the database!")
 
 # --------------------------------------------------- CRUD - UPDATE -------------------------------------------------- #
 
@@ -250,7 +251,7 @@ def update_cmdb_report_category(public_id: int, data: dict[str, Any], request_us
         return UpdateSingleResponse(payload).make_response()
     except ReportCategoriesManagerGetError as err:
         LOGGER.error("[update_cmdb_report_category] ReportCategoriesManagerGetError: %s", err, exc_info=True)
-        abort(400, CATEGORY_RETRIEVE_FAILED_MSG.format(public_id=public_id))
+        abort_on_manager_error(err, CATEGORY_RETRIEVE_FAILED_MSG.format(public_id=public_id))
     except ReportCategoriesManagerUpdateError as err:
         abort_if_too_large(err)
         LOGGER.error("[update_cmdb_report_category] ReportCategoriesManagerUpdateError: %s", err, exc_info=True)
@@ -296,7 +297,7 @@ def delete_cmdb_report_category(public_id: int, request_user: CmdbUser) -> Respo
         return DefaultResponse(ack).make_response()
     except ReportCategoriesManagerGetError as err:
         LOGGER.error("[delete_cmdb_report_category] ReportCategoriesManagerGetError: %s", err, exc_info=True)
-        abort(400, CATEGORY_RETRIEVE_FAILED_MSG.format(public_id=public_id))
+        abort_on_manager_error(err, CATEGORY_RETRIEVE_FAILED_MSG.format(public_id=public_id))
     except ReportCategoriesManagerDeleteError as err:
         LOGGER.error("[delete_cmdb_report_category] ReportCategoriesManagerDeleteError: %s", err, exc_info=True)
         abort(400, f"Failed to delete the ReportCategory with ID: {public_id} from the database!")

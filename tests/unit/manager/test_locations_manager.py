@@ -56,6 +56,7 @@ from cmdb.errors.manager.locations_manager import (
     LocationsManagerIterationError,
 )
 from cmdb.database.database_constants import QUERY_TIME_LIMIT_MS
+from cmdb.models.location_model import EVERY_NODE_VISIBLE
 # -------------------------------------------------------------------------------------------------------------------- #
 
 MODULE_PATH: str = 'cmdb.manager.locations_manager'
@@ -440,7 +441,7 @@ class TestSearchLocationsWithAncestors:
         mgr = _mock_manager()
         mgr.aggregate_within_time_limit.return_value = []
 
-        LocationsManager.search_locations_with_ancestors(mgr, 'srv', (), CUSTOM_TIME_LIMIT_MS)
+        LocationsManager.search_locations_with_ancestors(mgr, 'srv', EVERY_NODE_VISIBLE, CUSTOM_TIME_LIMIT_MS)
 
         assert mgr.aggregate_within_time_limit.call_args.args[1] == CUSTOM_TIME_LIMIT_MS
 

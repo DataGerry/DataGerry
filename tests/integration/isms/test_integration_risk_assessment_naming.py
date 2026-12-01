@@ -28,6 +28,7 @@ import pytest
 from cmdb.database import MongoDatabaseManager
 from cmdb.database.database_constants import MONGO_AND_OPERATOR
 from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID, USER_GROUP_ID
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.isms_model import IsmsRisk, IsmsRiskAssessment
 from cmdb.models.object_group_model.cmdb_object_group import CmdbObjectGroup
 from cmdb.models.object_group_model.object_reference_type_enum import ObjectReferenceType
@@ -41,7 +42,7 @@ from cmdb.interface.rest_api.routes.isms_routes.risk_assessment_naming_helper im
 )
 from tests.utils.person_objects import purge_person_objects, seed_person_objects
 from tests.utils.ipam_doc_builders import make_type_doc
-from tests.utils.type_access_seed import SeededAccess, remove_type_access, store_type_access
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 # Every test here reaches the database through ManagerProvider, which reads the REST app's context
@@ -93,7 +94,7 @@ def _assessment(public_id: int, ref_type: ObjectReferenceType, object_id: int) -
 @pytest.fixture(autouse=True)
 def _seed(database_manager: MongoDatabaseManager, database_name: str):
     """
-    An open and a hidden Type (with the access rules their ACLs translate to), an object of each, its groups, the named
+    An open and a hidden Type (only the administrators may view it), an object of each, its groups, the named
     documents and the assessments
     """
     def _purge() -> None:
@@ -108,9 +109,8 @@ def _seed(database_manager: MongoDatabaseManager, database_name: str):
         database_manager.get_collection(collection, database_name).insert_many(documents)
 
     _purge()
-    hidden_type: dict[str, Any] = make_type_doc(HIDDEN_TYPE_ID, 'ra-naming-hidden')
-    hidden_type['acl'] = {'activated': True, 'groups': {'includes': {str(ADMIN_GROUP_ID): ['READ']}}}
-    _insert(CmdbType.COLLECTION, [make_type_doc(OPEN_TYPE_ID, 'ra-naming-open'), hidden_type])
+    _insert(CmdbType.COLLECTION, [make_type_doc(OPEN_TYPE_ID, 'ra-naming-open'),
+                                  make_type_doc(HIDDEN_TYPE_ID, 'ra-naming-hidden')])
     _insert(CmdbObject.COLLECTION, [
         {'public_id': object_id, 'type_id': type_id, 'active': True, 'author_id': 1, 'version': '1.0.0',
          'fields': [{'name': 'dg-name', 'value': f'host-{object_id}', 'type': 'text'}]}
@@ -134,8 +134,8 @@ def _seed(database_manager: MongoDatabaseManager, database_name: str):
         _assessment(RA_FOREIGN_ID, ObjectReferenceType.OBJECT_GROUP, FOREIGN_GROUP_ID),
         _assessment(RA_OTHER_OBJECT_ID, ObjectReferenceType.OBJECT, HIDDEN_OBJECT_ID),
     ])
-    access: SeededAccess = store_type_access(database_manager.connector.client[database_name],
-                                             [OPEN_TYPE_ID, HIDDEN_TYPE_ID])
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
+                                            [HIDDEN_TYPE_ID], [ScopeOperation.VIEW])
     yield
     remove_type_access(database_manager.connector.client[database_name], access)
     _purge()

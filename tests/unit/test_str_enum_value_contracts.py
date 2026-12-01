@@ -513,7 +513,6 @@ VALUE_CONTRACTS: list[tuple[type[Enum], dict[str, str]]] = [
         'DESCRIPTION': 'description',
         'CI_EXPLORER_LABEL': 'ci_explorer_label',
         'CI_EXPLORER_COLOR': 'ci_explorer_color',
-        'ACL': 'acl',
         'ALIGNMENT_PENDING': 'alignment_pending',
         'SYSTEM_TYPE': 'system_type',
     }),

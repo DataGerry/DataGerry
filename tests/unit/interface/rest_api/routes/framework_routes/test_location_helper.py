@@ -66,10 +66,11 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_con
 from cmdb.errors.manager.objects_manager import ObjectsManagerGetError
 from cmdb.models.object_model.object_constants import ObjectWriteVerb
 from cmdb.models.object_model import CmdbObject
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
 from cmdb.errors.security import AccessDeniedError
 from cmdb.models.type_model.field_type_enum import FieldType
 from cmdb.models.location_model.location_constants import RootLocationDefault
+from cmdb.models.location_model import EVERY_NODE_VISIBLE, TypeVisibility
 # -------------------------------------------------------------------------------------------------------------------- #
 
 HELPER_PATH: str = 'cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_helper'
@@ -92,7 +93,8 @@ OWN_LOCATION_ID: int = 50
 # A Type the reader may not READ, for the has-children denial
 DENIED_TYPE_ID: int = 77
 # The caller's group may read every Type - the placement's readability check costs nothing
-NO_DENIED: list[int] = []
+NO_DENIED: TypeVisibility = EVERY_NODE_VISIBLE
+DENYING: TypeVisibility = TypeVisibility([DENIED_TYPE_ID])
 DESCENDANT_LOCATION_ID: int = 51
 NEW_PARENT_ID: int = 60
 RESOLVED_NAME: str = 'Resolved Location Name'
@@ -118,8 +120,8 @@ SECOND_ROOT_ID: int = 20
 
 @pytest.fixture(autouse=True)
 def _nothing_denied(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The move validators resolve the caller's denied Types; here the caller may read every Type"""
-    monkeypatch.setattr(f'{HELPER_PATH}.read_denied_type_ids', lambda _user: NO_DENIED)
+    """The move validators work out the caller's view of the tree; here the caller sees every node"""
+    monkeypatch.setattr(f'{HELPER_PATH}.read_location_scope', lambda _user: EVERY_NODE_VISIBLE)
 
 
 @pytest.fixture(name='flask_app')
@@ -910,13 +912,13 @@ class TestBuildLocationLevel:
 
         assert level[0]['has_children'] is True
         assert level[1]['has_children'] is False
-        manager.get_parents_with_children.assert_called_once_with([OWN_LOCATION_ID, NEW_PARENT_ID], ())
+        manager.get_parents_with_children.assert_called_once_with([OWN_LOCATION_ID, NEW_PARENT_ID], EVERY_NODE_VISIBLE)
 
     def test_the_readers_denial_reaches_the_grouping(self) -> None:
         """A hidden child does not make a node expandable"""
         manager = MagicMock(name='locations_manager')
         manager.get_parents_with_children.return_value = set()
-        denied: list[int] = [DENIED_TYPE_ID]
+        denied: TypeVisibility = DENYING
 
         build_location_level([{'public_id': OWN_LOCATION_ID, 'name': 'a'}], manager, denied)
 
@@ -1218,7 +1220,7 @@ class TestAPlacementOnlyUnderAVisibleNode:
     def test_a_hidden_parent_is_a_403_naming_it(self, flask_app: Flask, chain: list[dict[str, Any]]) -> None:
         """The answer a read naming that node gets"""
         with flask_app.test_request_context('/'), pytest.raises(HTTPException) as raised:
-            validate_shared_move_parent(PARENT_ID, self._manager(chain), [DENIED_TYPE_ID])
+            validate_shared_move_parent(PARENT_ID, self._manager(chain), DENYING)
 
         assert raised.value.code == HTTP_FORBIDDEN
         assert raised.value.description == LOCATION_NOT_READABLE_MSG.format(public_id=PARENT_ID)
@@ -1228,7 +1230,7 @@ class TestAPlacementOnlyUnderAVisibleNode:
         manager = self._manager([{'public_id': PARENT_ID, 'type_id': TYPE_ID + 1}])
 
         with flask_app.test_request_context('/'):
-            validate_shared_move_parent(PARENT_ID, manager, [DENIED_TYPE_ID])
+            validate_shared_move_parent(PARENT_ID, manager, DENYING)
 
         manager.get_location_chain.assert_called_once_with(PARENT_ID)
 
@@ -1247,7 +1249,7 @@ class TestAPlacementOnlyUnderAVisibleNode:
         manager = self._manager([])
 
         with flask_app.test_request_context('/'):
-            validate_shared_move_parent(parent, manager, [DENIED_TYPE_ID])
+            validate_shared_move_parent(parent, manager, DENYING)
 
         manager.get_location.assert_not_called()
         manager.get_location_chain.assert_not_called()
@@ -1258,7 +1260,7 @@ class TestAPlacementOnlyUnderAVisibleNode:
         manager.get_location.return_value = None
 
         with flask_app.test_request_context('/'), pytest.raises(HTTPException) as raised:
-            validate_shared_move_parent(PARENT_ID, manager, [DENIED_TYPE_ID])
+            validate_shared_move_parent(PARENT_ID, manager, DENYING)
 
         assert raised.value.code == HTTP_BAD_REQUEST
         manager.get_location_chain.assert_not_called()
@@ -1268,7 +1270,7 @@ class TestAPlacementOnlyUnderAVisibleNode:
         manager = self._manager([{'public_id': PARENT_ID, 'type_id': DENIED_TYPE_ID}], selectable=False)
 
         with flask_app.test_request_context('/'), pytest.raises(HTTPException) as raised:
-            validate_shared_move_parent(PARENT_ID, manager, [DENIED_TYPE_ID])
+            validate_shared_move_parent(PARENT_ID, manager, DENYING)
 
         assert raised.value.code == HTTP_FORBIDDEN
 
@@ -1280,7 +1282,7 @@ class TestAPlacementOnlyUnderAVisibleNode:
 
         with flask_app.test_request_context('/'), \
              patch(f'{HELPER_PATH}.authorize_object_placement'), \
-             patch(f'{HELPER_PATH}.read_denied_type_ids', return_value=[DENIED_TYPE_ID]) as denied:
+             patch(f'{HELPER_PATH}.read_location_scope', return_value=TypeVisibility([DENIED_TYPE_ID])) as denied:
             validate_object_location_moves(BULK_OBJECT_IDS, PARENT_ID, _bulk_objects_manager(objects), manager,
                                            REQUEST_USER)
 
@@ -1294,7 +1296,7 @@ class TestAPlacementOnlyUnderAVisibleNode:
 
         with flask_app.test_request_context('/'), \
              patch(f'{HELPER_PATH}.authorize_object_placement'), \
-             patch(f'{HELPER_PATH}.read_denied_type_ids', return_value=[DENIED_TYPE_ID]), \
+             patch(f'{HELPER_PATH}.read_location_scope', return_value=TypeVisibility([DENIED_TYPE_ID])), \
              pytest.raises(HTTPException) as raised:
             validate_object_location_moves(BULK_OBJECT_IDS, PARENT_ID, _bulk_objects_manager(objects), manager,
                                            REQUEST_USER)
@@ -1343,7 +1345,7 @@ def test_an_unchanged_hidden_parent_is_not_judged(flask_app: Flask) -> None:
     manager.get_location_for_object.return_value = {'public_id': OWN_LOCATION_ID, 'parent': NEW_PARENT_ID}
 
     with flask_app.test_request_context('/'):
-        validate_object_location_change(OBJECT_ID, NEW_PARENT_ID, manager, [DENIED_TYPE_ID])
+        validate_object_location_change(OBJECT_ID, NEW_PARENT_ID, manager, DENYING)
 
     manager.get_location.assert_not_called()
     manager.get_location_chain.assert_not_called()
@@ -1434,10 +1436,10 @@ class TestAuthorizeObjectPlacement:
         cmdb_object, object_type = _placed()
         objects_manager = MagicMock(name='objects_manager')
 
-        with flask_app.test_request_context('/'), patch(f'{HELPER_PATH}.verify_access') as read_check:
+        with flask_app.test_request_context('/'), patch(f'{HELPER_PATH}.verify_type_reachable') as read_check:
             authorize_object_placement(cmdb_object, object_type, objects_manager, REQUEST_USER)
 
-        read_check.assert_called_once_with(object_type, REQUEST_USER, AccessControlPermission.READ)
+        read_check.assert_called_once_with(REQUEST_USER, ScopeOperation.VIEW, object_type.public_id)
         objects_manager.guard_writable_type.assert_called_once_with(
             TYPE_ID, REQUEST_USER, AccessControlPermission.UPDATE, ObjectsManagerGetError, ObjectWriteVerb.UPDATED,
             object_type=object_type,
@@ -1449,7 +1451,7 @@ class TestAuthorizeObjectPlacement:
         objects_manager = MagicMock(name='objects_manager')
 
         with flask_app.test_request_context('/'), \
-             patch(f'{HELPER_PATH}.verify_access', side_effect=AccessDeniedError('no')), \
+             patch(f'{HELPER_PATH}.verify_type_reachable', side_effect=AccessDeniedError('no')), \
              pytest.raises(HTTPException) as raised:
             authorize_object_placement(cmdb_object, object_type, objects_manager, REQUEST_USER)
 
@@ -1463,7 +1465,7 @@ class TestAuthorizeObjectPlacement:
         objects_manager = MagicMock(name='objects_manager')
         objects_manager.guard_writable_type.side_effect = AccessDeniedError('Protected by ACL permission!')
 
-        with flask_app.test_request_context('/'), patch(f'{HELPER_PATH}.verify_access'), \
+        with flask_app.test_request_context('/'), patch(f'{HELPER_PATH}.verify_type_reachable'), \
              pytest.raises(HTTPException) as raised:
             authorize_object_placement(cmdb_object, object_type, objects_manager, REQUEST_USER)
 
@@ -1477,7 +1479,7 @@ class TestAuthorizeObjectPlacement:
         refusal = 'Objects cannot be updated because type `t` is deactivated.'
         objects_manager.guard_writable_type.side_effect = AccessDeniedError(refusal)
 
-        with flask_app.test_request_context('/'), patch(f'{HELPER_PATH}.verify_access'), \
+        with flask_app.test_request_context('/'), patch(f'{HELPER_PATH}.verify_type_reachable'), \
              pytest.raises(HTTPException) as raised:
             authorize_object_placement(cmdb_object, object_type, objects_manager, REQUEST_USER)
 
@@ -1533,7 +1535,7 @@ class TestObjectWriteBlocker:
         """READ and UPDATE granted, an active type"""
         _cmdb_object, object_type = _placed()
 
-        with patch(f'{HELPER_PATH}.verify_access'):
+        with patch(f'{HELPER_PATH}.verify_type_reachable'):
             assert object_write_blocker(OBJECT_ID, TYPE_ID, object_type, MagicMock(), REQUEST_USER) is None
 
     def test_the_callers_messages_are_filled_in(self) -> None:
@@ -1542,7 +1544,7 @@ class TestObjectWriteBlocker:
         objects_manager = MagicMock()
         objects_manager.guard_writable_type.side_effect = AccessDeniedError('no')
 
-        with patch(f'{HELPER_PATH}.verify_access'):
+        with patch(f'{HELPER_PATH}.verify_type_reachable'):
             reason = object_write_blocker(OBJECT_ID, TYPE_ID, object_type, objects_manager, REQUEST_USER,
                                           'read {object_id}', 'change {object_id}')
 
@@ -1553,7 +1555,7 @@ class TestObjectWriteBlocker:
         _cmdb_object, object_type = _placed()
         objects_manager = MagicMock()
 
-        with patch(f'{HELPER_PATH}.verify_access', side_effect=AccessDeniedError('no')):
+        with patch(f'{HELPER_PATH}.verify_type_reachable', side_effect=AccessDeniedError('no')):
             reason = object_write_blocker(OBJECT_ID, TYPE_ID, object_type, objects_manager, REQUEST_USER)
 
         assert reason == LINKED_OBJECT_DENIED_MSG.format(object_id=OBJECT_ID)
@@ -1565,7 +1567,7 @@ class TestObjectWriteBlocker:
         objects_manager = MagicMock()
         objects_manager.guard_writable_type.side_effect = AccessDeniedError('The type is deactivated!')
 
-        with patch(f'{HELPER_PATH}.verify_access'):
+        with patch(f'{HELPER_PATH}.verify_type_reachable'):
             assert object_write_blocker(OBJECT_ID, TYPE_ID, object_type, objects_manager, REQUEST_USER) == \
                 'The type is deactivated!'
 
@@ -1591,7 +1593,7 @@ class TestTheMoveIsJudgedOnTheObject:
         object_type = MagicMock()
         object_type.get_fields.return_value = []
 
-        with patch(f'{HELPER_PATH}.verify_object_access',
+        with patch(f'{HELPER_PATH}.verify_object_allowed',
                    side_effect=AccessDeniedError('no') if read_refused else None), \
                 patch(f'{HELPER_PATH}.can', judged):
             abort_unless_move_allowed(self._object(), object_type, self.NEW_PARENT, MagicMock())

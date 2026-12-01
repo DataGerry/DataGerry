@@ -73,7 +73,7 @@ from cmdb.models.special_type_model.special_type_enum import SpecialType
 from cmdb.class_schema.port_connection_model import get_cmdb_port_connection_write_schema
 from cmdb.models.user_model import CmdbUser
 
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 
 from cmdb.framework.port.assignable_cables import (
     build_cable_name_search_criteria,
@@ -131,6 +131,7 @@ from cmdb.interface.rest_api.routes.port_routes.port_bulk_helper import (
     get_selected_connections_or_abort,
     get_selection_or_abort,
 )
+from cmdb.interface.iteration_error_answer import abort_on_iteration_error, abort_on_manager_error
 from cmdb.interface.rest_api.routes.port_connection_routes.port_connection_route_helper import (
     build_cable_info,
     build_cable_usage_payload,
@@ -149,6 +150,7 @@ from cmdb.interface.rest_api.routes.port_connection_routes.port_connection_route
     with_cable_view,
     with_cable_views,
 )
+from cmdb.framework.ipam.reference_disclosure import hidden_types_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LOGGER: Logger = getLogger(__name__)
@@ -268,7 +270,7 @@ def get_cmdb_port_connection(public_id: int, request_user: CmdbUser) -> Response
         ).make_response()
     except PortConnectionsManagerGetError as err:
         LOGGER.error("[get_cmdb_port_connection] PortConnectionsManagerGetError: %s", err, exc_info=True)
-        abort(400, f'Failed to retrieve the Port connection with ID: {public_id} from the database!')
+        abort_on_manager_error(err, f'Failed to retrieve the Port connection with ID: {public_id} from the database!')
 
 
 @port_connection_blueprint.route('/port/<int:port_id>', methods=['GET', 'HEAD'])
@@ -307,7 +309,7 @@ def get_cmdb_port_connections_of_port(port_id: int, request_user: CmdbUser) -> R
         ).make_response()
     except PortConnectionsManagerGetError as err:
         LOGGER.error("[get_cmdb_port_connections_of_port] PortConnectionsManagerGetError: %s", err, exc_info=True)
-        abort(400, f'Failed to retrieve the Port connections of Port ID: {port_id} from the database!')
+        abort_on_manager_error(err, f'Failed to retrieve the Port connections of Port ID: {port_id} from the database!')
 
 @port_connection_blueprint.route('/object/<int:object_id>', methods=['GET', 'HEAD'])
 @insert_request_user
@@ -371,11 +373,11 @@ def get_cmdb_port_connections_of_object(object_id: int, request_user: CmdbUser) 
         abort(403, str(err))
     except PortsManagerGetError as err:
         LOGGER.error("[get_cmdb_port_connections_of_object] PortsManagerGetError: %s", err, exc_info=True)
-        abort(400, f'Failed to retrieve the Ports of CmdbObject ID: {object_id} from the database!')
+        abort_on_manager_error(err, f'Failed to retrieve the Ports of CmdbObject ID: {object_id} from the database!')
     except PortConnectionsManagerGetError as err:
         LOGGER.error("[get_cmdb_port_connections_of_object] PortConnectionsManagerGetError: %s", err,
                      exc_info=True)
-        abort(400, f'Failed to retrieve the Port connections of CmdbObject ID: {object_id}!')
+        abort_on_manager_error(err, f'Failed to retrieve the Port connections of CmdbObject ID: {object_id}!')
 
 @port_connection_blueprint.route('/cable_usage/<int:object_id>', methods=['GET', 'HEAD'])
 @insert_request_user
@@ -426,7 +428,7 @@ def get_cable_usage_of_object(object_id: int, request_user: CmdbUser) -> Respons
         abort(403, str(err))
     except PortConnectionsManagerGetError as err:
         LOGGER.error("[get_cable_usage_of_object] PortConnectionsManagerGetError: %s", err, exc_info=True)
-        abort(400, f'Failed to determine the Port connection usage of the Cable with ID: {object_id}!')
+        abort_on_manager_error(err, f'Failed to determine the Port connection usage of the Cable with ID: {object_id}!')
 
 @port_connection_blueprint.route('/cables/unassigned/', methods=['GET', 'HEAD'])
 @insert_request_user
@@ -504,7 +506,7 @@ def get_unassigned_cables(params: CollectionParameters, request_user: CmdbUser) 
         # Read through the caller's READ ACL: a row is nothing but the Cable CI's values, so a cable the caller may
         # not read is not offered at all - narrowing rows and total alike
         object_docs, total = objects_manager.iterate_documents(
-            builder_params, types_manager.get_denied_type_ids(request_user, AccessControlPermission.READ),
+            builder_params, hidden_types_of(request_user).object_criteria(),
         )
 
         return GetMultiResponse(
@@ -516,14 +518,14 @@ def get_unassigned_cables(params: CollectionParameters, request_user: CmdbUser) 
         ).make_response()
     except PortConnectionsManagerGetError as err:
         LOGGER.error("[get_unassigned_cables] PortConnectionsManagerGetError: %s", err, exc_info=True)
-        abort(400, 'Failed to retrieve the Cables already used by a Port connection!')
+        abort_on_manager_error(err, 'Failed to retrieve the Cables already used by a Port connection!')
     except ObjectsManagerIterationError as err:
         abort_if_query_too_slow(err)
         LOGGER.error("[get_unassigned_cables] ObjectsManagerIterationError: %s", err, exc_info=True)
-        abort(400, 'Failed to retrieve the Cables assignable to a Port connection!')
+        abort_on_iteration_error(err, 'Failed to retrieve the Cables assignable to a Port connection!')
     except TypesManagerGetError as err:
         LOGGER.error("[get_unassigned_cables] TypesManagerGetError: %s", err, exc_info=True)
-        abort(400, 'Failed to retrieve the Cable types!')
+        abort_on_manager_error(err, 'Failed to retrieve the Cable types!')
 
 
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -713,4 +715,4 @@ def bulk_resolve_port_connections(object_id: int, request_user: CmdbUser) -> Res
         }).make_response()
     except (PortConnectionsManagerGetError, PortConnectionsManagerDeleteError, PortsManagerGetError) as err:
         LOGGER.error("[bulk_resolve_port_connections] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, f'Failed to resolve the selected Port connections of CmdbObject ID: {object_id}!')
+        abort_on_manager_error(err, f'Failed to resolve the selected Port connections of CmdbObject ID: {object_id}!')

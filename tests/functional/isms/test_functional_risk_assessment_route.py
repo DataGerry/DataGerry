@@ -939,19 +939,19 @@ class TestErrorMapping:
 
         assert rest_api.post(f'{ROUTE_URL}/', json=_ra_body(RA_ID_FOR_GET)).status_code == HTTPStatus.BAD_REQUEST
 
-    def test_list_iteration_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A RiskAssessmentManagerIterationError on list surfaces as 400."""
+    def test_list_iteration_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A RiskAssessmentManagerIterationError on list surfaces as 500."""
         monkeypatch.setattr(RiskAssessmentManager, 'iterate_items',
                             _raiser(RiskAssessmentManagerIterationError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_get_single_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A RiskAssessmentManagerGetError on get-single surfaces as 400."""
+    def test_get_single_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A RiskAssessmentManagerGetError on get-single surfaces as 500."""
         monkeypatch.setattr(RiskAssessmentManager, 'get_item',
                             _raiser(RiskAssessmentManagerGetError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/{RA_ID_FOR_GET}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/{RA_ID_FOR_GET}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_update_error_returns_400(self, rest_api, monkeypatch,
                                      database_manager: MongoDatabaseManager, database_name: str) -> None:
@@ -973,12 +973,12 @@ class TestErrorMapping:
 
         assert rest_api.delete(f'{ROUTE_URL}/{RA_ID_FOR_DELETE}').status_code == HTTPStatus.BAD_REQUEST
 
-    def test_insert_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A RiskAssessmentManagerGetError when re-reading the created assessment surfaces as 400."""
+    def test_insert_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A RiskAssessmentManagerGetError when re-reading the created assessment surfaces as 500."""
         monkeypatch.setattr(RiskAssessmentManager, 'get_item',
                             _raiser(RiskAssessmentManagerGetError('boom')))
 
-        assert rest_api.post(f'{ROUTE_URL}/', json=_ra_body(RA_ID_FOR_GET)).status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.post(f'{ROUTE_URL}/', json=_ra_body(RA_ID_FOR_GET)).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_insert_created_not_retrievable_returns_500(self, rest_api, monkeypatch) -> None:
         """A created item the server cannot read back is its own fault: 500, not a 404."""
@@ -998,7 +998,7 @@ class TestErrorMapping:
 
         response = rest_api.post(f'{ROUTE_URL}/', json=_ra_body(RA_ID_FOR_GET))
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.get_json()['message'] == manager_error_message(
             RISK_ASSESSMENT_LABEL, IsmsManagerErrorMessage.SCALE_READ,
         )
@@ -1013,7 +1013,7 @@ class TestErrorMapping:
 
         response = rest_api.put(f'{ROUTE_URL}/{RA_ID_FOR_UPDATE}', json=_ra_body(RA_ID_FOR_UPDATE))
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.get_json()['message'] == manager_error_message(
             RISK_ASSESSMENT_LABEL, IsmsManagerErrorMessage.SCALE_READ,
         )
@@ -1066,21 +1066,21 @@ class TestErrorMapping:
 
         assert rest_api.delete(f'{ROUTE_URL}/{RA_ID_FOR_DELETE}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_update_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A RiskAssessmentManagerGetError on the update existence check surfaces as 400."""
+    def test_update_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A RiskAssessmentManagerGetError on the update existence check surfaces as 500."""
         monkeypatch.setattr(RiskAssessmentManager, 'get_item',
                             _raiser(RiskAssessmentManagerGetError('boom')))
 
         response = rest_api.put(f'{ROUTE_URL}/{RA_ID_FOR_UPDATE}', json=_ra_body(RA_ID_FOR_UPDATE))
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_delete_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A RiskAssessmentManagerGetError on the delete existence check surfaces as 400."""
+    def test_delete_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A RiskAssessmentManagerGetError on the delete existence check surfaces as 500."""
         monkeypatch.setattr(RiskAssessmentManager, 'get_item',
                             _raiser(RiskAssessmentManagerGetError('boom')))
 
-        assert rest_api.delete(f'{ROUTE_URL}/{RA_ID_FOR_DELETE}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.delete(f'{ROUTE_URL}/{RA_ID_FOR_DELETE}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
 
 class TestStoredDateShape:

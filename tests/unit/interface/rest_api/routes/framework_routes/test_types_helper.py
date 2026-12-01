@@ -39,6 +39,7 @@ from cmdb.models.type_model import (
     TypeSchemaKey,
 )
 from cmdb.models.type_model.section_key_enum import SectionKey
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.object_model import CmdbObjectKey
 from cmdb.manager.manager_provider_model import ManagerType
 from cmdb.manager.types_mds_helper import MdsChangePlan, build_mds_updates
@@ -95,12 +96,13 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_helper imp
 from cmdb.models.special_type_model.special_type_enum import SpecialType
 from cmdb.security.license.license_constants import LicenseFeature
 from tests.utils.ipam_doc_builders import make_type_doc
-from tests.utils.type_acl_engine_stub import decide_by_type_acls
+from tests.utils.type_acl_engine_stub import decide_by_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 PATH: str = 'cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_helper'
 
 HTTP_BAD_REQUEST: int = 400
+HTTP_SERVER_ERROR: int = 500
 HTTP_NOT_FOUND: int = 404
 
 
@@ -108,40 +110,35 @@ HTTP_NOT_FOUND: int = 404
 
 READER_GROUP_ID: int = 5
 OTHER_GROUP_ID: int = 6
-ACL_TYPE_ID: int = 4712
+RESTRICTED_TYPE_ID: int = 4712
+RESTRICTED_TYPE_NAME: str = 'restricted-type'
 
 
-def _acl_type_doc(acl: dict[str, Any] | None) -> dict[str, Any]:
-    """A stored type document carrying the given ``acl`` (None: no ``acl`` key at all)."""
-    doc: dict[str, Any] = {TypeSchemaKey.PUBLIC_ID.value: ACL_TYPE_ID}
-
-    if acl is not None:
-        doc[TypeSchemaKey.ACL.value] = acl
-
-    return doc
+def _type_doc_of_restricted() -> dict[str, Any]:
+    """The stored type document the access rules of a test restrict (or leave open)."""
+    return {TypeSchemaKey.PUBLIC_ID.value: RESTRICTED_TYPE_ID}
 
 
-def _grants(group_id: int, permissions: list[str]) -> dict[str, Any]:
-    """An activated ACL granting the group those permissions."""
-    return {'activated': True, 'groups': {'includes': {str(group_id): permissions}}}
+def _grants(group_id: int, operations: list[ScopeOperation]) -> dict[int, dict[int, list[ScopeOperation]]]:
+    """Access rules restricting the type, granting the group those operations."""
+    return {RESTRICTED_TYPE_ID: {group_id: operations}}
 
 
 READER: SimpleNamespace = SimpleNamespace(group_ids=[READER_GROUP_ID])
 
 
-@pytest.mark.parametrize('acl, readable', [
-    (None, True),
-    ({'activated': False, 'groups': {'includes': {}}}, True),
-    (_grants(READER_GROUP_ID, ['READ']), True),
-    (_grants(READER_GROUP_ID, ['UPDATE', 'DELETE']), False),
-    (_grants(OTHER_GROUP_ID, ['READ']), False),
-], ids=['no-acl', 'switched-off', 'granted', 'other-permissions-only', 'other-group-only'])
-def test_is_type_readable_reads_the_acl_the_same_from_a_document_and_a_model(
-        monkeypatch: pytest.MonkeyPatch, acl: dict[str, Any] | None, readable: bool) -> None:
-    """READ is the permission asked, and the stored document and the hydrated model agree"""
-    doc = _acl_type_doc(acl)
-    decide_by_type_acls(monkeypatch, [doc])
-    model = CmdbType.from_data({**make_type_doc(ACL_TYPE_ID, 'acl-type'), **doc})
+@pytest.mark.parametrize('access, readable', [
+    ({}, True),
+    (_grants(READER_GROUP_ID, [ScopeOperation.VIEW]), True),
+    (_grants(READER_GROUP_ID, [ScopeOperation.EDIT, ScopeOperation.DELETE]), False),
+    (_grants(OTHER_GROUP_ID, [ScopeOperation.VIEW]), False),
+], ids=['unrestricted', 'granted', 'other-operations-only', 'other-group-only'])
+def test_is_type_readable_reads_the_access_the_same_from_a_document_and_a_model(
+        monkeypatch: pytest.MonkeyPatch, access: dict[int, dict[int, list[ScopeOperation]]], readable: bool) -> None:
+    """VIEW is the operation asked, and the stored document and the hydrated model agree"""
+    doc = _type_doc_of_restricted()
+    decide_by_type_access(monkeypatch, access)
+    model = CmdbType.from_data({**make_type_doc(RESTRICTED_TYPE_ID, RESTRICTED_TYPE_NAME), **doc})
 
     assert is_type_readable(doc, READER) is readable
     assert is_type_readable(model, READER) is readable
@@ -151,21 +148,22 @@ def test_is_type_readable_reads_the_acl_the_same_from_a_document_and_a_model(
 def test_abort_unless_type_readable_refuses_with_403_naming_the_type(
         monkeypatch: pytest.MonkeyPatch, as_model: bool) -> None:
     """A 403 carrying the type's public_id, from either shape"""
-    doc = _acl_type_doc(_grants(OTHER_GROUP_ID, ['READ']))
-    decide_by_type_acls(monkeypatch, [doc])
-    target = CmdbType.from_data({**make_type_doc(ACL_TYPE_ID, 'acl-type'), **doc}) if as_model else doc
+    doc = _type_doc_of_restricted()
+    decide_by_type_access(monkeypatch, _grants(OTHER_GROUP_ID, [ScopeOperation.VIEW]))
+    target = CmdbType.from_data({**make_type_doc(RESTRICTED_TYPE_ID, RESTRICTED_TYPE_NAME), **doc}) \
+        if as_model else doc
 
     with pytest.raises(HTTPException) as exc:
         abort_unless_type_readable(target, READER)
 
     assert exc.value.code == 403
-    assert exc.value.description == TYPE_ACCESS_DENIED_MESSAGE.format(public_id=ACL_TYPE_ID)
+    assert exc.value.description == TYPE_ACCESS_DENIED_MESSAGE.format(public_id=RESTRICTED_TYPE_ID)
 
 
 def test_abort_unless_type_readable_lets_a_readable_type_pass(monkeypatch: pytest.MonkeyPatch) -> None:
     """Nothing is raised"""
-    doc = _acl_type_doc(_grants(READER_GROUP_ID, ['READ']))
-    decide_by_type_acls(monkeypatch, [doc])
+    doc = _type_doc_of_restricted()
+    decide_by_type_access(monkeypatch, _grants(READER_GROUP_ID, [ScopeOperation.VIEW]))
 
     assert abort_unless_type_readable(doc, READER) is None
 
@@ -802,8 +800,8 @@ def test_verify_type_is_unique_asks_no_special_type_without_one() -> None:
     ('get_one_by', BaseManagerGetError('down')),
     ('check_special_type_exists', TypesManagerGetError('down')),
 ])
-def test_verify_type_is_unique_answers_a_failed_read_with_its_own_400(failing_read: str, error: Exception) -> None:
-    """The name read raises the bare manager error, the SpecialType read the TypesManager one - both are the 400"""
+def test_verify_type_is_unique_answers_a_failed_read_with_its_own_500(failing_read: str, error: Exception) -> None:
+    """The name read raises the bare manager error, the SpecialType read the TypesManager one - both are the 500"""
     mgr = MagicMock()
     mgr.get_one_by.return_value = None
     getattr(mgr, failing_read).side_effect = error
@@ -812,7 +810,7 @@ def test_verify_type_is_unique_answers_a_failed_read_with_its_own_400(failing_re
         verify_type_is_unique(mgr, 'name', special_type='SUBNET')
 
     assert (exc_info.value.code, exc_info.value.description) == (
-        HTTP_BAD_REQUEST, TYPE_UNIQUENESS_CHECK_FAILED_MESSAGE)
+        HTTP_SERVER_ERROR, TYPE_UNIQUENESS_CHECK_FAILED_MESSAGE)
 
 
 # ------------------------------------------------------ refused_type_identity --------------------------------------- #

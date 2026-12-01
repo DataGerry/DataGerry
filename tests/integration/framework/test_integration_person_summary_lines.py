@@ -31,7 +31,7 @@ from cmdb.database import MongoDatabaseManager
 from cmdb.manager import ObjectsManager, TypesManager
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.type_model import CmdbType
-from cmdb.framework.ipam.reference_disclosure import hidden_types_from, no_hidden_types
+from cmdb.framework.ipam.reference_disclosure import hidden_types_from, NO_HIDDEN_OBJECTS
 from cmdb.framework.person_selector.selector_labeller import person_labeller
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -126,7 +126,7 @@ def test_a_reader_nothing_is_hidden_from_sees_every_label(managers: tuple[Object
     objects_manager, types_manager = managers
 
     lines: dict[int, str] = objects_manager.get_summary_lines_lookup(
-        ASSET_IDS, with_type=False, labeller=person_labeller(objects_manager, types_manager, no_hidden_types),
+        ASSET_IDS, with_type=False, labeller=person_labeller(objects_manager, types_manager, NO_HIDDEN_OBJECTS),
     )
 
     assert lines == {

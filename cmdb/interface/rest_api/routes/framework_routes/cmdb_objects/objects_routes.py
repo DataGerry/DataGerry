@@ -56,7 +56,7 @@ from cmdb.manager import (
     ObjectsManager,
     TypesManager,
 )
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 from cmdb.models.type_model.cmdb_type import CmdbType
 from cmdb.models.user_model import CmdbUser
 from cmdb.models.object_model import CmdbObject, CmdbObjectKey
@@ -142,6 +142,7 @@ from cmdb.interface.rest_api.responses import (
     GetMultiResponse,
     DefaultResponse,
 )
+from cmdb.interface.iteration_error_answer import abort_on_iteration_error, abort_on_manager_error
 from cmdb.interface.rest_api.responses.response_parameters import (
     BuilderParamKey,
     CollectionParameters,
@@ -224,7 +225,7 @@ def insert_cmdb_object(data: dict[str, Any], request_user: CmdbUser) -> Response
         abort(400, "Could not insert the new Object in the database!")
     except ObjectsManagerGetError as err:
         LOGGER.error("[insert_cmdb_object] ObjectsManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve Object related data from the database!")
+        abort_on_manager_error(err, "Failed to retrieve Object related data from the database!")
     except AccessDeniedError as err:
         LOGGER.error("[insert_cmdb_object] AccessDeniedError: %s", err, exc_info=True)
         abort(403, "No permission to insert the Object!")
@@ -264,7 +265,7 @@ def get_selectable_persons(request_user: CmdbUser) -> Response:
         return DefaultResponse(payload).make_response()
     except BaseManagerGetError as err:
         LOGGER.error("[get_selectable_persons] BaseManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to read the selectable persons from the database!")
+        abort_on_manager_error(err, "Failed to read the selectable persons from the database!")
 
 
 @objects_blueprint.route('/<int:public_id>', methods=['GET'])
@@ -341,7 +342,7 @@ def get_cmdb_object(public_id: int, request_user: CmdbUser) -> Response:
         return DefaultResponse(render_result).make_response()
     except ObjectsManagerGetError as err:
         LOGGER.error("[get_cmdb_object] ObjectsManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the Object with ID: {public_id} from the database!")
+        abort_on_manager_error(err, f"Failed to retrieve the Object with ID: {public_id} from the database!")
     except AccessDeniedError as err:
         LOGGER.error("[get_cmdb_object] AccessDeniedError: %s", err, exc_info=True)
         abort(403, "No permission to retrieve the object!")
@@ -405,7 +406,7 @@ def get_cmdb_objects(params: CollectionParameters, request_user: CmdbUser) -> Re
     except ObjectsManagerIterationError as err:
         abort_if_query_too_slow(err)
         LOGGER.error("[get_cmdb_objects] ObjectsManagerIterationError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve Objects from the database!")
+        abort_on_iteration_error(err, "Failed to retrieve Objects from the database!")
 
 
 @objects_blueprint.route('/count', methods=['GET'])
@@ -435,7 +436,7 @@ def get_cmdb_object_count(request_user: CmdbUser) -> Response:
         count_of_objects: int = objects_manager.count_objects(build_count_criteria(fetch_only_active_objects()))
     except ObjectsManagerGetError as err:
         LOGGER.error("[get_cmdb_object_count] ObjectsManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the number of Objects stored in database!")
+        abort_on_manager_error(err, "Failed to retrieve the number of Objects stored in database!")
 
     return DefaultResponse(count_of_objects).make_response()
 
@@ -473,7 +474,7 @@ def get_cmdb_object_for_type_count(type_id: int, request_user: CmdbUser) -> Resp
         counted_type: dict[str, Any] | None = types_manager.get_type(type_id)
     except TypesManagerGetError as err:
         LOGGER.error("[get_cmdb_object_for_type_count] TypesManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the Type with ID: {type_id} from the database!")
+        abort_on_manager_error(err, f"Failed to retrieve the Type with ID: {type_id} from the database!")
 
     if counted_type:
         abort_unless_type_readable(counted_type, request_user)
@@ -485,7 +486,7 @@ def get_cmdb_object_for_type_count(type_id: int, request_user: CmdbUser) -> Resp
         )
     except ObjectsManagerGetError as err:
         LOGGER.error("[get_cmdb_object_for_type_count] ObjectsManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the number of Objects for Type stored in database!")
+        abort_on_manager_error(err, "Failed to retrieve the number of Objects for Type stored in database!")
 
     return DefaultResponse(count_of_objects).make_response()
 
@@ -520,7 +521,7 @@ def get_native_cmdb_object(public_id: int, request_user: CmdbUser) -> Response:
         return DefaultResponse(object_instance).make_response()
     except ObjectsManagerGetError as err:
         LOGGER.error("[get_native_cmdb_object] ObjectsManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the Object with ID: {public_id} from the database!")
+        abort_on_manager_error(err, f"Failed to retrieve the Object with ID: {public_id} from the database!")
     except AccessDeniedError as err:
         LOGGER.error("[get_native_cmdb_object] AccessDeniedError: %s", err, exc_info=True)
         abort(403, "No permission to retrieve the object!")
@@ -569,10 +570,10 @@ def group_cmdb_objects_by_type_id(value: str, request_user: CmdbUser) -> Respons
     except ObjectsManagerIterationError as err:
         abort_if_query_too_slow(err)
         LOGGER.error("[group_cmdb_objects_by_type_id] ObjectsManagerIterationError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve Objects from the database!")
+        abort_on_iteration_error(err, "Failed to retrieve Objects from the database!")
     except TypesManagerGetError as err:
         LOGGER.error("[group_cmdb_objects_by_type_id] TypesManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the Type of an Object from the database!")
+        abort_on_manager_error(err, "Failed to retrieve the Type of an Object from the database!")
 
     return DefaultResponse(label_type_groups(groups, type_map, MAX_DASHBOARD_GROUPS)).make_response()
 
@@ -616,7 +617,7 @@ def get_cmdb_object_mds_reference(public_id: int, request_user: CmdbUser) -> Res
         return DefaultResponse(render_mds_reference(referenced_object, request_user)).make_response()
     except ObjectsManagerGetError as err:
         LOGGER.error("[get_cmdb_object_mds_reference] ObjectsManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the requested Object from the database!")
+        abort_on_manager_error(err, "Failed to retrieve the requested Object from the database!")
     except AccessDeniedError as err:
         LOGGER.error("[get_cmdb_object_mds_reference] AccessDeniedError: %s", err, exc_info=True)
         abort(403, "No permission for this action!")
@@ -693,11 +694,11 @@ def get_cmdb_object_references(public_id: int, params: CollectionParameters, req
         return api_response.make_response()
     except ObjectsManagerGetError as err:
         LOGGER.error("[get_cmdb_object_references] ObjectsManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve an Object from the database!")
+        abort_on_manager_error(err, "Failed to retrieve an Object from the database!")
     except ObjectsManagerIterationError as err:
         abort_if_query_too_slow(err)
         LOGGER.error("[get_cmdb_object_references] ObjectsManagerIterationError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve Objects from the database!")
+        abort_on_iteration_error(err, "Failed to retrieve Objects from the database!")
     except AccessDeniedError as err:
         LOGGER.error("[get_cmdb_object_references] AccessDeniedError: %s", err, exc_info=True)
         abort(403, "No permission for this action!")
@@ -738,7 +739,7 @@ def get_cmdb_object_state(public_id: int, request_user: CmdbUser) -> Response:
         raise http_err
     except ObjectsManagerGetError as err:
         LOGGER.error("[get_cmdb_object_state] ObjectsManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the requested Object from the database!")
+        abort_on_manager_error(err, "Failed to retrieve the requested Object from the database!")
     except AccessDeniedError:
         abort(403, "Access denied: You do not have sufficient permissions to perform this action!")
 
@@ -810,7 +811,7 @@ def update_cmdb_object(public_id: int, data: dict[str, Any], request_user: CmdbU
         return with_field_warnings(UpdateMultiResponse(results=results).make_response())
     except ObjectsManagerGetError as err:
         LOGGER.error("[update_cmdb_object] ObjectsManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the requested Object from the database!")
+        abort_on_manager_error(err, "Failed to retrieve the requested Object from the database!")
     except ObjectsManagerUpdateError as err:
         abort_if_too_large(err)
         LOGGER.error("[update_cmdb_object] ObjectsManagerUpdateError: %s", err, exc_info=True)
@@ -877,7 +878,7 @@ def patch_cmdb_object(public_id: int, request_user: CmdbUser) -> Response:
         return with_field_warnings(UpdateSingleResponse(result).make_response())
     except ObjectsManagerGetError as err:
         LOGGER.error("[patch_cmdb_object] ObjectsManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the requested Object from the database!")
+        abort_on_manager_error(err, "Failed to retrieve the requested Object from the database!")
     except ObjectsManagerUpdateError as err:
         abort_if_too_large(err)
         LOGGER.error("[patch_cmdb_object] ObjectsManagerUpdateError: %s", err, exc_info=True)
@@ -927,7 +928,7 @@ def patch_cmdb_objects(request_user: CmdbUser) -> Response:
         return with_field_warnings(UpdateMultiResponse(results=results).make_response())
     except ObjectsManagerGetError as err:
         LOGGER.error("[patch_cmdb_objects] ObjectsManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the requested Objects from the database!")
+        abort_on_manager_error(err, "Failed to retrieve the requested Objects from the database!")
     except ObjectsManagerUpdateError as err:
         abort_if_too_large(err)
         LOGGER.error("[patch_cmdb_objects] ObjectsManagerUpdateError: %s", err, exc_info=True)
@@ -1030,7 +1031,7 @@ def update_cmdb_object_state(public_id: int, request_user: CmdbUser) -> Response
         return UpdateSingleResponse(result=CmdbObject.to_json(found_object)).make_response()
     except ObjectsManagerGetError as err:
         LOGGER.error("[update_cmdb_object_state] ObjectsManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the requested Object from the database!")
+        abort_on_manager_error(err, "Failed to retrieve the requested Object from the database!")
     except ObjectsManagerUpdateError as err:
         abort_if_too_large(err)
         LOGGER.error("[update_cmdb_object_state] ObjectsManagerUpdateError: %s", err, exc_info=True)
@@ -1081,7 +1082,7 @@ def delete_cmdb_object(public_id: int, request_user: CmdbUser) -> Response:
         return DefaultResponse(True).make_response()
     except ObjectsManagerGetError as err:
         LOGGER.error("[delete_cmdb_object] ObjectsManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the requested Object from the database!")
+        abort_on_manager_error(err, "Failed to retrieve the requested Object from the database!")
     except ObjectsManagerDeleteError as err:
         LOGGER.error("[delete_cmdb_object] ObjectsManagerDeleteError: %s", err, exc_info=True)
         abort(500, "Failed to delete the Object in the database!")
@@ -1170,7 +1171,7 @@ def delete_many_cmdb_objects(public_ids: str, request_user: CmdbUser) -> Respons
         return DefaultResponse({BulkDeleteKey.SUCCESSFULLY.value: ack}).make_response()
     except ObjectsManagerGetError as err:
         LOGGER.error("[delete_many_cmdb_objects] ObjectsManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the requested Object from the database!")
+        abort_on_manager_error(err, "Failed to retrieve the requested Object from the database!")
     except ObjectsManagerDeleteError as err:
         LOGGER.error("[delete_many_cmdb_objects] ObjectsManagerDeleteError: %s", err, exc_info=True)
         abort(500, "Failed to delete the Object in the database!")

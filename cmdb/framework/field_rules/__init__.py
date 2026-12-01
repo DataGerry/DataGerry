@@ -37,7 +37,7 @@ from .rule_judge import (
     types_overlap,
 )
 from .rule_reach import group_may_trigger, reach_problems
-from .rule_reads import load_active_rules, run_field_rules
+from .rule_reads import apply_field_rules_or_refuse, detach_field_entries, load_active_rules, run_field_rules
 # -------------------------------------------------------------------------------------------------------------------- #
 
 __all__: list[str] = [
@@ -64,6 +64,8 @@ __all__: list[str] = [
     'type_change_rule_problems',
     'group_may_trigger',
     'reach_problems',
+    'apply_field_rules_or_refuse',
+    'detach_field_entries',
     'load_active_rules',
     'run_field_rules',
 ]

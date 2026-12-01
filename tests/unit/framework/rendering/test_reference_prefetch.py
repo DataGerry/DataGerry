@@ -40,6 +40,8 @@ from tests.utils.ipam_doc_builders import make_type_doc
 
 CHAIN_TYPE_ID: int = 720
 HIDDEN_TYPE_ID: int = 721
+# The object filter of a user whose group may not read HIDDEN_TYPE_ID
+HIDDEN_FILTER: dict[str, Any] = {'type_id': {'$nin': [HIDDEN_TYPE_ID]}}
 CHAIN_FIELD: str = 'chain-section-field'
 PLAIN_REF_FIELD: str = 'plain-ref'
 DROPPED_FIELD: str = 'dropped-from-the-type'
@@ -92,17 +94,19 @@ class _Harness:
         self.types_manager = Mock(name='types_manager')
         self.problems = RenderProblemLog(logging.getLogger(__name__))
         self.store = store
-        # No user reads unscoped, so the scope needs no database; a test giving one patches the denials
+        # No user reads unscoped, so the scope needs no database; a test giving one patches the object filter
         self.read_scope = ReferenceReadScope(user)
         self.prefetch = ReferencePrefetch(
             self.objects_manager, self.types_manager, cache or {}, self.problems, self.read_scope,
         )
 
-    def _lookup(self, public_ids: list[int], denied_type_ids: list[int] | None = None) -> dict[int, CmdbObject]:
+    def _lookup(self, public_ids: list[int], scope_criteria: dict[str, Any] | None = None) -> dict[int, CmdbObject]:
         self.requested.append(set(public_ids))
+        excluded: list[int] = (scope_criteria or {}).get('type_id', {}).get('$nin', [])
+
         return {
             public_id: self.store[public_id] for public_id in public_ids
-            if public_id in self.store and self.store[public_id].get_type_id() not in (denied_type_ids or [])
+            if public_id in self.store and self.store[public_id].get_type_id() not in excluded
         }
 
 
@@ -239,7 +243,7 @@ def _hidden(public_id: int, section_target: int | None = None) -> CmdbObject:
 @pytest.fixture(name='denying_user')
 def fixture_denying_user(monkeypatch: pytest.MonkeyPatch) -> Mock:
     """A user whose group may not read HIDDEN_TYPE_ID."""
-    monkeypatch.setattr(scope_module, 'resolve_denied_type_ids', lambda _user, _permission: [HIDDEN_TYPE_ID])
+    monkeypatch.setattr(scope_module, 'scope_filter', lambda _user, _operations: HIDDEN_FILTER)
 
     return Mock(name='denying_user')
 
@@ -247,13 +251,13 @@ def fixture_denying_user(monkeypatch: pytest.MonkeyPatch) -> Mock:
 class TestTheReadScope:
     """Every hop is narrowed by the render's READ ACL."""
 
-    def test_each_hop_passes_the_denied_types(self, denying_user: Mock) -> None:
-        """The bulk load is asked to leave the denied types out"""
+    def test_each_hop_passes_the_users_object_filter(self, denying_user: Mock) -> None:
+        """The bulk load is narrowed by the user's object filter"""
         harness = _Harness({SECTION_TARGET_ID: _obj(SECTION_TARGET_ID)}, user=denying_user)
 
         harness.prefetch.load([_obj(START_ID, SECTION_TARGET_ID)])
 
-        harness.objects_manager.get_objects_lookup.assert_called_once_with([SECTION_TARGET_ID], [HIDDEN_TYPE_ID])
+        harness.objects_manager.get_objects_lookup.assert_called_once_with([SECTION_TARGET_ID], HIDDEN_FILTER)
 
     def test_an_unreadable_object_is_not_loaded(self, denying_user: Mock) -> None:
         """It never reaches the render's cache, so it renders like an unset reference"""
@@ -286,7 +290,7 @@ class TestTheReadScope:
         assert harness.requested == [{HIDDEN_ID}]
 
     def test_a_readable_object_is_loaded(self, denying_user: Mock) -> None:
-        """The control: the denial is by type, so a readable reference still loads"""
+        """The control: the filter leaves a readable reference loading"""
         harness = _Harness({NESTED_PLAIN_ID: _obj(NESTED_PLAIN_ID)}, user=denying_user)
 
         assert set(harness.prefetch.load([_obj(START_ID, plain_target=NESTED_PLAIN_ID)])) == {NESTED_PLAIN_ID}

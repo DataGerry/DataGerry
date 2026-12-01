@@ -30,11 +30,10 @@ import pytest
 from cmdb.database import MongoDatabaseManager
 from cmdb.framework.access_engine import ScopeOperation, can, scope_filter
 from cmdb.manager import ObjectsManager
-from cmdb.models.access_model import CmdbAccessAssignment, CmdbScopeRole
+from cmdb.models.access_model import AccessControlPermission, CmdbAccessAssignment, CmdbScopeRole
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
-from cmdb.security.acl.permission import AccessControlPermission
 # -------------------------------------------------------------------------------------------------------------------- #
 
 GROUP_ID: int = 97701

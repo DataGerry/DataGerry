@@ -63,22 +63,23 @@ def fixture_manager(database_manager: MongoDatabaseManager, database_name: str) 
     _purge()
 
 
-@pytest.mark.parametrize('denied, missing', [
-    ([], {MISSING_ID}),
-    ([DENIED_TYPE_ID], {HIDDEN_OBJECT_ID, MISSING_ID}),
-], ids=['nothing-denied', 'one-type-denied'])
-def test_an_object_of_a_denied_type_counts_as_missing(manager: RiskAssessmentManager, denied: list[int],
-                                                      missing: set[int]) -> None:
-    """The open object never, the absent one always"""
+@pytest.mark.parametrize('object_filter, missing', [
+    ({}, {MISSING_ID}),
+    ({'type_id': {'$nin': [DENIED_TYPE_ID]}}, {HIDDEN_OBJECT_ID, MISSING_ID}),
+    ({'public_id': {'$ne': OPEN_OBJECT_ID}}, {OPEN_OBJECT_ID, MISSING_ID}),
+], ids=['nothing-hidden', 'one-type-denied', 'one-object-hidden'])
+def test_an_object_outside_the_filter_counts_as_missing(manager: RiskAssessmentManager,
+                                                        object_filter: dict[str, Any], missing: set[int]) -> None:
+    """The absent one always; the others as the reader's filter decides"""
     assert manager.get_missing_assessed_ids(
-        ObjectReferenceType.OBJECT, {OPEN_OBJECT_ID, HIDDEN_OBJECT_ID, MISSING_ID}, denied,
+        ObjectReferenceType.OBJECT, {OPEN_OBJECT_ID, HIDDEN_OBJECT_ID, MISSING_ID}, object_filter,
     ) == missing
 
 
 def test_a_group_is_judged_by_existence(manager: RiskAssessmentManager) -> None:
-    """The denied types do not touch it"""
+    """The object filter does not touch it"""
     assert manager.get_missing_assessed_ids(
-        ObjectReferenceType.OBJECT_GROUP, {GROUP_ID, MISSING_ID}, [DENIED_TYPE_ID],
+        ObjectReferenceType.OBJECT_GROUP, {GROUP_ID, MISSING_ID}, {'type_id': {'$nin': [DENIED_TYPE_ID]}},
     ) == {MISSING_ID}
 
 
@@ -89,4 +90,4 @@ def test_a_group_is_judged_by_existence(manager: RiskAssessmentManager) -> None:
 def test_the_reference_type_picks_the_collection(manager: RiskAssessmentManager, reference_type: Any,
                                                  public_id: int) -> None:
     """An object's id names no group, and the other way round"""
-    assert manager.get_missing_assessed_ids(reference_type, {public_id}, []) == {public_id}
+    assert manager.get_missing_assessed_ids(reference_type, {public_id}, {}) == {public_id}

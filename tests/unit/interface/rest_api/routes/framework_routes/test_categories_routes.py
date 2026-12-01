@@ -184,10 +184,10 @@ class TestInsertCmdbCategory:
 
         assert excinfo.value.code == HTTP_BAD_REQUEST
 
-    def test_get_error_during_reread_maps_to_400(
+    def test_get_error_during_reread_maps_to_500(
         self, flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any,
     ) -> None:
-        """A ``CategoriesManagerGetError`` raised on the re-read maps to HTTP 400."""
+        """A ``CategoriesManagerGetError`` raised on the re-read maps to HTTP 500."""
         del patched_manager_provider
         mgr.insert_category.return_value = CATEGORY_PUBLIC_ID
         mgr.get_category.side_effect = CategoriesManagerGetError('lookup failed')
@@ -195,7 +195,7 @@ class TestInsertCmdbCategory:
         with pytest.raises(HTTPException) as excinfo:
             self._call(flask_app, dict(SAMPLE_CATEGORY_DICT))
 
-        assert excinfo.value.code == HTTP_BAD_REQUEST
+        assert excinfo.value.code == HTTP_SERVER_ERROR
 
     def test_unexpected_error_maps_to_500(
         self, flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any,
@@ -277,10 +277,10 @@ class TestGetCmdbCategories:
         response_ctor.return_value.make_response.assert_called_once_with()
         assert result is sentinel_response
 
-    def test_iteration_error_maps_to_400(
+    def test_iteration_error_maps_to_500(
         self, flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any,
     ) -> None:
-        """``CategoriesManagerIterationError`` from ``iterate`` is translated to HTTP 400."""
+        """``CategoriesManagerIterationError`` from ``iterate`` is translated to HTTP 500."""
         del patched_manager_provider
         mgr.iterate.side_effect = CategoriesManagerIterationError('bad pipeline')
 
@@ -289,7 +289,7 @@ class TestGetCmdbCategories:
             with pytest.raises(HTTPException) as excinfo:
                 self._call(flask_app, self._params(CategoryListView.LIST.value))
 
-        assert excinfo.value.code == HTTP_BAD_REQUEST
+        assert excinfo.value.code == HTTP_SERVER_ERROR
 
     def test_tree_init_error_maps_to_500(
         self, flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any,
@@ -363,17 +363,17 @@ class TestGetCmdbCategory:
 
         assert excinfo.value.code == HTTP_NOT_FOUND
 
-    def test_get_error_maps_to_400(
+    def test_get_error_maps_to_500(
         self, flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any,
     ) -> None:
-        """``CategoriesManagerGetError`` from the manager maps to HTTP 400."""
+        """``CategoriesManagerGetError`` from the manager maps to HTTP 500."""
         del patched_manager_provider
         mgr.get_category.side_effect = CategoriesManagerGetError('lookup failed')
 
         with pytest.raises(HTTPException) as excinfo:
             self._call(flask_app, CATEGORY_PUBLIC_ID)
 
-        assert excinfo.value.code == HTTP_BAD_REQUEST
+        assert excinfo.value.code == HTTP_SERVER_ERROR
 
     def test_unexpected_error_maps_to_500(
         self, flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any,
@@ -471,17 +471,17 @@ class TestUpdateCmdbCategory:
         assert excinfo.value.code == HTTP_BAD_REQUEST
         mgr.update_category.assert_not_called()
 
-    def test_get_error_on_preread_maps_to_400(
+    def test_get_error_on_preread_maps_to_500(
         self, flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any,
     ) -> None:
-        """``CategoriesManagerGetError`` from the pre-read maps to HTTP 400."""
+        """``CategoriesManagerGetError`` from the pre-read maps to HTTP 500."""
         del patched_manager_provider
         mgr.get_category.side_effect = CategoriesManagerGetError('lookup failed')
 
         with pytest.raises(HTTPException) as excinfo:
             self._call(flask_app, CATEGORY_PUBLIC_ID, dict(SAMPLE_CATEGORY_DICT))
 
-        assert excinfo.value.code == HTTP_BAD_REQUEST
+        assert excinfo.value.code == HTTP_SERVER_ERROR
 
     def test_update_error_maps_to_400(
         self, flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any,
@@ -567,17 +567,17 @@ class TestDeleteCmdbCategory:
         mgr.remove_category_as_parent.assert_not_called()
         mgr.delete_category.assert_not_called()
 
-    def test_get_error_on_preread_maps_to_400(
+    def test_get_error_on_preread_maps_to_500(
         self, flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any,
     ) -> None:
-        """``CategoriesManagerGetError`` from the pre-read maps to HTTP 400."""
+        """``CategoriesManagerGetError`` from the pre-read maps to HTTP 500."""
         del patched_manager_provider
         mgr.get_category.side_effect = CategoriesManagerGetError('lookup failed')
 
         with pytest.raises(HTTPException) as excinfo:
             self._call(flask_app, CATEGORY_PUBLIC_ID)
 
-        assert excinfo.value.code == HTTP_BAD_REQUEST
+        assert excinfo.value.code == HTTP_SERVER_ERROR
 
     def test_detach_failure_maps_to_400_with_no_delete_attempted(
         self, flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any,

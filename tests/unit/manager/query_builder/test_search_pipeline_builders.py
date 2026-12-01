@@ -20,7 +20,7 @@ Pins the MongoDB pipeline shape produced by QuickSearchPipelineBuilder and Searc
 builders are dict constructors whose external dependencies are resolved lazily through ManagerProvider
 and stubbed here - SearchPipelineBuilder's CategoriesManager and the ObjectsManager each text term collects its
 matching referenced objects with (`framework/search/search_reference_match.py`, tested on its own). The ACL filter's
-denied types come from the access engine, answering from locked in-memory Types (``decide_by_type_acls``).
+denied types come from the access engine, answering from locked Types (``decide_by_type_access``).
 
 Also: the **stage order** (the ACL stages last of the builder's own output, since the caller appends
 its facet after them), the AND path of the TYPE parameters - easy to assert under a name that says
@@ -45,18 +45,14 @@ from cmdb.framework.search.search_constants import (
     SearchFormType,
 )
 from cmdb.manager.manager_provider_model import ManagerType
-from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
-from cmdb.security.acl.acl_constants import AclKey
-from cmdb.security.acl.permission import AccessControlPermission
-from tests.utils.type_acl_engine_stub import decide_by_type_acls
+from cmdb.models.access_model import AccessControlPermission
+from tests.utils.type_acl_engine_stub import decide_by_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 CATEGORY_TYPE_IDS: list[int] = [10, 11]
 UNION_TYPE_IDS: list[int] = [10, 11, 20, 21]
 GROUP_ID: int = 1
 DENIED_TYPE_IDS: list[int] = [21, 22]
-# An activated ACL naming no group: the Type is denied to every user
-LOCKED_ACL: dict[str, Any] = {AclKey.ACTIVATED.value: True, AclKey.GROUPS.value: {AclKey.INCLUDES.value: {}}}
 REFERENCED_IDS: list[int] = [31, 32]
 
 
@@ -128,7 +124,7 @@ def _stub_manager_provider(
         objects_manager: Any = None) -> None:
     """
     Routes ManagerProvider.get_manager to the right stub for the requested ManagerType, and lets the access engine
-    deny the given Types (each an activated ACL granting no group)
+    deny the given Types (each restricted and granted to no group)
 
     Args:
         monkeypatch (pytest.MonkeyPatch): The test's monkeypatch
@@ -136,9 +132,7 @@ def _stub_manager_provider(
         categories_manager (Any): The CategoriesManager stand-in; a fresh one when None
         objects_manager (Any): The ObjectsManager stand-in; one answering no reference when None
     """
-    decide_by_type_acls(monkeypatch, [
-        {TypeSchemaKey.PUBLIC_ID.value: type_id, TypeSchemaKey.ACL.value: LOCKED_ACL} for type_id in denied_type_ids
-    ])
+    decide_by_type_access(monkeypatch, {type_id: {} for type_id in denied_type_ids})
 
     def _get_manager(manager_type: ManagerType, *_a: Any, **_k: Any) -> Any:
         if manager_type == ManagerType.OBJECTS:

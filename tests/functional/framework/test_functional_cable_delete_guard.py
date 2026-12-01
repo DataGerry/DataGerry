@@ -266,7 +266,7 @@ class TestCableUsagePreCheck:
         assert not response.get_data()
 
     @pytest.mark.parametrize('error, expected', [
-        (PortConnectionsManagerGetError('boom'), HTTPStatus.BAD_REQUEST),
+        (PortConnectionsManagerGetError('boom'), HTTPStatus.INTERNAL_SERVER_ERROR),
         (RuntimeError('boom'), HTTPStatus.INTERNAL_SERVER_ERROR),
         (AccessDeniedError('nope'), HTTPStatus.FORBIDDEN),
     ], ids=['read-failed', 'unexpected', 'acl'])

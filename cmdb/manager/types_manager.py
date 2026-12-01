@@ -43,8 +43,8 @@ from cmdb.models.user_model import CmdbUser
 from cmdb.models.special_type_model.special_type_enum import SpecialType
 
 from cmdb.framework.results import IterationResult
-from cmdb.security.acl.builder import build_permitted_types_criteria, resolve_denied_type_ids
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.manager.access_engine_reach import access_engine
+from cmdb.models.access_model import AccessControlPermission
 
 from cmdb.errors.manager import (
     BaseManagerDeleteError,
@@ -255,7 +255,7 @@ class TypesManager(BaseManager):
         The access-control rule is merged into the **criteria** rather than appended as pipeline
         stages the way an object listing does it, and both differences matter:
 
-        * An object's ACL lives on another collection, so ``build_acl_pipeline`` has to resolve the
+        * An object's ACL lives on another collection, so ``scope_match_stages`` has to resolve the
           denied type ids in a separate query first. A **types** listing queries the collection the
           ACL is stored on, so the same rule is one ``$nor`` over this collection - no extra query
         * ``iterate_query`` runs a second aggregation for the total and builds it from the criteria
@@ -276,7 +276,8 @@ class TypesManager(BaseManager):
             IterationResult[CmdbType]: All CmdbTypes matching the filter
         """
         if user and permission:
-            builder_params.add_criteria(build_permitted_types_criteria(user, permission))
+            builder_params.add_criteria(access_engine().permitted_types_criteria(
+                user, access_engine().permission_operations(permission)))
 
         try:
             aggregation_result, total = self.iterate_query(builder_params)
@@ -296,7 +297,7 @@ class TypesManager(BaseManager):
     def get_denied_type_ids(self, user: CmdbUser, permission: AccessControlPermission) -> list[int]:
         """
         The public_ids of the CmdbTypes the user may not access with the permission - the access engine's answer
-        (``resolve_denied_type_ids``), raised as this manager's error - for a caller that needs the denial itself, to
+        (``denied_type_ids``), raised as this manager's error - for a caller that needs the denial itself, to
         narrow a read and to mask the rows it returns with one lookup
 
         Args:
@@ -310,7 +311,7 @@ class TypesManager(BaseManager):
             list[int]: public_ids of the denied CmdbTypes; empty when the group may access every type
         """
         try:
-            return resolve_denied_type_ids(user, permission)
+            return access_engine().denied_type_ids(user, access_engine().permission_operations(permission))
         except (BaseManagerGetError, BaseManagerInitError) as err:
             LOGGER.error("[get_denied_type_ids] Exception: %s. Type: %s", err, type(err))
             raise TypesManagerGetError(err) from err

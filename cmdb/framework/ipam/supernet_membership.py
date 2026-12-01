@@ -54,7 +54,9 @@ from cmdb.models.special_type_model.ipam_constants import (
 )
 from cmdb.models.access_model import ScopeOperation
 from cmdb.models.user_model import CmdbUser
-from cmdb.framework.access_engine import AccessDecision, can, refusal_message
+from cmdb.models.type_model import CmdbType
+from cmdb.framework.field_rules import apply_field_rules_or_refuse
+from cmdb.framework.access_engine import AccessDecision, can, refusal_message, scope_filter, type_document_reachable
 from cmdb.framework.ipam.references import resolve_special_type_id, resolve_special_type_document
 from cmdb.framework.ipam.references_constants import EXISTENCE_LIMIT, REFERENCE_PROJECTION
 from cmdb.framework.object_edit import (
@@ -64,8 +66,6 @@ from cmdb.framework.object_edit import (
     hand_over_object_writes,
     plan_object_edit,
 )
-from cmdb.security.acl.helpers import has_type_document_access
-from cmdb.security.acl.permission import AccessControlPermission
 # -------------------------------------------------------------------------------------------------------------------- #
 
 
@@ -141,28 +141,42 @@ def assert_supernet_exists(
     objects_manager: ObjectsManager,
     types_manager: TypesManager,
     supernet_public_id: int,
+    request_user: CmdbUser | None = None,
 ) -> None:
     """
-    Aborts the request when the public_id does not resolve to a SUPERNET CmdbObject
+    Aborts the request when the public_id does not resolve to a SUPERNET CmdbObject the caller may view
 
     Aborts HTTP 400 when no SUPERNET CmdbType is defined or when the public_id refers to a
     CmdbObject of a different type; aborts HTTP 404 when no CmdbObject with the public_id
-    exists. Returns nothing on success - the caller does not need the supernet document
-    itself for the unassign flow
+    exists **or the caller may not view it** - the read goes through the caller's VIEW filter
+    (``scope_filter``, judged per object), so a hidden object answers exactly like a missing one and
+    its type is not told. Returns nothing on success - the caller does not need the supernet
+    document itself for the unassign flow
 
     Args:
         objects_manager (ObjectsManager): db interface for CmdbObjects
         types_manager (TypesManager): db interface for CmdbTypes
         supernet_public_id (int): public_id the caller named as the supernet to detach from
+        request_user (CmdbUser | None): The caller, whose VIEW filter narrows the read; None reads unscoped (an
+            internal caller)
+
+    Raises:
+        BaseManagerGetError: When the caller's access rules could not be read
     """
     supernet_type_id: int | None = resolve_special_type_id(types_manager, SpecialType.SUPERNET)
 
     if supernet_type_id is None:
         abort(400, "No SUPERNET CmdbType is defined; cannot unassign subnets!")
 
-    # Existence and type only: at most one match, its id and type
+    # Existence and type only: at most one match, its id and type - of the objects the caller may view
+    criteria: dict[str, Any] = {CmdbObjectKey.PUBLIC_ID: supernet_public_id}
+    view_filter: dict[str, Any] = scope_filter(request_user, ScopeOperation.VIEW) if request_user else {}
+
+    if view_filter:
+        criteria = {'$and': [criteria, view_filter]}
+
     candidates: list[dict[str, Any]] = objects_manager.find_objects(
-        {CmdbObjectKey.PUBLIC_ID: supernet_public_id},
+        criteria,
         as_dict=True,
         projection=REFERENCE_PROJECTION,
         limit=EXISTENCE_LIMIT,
@@ -180,15 +194,18 @@ def load_assigned_subnets(
     types_manager: TypesManager,
     supernet_public_id: int,
     subnet_ids: list[int],
+    request_user: CmdbUser | None = None,
 ) -> list[dict[str, Any]]:
     """
     Returns SUBNET CmdbObject documents that are currently assigned to the supernet and
-    whose public_id is in ``subnet_ids``
+    whose public_id is in ``subnet_ids`` - of those, only the ones the caller may view
 
-    A single Mongo query enforces three conditions at once: type is SUBNET, public_id is in
-    the requested set, and the dg-supernet-ref field value equals ``supernet_public_id``. Any
-    requested id that is not a SUBNET, does not exist, or is not assigned to this supernet is
-    simply absent from the result - callers use ``diff_missing_ids`` to surface them
+    A single Mongo query enforces the conditions at once: type is SUBNET, public_id is in
+    the requested set, the dg-supernet-ref field value equals ``supernet_public_id``, and - with a
+    caller - the caller's VIEW filter (``scope_filter``, judged per object). Any requested id that is
+    not a SUBNET, does not exist, is not assigned to this supernet or is hidden from the caller is
+    simply absent from the result - callers use ``diff_missing_ids`` to surface them, so a hidden
+    SUBNET is reported exactly like a missing one
 
     Returns an empty list when no SUBNET CmdbType is defined yet so a virgin install cannot
     falsely report unassignable ids; the caller's downstream diff will then report every
@@ -199,6 +216,11 @@ def load_assigned_subnets(
         types_manager (TypesManager): db interface for CmdbTypes
         supernet_public_id (int): public_id of the SUPERNET to check membership against
         subnet_ids (list[int]): SUBNET public_ids the caller asked to unassign
+        request_user (CmdbUser | None): The caller, whose VIEW filter narrows the read; None reads unscoped (an
+            internal caller)
+
+    Raises:
+        BaseManagerGetError: When the caller's access rules could not be read
 
     **Read whole, deliberately**: each document feeds ``plan_subnet_detaches`` → ``plan_object_edit``, whose diff
     over the whole document is the detach's version bump and edit-log ``changes`` - a partial document would diff
@@ -223,6 +245,11 @@ def load_assigned_subnets(
         },
     }
 
+    view_filter: dict[str, Any] = scope_filter(request_user, ScopeOperation.VIEW) if request_user else {}
+
+    if view_filter:
+        criteria = {'$and': [criteria, view_filter]}
+
     return objects_manager.find_objects(criteria, as_dict=True)
 
 
@@ -234,13 +261,11 @@ def verify_subnet_write_access(
     request_user: CmdbUser | None,
 ) -> None:
     """
-    Aborts 403 when the caller may not UPDATE SUBNET CmdbObjects
+    Aborts 403 when the caller may UPDATE no SUBNET CmdbObject at all
 
-    **One check covers the whole batch, because an ACL lives on the CmdbType.** Every target of
-    ``clear_supernet_ref`` is a SUBNET - ``load_assigned_subnets`` establishes that before anything
-    is written - so "may this caller detach these subnets" is a single question about one type, not
-    a question per object. That keeps the authorization check without giving up the single atomic
-    write or opening a TOCTOU window between the check and the write
+    The Type-level half of the detach's check: a caller the SUBNET Type grants EDIT on no object is refused before
+    anything is read. A grant on some SUBNETs (a conditional assignment) passes here - every target is judged itself
+    next (``verify_subnet_detaches_allowed``), before the single write
 
     ``clear_supernet_ref`` writes the SUBNETs directly instead of through
     ``ObjectsManager.update_object``, so this is the ACL that method would apply, asked at the one
@@ -262,8 +287,28 @@ def verify_subnet_write_access(
     if not subnet_type_doc:
         return
 
-    if not has_type_document_access(subnet_type_doc, request_user, AccessControlPermission.UPDATE):
+    # Reached on some SUBNETs is enough here: every target is judged itself next (verify_subnet_detaches_allowed)
+    if not type_document_reachable(request_user, ScopeOperation.EDIT, subnet_type_doc):
         abort(403, "No permission to unassign SUBNETs from a supernet!")
+
+
+def resolve_subnet_type(types_manager: TypesManager, request_user: CmdbUser | None) -> CmdbType | None:
+    """
+    The SUBNET Type the Field Rules of a detach read, when they run at all
+
+    Args:
+        types_manager (TypesManager): db interface for CmdbTypes
+        request_user (CmdbUser | None): The caller; None (an internal caller) runs no rules, so nothing is read
+
+    Returns:
+        CmdbType | None: The SUBNET Type; None without a caller or a SUBNET Type
+    """
+    if request_user is None:
+        return None
+
+    subnet_type_id: int | None = resolve_special_type_id(types_manager, SpecialType.SUBNET)
+
+    return types_manager.get_type_instance(subnet_type_id) if subnet_type_id is not None else None
 
 
 def verify_subnet_detaches_allowed(assigned_objs: list[dict[str, Any]], supernet_public_id: int,
@@ -323,21 +368,38 @@ def clear_supernet_ref_in_document(subnet_doc: dict[str, Any], supernet_public_i
 def plan_subnet_detaches(
     subnet_docs: list[dict[str, Any]],
     supernet_public_id: int,
+    request_user: CmdbUser | None = None,
+    subnet_type: CmdbType | None = None,
 ) -> dict[int, PlannedEdit]:
     """
     Computes the version bump and diff of every detach, before anything is written
 
+    The Field Rules run on every detach, as on every user's object write: a value they set joins the detach (the plan
+    carries the fields to write), an invalid one refuses the whole batch before anything is written
+
     Args:
         subnet_docs (list[dict[str, Any]]): The SUBNETs to detach (from ``load_assigned_subnets``)
         supernet_public_id (int): public_id of the supernet being detached from
+        request_user (CmdbUser | None): The CmdbUser detaching; None (an internal caller) runs no rules
+        subnet_type (CmdbType | None): The SUBNET Type the rules read the field definitions from; None runs no rules
+
+    Raises:
+        HTTPException: 400 when a value a rule sets would be invalid
 
     Returns:
         dict[int, PlannedEdit]: One plan per SUBNET, keyed by its public_id
     """
-    return {
-        doc[CmdbObjectKey.PUBLIC_ID]: plan_object_edit(doc, clear_supernet_ref_in_document(doc, supernet_public_id))
-        for doc in subnet_docs
-    }
+    plans: dict[int, PlannedEdit] = {}
+
+    for doc in subnet_docs:
+        detached: dict[str, Any] = clear_supernet_ref_in_document(doc, supernet_public_id)
+        rule_changes: list[dict[str, Any]] = (
+            apply_field_rules_or_refuse(request_user, doc, detached, subnet_type)
+            if request_user is not None and subnet_type is not None else []
+        )
+        plans[doc[CmdbObjectKey.PUBLIC_ID]] = plan_object_edit(doc, detached, rule_changes)
+
+    return plans
 
 
 def build_detach_operation(
@@ -345,6 +407,7 @@ def build_detach_operation(
     supernet_public_id: int,
     new_version: str,
     edit_stamp: dict[str, Any],
+    rule_fields: list[dict[str, Any]] | None = None,
 ) -> UpdateOne:
     """
     Builds the single-document write that detaches one SUBNET from the supernet
@@ -354,11 +417,16 @@ def build_detach_operation(
     read it no longer matches, and its new assignment is left intact. The same statement writes the
     version bump and the edit stamp, so a SUBNET is never detached without them
 
+    When a Field Rule changed a field, the SUBNET's whole ``fields`` (``rule_fields`` - the detach included) is written
+    instead of the one reference; the document filter still pins the current supernet
+
     Args:
         subnet_public_id (int): public_id of the SUBNET to detach
         supernet_public_id (int): public_id of the supernet the SUBNET must still reference
         new_version (str): The version the detach bumps the SUBNET to
         edit_stamp (dict[str, Any]): ``last_edit_time`` / ``editor_id`` (see ``build_edit_stamp``)
+        rule_fields (list[dict[str, Any]] | None): The detached SUBNET's fields when a Field Rule changed one
+            (``PlannedEdit.rule_fields``); None writes only the reference
 
     Returns:
         UpdateOne: The operation for ``ObjectsManager.bulk_write``
@@ -372,6 +440,13 @@ def build_detach_operation(
             },
         },
     }
+    if rule_fields is not None:
+        return UpdateOne(filter_query, {'$set': {
+            CmdbObjectKey.FIELDS.value: rule_fields,
+            CmdbObjectKey.VERSION.value: new_version,
+            **edit_stamp,
+        }})
+
     # 'f' is the array-filter identifier the positional path below refers back to
     update: dict[str, Any] = {'$set': {
         f'{CmdbObjectKey.FIELDS.value}.$[f].{CmdbObjectFieldKey.VALUE.value}': None,
@@ -416,7 +491,7 @@ def clear_supernet_ref(
     """
     edit_stamp: dict[str, Any] = build_edit_stamp(request_user)
     detached: int = objects_manager.bulk_write([
-        build_detach_operation(public_id, supernet_public_id, plan.version, edit_stamp)
+        build_detach_operation(public_id, supernet_public_id, plan.version, edit_stamp, plan.rule_fields)
         for public_id, plan in plans.items()
     ])
     # The objects in these subnets are no longer in the supernet
@@ -467,16 +542,16 @@ def unassign_subnets_from_supernet(
     Pipeline:
       1. Coerce ``raw_subnet_ids`` to a deduplicated list of ints (aborts 400 on bad shape) and
          refuse a list longer than ``IpamUnassignLimits.MAX_SUBNET_IDS``
-      2. Confirm ``supernet_public_id`` resolves to a SUPERNET CmdbObject (aborts 400/404)
+      2. Confirm ``supernet_public_id`` resolves to a SUPERNET CmdbObject the caller may view (aborts 400/404)
       3. Confirm the caller may update SUBNETs at all (aborts 403); one check for the batch on the Type, the
          objects are judged in step 6
       4. Load the SUBNETs that are currently assigned to the supernet AND whose public_id
-         is in the requested list
+         is in the requested list AND that the caller may view
       5. If any requested id is not present in step 4's result, abort 400 with the offending
          ids - the call is validate-all-or-nothing, so no write happens
       6. Otherwise judge every detach as an edit of its SUBNET (aborts 403 when one is outside the caller's edit
-         scope - ``verify_subnet_detaches_allowed``), plan every detach (version bump + diff) and write them in one
-         bulk write
+         scope - ``verify_subnet_detaches_allowed``), plan every detach (version bump + diff, the Field Rules' values -
+         an invalid one aborts 400) and write them in one bulk write
       7. Read the detached SUBNETs back in one query and hand each to ``on_write``, best-effort; a
          SUBNET the write skipped because it was moved concurrently is not handed over
 
@@ -509,13 +584,13 @@ def unassign_subnets_from_supernet(
             f" (received {len(subnet_ids)})!",
         )
 
-    assert_supernet_exists(objects_manager, types_manager, supernet_public_id)
+    assert_supernet_exists(objects_manager, types_manager, supernet_public_id, request_user)
 
     # Before the write, not per object: see verify_subnet_write_access
     verify_subnet_write_access(types_manager, request_user)
 
     assigned_objs: list[dict[str, Any]] = load_assigned_subnets(
-        objects_manager, types_manager, supernet_public_id, subnet_ids,
+        objects_manager, types_manager, supernet_public_id, subnet_ids, request_user,
     )
 
     missing: list[int] = diff_missing_ids(subnet_ids, assigned_objs)
@@ -530,7 +605,9 @@ def unassign_subnets_from_supernet(
     # Each SUBNET is judged itself before the write - the Type check above answers only "some SUBNETs"
     verify_subnet_detaches_allowed(assigned_objs, supernet_public_id, request_user)
 
-    plans: dict[int, PlannedEdit] = plan_subnet_detaches(assigned_objs, supernet_public_id)
+    plans: dict[int, PlannedEdit] = plan_subnet_detaches(
+        assigned_objs, supernet_public_id, request_user, resolve_subnet_type(types_manager, request_user),
+    )
     modified: int = clear_supernet_ref(objects_manager, plans, supernet_public_id, request_user)
 
     # A full count means every planned SUBNET was detached; a short one needs the check that tells

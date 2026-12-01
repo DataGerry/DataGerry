@@ -54,7 +54,7 @@ from cmdb.manager.query_builder import BuilderParameters
 from cmdb.manager import TypesManager, ObjectsManager, UsersManager, SectionTemplatesManager
 
 from cmdb.models.user_model import CmdbUser
-from cmdb.models.type_model import CmdbType, TypeSchemaKey
+from cmdb.models.type_model import LEGACY_ACL_KEY, CmdbType, TypeSchemaKey
 from cmdb.models.type_model.type_constants import TypeRight
 from cmdb.framework.results import IterationResult
 from cmdb.interface.route_utils import (
@@ -65,13 +65,12 @@ from cmdb.interface.route_utils import (
     insert_request_user,
     verify_api_access,
 )
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 from cmdb.interface.rest_api.responses.response_parameters import ParameterKey
 from cmdb.interface.rest_api.api_level_enum import ApiLevel
 from cmdb.interface.rest_api.routes.routes_helper import request_wants_body, pin_public_id
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_operations_helper import (
     with_allowed_operations,
-    with_synthesised_acl,
 )
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_reference_section_helper import (
     build_referenced_section_usage_payload,
@@ -83,7 +82,7 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_structure_
     guard_type_structure,
 )
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_acl_helper import (
-    guard_created_acl,
+    abort_if_acl_sent,
     guard_field_protection,
 )
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_helper import (
@@ -134,6 +133,7 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_person_sel
 )
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_constants import (
     PERSON_FIELD_USAGE_SUBJECT,
+    TYPE_ACL_REFUSED_RULE,
     TYPE_AUDIT_KEYS,
     TYPE_ALIGNMENT_FAILED_MESSAGE,
     TYPE_NAME_TAKEN_MESSAGE,
@@ -145,6 +145,7 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_constants 
     RELATION_LAST_TYPE_CHECK_FAILED_MESSAGE,
     TYPE_FLAGS_KEPT_WHEN_OMITTED,
 )
+from cmdb.interface.iteration_error_answer import abort_on_iteration_error, abort_on_manager_error
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_update_helper import (
     guard_type_update_changes,
     prepare_type_update_payload,
@@ -171,13 +172,17 @@ types_blueprint = APIBlueprint('types', __name__)
 # The request schema of the type writes: the identity, the alignment and system markers and the four audit keys are the
 # server's.
 # The frontend still sends the audit keys (the loaded Type on an update); the validator drops them silently
-TYPE_WRITE_SCHEMA: dict[str, Any] = build_write_schema(
-    CmdbType.SCHEMA,
-    server_owned={
-        CmdbType.PUBLIC_ID_KEY, TypeSchemaKey.ALIGNMENT_PENDING.value, TypeSchemaKey.SYSTEM_TYPE.value,
-        *TYPE_AUDIT_KEYS,
-    },
-)
+# An `acl` is named only to be refused (`abort_if_acl_sent`) - dropped unseen, the refusal could not happen
+TYPE_WRITE_SCHEMA: dict[str, Any] = {
+    **build_write_schema(
+        CmdbType.SCHEMA,
+        server_owned={
+            CmdbType.PUBLIC_ID_KEY, TypeSchemaKey.ALIGNMENT_PENDING.value, TypeSchemaKey.SYSTEM_TYPE.value,
+            *TYPE_AUDIT_KEYS,
+        },
+    ),
+    LEGACY_ACL_KEY: TYPE_ACL_REFUSED_RULE,
+}
 
 # The request schema of the type update: the write schema, minus the create defaults of the flags an update keeps
 # from the stored Type when the body leaves them out (``keep_omitted_type_flags``)
@@ -276,9 +281,8 @@ def insert_cmdb_type(data: dict[str, Any], request_user: CmdbUser) -> Response:
         # all the same, so every stored Type carries the key
         data[TypeSchemaKey.SYSTEM_TYPE.value] = False
 
-        # The acl decides nothing - access is managed through the access rules: only the default block may be sent,
-        # and the default block is stored
-        guard_created_acl(data)
+        # Access is managed through the access rules - a Type carries no acl
+        abort_if_acl_sent(data)
         # A field's class and audit flag are set under Field Protection - a new Type's own fields carry none
         guard_field_protection(data)
 
@@ -303,12 +307,11 @@ def insert_cmdb_type(data: dict[str, Any], request_user: CmdbUser) -> Response:
             created_type = types_manager.get_type(result_id) or created_type
 
         with_allowed_operations([created_type], request_user)
-        with_synthesised_acl([created_type], request_user)
 
         return InsertSingleResponse(created_type, result_id).make_response()
     except TypesManagerGetError as err:
         LOGGER.error("[insert_cmdb_type] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, "Failed to retrieve the created Type from the database!")
+        abort_on_manager_error(err, "Failed to retrieve the created Type from the database!")
     except TypesManagerInsertError as err:
         abort_if_too_large(err)
 
@@ -375,7 +378,6 @@ def get_cmdb_types(params: TypeIterationParameters, request_user: CmdbUser) -> R
         )
         types: list[dict[str, Any]] = [CmdbType.to_json(type) for type in iteration_result.results]
         with_allowed_operations(types, request_user)
-        with_synthesised_acl(types, request_user)
 
         api_response = GetMultiResponse(
             types,
@@ -389,7 +391,7 @@ def get_cmdb_types(params: TypeIterationParameters, request_user: CmdbUser) -> R
     except TypesManagerIterationError as err:
         abort_if_query_too_slow(err)
         LOGGER.error("[get_cmdb_types] %s: %s", type(err), err, exc_info=True)
-        abort(400, "Failed to iterate Types from the database!")
+        abort_on_iteration_error(err, "Failed to iterate Types from the database!")
 
 
 @types_blueprint.route('/overview', methods=['GET', 'HEAD'])
@@ -439,7 +441,6 @@ def get_cmdb_types_overview(params: TypeIterationParameters, request_user: CmdbU
             AccessControlPermission.READ,
         )
         types: list[dict[str, Any]] = [CmdbType.to_json(type) for type in iteration_result.results]
-        with_synthesised_acl(types, request_user)
 
         # Get all users which interacted with the filtered types
         user_ids = {
@@ -466,7 +467,7 @@ def get_cmdb_types_overview(params: TypeIterationParameters, request_user: CmdbU
     except TypesManagerIterationError as err:
         abort_if_query_too_slow(err)
         LOGGER.error("[get_cmdb_types_overview] %s: %s", type(err), err, exc_info=True)
-        abort(400, "Failed to iterate Types from the database!")
+        abort_on_iteration_error(err, "Failed to iterate Types from the database!")
 
 
 @types_blueprint.route('/<int:public_id>', methods=['GET', 'HEAD'])
@@ -498,12 +499,11 @@ def get_cmdb_type(public_id: int, request_user: CmdbUser) -> Response:
         requested_type: dict[str, Any] = get_type_or_404(types_manager, public_id)
         abort_unless_type_readable(requested_type, request_user)
         with_allowed_operations([requested_type], request_user)
-        with_synthesised_acl([requested_type], request_user)
 
         return GetSingleResponse(requested_type, body=request_wants_body()).make_response()
     except TypesManagerGetError as err:
         LOGGER.error("[get_cmdb_type] %s: %s", type(err), err, exc_info=True)
-        abort(400, f"Failed to retrieve the Type with ID: {public_id} from the database!")
+        abort_on_manager_error(err, f"Failed to retrieve the Type with ID: {public_id} from the database!")
 
 
 @types_blueprint.route('/count_objects/<int:public_id>', methods=['GET'])
@@ -547,10 +547,10 @@ def count_objects_of_cmdb_type(public_id: int, request_user: CmdbUser) -> Respon
         return DefaultResponse(count_objects_of_type(objects_manager, public_id)).make_response()
     except TypesManagerGetError as err:
         LOGGER.error("[count_objects_of_cmdb_type] TypesManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the Type with ID: {public_id} from the database!")
+        abort_on_manager_error(err, f"Failed to retrieve the Type with ID: {public_id} from the database!")
     except ObjectsManagerGetError as err:
         LOGGER.error("[count_objects_of_cmdb_type] ObjectsManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to count Objects for Type with ID: {public_id}!")
+        abort_on_manager_error(err, f"Failed to count Objects for Type with ID: {public_id}!")
 
 
 @types_blueprint.route('/location_field_usage/<int:public_id>', methods=['GET'])
@@ -588,10 +588,12 @@ def get_location_field_usage_of_cmdb_type(public_id: int, request_user: CmdbUser
         return DefaultResponse(build_location_usage_payload(request_user, target_type)).make_response()
     except ObjectsManagerGetError as err:
         LOGGER.error("[get_location_field_usage_of_cmdb_type] ObjectsManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to determine {LOCATION_FIELD_USAGE_SUBJECT} for Type with ID: {public_id}!")
+        abort_on_manager_error(
+            err, f"Failed to determine {LOCATION_FIELD_USAGE_SUBJECT} for Type with ID: {public_id}!",
+        )
     except TypesManagerGetError as err:
         LOGGER.error("[get_location_field_usage_of_cmdb_type] TypesManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the Type with ID: {public_id} from the database!")
+        abort_on_manager_error(err, f"Failed to retrieve the Type with ID: {public_id} from the database!")
 
 
 @types_blueprint.route('/referenced_section_usage/<int:public_id>', methods=['GET'])
@@ -639,7 +641,9 @@ def get_referenced_section_usage_of_cmdb_type(public_id: int, request_user: Cmdb
         return DefaultResponse(payload).make_response()
     except TypesManagerGetError as err:
         LOGGER.error("[get_referenced_section_usage_of_cmdb_type] TypesManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to determine {REFERENCED_SECTION_USAGE_SUBJECT} for Type with ID: {public_id}!")
+        abort_on_manager_error(
+            err, f"Failed to determine {REFERENCED_SECTION_USAGE_SUBJECT} for Type with ID: {public_id}!",
+        )
 
 @types_blueprint.route('/uses_ports_usage/<int:public_id>', methods=['GET'])
 @insert_request_user
@@ -681,7 +685,7 @@ def get_uses_ports_usage_of_cmdb_type(public_id: int, request_user: CmdbUser) ->
         return DefaultResponse(build_uses_ports_usage_payload(request_user, target_type)).make_response()
     except (ObjectsManagerGetError, TypesManagerGetError) as err:
         LOGGER.error("[get_uses_ports_usage_of_cmdb_type] ManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to determine {USES_PORTS_USAGE_SUBJECT} for Type with ID: {public_id}!")
+        abort_on_manager_error(err, f"Failed to determine {USES_PORTS_USAGE_SUBJECT} for Type with ID: {public_id}!")
 
 
 @types_blueprint.route('/person_field_usage/<int:public_id>/<string:field_name>', methods=['GET'])
@@ -721,10 +725,11 @@ def get_person_field_usage_of_cmdb_type(public_id: int, field_name: str, request
     except BaseManagerIterationError as err:
         abort_if_query_too_slow(err)
         LOGGER.error("[get_person_field_usage_of_cmdb_type] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, f"Failed to determine {PERSON_FIELD_USAGE_SUBJECT} for Type with ID: {public_id}!")
+        abort_on_iteration_error(
+            err, f"Failed to determine {PERSON_FIELD_USAGE_SUBJECT} for Type with ID: {public_id}!")
     except (BaseManagerGetError, TypesManagerGetError) as err:
         LOGGER.error("[get_person_field_usage_of_cmdb_type] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, f"Failed to determine {PERSON_FIELD_USAGE_SUBJECT} for Type with ID: {public_id}!")
+        abort_on_manager_error(err, f"Failed to determine {PERSON_FIELD_USAGE_SUBJECT} for Type with ID: {public_id}!")
 
 
 # --------------------------------------------------- CRUD - UPDATE -------------------------------------------------- #
@@ -814,7 +819,6 @@ def update_cmdb_type(public_id: int, data: dict[str, Any], request_user: CmdbUse
             abort(404, TYPE_NOT_READ_BACK_MESSAGE.format(public_id=public_id))
 
         with_allowed_operations([final_type], request_user)
-        with_synthesised_acl([final_type], request_user)
 
         return UpdateSingleResponse(final_type).make_response()
     except TypesManagerAlignmentError as err:
@@ -877,16 +881,16 @@ def delete_cmdb_type(public_id: int, request_user: CmdbUser) -> Response:
         return DeleteSingleResponse(to_delete_type).make_response()
     except TypesManagerGetError as err:
         LOGGER.error("[delete_cmdb_type] TypesManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the Type with ID: {public_id}!")
+        abort_on_manager_error(err, f"Failed to retrieve the Type with ID: {public_id}!")
     except ObjectsManagerGetError as err:
         LOGGER.error("[delete_cmdb_type] ObjectsManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to count Objects for Type with ID: {public_id}!")
+        abort_on_manager_error(err, f"Failed to count Objects for Type with ID: {public_id}!")
     except RelationsManagerGetError as err:
         LOGGER.error("[delete_cmdb_type] RelationsManagerGetError: %s", err, exc_info=True)
-        abort(400, RELATION_LAST_TYPE_CHECK_FAILED_MESSAGE.format(public_id=public_id))
+        abort_on_manager_error(err, RELATION_LAST_TYPE_CHECK_FAILED_MESSAGE.format(public_id=public_id))
     except BaseManagerGetError as err:
         LOGGER.error("[delete_cmdb_type] BaseManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to count Reports with this Type!")
+        abort_on_manager_error(err, "Failed to count Reports with this Type!")
     except TypesManagerDeleteError as err:
         LOGGER.error("[delete_cmdb_type] TypesManagerDeleteError: %s", err, exc_info=True)
         abort(400, f"Failed to delete the Type with ID: {public_id}!")

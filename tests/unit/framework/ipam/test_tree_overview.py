@@ -50,6 +50,7 @@ from cmdb.framework.ipam.tree_overview import (
     nest_subnet_nodes,
     sort_tree_nodes,
 )
+from cmdb.framework.ipam.read_scope import UNSCOPED_READ
 # -------------------------------------------------------------------------------------------------------------------- #
 
 
@@ -419,6 +420,19 @@ def test_load_all_special_type_objects_pins_the_type_id_criteria() -> None:
     assert result == []
 
 
+def test_load_all_special_type_objects_reads_through_the_scope() -> None:
+    """The Type's criteria narrowed by the reader's scope, for that Type"""
+    objects_manager = MagicMock()
+    objects_manager.find_objects.return_value = []
+    read_scope = MagicMock()
+
+    with patch(f'{PATH}.resolve_special_type_id', return_value=SUBNET_TYPE_ID):
+        load_all_special_type_objects(objects_manager, MagicMock(), SpecialType.SUBNET, None, read_scope)
+
+    read_scope.narrow.assert_called_once_with({CmdbObjectKey.TYPE_ID.value: SUBNET_TYPE_ID}, SUBNET_TYPE_ID)
+    assert objects_manager.find_objects.call_args.args[0] is read_scope.narrow.return_value
+
+
 def test_load_all_special_type_objects_passes_a_projection_through() -> None:
     """
     A caller's projection reaches the manager unchanged
@@ -500,12 +514,12 @@ def test_build_ipam_tree_loads_supernets_then_subnets() -> None:
     with patch(f'{PATH}.load_all_special_type_objects', side_effect=[[], []]) as mock_load:
         tree = build_ipam_tree(objects_manager, types_manager)
 
-    # The trailing [] is the resolved read scope - nothing denied for a user-less (unscoped) call
+    # The trailing argument is the resolved read scope - unscoped for a user-less call
     assert mock_load.call_args_list[0].args == (
-        objects_manager, types_manager, SpecialType.SUPERNET, TREE_NODE_PROJECTION, [],
+        objects_manager, types_manager, SpecialType.SUPERNET, TREE_NODE_PROJECTION, UNSCOPED_READ,
     )
     assert mock_load.call_args_list[1].args == (
-        objects_manager, types_manager, SpecialType.SUBNET, TREE_NODE_PROJECTION, [],
+        objects_manager, types_manager, SpecialType.SUBNET, TREE_NODE_PROJECTION, UNSCOPED_READ,
     )
     assert tree == {IpamTreeKey.SUPERNETS: [], IpamTreeKey.UNASSIGNED: []}
 
@@ -542,9 +556,9 @@ def test_build_supernet_subnet_tree_validates_then_nests_the_assigned_subnets() 
          patch(f'{PATH}.load_subnets_for_supernet', return_value=[nested, broad]) as mock_load:
         subtree = build_supernet_subnet_tree(objects_manager, types_manager, SUPERNET_OBJECT_ID)
 
-    mock_validate.assert_called_once_with(objects_manager, types_manager, SUPERNET_OBJECT_ID, [])
+    mock_validate.assert_called_once_with(objects_manager, types_manager, SUPERNET_OBJECT_ID, UNSCOPED_READ)
     mock_load.assert_called_once_with(
-        objects_manager, types_manager, SUPERNET_OBJECT_ID, TREE_NODE_PROJECTION, [],
+        objects_manager, types_manager, SUPERNET_OBJECT_ID, TREE_NODE_PROJECTION, UNSCOPED_READ,
     )
 
     roots = subtree[IpamTreeKey.CHILDREN]

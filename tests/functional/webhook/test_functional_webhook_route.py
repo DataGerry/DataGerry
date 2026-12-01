@@ -251,17 +251,17 @@ class TestErrorMapping:
 
         assert rest_api.post(f'{ROUTE_URL}/?{_webhook_query()}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_get_single_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A WebhooksManagerGetError on get-single surfaces as 400."""
+    def test_get_single_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A WebhooksManagerGetError on get-single surfaces as 500."""
         monkeypatch.setattr(WebhooksManager, 'get_item', _raiser(WebhooksManagerGetError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/{WEBHOOK_ID_FOR_GET}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/{WEBHOOK_ID_FOR_GET}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_list_iteration_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A WebhooksManagerIterationError on list surfaces as 400."""
+    def test_list_iteration_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A WebhooksManagerIterationError on list surfaces as 500."""
         monkeypatch.setattr(WebhooksManager, 'iterate_items', _raiser(WebhooksManagerIterationError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_list_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error on list surfaces as 500."""
@@ -371,13 +371,13 @@ class TestUnexpectedErrorMapping:
 
         assert rest_api.get(f'{ROUTE_URL}/{MISSING_WEBHOOK_ID}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_update_get_error_returns_400(self, rest_api, monkeypatch) -> None:
+    def test_update_get_error_returns_500(self, rest_api, monkeypatch) -> None:
         """The update route reads the webhook first, so a read failure has its own arm there."""
         monkeypatch.setattr(WebhooksManager, 'get_item', _raiser(WebhooksManagerGetError('boom')))
 
         response = rest_api.put(f'{ROUTE_URL}/{MISSING_WEBHOOK_ID}?{_webhook_query()}')
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_update_unexpected_error_returns_500(self, rest_api, monkeypatch,
                                                  database_manager: MongoDatabaseManager,
@@ -390,11 +390,11 @@ class TestUnexpectedErrorMapping:
 
         assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_delete_get_error_returns_400(self, rest_api, monkeypatch) -> None:
+    def test_delete_get_error_returns_500(self, rest_api, monkeypatch) -> None:
         """The delete route reads the webhook before removing it, so the read can fail there too."""
         monkeypatch.setattr(WebhooksManager, 'get_item', _raiser(WebhooksManagerGetError('boom')))
 
-        assert rest_api.delete(f'{ROUTE_URL}/{MISSING_WEBHOOK_ID}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.delete(f'{ROUTE_URL}/{MISSING_WEBHOOK_ID}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_delete_unexpected_error_returns_500(self, rest_api, monkeypatch,
                                                  database_manager: MongoDatabaseManager,

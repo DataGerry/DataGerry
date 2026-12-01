@@ -42,6 +42,7 @@ from cmdb.framework.ipam.subnet_options import (
     filter_nodes_by_family,
     filter_nodes_by_search,
 )
+from cmdb.framework.ipam.read_scope import UNSCOPED_READ
 # -------------------------------------------------------------------------------------------------------------------- #
 
 
@@ -184,7 +185,7 @@ def test_build_subnet_options_page_loads_subnets_and_shapes_sorted_rows() -> Non
             objects_manager, types_manager, page=1, page_size=10, search='',
         )
 
-    mock_load.assert_called_once_with(objects_manager, types_manager, SpecialType.SUBNET, denied_type_ids=[],)
+    mock_load.assert_called_once_with(objects_manager, types_manager, SpecialType.SUBNET, read_scope=UNSCOPED_READ)
     assert result[IpamOverviewKey.TOTAL] == 2
     assert [r[CmdbObjectKey.PUBLIC_ID] for r in result[IpamOverviewKey.ROWS]] == [
         SUBNET_OBJECT_ID_A, SUBNET_OBJECT_ID_B,

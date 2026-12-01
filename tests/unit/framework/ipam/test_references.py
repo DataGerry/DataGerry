@@ -460,6 +460,24 @@ def test_load_vlans_by_subnets_returns_per_subnet_lists_sorted_ascending_by_publ
     assert public_ids == [VLAN_OBJECT_ID_X, VLAN_OBJECT_ID_Y, VLAN_OBJECT_ID_Z]
 
 
+def test_load_vlans_by_subnets_narrows_the_first_match_through_the_read_scope() -> None:
+    """The reader's scope narrows the VLAN read for the VLAN Type - a hidden VLAN is neither named nor counted"""
+    objects_manager = MagicMock()
+    objects_manager.aggregate_objects.return_value = iter([])
+    types_manager = MagicMock()
+    types_manager.get_one_by.return_value = {CmdbObjectKey.PUBLIC_ID: VLAN_TYPE_ID}
+    read_scope = MagicMock()
+    narrowed: dict[str, Any] = {'narrowed': True}
+    read_scope.narrow.return_value = narrowed
+
+    load_vlans_by_subnets(objects_manager, types_manager, [SUBNET_OBJECT_ID_A], read_scope)
+
+    criteria, type_id = read_scope.narrow.call_args.args
+    assert type_id == VLAN_TYPE_ID
+    assert criteria[CmdbObjectKey.TYPE_ID] == VLAN_TYPE_ID
+    assert objects_manager.aggregate_objects.call_args.args[0][0] == {'$match': narrowed}
+
+
 def test_load_vlans_by_subnets_pins_the_aggregation_pipeline() -> None:
     """The pipeline matches, projects ref + name, re-filters, groups, then $sortArray-sorts
     each per-subnet bucket by public_id (no blocking pre-group $sort)"""

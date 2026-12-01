@@ -86,7 +86,6 @@ def type_document(with_template: bool = True) -> dict[str, Any]:
         'global_template_ids': [TEMPLATE] if with_template else [],
         'render_meta': {'icon': 'fa-cube', 'sections': sections, 'summary': {'fields': [NAME_FIELD]},
                         'externals': []},
-        'acl': {'activated': False, 'groups': {'includes': None}},
     }
 
 

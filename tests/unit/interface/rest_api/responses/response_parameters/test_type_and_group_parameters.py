@@ -32,7 +32,7 @@ tests below are what prove it.
 import pytest
 
 from cmdb.models.group_model import GroupDeleteMode
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 from cmdb.interface.rest_api.responses.response_parameters import (
     CollectionParameters,
     GroupDeletionParameters,

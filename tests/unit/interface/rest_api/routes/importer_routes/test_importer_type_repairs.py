@@ -179,32 +179,21 @@ class TestApplyTypeDefaults:
 
         assert entry['ci_explorer_color'] == '#123ABC'
 
-    def test_missing_acl_defaults_to_access_control_off(self) -> None:
-        """A type without an ACL is governed by the normal rights alone."""
+    def test_a_missing_acl_stays_missing(self) -> None:
+        """A CmdbType carries no acl - nothing is added"""
         entry: dict[str, Any] = {'name': 'server'}
 
         apply_type_defaults(entry)
 
-        assert entry['acl'] == {'activated': False, 'groups': {'includes': {}}}
+        assert 'acl' not in entry
 
-    def test_the_default_acl_is_not_shared_between_entries(self) -> None:
-        """Each entry gets its own ACL dict, so mutating one never leaks into the next."""
-        first: dict[str, Any] = {'name': 'first'}
-        second: dict[str, Any] = {'name': 'second'}
-
-        apply_type_defaults(first)
-        apply_type_defaults(second)
-        first['acl']['groups']['includes']['1'] = ['READ']
-
-        assert second['acl'] == {'activated': False, 'groups': {'includes': {}}}
-
-    def test_an_uploaded_acl_is_replaced_by_the_default(self) -> None:
-        """Access is managed through the access rules - an uploaded ACL is not imported."""
+    def test_an_uploaded_acl_is_dropped(self) -> None:
+        """Access is managed through the access rules - an uploaded ACL is not imported"""
         entry = {'name': 'server', 'acl': {'activated': True, 'groups': {'includes': {'2': ['READ']}}}}
 
         apply_type_defaults(entry)
 
-        assert entry['acl'] == {'activated': False, 'groups': {'includes': {}}}
+        assert 'acl' not in entry
 
     @pytest.mark.parametrize('entry', ['a string', 42, None], ids=['str', 'int', 'none'])
     def test_non_dict_entry_is_ignored(self, entry: Any) -> None:
@@ -631,7 +620,7 @@ class TestNormalizeImportedType:
     """normalize_imported_type applies every repair, in one place, for both verbs."""
 
     def test_every_repair_runs(self) -> None:
-        """Defaults (the ACL among them), icon, references and templates are all applied to one entry."""
+        """Defaults (the ACL dropped among them), icon, references and templates are all applied to one entry."""
         entry = _type_claiming(
             'dg-gone', [type_field('host')], [{'type': 'section', 'name': 'dg-gone', 'fields': ['host']}],
         )
@@ -643,7 +632,7 @@ class TestNormalizeImportedType:
         assert entry['label'] == 'Server'                       # apply_type_defaults
         assert entry['render_meta']['icon'] == DEFAULT_TYPE_ICON  # apply_render_meta_defaults
         assert entry['fields'][1]['ref_types'] == []            # clear_dangling_type_references
-        assert entry['acl'] == {'activated': False, 'groups': {'includes': {}}}  # apply_type_defaults
+        assert 'acl' not in entry                               # apply_type_defaults
         assert entry['global_template_ids'] == []               # reconcile_global_templates
         assert entry['port_section_index'] == DEFAULT_PORT_SECTION_INDEX  # apply_port_section_index_default
         assert entry['ci_explorer_label'] is None                # clear_dangling_ci_explorer_label

@@ -27,7 +27,7 @@ from itertools import combinations
 from typing import Any
 
 from cmdb.models.group_model import ADMIN_GROUP_ID
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 # -------------------------------------------------------------------------------------------------------------------- #
 
 OPERATOR_GROUP_ID: int = 9921

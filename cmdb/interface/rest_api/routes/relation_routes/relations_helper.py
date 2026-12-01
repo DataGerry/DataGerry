@@ -47,6 +47,7 @@ them is called AFTER the write it describes, so a failed write never leaves a lo
 that did not happen.
 """
 from http import HTTPStatus
+from functools import cached_property
 from logging import Logger, getLogger
 from typing import Any
 
@@ -75,8 +76,9 @@ from cmdb.models.object_model.cmdb_object_key_enum import CmdbObjectKey
 from cmdb.models.type_model.field_key_enum import FieldKey
 from cmdb.models.relation_model import CmdbRelation, RelationKey, RelationDiffKey
 from cmdb.framework.rendering.cmdb_multi_render import CmdbMultiRender
-from cmdb.security.acl.builder import resolve_denied_type_ids
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.framework import access_engine
+from cmdb.models.access_model import ScopeOperation
+from cmdb.models.access_model import AccessControlPermission
 from cmdb.utils import Builder, find_cause
 from cmdb.interface.rest_api.routes.routes_helper import (
     abort_if_taken,
@@ -107,6 +109,7 @@ from cmdb.interface.rest_api.routes.relation_routes.relation_constants import (
 )
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_access_helper import read_object_or_abort
 from cmdb.interface.rest_api.routes.relation_routes.relation_structure_helper import duplicated_names
+from cmdb.interface.iteration_error_answer import abort_on_manager_error
 
 from cmdb.errors.database import DocumentDuplicateKeyError
 
@@ -116,6 +119,7 @@ from cmdb.errors.manager.object_relation_logs_manager import (
     ObjectRelationLogsManagerBuildError,
     ObjectRelationLogsManagerInsertError,
 )
+from cmdb.framework.ipam.reference_disclosure import HiddenObjects, hidden_types_from, hidden_types_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LOGGER: Logger = getLogger(__name__)
@@ -125,6 +129,10 @@ ENDPOINT_PROJECTION: dict[str, int] = {CmdbObjectKey.PUBLIC_ID.value: 1, CmdbObj
 
 # Only what the bulk-delete check needs of a hidden relation: its id, to name it
 OBJECT_RELATION_ID_PROJECTION: dict[str, int] = {ObjectRelationKey.PUBLIC_ID.value: 1, '_id': 0}
+# The id and the two endpoints (ids and stamped types) of a relation - what judging its endpoints reads
+ENDPOINTS_PROJECTION: dict[str, int] = {'_id': 0, **{key.value: 1 for key in (
+    ObjectRelationKey.PUBLIC_ID, ObjectRelationKey.RELATION_PARENT_ID, ObjectRelationKey.RELATION_PARENT_TYPE_ID,
+    ObjectRelationKey.RELATION_CHILD_ID, ObjectRelationKey.RELATION_CHILD_TYPE_ID)}}
 
 # Keys of a counterpart summary returned for a relation-tab row
 COUNTERPART_OBJECT_ID_KEY: str = 'object_id'
@@ -133,49 +141,158 @@ COUNTERPART_ICON_KEY: str = 'icon'
 COUNTERPART_SUMMARY_LINE_KEY: str = 'summary_line'
 
 
-def resolve_unreadable_type_ids_or_abort(request_user: CmdbUser) -> list[int]:
+# The (object id, stamped type) keys of the two ends of a relation
+ENDPOINT_KEY_PAIRS: tuple[tuple[ObjectRelationKey, ObjectRelationKey], ...] = (
+    (ObjectRelationKey.RELATION_PARENT_ID, ObjectRelationKey.RELATION_PARENT_TYPE_ID),
+    (ObjectRelationKey.RELATION_CHILD_ID, ObjectRelationKey.RELATION_CHILD_TYPE_ID),
+)
+
+
+class RelationReadScope:
     """
-    Reads the CmdbTypes the caller may not read, the input of every object-relation read rule
+    What one caller may read of the object relations: a relation is as readable as the less readable of its two
+    objects. The Types the caller reaches no object of are left out by the type ids stamped on the relation (no
+    object read); the objects of the Types it holds only through conditional assignments are judged themselves - the
+    endpoints of a batch of relations read once
+
+    Attributes:
+        denied_type_ids (list[int]): The Types the caller reaches no object of
+        judges_objects (bool): Whether a conditional assignment grants the caller VIEW - only then is an endpoint
+            judged by its object
+    """
+
+    def __init__(self, denied_type_ids: list[int], user: CmdbUser | None = None) -> None:
+        """
+        Args:
+            denied_type_ids (list[int]): The Types the caller reaches no object of
+            user (CmdbUser | None): The caller when a conditional assignment grants it VIEW - its endpoints are then
+                judged by their objects; None judges by the stamped Types alone, without a read
+        """
+        self.user: CmdbUser | None = user
+        self.denied_type_ids: list[int] = denied_type_ids
+        self.judges_objects: bool = user is not None
+        self._hidden: HiddenObjects = hidden_types_of(user) if user is not None else hidden_types_from(
+            denied_type_ids)
+
+    @cached_property
+    def object_filter(self) -> dict[str, Any]:
+        """
+        The filter of the objects the caller may read - for the endpoint read of a write and for a join judging the
+        endpoints of a whole listing. Without a conditional assignment it is the Type filter alone (the same objects,
+        no engine read)
+
+        Raises:
+            BaseManagerGetError: When the grants or a condition's references could not be read
+
+        Returns:
+            dict[str, Any]: The CmdbObject filter; empty when nothing is denied
+        """
+        if self.user is not None:
+            return access_engine.scope_filter(self.user, ScopeOperation.VIEW)
+
+        return {CmdbObjectKey.TYPE_ID.value: {'$nin': self.denied_type_ids}} if self.denied_type_ids else {}
+
+    def hidden_endpoint_ids(self, object_relations: list[dict[str, Any]]) -> frozenset[int]:
+        """
+        The endpoints of the given relations the caller may not read - one batch for all of them
+
+        Args:
+            object_relations (list[dict[str, Any]]): Stored CmdbObjectRelations (endpoint ids and stamped types)
+
+        Raises:
+            BaseManagerGetError: When the grants, a condition's references or the objects could not be read
+
+        Returns:
+            frozenset[int]: The hidden endpoints' public_ids
+        """
+        endpoints: dict[Any, Any] = {relation.get(id_key.value): relation.get(type_key.value)
+                                     for relation in object_relations for id_key, type_key in ENDPOINT_KEY_PAIRS}
+
+        return self._hidden.hidden_ids(endpoints)
+
+    def readable(self, object_relation: dict[str, Any]) -> bool:
+        """
+        Whether the caller may read the objects at both ends of one relation
+
+        Args:
+            object_relation (dict[str, Any]): The stored CmdbObjectRelation
+
+        Raises:
+            BaseManagerGetError: When a read fails
+
+        Returns:
+            bool: True when neither endpoint is hidden
+        """
+        return not any(self._hidden.hides(object_relation.get(id_key.value), object_relation.get(type_key.value))
+                       for id_key, type_key in ENDPOINT_KEY_PAIRS)
+
+
+def hidden_counterpart_ids(object_relations_manager: ObjectRelationsManager, object_id: int,
+                           scope: RelationReadScope) -> frozenset[int]:
+    """
+    The objects across the relations of one CmdbObject the caller may not read - judged only when a conditional
+    assignment grants VIEW, the relations' endpoints read once
+
+    Args:
+        object_relations_manager (ObjectRelationsManager): Manager reading the CmdbObjectRelations
+        object_id (int): public_id of the CmdbObject whose relations are shown
+        scope (RelationReadScope): The caller's scope
+
+    Raises:
+        ObjectRelationsManagerIterationError: When the relations could not be read
+        BaseManagerGetError: When the grants or the objects could not be read
+
+    Returns:
+        frozenset[int]: The hidden counterparts' public_ids; empty when objects are not judged
+    """
+    if not scope.judges_objects:
+        return frozenset()
+
+    return scope.hidden_endpoint_ids(object_relations_manager.get_counterpart_endpoints(object_id))
+
+
+def resolve_unreadable_type_ids_or_abort(request_user: CmdbUser) -> RelationReadScope:
+    """
+    Works out what the caller may read of the object relations, the input of every object-relation read rule
 
     Args:
         request_user (CmdbUser): The caller
 
     Raises:
-        HTTPException: 400 when the types could not be read
+        HTTPException: 400 when the grants or the types could not be read
 
     Returns:
-        list[int]: public_ids of the CmdbTypes the caller may not read; empty when nothing is denied
+        RelationReadScope: The caller's scope
     """
     try:
-        return resolve_denied_type_ids(request_user, AccessControlPermission.READ)
+        denied_type_ids: list[int] = access_engine.unreachable_type_ids(request_user, ScopeOperation.VIEW)
+        judges_objects: bool = access_engine.object_reach(request_user, ScopeOperation.VIEW).conditional
+
+        return RelationReadScope(denied_type_ids, request_user if judges_objects else None)
     except (BaseManagerGetError, BaseManagerInitError) as err:
         LOGGER.error("[resolve_unreadable_type_ids_or_abort] %s", err, exc_info=True)
-        abort(400, OBJECT_RELATION_ACL_LOOKUP_FAILED_MESSAGE)
+        abort_on_manager_error(err, OBJECT_RELATION_ACL_LOOKUP_FAILED_MESSAGE)
 
 
-def is_object_relation_readable(object_relation: dict[str, Any], denied_type_ids: list[int]) -> bool:
+def is_object_relation_readable(object_relation: dict[str, Any], scope: RelationReadScope) -> bool:
     """
-    Judges one CmdbObjectRelation by the types stamped for its two objects
-
-    The single-document twin of ``build_readable_endpoints_condition``: a side with no type stamped is not refused
+    Judges one CmdbObjectRelation by its two objects - by their stamped types, and themselves for a conditionally held
+    Type
 
     Args:
         object_relation (dict[str, Any]): The stored CmdbObjectRelation
-        denied_type_ids (list[int]): public_ids of the CmdbTypes the caller may not read
+        scope (RelationReadScope): The caller's scope
 
     Returns:
         bool: True when the caller may read the objects at both ends
     """
-    denied: set[int] = set(denied_type_ids)
-
-    return (object_relation.get(ObjectRelationKey.RELATION_PARENT_TYPE_ID.value) not in denied
-            and object_relation.get(ObjectRelationKey.RELATION_CHILD_TYPE_ID.value) not in denied)
+    return scope.readable(object_relation)
 
 
 def read_object_relation_or_abort(
         object_relations_manager: ObjectRelationsManager,
         public_id: int,
-        denied_type_ids: list[int]) -> dict[str, Any]:
+        scope: RelationReadScope) -> dict[str, Any]:
     """
     Reads a stored CmdbObjectRelation the caller addresses by id, refusing one it may not read
 
@@ -185,7 +302,7 @@ def read_object_relation_or_abort(
     Args:
         object_relations_manager (ObjectRelationsManager): Manager reading the CmdbObjectRelation
         public_id (int): public_id of the CmdbObjectRelation
-        denied_type_ids (list[int]): public_ids of the CmdbTypes the caller may not read
+        scope (RelationReadScope): The caller's scope
 
     Raises:
         werkzeug.exceptions.NotFound: Aborts with 404 when no such CmdbObjectRelation exists
@@ -200,7 +317,7 @@ def read_object_relation_or_abort(
     if not object_relation:
         abort(HTTPStatus.NOT_FOUND, OBJECT_RELATION_NOT_FOUND_MESSAGE.format(public_id=public_id))
 
-    if not is_object_relation_readable(object_relation, denied_type_ids):
+    if not is_object_relation_readable(object_relation, scope):
         abort(HTTPStatus.FORBIDDEN, OBJECT_RELATION_ACCESS_DENIED_MESSAGE.format(public_id=public_id))
 
     return object_relation
@@ -228,58 +345,92 @@ def abort_if_object_relation_moved(stored: dict[str, Any], data: dict[str, Any])
         ))
 
 
-def build_readable_object_relation_criteria(public_id: int, denied_type_ids: list[int]) -> dict[str, Any]:
+def build_readable_object_relation_criteria(public_id: int, scope: RelationReadScope,
+                                            readable_endpoints: tuple[Any, Any] | None = None) -> dict[str, Any]:
     """
     Builds the filter matching one CmdbObjectRelation only while the caller may read both its objects
 
-    A delete runs with it, so a relation re-pointed to a hidden object between the route's check and the delete
-    is not removed. A CmdbObjectRelationLog stores the same keys, so the log delete runs with it too
+    A delete runs with it, so a relation re-pointed to a hidden object between the route's check and the delete is
+    not removed: by Type (the Types reached on no object), and - for the endpoints the route judged readable - by the
+    endpoints themselves (re-pointed elsewhere, it no longer matches). A CmdbObjectRelationLog stores the same keys,
+    so the log delete runs with it too
 
     Args:
         public_id (int): public_id of the CmdbObjectRelation
-        denied_type_ids (list[int]): public_ids of the CmdbTypes the caller may not read
+        scope (RelationReadScope): The caller's scope
+        readable_endpoints (tuple[Any, Any] | None): The (parent, child) ids the route judged readable, when objects
+            are judged; None pins none
 
     Returns:
         dict[str, Any]: The filter
     """
-    return {ObjectRelationKey.PUBLIC_ID.value: public_id, **build_readable_endpoints_condition(denied_type_ids)}
+    criteria: dict[str, Any] = {ObjectRelationKey.PUBLIC_ID.value: public_id,
+                                **build_readable_endpoints_condition(scope.denied_type_ids)}
+
+    if scope.judges_objects and readable_endpoints is not None:
+        criteria[ObjectRelationKey.RELATION_PARENT_ID.value] = readable_endpoints[0]
+        criteria[ObjectRelationKey.RELATION_CHILD_ID.value] = readable_endpoints[1]
+
+    return criteria
 
 
 def abort_if_selection_holds_hidden_relation(
         object_relations_manager: ObjectRelationsManager,
         public_ids: list[int],
-        denied_type_ids: list[int]) -> None:
+        scope: RelationReadScope) -> dict[int, tuple[Any, Any]]:
     """
     Refuses a bulk delete whose selection holds a CmdbObjectRelation the caller may not read
 
-    All-or-nothing: the selection is judged before anything is deleted, in one projected read that stops at the
-    first hidden relation. Nothing is read when nothing is denied
+    All-or-nothing: the selection is judged before anything is deleted - by Type in one projected read that stops at
+    the first hidden relation, then, when objects are judged, the selection's endpoints in one batch. Nothing is read
+    when nothing can be hidden
 
     Args:
         object_relations_manager (ObjectRelationsManager): Manager reading the CmdbObjectRelations
         public_ids (list[int]): The selection
-        denied_type_ids (list[int]): public_ids of the CmdbTypes the caller may not read
+        scope (RelationReadScope): The caller's scope
 
     Raises:
         werkzeug.exceptions.Forbidden: Aborts with 403 naming the first hidden CmdbObjectRelation found
         BaseManagerGetError: When the read fails
+
+    Returns:
+        dict[int, tuple[Any, Any]]: The (parent, child) ids judged readable per selected relation, the pins of the
+            deletes (``build_readable_object_relation_criteria``); empty when objects are not judged
     """
-    if not denied_type_ids:
-        return
+    if scope.denied_type_ids:
+        hidden: list[dict[str, Any]] = object_relations_manager.find(
+            criteria=Builder.and_([
+                Builder.in_(ObjectRelationKey.PUBLIC_ID.value, public_ids),
+                build_unreadable_endpoints_condition(scope.denied_type_ids),
+            ]),
+            projection=OBJECT_RELATION_ID_PROJECTION,
+            limit=1,
+        )
 
-    hidden: list[dict[str, Any]] = object_relations_manager.find(
-        criteria=Builder.and_([
-            Builder.in_(ObjectRelationKey.PUBLIC_ID.value, public_ids),
-            build_unreadable_endpoints_condition(denied_type_ids),
-        ]),
-        projection=OBJECT_RELATION_ID_PROJECTION,
-        limit=1,
-    )
+        if hidden:
+            abort(HTTPStatus.FORBIDDEN, OBJECT_RELATION_ACCESS_DENIED_MESSAGE.format(
+                public_id=hidden[0][ObjectRelationKey.PUBLIC_ID.value],
+            ))
 
-    if hidden:
-        abort(HTTPStatus.FORBIDDEN, OBJECT_RELATION_ACCESS_DENIED_MESSAGE.format(
-            public_id=hidden[0][ObjectRelationKey.PUBLIC_ID.value],
-        ))
+    if not scope.judges_objects:
+        return {}
+
+    selection: list[dict[str, Any]] = object_relations_manager.find(
+        criteria=Builder.in_(ObjectRelationKey.PUBLIC_ID.value, public_ids), projection=ENDPOINTS_PROJECTION,
+        sort=[(ObjectRelationKey.PUBLIC_ID.value, 1)])
+    hidden_ids: frozenset[int] = scope.hidden_endpoint_ids(selection)
+
+    for relation in selection:
+        if (relation.get(ObjectRelationKey.RELATION_PARENT_ID.value) in hidden_ids
+                or relation.get(ObjectRelationKey.RELATION_CHILD_ID.value) in hidden_ids):
+            abort(HTTPStatus.FORBIDDEN, OBJECT_RELATION_ACCESS_DENIED_MESSAGE.format(
+                public_id=relation[ObjectRelationKey.PUBLIC_ID.value],
+            ))
+
+    return {relation[ObjectRelationKey.PUBLIC_ID.value]: (relation.get(ObjectRelationKey.RELATION_PARENT_ID.value),
+                                                          relation.get(ObjectRelationKey.RELATION_CHILD_ID.value))
+            for relation in selection}
 
 
 def read_tab_object_or_abort(object_id: int, request_user: CmdbUser, objects_manager: ObjectsManager) -> None:
@@ -308,7 +459,7 @@ def read_tab_object_or_abort(object_id: int, request_user: CmdbUser, objects_man
         )
     except ObjectsManagerGetError as err:
         LOGGER.error("[read_tab_object_or_abort] %s", err, exc_info=True)
-        abort(400, OBJECT_RELATION_TABS_OBJECT_LOOKUP_FAILED_MESSAGE.format(object_id=object_id))
+        abort_on_manager_error(err, OBJECT_RELATION_TABS_OBJECT_LOOKUP_FAILED_MESSAGE.format(object_id=object_id))
 
 
 def resolve_counterpart_summaries(
@@ -485,7 +636,8 @@ def delete_object_relations(
     object_relations_manager: ObjectRelationsManager,
     public_ids: list[int],
     deleted: list[dict[str, Any]],
-    denied_type_ids: list[int],
+    scope: RelationReadScope,
+    readable_endpoints: dict[int, tuple[Any, Any]],
 ) -> None:
     """
     Deletes the CmdbObjectRelations one atomic read-and-delete at a time, collecting what was deleted
@@ -500,14 +652,16 @@ def delete_object_relations(
         object_relations_manager (ObjectRelationsManager): Manager deleting the CmdbObjectRelations
         public_ids (list[int]): The public_ids to delete
         deleted (list[dict[str, Any]]): Receives every deleted document, in deletion order
-        denied_type_ids (list[int]): public_ids of the CmdbTypes the caller may not read
+        scope (RelationReadScope): The caller's scope
+        readable_endpoints (dict[int, tuple[Any, Any]]): The endpoints judged readable per relation
+            (``abort_if_selection_holds_hidden_relation``)
 
     Raises:
         BaseManagerDeleteError: When a delete fails; the documents deleted before it are already in `deleted`
     """
     for public_id in public_ids:
         document: dict[str, Any] | None = object_relations_manager.find_one_and_delete(
-            build_readable_object_relation_criteria(public_id, denied_type_ids)
+            build_readable_object_relation_criteria(public_id, scope, readable_endpoints.get(public_id))
         )
 
         if document is not None:
@@ -577,7 +731,7 @@ def resolve_object_relation_endpoints(
         parent_id: int | None,
         child_id: int | None,
         objects_manager: ObjectsManager,
-        denied_type_ids: list[int]) -> tuple[int, int]:
+        scope: RelationReadScope) -> tuple[int, int]:
     """
     Reads both endpoints of a CmdbObjectRelation write and answers their types, refusing what the relation forbids
 
@@ -586,20 +740,20 @@ def resolve_object_relation_endpoints(
     valid instance or keep an invalid one. Refused with 400, in this order:
 
     * a missing endpoint, or the same object on both sides (``validate_object_relation_endpoints``)
-    * an endpoint that does not exist, or whose type the caller may not READ - one answer for both, so it says
-      nothing about objects the caller cannot see
+    * an endpoint that does not exist, or that the caller may not READ - one answer for both, so it says nothing
+      about objects the caller cannot see
     * an endpoint whose type the relation does not allow on that side: the parent's in ``parent_type_ids``, the
       child's in ``child_type_ids`` - the same per-side lists the cascade judges by
 
-    One projected read of both objects. The caller's denied types are resolved by the route
-    (``resolve_unreadable_type_ids_or_abort``), so an update that also judges the stored relation reads them once
+    One projected read of both objects, through the caller's object filter. The caller's scope is worked out by the
+    route (``resolve_unreadable_type_ids_or_abort``), so an update that also judges the stored relation reads it once
 
     Args:
         relation (dict[str, Any]): The referenced CmdbRelation, as stored
         parent_id (int | None): public_id of the parent CmdbObject, as sent
         child_id (int | None): public_id of the child CmdbObject, as sent
         objects_manager (ObjectsManager): Manager of the CmdbObjects
-        denied_type_ids (list[int]): public_ids of the CmdbTypes the caller may not read
+        scope (RelationReadScope): The caller's scope
 
     Raises:
         werkzeug.exceptions.BadRequest: Aborts with 400 on any of the refusals above
@@ -610,14 +764,15 @@ def resolve_object_relation_endpoints(
     """
     validate_object_relation_endpoints(parent_id, child_id)
 
+    endpoints: dict[str, Any] = {CmdbObjectKey.PUBLIC_ID.value: {'$in': [parent_id, child_id]}}
+    readable: dict[str, Any] = scope.object_filter
     type_by_object: dict[int, int] = {
         document[CmdbObjectKey.PUBLIC_ID.value]: document[CmdbObjectKey.TYPE_ID.value]
         for document in objects_manager.find(
-            criteria={CmdbObjectKey.PUBLIC_ID.value: {'$in': [parent_id, child_id]}},
+            criteria={'$and': [endpoints, readable]} if readable else endpoints,
             projection=ENDPOINT_PROJECTION,
         )
     }
-    denied: set[int] = set(denied_type_ids)
 
     sides: tuple[tuple[ObjectRelationRole, int, RelationKey], ...] = (
         (ObjectRelationRole.PARENT, parent_id, RelationKey.PARENT_TYPE_IDS),
@@ -627,7 +782,7 @@ def resolve_object_relation_endpoints(
     for role, object_id, allowed_key in sides:
         type_id: int | None = type_by_object.get(object_id)
 
-        if type_id is None or type_id in denied:
+        if type_id is None:
             abort(HTTPStatus.BAD_REQUEST, OBJECT_RELATION_ENDPOINT_UNKNOWN_MESSAGE.format(
                 role=role.value, public_id=object_id,
             ))
@@ -983,7 +1138,7 @@ def guard_relation_field_identifier_change(
         )
     except BaseManagerGetError as err:
         LOGGER.error("[guard_relation_field_identifier_change] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(HTTPStatus.BAD_REQUEST, RELATION_INSTANCE_LOOKUP_FAILED_MESSAGE)
+        abort_on_manager_error(err, RELATION_INSTANCE_LOOKUP_FAILED_MESSAGE)
 
     if blocker:
         abort(HTTPStatus.BAD_REQUEST, blocker)

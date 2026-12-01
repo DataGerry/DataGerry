@@ -27,7 +27,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from cmdb.models.type_model import CmdbType, FieldKey, TypeSchemaKey
-from cmdb.security.acl.acl_constants import AclKey
+from cmdb.models.type_model import LEGACY_ACL_KEY
 from cmdb.models.type_model.type_structure_rules import validate_type_structure
 from cmdb.models.special_type_model.special_type_enum import SpecialType
 from cmdb.models.special_type_model.person_type_constants import (
@@ -150,11 +150,11 @@ def test_the_document_is_a_system_type_of_its_marker(marker: SpecialType, summar
 
 @pytest.mark.parametrize('marker', [SpecialType.PERSON, SpecialType.PERSON_GROUP], ids=str)
 def test_the_document_reads_back_unchanged_and_keeps_the_structure_rules(marker: SpecialType) -> None:
-    """The stored shape the model writes (inactive ACL included), every value a plain string, a legal structure"""
+    """The stored shape the model writes (no acl), every value a plain string, a legal structure"""
     document = build_default_person_type(marker, 'chosen', 7, CREATED_AT)
 
     assert CmdbType.to_json(CmdbType.from_data(document)) == document
-    assert document[TypeSchemaKey.ACL.value][AclKey.ACTIVATED.value] is False
+    assert LEGACY_ACL_KEY not in document
     assert validate_type_structure(document) is None
     assert all(type(field[FieldKey.TYPE.value]) is str for field in document[TypeSchemaKey.FIELDS.value])
 

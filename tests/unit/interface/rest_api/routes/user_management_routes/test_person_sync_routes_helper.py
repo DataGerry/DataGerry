@@ -265,24 +265,55 @@ class TestResync:
 
 
 class TestTheMappingAcl:
-    """The caller is judged on the Type it chose - the sync writes as the system."""
+    """The caller is judged on the object it chose - the sync writes as the system."""
 
     @pytest.mark.parametrize('denied, refused', [
-        ({'READ'}, True), ({'UPDATE'}, True), (set(), False),
+        ({'VIEW'}, True), ({'EDIT'}, True), (set(), False),
     ], ids=['no-read', 'no-update', 'allowed'])
     def test_every_permission_is_needed(self, denied: set[str], refused: bool) -> None:
-        """READ and UPDATE on an existing group's Type"""
-        def _denied(_user: Any, permission: Any) -> list[int]:
-            return [7] if permission.name in denied else []
+        """READ and UPDATE on the existing group itself"""
+        group: dict[str, Any] = {'public_id': 3, 'type_id': 7, 'fields': []}
+        judged: list[Any] = []
+
+        def _allows(_user: Any, operations: Any, document: dict[str, Any]) -> bool:
+            judged.append(document)
+
+            return not any(operation.name in denied for operation in operations)
 
         with Flask(__name__).app_context(), \
-                patch.object(helper_module, 'resolve_denied_type_ids', side_effect=_denied):
+                patch.object(helper_module, 'object_allows', side_effect=_allows):
             if refused:
                 with pytest.raises(HTTPException) as caught:
                     helper_module._abort_unless_permitted(  # pylint: disable=protected-access
-                        CALLER, 7, helper_module.MAPPED_GROUP_PERMISSIONS, 'denied')
+                        CALLER, group, helper_module.MAPPED_GROUP_PERMISSIONS, 'denied')
 
                 assert caught.value.code == HTTPStatus.FORBIDDEN
             else:
                 helper_module._abort_unless_permitted(  # pylint: disable=protected-access
-                    CALLER, 7, helper_module.MAPPED_GROUP_PERMISSIONS, 'denied')
+                    CALLER, group, helper_module.MAPPED_GROUP_PERMISSIONS, 'denied')
+
+        assert judged == [group]
+
+
+class TestTheUserPersonLink:
+    """user_person_link - the person judged as an object"""
+
+    @pytest.mark.parametrize('allowed, status', [(True, None), (False, HTTPStatus.FORBIDDEN)],
+                             ids=['visible', 'hidden'])
+    def test_the_person_itself_is_judged(self, allowed: bool, status: HTTPStatus | None) -> None:
+        """VIEW on the stored person - a conditional assignment's condition on it"""
+        person: dict[str, Any] = {'public_id': 5, 'type_id': 7, 'fields': []}
+
+        with Flask(__name__).app_context(), \
+                patch.object(helper_module.ManagerProvider, 'get_manager'), \
+                patch.object(helper_module, 'linked_object', return_value=person), \
+                patch.object(helper_module, 'object_allows', return_value=allowed) as allows:
+            if status is None:
+                assert helper_module.user_person_link(CALLER, 3)['person_id'] == 5
+            else:
+                with pytest.raises(HTTPException) as caught:
+                    helper_module.user_person_link(CALLER, 3)
+
+                assert caught.value.code == status
+
+        allows.assert_called_once_with(CALLER, helper_module.ScopeOperation.VIEW, person)

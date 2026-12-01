@@ -20,7 +20,7 @@ Over HTTP: the settings read off by default; switching the user sync on mirrors 
 a problem refuses with nothing written; switching it off deactivates the persons and the group sync; a linked person
 keeps its Type; the group sync needs the user sync; mapping a user group to a new or an existing person group, refused
 twice, and unmapping it; the resync; a user's person; a target change - the check, a move, a blocked person cancelling
-or copied; the right. A Type ACL a test sets is also stored as the access rules it translates to
+or copied; the right. A Type a test restricts is restricted by a seeded role
 """
 from datetime import datetime, timezone
 from http import HTTPStatus
@@ -32,7 +32,8 @@ import pytest
 from cmdb.database import MongoDatabaseManager
 from cmdb.framework.person_sync.person_sync_constants import MAX_USERS_PER_TYPE_OVERRIDE
 from cmdb.manager import SettingsManager
-from cmdb.models.group_model import CmdbUserGroup
+from cmdb.models.access_model import ScopeOperation
+from cmdb.models.group_model import ADMIN_GROUP_ID, CmdbUserGroup
 from cmdb.models.log_model.cmdb_meta_log import CmdbMetaLog
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.special_type_model.person_type_constants import PersonGroupField
@@ -42,7 +43,7 @@ from cmdb.models.user_model import CmdbUser, CmdbUserKey
 from cmdb.framework.person_types.default_person_types import build_default_person_type
 from cmdb.framework.person_sync.person_sync_constants import PERSON_SYNC_SETTINGS_SECTION
 from cmdb.framework.person_sync.sync_settings import read_sync_settings
-from tests.utils.type_access_seed import remove_type_access_of_types, store_type_access
+from tests.utils.type_access_seed import remove_type_access_of_types, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 SYNC_URL: str = '/person_sync'
@@ -67,6 +68,7 @@ SYNC_RIGHT_REFUSAL: str = 'User has not the required right base.user-management.
 
 ON: dict[str, Any] = {'active': True, 'default_type_id': PERSON_TYPE_ID, 'type_overrides': []}
 OFF: dict[str, Any] = {**ON, 'active': False}
+ALL_OPERATIONS: list[ScopeOperation] = list(ScopeOperation)
 
 
 @pytest.fixture(name='db', autouse=True)
@@ -392,9 +394,7 @@ class TestMappings:
 
     def test_a_type_the_callers_acl_denies_is_a_403(self, rest_api, db: Any) -> None:
         """The sync writes as the system - the caller is judged on what it chose; nothing is mapped"""
-        db[CmdbType.COLLECTION].update_one({'public_id': GROUP_TYPE_ID}, {'$set': {'acl': {
-            'activated': True, 'groups': {'includes': {str(RIGHTLESS_GROUP_ID): ['READ']}}}}})
-        store_type_access(db, [GROUP_TYPE_ID])
+        seed_type_access(db, RIGHTLESS_GROUP_ID, [GROUP_TYPE_ID], [ScopeOperation.VIEW])
 
         response = rest_api.put(f'{SYNC_URL}/groups/{USER_GROUP_ID}', json={'person_group_id': EXISTING_GROUP_ID})
 
@@ -571,12 +571,9 @@ class TestUserPerson:
         }
 
     def test_a_person_in_an_unreadable_type_is_a_403(self, rest_api, db: Any) -> None:
-        """The Type's ACL grants the rightless user's groups nothing"""
+        """The seeded role grants the rightless user's groups nothing"""
         _switch_on(rest_api)
-        db[CmdbType.COLLECTION].update_one({'public_id': PERSON_TYPE_ID}, {'$set': {'acl': {
-            'activated': True, 'groups': {'includes': {str(ADMIN_ID): ['CREATE', 'READ', 'UPDATE', 'DELETE']}},
-        }}})
-        store_type_access(db, [PERSON_TYPE_ID])
+        seed_type_access(db, ADMIN_GROUP_ID, [PERSON_TYPE_ID], ALL_OPERATIONS)
         rightless: CmdbUser = CmdbUser(public_id=RIGHTLESS_USER_ID, user_name='fn-sync-rightless', active=True,
                                        group_ids=[RIGHTLESS_GROUP_ID, USER_GROUP_ID])
 
