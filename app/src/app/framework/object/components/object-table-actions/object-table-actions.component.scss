@@ -13,6 +13,17 @@
   }
 }
 
+@media (pointer: coarse) {
+  .object-actions > a,
+  .object-actions__more {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+}
+
 .object-actions__menu {
   min-width: 10rem;
   padding: 0.25rem;
