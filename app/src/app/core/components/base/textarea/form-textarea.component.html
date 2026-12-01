@@ -10,6 +10,7 @@
     <textarea
       [id]="controlId"
       class="form-control"
+      [attr.aria-label]="ariaLabel || null"
       [attr.aria-invalid]="errorMessage ? true : null"
       [attr.aria-describedby]="describedBy"
       [disabled]="disabled"

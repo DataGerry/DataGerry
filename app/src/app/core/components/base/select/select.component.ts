@@ -114,6 +114,9 @@ import {
 
     @Input() groupBy?: string;
 
+    /** Shows the clear (×) button; turn it off when the control must always hold a value. */
+    @Input() clearable = true;
+
     /**
      * Show a "Select All / Deselect All" toggle inside the dropdown.
      * Only honored when `multiple` is true.

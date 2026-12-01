@@ -38,6 +38,8 @@ export class FormTextareaComponent implements ControlValueAccessor {
   private static instances = 0;
 
   @Input() label: string;
+  /** Names the textarea when there is no visible label. */
+  @Input() ariaLabel: string = '';
   @Input() placeholder: string = '';
   @Input() required: boolean = false;
   @Input() disabled: boolean = false;
