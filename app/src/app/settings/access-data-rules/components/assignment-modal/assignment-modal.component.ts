@@ -15,11 +15,22 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import { DOCUMENT } from '@angular/common';
+import {
+    ChangeDetectionStrategy,
+    Component,
+    DestroyRef,
+    ElementRef,
+    OnInit,
+    computed,
+    inject,
+    signal,
+    viewChild
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
 import { FormArray, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { NgbActiveModal, NgbDropdownModule } from '@ng-bootstrap/ng-bootstrap';
 import {
     Observable,
     catchError,
@@ -82,7 +93,7 @@ const COMPLETE_CONDITIONS = 'Complete every condition to see which objects the g
 
 @Component({
     selector: 'app-assignment-modal',
-    imports: [CoreModule, ReactiveFormsModule, ScopeBuilderComponent, AssignmentSimulationComponent],
+    imports: [CoreModule, ReactiveFormsModule, NgbDropdownModule, ScopeBuilderComponent, AssignmentSimulationComponent],
     templateUrl: './assignment-modal.component.html',
     styleUrls: ['./assignment-modal.component.scss'],
     changeDetection: ChangeDetectionStrategy.OnPush
@@ -107,6 +118,7 @@ export class AssignmentModalComponent implements OnInit {
     private readonly loaderService = inject(LoaderService);
     private readonly toastService = inject(ToastService);
     private readonly destroyRef = inject(DestroyRef);
+    private readonly document = inject(DOCUMENT);
 
     public readonly scopeModeOptions = ASSIGNMENT_SCOPE_MODE_OPTIONS;
     public readonly isSaving = signal(false);
@@ -117,6 +129,7 @@ export class AssignmentModalComponent implements OnInit {
     public readonly scopeError = signal('');
     public readonly saveHint = signal('');
     public readonly idleMessage = signal(PICK_GROUP_AND_ROLE);
+    public readonly isFilterMenuOpen = signal(false);
     public selectableGroups: AssignmentGroupOption[] = [];
     public selectableRoles: ScopeRole[] = [];
     public typeLabels: ReadonlyMap<number, string> = new Map();
@@ -133,6 +146,7 @@ export class AssignmentModalComponent implements OnInit {
     });
     public readonly scopeRows = new FormArray<ScopeRowForm>([]);
 
+    private readonly filterButton = viewChild('filterButton', { read: ElementRef<HTMLElement> });
     private readonly roleId = signal<number | null>(null);
     private readonly typeFields = signal<ScopeTypeFields[]>([]);
     private typeFields$: Observable<ScopeTypeFields[]> | null = null;
@@ -258,6 +272,15 @@ export class AssignmentModalComponent implements OnInit {
     }
 
 
+    public onFilterMenuOpenChange(isOpen: boolean): void {
+        this.isFilterMenuOpen.set(isOpen);
+
+        if (!isOpen) {
+            this.restoreFocusFromFilterMenu();
+        }
+    }
+
+
     public onSaveFilter(): void {
         const scope = this.buildScope();
 
@@ -347,6 +370,18 @@ export class AssignmentModalComponent implements OnInit {
     }
 
 /* ------------------------------------------------ PRIVATE FUNCTIONS ----------------------------------------------- */
+
+    /** ngb refocuses the anchor host, which cannot take focus; a click elsewhere keeps its target. */
+    private restoreFocusFromFilterMenu(): void {
+        const active = this.document.activeElement;
+
+        if (active && active !== this.document.body && !active.closest('.assignment-filter-menu')) {
+            return;
+        }
+
+        this.filterButton()?.nativeElement.querySelector('button')?.focus();
+    }
+
 
     /** Keeps a stored group or role the option lists no longer hold selectable. */
     private patchForm(assignment: Assignment): void {

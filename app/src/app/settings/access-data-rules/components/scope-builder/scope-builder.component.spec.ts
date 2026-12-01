@@ -18,7 +18,13 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FormArray } from '@angular/forms';
 
-import { ScopeCatalogue, ScopeFieldOption, ScopeRowForm, ScopeRowKind } from '../../models/scope-condition.model';
+import {
+    ScopeCatalogue,
+    ScopeConditionOption,
+    ScopeFieldOption,
+    ScopeRowForm,
+    ScopeRowKind
+} from '../../models/scope-condition.model';
 import { createScopeRowForm } from '../../utils/scope-condition.utils';
 import { ScopeBuilderComponent } from './scope-builder.component';
 /* ------------------------------------------------------------------------------------------------------------------ */
@@ -40,28 +46,26 @@ const CATALOGUE: ScopeCatalogue = {
 
 const FIELDS: ScopeFieldOption[] = [{ name: 'status', label: 'Status', kind: 'text', options: [], selectable: [] }];
 
+const option = (value: string): ScopeConditionOption => ({ value, label: value, group: '' });
+
 describe('ScopeBuilderComponent', () => {
 
     let fixture: ComponentFixture<ScopeBuilderComponent>;
     let rows: FormArray<ScopeRowForm>;
 
+    const component = (): ScopeBuilderComponent => fixture.componentInstance;
     const element = (): HTMLElement => fixture.nativeElement;
-    const addButton = (): HTMLButtonElement => element().querySelector('.scope-add app-button button');
+    const addButton = (): HTMLButtonElement => element().querySelector('.scope-toolbar app-button button');
     const removeButtons = (): HTMLButtonElement[] =>
         Array.from(element().querySelectorAll<HTMLButtonElement>('.scope-line__remove button'));
-    const menuItems = (): HTMLButtonElement[] =>
-        Array.from(document.querySelectorAll<HTMLButtonElement>('.scope-add__menu .scope-add__item'));
+    const conditionInputs = (): HTMLInputElement[] =>
+        Array.from(element().querySelectorAll<HTMLInputElement>('.scope-line__condition input'));
 
     function render(kinds: ScopeRowKind[], catalogue: ScopeCatalogue = CATALOGUE): void {
         rows = new FormArray<ScopeRowForm>(kinds.map(kind => createScopeRowForm(kind)));
         fixture.componentRef.setInput('rows', rows);
         fixture.componentRef.setInput('fields', FIELDS);
         fixture.componentRef.setInput('catalogue', catalogue);
-        fixture.detectChanges();
-    }
-
-    function press(target: HTMLElement, key: string): void {
-        target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
         fixture.detectChanges();
     }
 
@@ -72,83 +76,99 @@ describe('ScopeBuilderComponent', () => {
 
     afterEach(() => fixture.destroy());
 
-    it('draws one line per condition, joined by "and"', () => {
+    it('heads the rows with Condition, Operator and Value', () => {
         render(['field', 'within']);
 
-        const joins = Array.from(element().querySelectorAll('.scope-line__join')).map(join => join.textContent.trim());
+        const headings = Array.from(element().querySelectorAll('.scope-head span')).map(span => span.textContent.trim());
 
-        expect(joins).toEqual(['Where', 'and']);
+        expect(headings).toEqual(['Condition', 'Operator', 'Value']);
         expect(element().querySelectorAll('fieldset.scope-line legend')[1].textContent).toContain('Condition 2');
     });
 
 
-    it('shows the empty hint and no indent without conditions', () => {
+    it('shows the empty hint and no heading without conditions', () => {
         render([]);
 
         expect(element().querySelector('.scope-empty')).not.toBeNull();
-        expect(element().querySelector('.scope-toolbar--indented')).toBeNull();
+        expect(element().querySelector('.scope-head')).toBeNull();
     });
 
 
-    it('offers only the blocks the catalogue lists', () => {
+    it('lists the fields, then only the blocks the catalogue offers', () => {
         render([], { ...CATALOGUE, blocks: ['within'] });
 
-        expect(fixture.componentInstance.kindItems().map(item => item.value)).toEqual(['field', 'within']);
+        expect(component().conditionItems()).toEqual([
+            { value: 'field:status', label: 'Status', group: 'Field value' },
+            { value: 'within', label: 'Within a location', group: 'Placement' }
+        ]);
     });
 
-    it('clears every value of the previous kind but keeps the new kind', () => {
-        render(['field']);
-        const row = rows.at(0);
-        row.patchValue({ kind: 'within', field: 'status', op: 'equals', value: 'Active', target: '12', relation: '4' });
 
-        fixture.componentInstance.onKindChange(row);
+    it('reads the condition of a field row and a block row', () => {
+        render(['field', 'within']);
+        rows.at(0).patchValue({ field: 'status' });
 
-        expect(row.getRawValue()).toEqual(jasmine.objectContaining({
-            kind: 'within', field: null, op: null, value: '', target: '', relation: '', valueMode: 'value'
+        expect(component().conditionOf(rows.at(0))).toBe('field:status');
+        expect(component().conditionOf(rows.at(1))).toBe('within');
+        expect(component().conditionOf(createScopeRowForm())).toBeNull();
+    });
+
+
+    it('turns a block row into a field row with the field\'s first operator', () => {
+        render(['within']);
+        rows.at(0).patchValue({ target: '12' });
+
+        component().onConditionChange(rows.at(0), option('field:status'));
+
+        expect(rows.at(0).getRawValue()).toEqual(jasmine.objectContaining({
+            kind: 'field', field: 'status', op: 'equals', value: '', target: ''
         }));
     });
 
-    it('adds a condition of the picked kind from the menu', async () => {
-        render([]);
 
-        addButton().click();
-        fixture.detectChanges();
-        // ngb listens for a full mouse press on the next tick and closes one tick after mouseup.
-        await new Promise(resolve => setTimeout(resolve));
-        const item = menuItems()[2];
-        item.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-        item.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
-        item.click();
-        await new Promise(resolve => setTimeout(resolve));
-        fixture.detectChanges();
+    it('turns a field row into a block row and drops its values', () => {
+        render(['field']);
+        rows.at(0).patchValue({ field: 'status', op: 'equals', value: 'Active', listOptions: ['a'] });
 
-        expect(rows.length).toBe(1);
-        expect(rows.at(0).controls.kind.value).toBe('in_network');
-        expect(fixture.componentInstance.isAddMenuOpen()).toBeFalse();
-        expect(document.activeElement).toBe(addButton());
+        component().onConditionChange(rows.at(0), option('related_to'));
+
+        expect(rows.at(0).getRawValue()).toEqual(jasmine.objectContaining({
+            kind: 'related_to', field: null, op: null, value: '', listOptions: [], target: '', relation: ''
+        }));
     });
 
 
-    it('opens the menu and moves into it with the arrow keys', () => {
-        render([]);
+    it('empties the row when the condition is cleared', () => {
+        render(['in_network']);
+        rows.at(0).patchValue({ target: '10.0.0.0/8' });
 
-        press(addButton(), 'ArrowDown');
-        expect(fixture.componentInstance.isAddMenuOpen()).toBeTrue();
-        expect(addButton().getAttribute('aria-expanded')).toBe('true');
+        component().onConditionChange(rows.at(0), null);
 
-        press(addButton(), 'ArrowDown');
-        expect(document.activeElement).toBe(menuItems()[0]);
+        expect(rows.at(0).getRawValue()).toEqual(jasmine.objectContaining({ kind: 'field', field: null, op: null, target: '' }));
     });
 
 
-    it('closes the menu on Tab', () => {
-        render([]);
+    it('spans a location across Operator and Value, and splits a related object into relation and object', () => {
+        render(['within', 'related_to']);
+
+        const [within, related] = Array.from(element().querySelectorAll('fieldset.scope-line'));
+
+        expect(within.querySelector('.scope-line__wide input').getAttribute('aria-label')).toBe('Location object ID');
+        expect(related.querySelector('.scope-line__operator input').getAttribute('aria-label')).toBe('Relation ID, optional');
+        expect(related.querySelector('.scope-line__target input').getAttribute('aria-label')).toBe('Object ID');
+    });
+
+
+    it('adds an empty row and focuses its condition', async () => {
+        render(['within']);
+
         addButton().click();
         fixture.detectChanges();
+        await fixture.whenStable();
 
-        press(addButton(), 'Tab');
-
-        expect(fixture.componentInstance.isAddMenuOpen()).toBeFalse();
+        expect(rows.length).toBe(2);
+        expect(rows.at(1).getRawValue()).toEqual(jasmine.objectContaining({ kind: 'field', field: null }));
+        expect(document.activeElement).toBe(conditionInputs()[1]);
     });
 
 
@@ -158,6 +178,7 @@ describe('ScopeBuilderComponent', () => {
         expect(addButton().disabled).toBeTrue();
         expect(element().querySelector('.scope-limit')).not.toBeNull();
     });
+
 
     it('moves focus to the next remove button after a keyboard removal', async () => {
         render(['field', 'within', 'in_network']);

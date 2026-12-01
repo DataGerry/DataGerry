@@ -27,25 +27,24 @@ import {
     effect,
     inject,
     input,
-    signal,
     viewChild
 } from '@angular/core';
-import { FormArray, ReactiveFormsModule } from '@angular/forms';
-import { NgbDropdownModule } from '@ng-bootstrap/ng-bootstrap';
+import { FormArray, FormsModule, ReactiveFormsModule } from '@angular/forms';
 
 import { CoreModule } from 'src/app/core/core.module';
 import {
     SCOPE_BLOCK_KINDS,
+    SCOPE_FIELD_OPTION_PREFIX,
     SCOPE_OPERATOR_LABELS,
-    SCOPE_ROW_KIND_HINTS,
-    SCOPE_ROW_KIND_ICONS,
     SCOPE_ROW_KIND_LABELS,
     ScopeCatalogue,
+    ScopeConditionOption,
     ScopeFieldOption,
     ScopeOption,
     ScopeOptionCacheEntry,
     ScopeRowForm,
     ScopeRowKind,
+    ScopeRowValue,
     ScopeValueShape,
     USER_TOKEN_LABELS
 } from '../../models/scope-condition.model';
@@ -63,10 +62,15 @@ import { ScopeValuesInputComponent } from '../scope-values-input/scope-values-in
 
 const CHECKBOX_ITEMS: ScopeOption[] = [{ value: 'true', label: 'Checked' }, { value: 'false', label: 'Not checked' }];
 
+/** A row's values besides kind and field, cleared. */
+function emptyRowValues(): Partial<ScopeRowValue> {
+    return { op: null, valueMode: 'value', value: '', upper: '', listOptions: [], token: null, target: '', relation: '' };
+}
+
 /** Edits the condition rows of an assignment scope; the parent owns the form array. */
 @Component({
     selector: 'app-scope-builder',
-    imports: [CoreModule, ReactiveFormsModule, NgbDropdownModule, ScopeValuesInputComponent],
+    imports: [CoreModule, FormsModule, ReactiveFormsModule, ScopeValuesInputComponent],
     templateUrl: './scope-builder.component.html',
     styleUrls: ['./scope-builder.component.scss'],
     changeDetection: ChangeDetectionStrategy.OnPush
@@ -77,19 +81,17 @@ export class ScopeBuilderComponent {
     public readonly catalogue = input.required<ScopeCatalogue>();
     public readonly disabled = input(false);
 
-    public readonly rowKindLabels = SCOPE_ROW_KIND_LABELS;
-    public readonly rowKindHints = SCOPE_ROW_KIND_HINTS;
-    public readonly rowKindIcons = SCOPE_ROW_KIND_ICONS;
-    public readonly isAddMenuOpen = signal(false);
-
-    /** Field rows always; a block row only when the catalogue lists the block. */
-    public readonly addableKinds = computed<ScopeRowKind[]>(() => [
-        'field',
-        ...SCOPE_BLOCK_KINDS.filter(kind => this.catalogue().blocks.includes(kind))
+    /** Fields first, then the blocks the catalogue offers. */
+    public readonly conditionItems = computed<ScopeConditionOption[]>(() => [
+        ...this.fields().map(field => ({
+            value: SCOPE_FIELD_OPTION_PREFIX + field.name,
+            label: field.label,
+            group: SCOPE_ROW_KIND_LABELS.field
+        })),
+        ...SCOPE_BLOCK_KINDS
+            .filter(kind => this.catalogue().blocks.includes(kind))
+            .map(kind => ({ value: kind, label: SCOPE_ROW_KIND_LABELS[kind], group: 'Placement' }))
     ]);
-
-    public readonly kindItems = computed<ScopeOption[]>(() => this.addableKinds()
-        .map(kind => ({ value: kind, label: SCOPE_ROW_KIND_LABELS[kind] })));
 
     private readonly fieldsByName = computed(() => new Map(this.fields().map(field => [field.name, field])));
     private readonly addButton = viewChild.required('addButton', { read: ElementRef<HTMLElement> });
@@ -111,21 +113,14 @@ export class ScopeBuilderComponent {
 
 /* ---------------------------------------------------- EVENTS ------------------------------------------------------ */
 
-    public onAddRow(kind: ScopeRowKind): void {
+    /** Focuses the new row's condition dropdown. */
+    public onAddRow(): void {
         if (this.isAtLimit()) {
             return;
         }
 
-        this.rows().push(createScopeRowForm(kind));
-    }
-
-
-    public onAddMenuOpenChange(isOpen: boolean): void {
-        this.isAddMenuOpen.set(isOpen);
-
-        if (!isOpen) {
-            this.restoreFocusFromMenu();
-        }
+        this.rows().push(createScopeRowForm());
+        afterNextRender(() => this.focusConditionOf(this.rows().length - 1), { injector: this.injector });
     }
 
 
@@ -141,19 +136,18 @@ export class ScopeBuilderComponent {
     }
 
 
-    /** Every other value belongs to the previous kind. */
-    public onKindChange(row: ScopeRowForm): void {
-        row.patchValue({
-            field: null,
-            op: null,
-            valueMode: 'value',
-            value: '',
-            upper: '',
-            listOptions: [],
-            token: null,
-            target: '',
-            relation: ''
-        });
+    /** Another field or block clears the row's values. */
+    public onConditionChange(row: ScopeRowForm, option: ScopeConditionOption | null): void {
+        const value = option?.value ?? '';
+
+        if (value.startsWith(SCOPE_FIELD_OPTION_PREFIX)) {
+            row.patchValue({ kind: 'field', field: value.slice(SCOPE_FIELD_OPTION_PREFIX.length), target: '', relation: '' });
+            this.onFieldChange(row);
+
+            return;
+        }
+
+        row.patchValue({ ...emptyRowValues(), kind: (value || 'field') as ScopeRowKind, field: null });
     }
 
 
@@ -179,6 +173,17 @@ export class ScopeBuilderComponent {
     }
 
 /* ---------------------------------------------------- FUNCTIONS --------------------------------------------------- */
+
+    public conditionOf(row: ScopeRowForm): string | null {
+        const { kind, field } = row.controls;
+
+        if (kind.value !== 'field') {
+            return kind.value;
+        }
+
+        return field.value ? SCOPE_FIELD_OPTION_PREFIX + field.value : null;
+    }
+
 
     public isAtLimit(): boolean {
         return this.rows().length >= this.catalogue().limits.conditions;
@@ -268,19 +273,12 @@ export class ScopeBuilderComponent {
 
 /* ------------------------------------------------ PRIVATE FUNCTIONS ----------------------------------------------- */
 
-    /** ngb refocuses its anchor, the button's host, which cannot take focus; a click elsewhere keeps its focus. */
-    private restoreFocusFromMenu(): void {
-        const active = this.document.activeElement;
-
-        if (active && active !== this.document.body && !active.closest('.scope-add__menu')) {
-            return;
-        }
-
-        this.addButton().nativeElement.querySelector('button')?.focus();
+    private focusConditionOf(index: number): void {
+        this.host.nativeElement.querySelectorAll<HTMLElement>('.scope-line__condition input')[index]?.focus();
     }
 
 
-    /** The removed row took the focused button with it; the next row's remove button, or Add, takes over. */
+    /** The next remove button, or Add when no row is left. */
     private focusAfterRemoval(index: number): void {
         const removeButtons = this.host.nativeElement.querySelectorAll<HTMLButtonElement>('.scope-line__remove button');
         const target = removeButtons[Math.min(index, removeButtons.length - 1)]

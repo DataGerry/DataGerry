@@ -90,19 +90,8 @@ export const SCOPE_ROW_KIND_LABELS: Readonly<Record<ScopeRowKind, string>> = {
     related_to: 'Related to an object'
 };
 
-export const SCOPE_ROW_KIND_HINTS: Readonly<Record<ScopeRowKind, string>> = {
-    field: 'Compare a field of the object.',
-    within: 'Objects placed in a location or anywhere below it.',
-    in_network: 'Objects in a CIDR, subnet or supernet.',
-    related_to: 'Objects linked to another object.'
-};
-
-export const SCOPE_ROW_KIND_ICONS: Readonly<Record<ScopeRowKind, string>> = {
-    field: 'fas fa-list-ul',
-    within: 'fas fa-map-marker-alt',
-    in_network: 'fas fa-network-wired',
-    related_to: 'fas fa-link'
-};
+/** Tells field options apart from block kinds in the condition dropdown. */
+export const SCOPE_FIELD_OPTION_PREFIX = 'field:';
 
 export interface ScopeCatalogueLimits {
     conditions: number;
@@ -146,6 +135,11 @@ export type ScopeValueMode = 'value' | 'token' | 'days_ago';
 export interface ScopeOption {
     value: string;
     label: string;
+}
+
+/** A condition dropdown option: a field or a block kind. */
+export interface ScopeConditionOption extends ScopeOption {
+    group: string;
 }
 
 /** A row's option list, kept while the values it was built from stay the same. */

@@ -6,19 +6,32 @@
 
     <div class="assignment-grid">
       <div class="assignment-main">
-        <div class="assignment-pair">
-          <app-form-select label="User group" formControlName="group_id" [items]="selectableGroups" bindLabel="label"
-            bindValue="public_id" [required]="true" placeholder="Select a user group..." [errorMessage]="groupError()"
-            hint="Who gets access.">
-          </app-form-select>
+        <section class="assignment-who" aria-labelledby="assignment-who-title">
+          <h3 id="assignment-who-title" class="assignment-who__title">Who and what</h3>
 
-          <app-form-select label="Scope role" formControlName="role_id" [items]="selectableRoles" bindLabel="name"
-            bindValue="public_id" [required]="true" placeholder="Select a scope role..." [errorMessage]="roleError()"
-            hint="What they may do: which Types, actions and fields.">
-          </app-form-select>
-        </div>
+          <div class="assignment-who__fields">
+            <app-form-select label="User group" formControlName="group_id" [items]="selectableGroups" bindLabel="label"
+              bindValue="public_id" [required]="true" placeholder="Select a user group..." [errorMessage]="groupError()"
+              hint="Who gets access.">
+            </app-form-select>
 
-        <section class="mb-3" aria-labelledby="assignment-scope-title">
+            <app-form-select label="Scope role" formControlName="role_id" [items]="selectableRoles" bindLabel="name"
+              bindValue="public_id" [required]="true" placeholder="Select a scope role..." [errorMessage]="roleError()"
+              hint="What they may do: which Types, actions and fields.">
+            </app-form-select>
+
+            <app-form-textarea label="Description" formControlName="description" [rows]="3"
+              hint="Optional. Why this group needs the role, e.g. the finance team edits prices."
+              [errorMessage]="descriptionError()">
+            </app-form-textarea>
+
+            <app-form-textarea label="Comment" formControlName="comment" [rows]="3" [hint]="commentHint"
+              [errorMessage]="commentError()">
+            </app-form-textarea>
+          </div>
+        </section>
+
+        <section class="assignment-objects" aria-labelledby="assignment-scope-title">
           <div class="assignment-section">
             <div>
               <h3 id="assignment-scope-title" class="assignment-section__title">Objects</h3>
@@ -36,55 +49,61 @@
             </div>
           </div>
 
-          @if (!form.controls.allObjects.value) {
-            <div class="assignment-conditions">
-              @if (catalogue(); as scopeCatalogue) {
-                <app-scope-builder [rows]="scopeRows" [fields]="fieldOptions()" [catalogue]="scopeCatalogue"
-                  [disabled]="isSaving()">
-                  <div scopeActions class="assignment-check">
-                    <app-button variant="soft" tone="brand" size="sm" icon="fas fa-check" label="Check conditions"
-                      [disabled]="isSaving() || !scopeRows.length" (clicked)="onCheck()">
+          @if (form.controls.allObjects.value) {
+            <p class="assignment-every">The group gets every object of the role's Types.</p>
+          } @else {
+            @if (catalogue(); as scopeCatalogue) {
+              <app-scope-builder [rows]="scopeRows" [fields]="fieldOptions()" [catalogue]="scopeCatalogue"
+                [disabled]="isSaving()">
+                <div scopeActions class="assignment-check">
+                  <app-button variant="soft" tone="brand" size="sm" icon="fas fa-check" label="Check conditions"
+                    [disabled]="isSaving() || !scopeRows.length" (clicked)="onCheck()">
+                  </app-button>
+
+                  <div ngbDropdown #filterMenu="ngbDropdown" container="body" placement="bottom-end top-end"
+                    (openChange)="onFilterMenuOpenChange($event)">
+                    <!-- ngbDropdownAnchor binds no keys; these mirror ngbDropdownToggle. -->
+                    <app-button #filterButton ngbDropdownAnchor variant="outline" tone="neutral" size="sm"
+                      icon="fas fa-chevron-down" iconPosition="end" label="Saved filters" ariaHasPopup="menu"
+                      [ariaExpanded]="isFilterMenuOpen()" [disabled]="isSaving()" (clicked)="filterMenu.toggle()"
+                      (keydown.ArrowUp)="filterMenu.onKeyDown($event)" (keydown.ArrowDown)="filterMenu.onKeyDown($event)"
+                      (keydown.Home)="filterMenu.onKeyDown($event)" (keydown.End)="filterMenu.onKeyDown($event)"
+                      (keydown.Tab)="filterMenu.close()" (keydown.Shift.Tab)="filterMenu.close()">
                     </app-button>
-                    <app-button variant="outline" tone="neutral" size="sm" icon="fas fa-filter" label="Load filter…"
-                      [disabled]="isSaving()" (clicked)="onLoadFilter()">
-                    </app-button>
-                    @if (canEditFilters) {
-                      <app-button variant="outline" tone="neutral" size="sm" icon="far fa-floppy-disk"
-                        label="Save as filter…" [disabled]="isSaving() || !scopeRows.length" (clicked)="onSaveFilter()">
-                      </app-button>
-                    }
+                    <!-- ngbDropdownItem needs the focusable element itself. -->
+                    <div ngbDropdownMenu class="assignment-filter-menu" role="menu" aria-label="Saved filters">
+                      <button type="button" ngbDropdownItem role="menuitem" class="assignment-filter-menu__item"
+                        (click)="filterMenu.close(); onLoadFilter()">
+                        <i class="fas fa-filter" aria-hidden="true"></i> Load filter…
+                      </button>
+                      @if (canEditFilters) {
+                        <button type="button" ngbDropdownItem role="menuitem" class="assignment-filter-menu__item"
+                          [disabled]="!scopeRows.length" (click)="filterMenu.close(); onSaveFilter()">
+                          <i class="far fa-floppy-disk" aria-hidden="true"></i> Save as filter…
+                        </button>
+                      }
+                    </div>
                   </div>
-                </app-scope-builder>
+                </div>
+              </app-scope-builder>
 
-                @if (checkMessage(); as message) {
-                  <p class="assignment-check__message" [class.assignment-check__message--error]="!message.valid"
-                    [attr.role]="message.valid ? 'status' : 'alert'">
-                    {{ message.text }}
-                  </p>
-                }
+              @if (checkMessage(); as message) {
+                <p class="assignment-check__message" [class.assignment-check__message--error]="!message.valid"
+                  [attr.role]="message.valid ? 'status' : 'alert'">
+                  {{ message.text }}
+                </p>
               }
+            }
 
-              @if (scopeError()) {
-                <p class="assignment-error" role="alert">{{ scopeError() }}</p>
-              }
-            </div>
+            @if (scopeError()) {
+              <p class="assignment-error" role="alert">{{ scopeError() }}</p>
+            }
+          }
+
+          @if (saveHint()) {
+            <p class="assignment-error" role="alert">{{ saveHint() }}</p>
           }
         </section>
-
-        @if (saveHint()) {
-          <p class="assignment-error" role="alert">{{ saveHint() }}</p>
-        }
-
-        <div class="assignment-pair">
-          <app-form-textarea label="Description" formControlName="description" [rows]="3"
-            hint="Optional. Why this group needs the role, e.g. the finance team edits prices."
-            [errorMessage]="descriptionError()">
-          </app-form-textarea>
-
-          <app-form-textarea label="Comment" formControlName="comment" [rows]="3" [hint]="commentHint"
-            [errorMessage]="commentError()">
-          </app-form-textarea>
-        </div>
       </div>
 
       <aside class="assignment-preview" aria-labelledby="assignment-preview-title">
