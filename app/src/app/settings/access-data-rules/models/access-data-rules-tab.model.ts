@@ -30,8 +30,9 @@ export interface AccessDataRulesTab {
 /** Ordered so the first page a user may open is the first access rule tab. */
 export const ACCESS_DATA_RULES_TABS: readonly AccessDataRulesTab[] = [
     { path: 'field-classes', label: 'Field Classes', right: ACCESS_VIEW_RIGHT, step: 1 },
-    { path: 'scope-roles', label: 'Scope Roles', right: ACCESS_VIEW_RIGHT, step: 2 },
-    { path: 'assignments', label: 'Assignments', right: ACCESS_VIEW_RIGHT, step: 3 },
+    { path: 'field-protection', label: 'Field Protection', right: ACCESS_VIEW_RIGHT, step: 2 },
+    { path: 'scope-roles', label: 'Scope Roles', right: ACCESS_VIEW_RIGHT, step: 3 },
+    { path: 'assignments', label: 'Assignments', right: ACCESS_VIEW_RIGHT, step: 4 },
     { path: 'person-sync', label: 'Sync settings', right: PERSON_SYNC_EDIT_RIGHT }
 ];
 

@@ -47,6 +47,12 @@ export const ACCESS_DATA_RULES_ROUTES: Routes = [
                     .then(m => m.FieldClassesComponent)
             },
             {
+                path: 'field-protection',
+                data: { breadcrumb: 'Field Protection', right: ACCESS_VIEW_RIGHT },
+                loadComponent: () => import('./components/field-protection/field-protection.component')
+                    .then(m => m.FieldProtectionComponent)
+            },
+            {
                 path: 'scope-roles',
                 data: { breadcrumb: 'Scope Roles', right: ACCESS_VIEW_RIGHT },
                 loadComponent: () => import('./components/scope-roles/scope-roles.component')

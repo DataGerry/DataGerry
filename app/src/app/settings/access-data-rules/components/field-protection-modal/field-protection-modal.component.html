@@ -1,0 +1,74 @@
+<form [formGroup]="form" novalidate (ngSubmit)="onSubmit()">
+  <dg-modal icon="fas fa-shield-halved" eyebrow="Field protection" titleId="field-protection-modal-title"
+    [title]="row.label || row.name" [dismissDisabled]="isSaving()"
+    [subtitle]="sourceText + (row.source === 'template' ? ' - changes apply to every Type using it.' : '')"
+    (dismiss)="activeModal.dismiss()">
+
+    <dl class="protection-facts">
+      <div>
+        <dt>Field name</dt>
+        <dd>{{ row.name }}</dd>
+      </div>
+      <div>
+        <dt>Kind</dt>
+        <dd>{{ row.kind }}</dd>
+      </div>
+      <div>
+        <dt>Used on</dt>
+        <dd>{{ reachText || 'No Type' }}</dd>
+      </div>
+    </dl>
+
+    <app-form-select label="Field class" formControlName="protection" [items]="classOptions" bindLabel="label"
+      bindValue="name" placeholder="None (regular field)"
+      hint="Only roles allowed to write this class can change the field. Clear it to make it a regular field.">
+    </app-form-select>
+
+    <div class="protection-toggles">
+      <app-toggle controlName="audit_relevant" [id]="'field-protection-audit'" label="Audit relevant">
+      </app-toggle>
+      <app-toggle controlName="required" [id]="'field-protection-required'" label="Required">
+      </app-toggle>
+    </div>
+
+    <app-form-input label="Pattern" formControlName="regex" placeholder="e.g. ^srv-[a-z]+-[0-9]{2}$"
+      hint="Optional. A regular expression the whole value must match.">
+    </app-form-input>
+
+    <section class="protection-test" aria-labelledby="field-protection-test-title">
+      <h3 id="field-protection-test-title" class="protection-test__title">Test the pattern</h3>
+      <app-form-textarea label="Sample values" [formControl]="samples" [rows]="3"
+        hint="One value per line, checked the way saving an object checks it.">
+      </app-form-textarea>
+
+      <app-button variant="soft" tone="brand" size="sm" icon="fas fa-vial" label="Test" type="button"
+        [disabled]="isTesting() || isSaving()" (clicked)="onTestPattern()">
+      </app-button>
+
+      @if (testError()) {
+        <p class="protection-test__error" role="alert">{{ testError() }}</p>
+      }
+
+      @if (testResults().length) {
+        <ul class="protection-test__results" aria-live="polite">
+          @for (result of testResults(); track $index) {
+            <li class="protection-test__result" [class.protection-test__result--match]="result.verdict === 'match'">
+              <code>{{ result.value }}</code>
+              <span>{{ verdictLabels[result.verdict] }}</span>
+            </li>
+          }
+        </ul>
+      }
+    </section>
+
+    <app-form-textarea label="Comment" formControlName="comment" [rows]="2" [hint]="commentHint"
+      [errorMessage]="commentError()">
+    </app-form-textarea>
+
+    <app-button dgModalFooter variant="outline" tone="neutral" label="Cancel" type="button" [disabled]="isSaving()"
+      (clicked)="activeModal.dismiss()">
+    </app-button>
+    <app-button dgModalFooter variant="solid" tone="brand" type="submit" label="Save"></app-button>
+  </dg-modal>
+</form>
+<!-- The opening page's loading popup sits above this dialog. -->
