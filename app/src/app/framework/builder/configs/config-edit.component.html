@@ -1,4 +1,17 @@
 <form [formGroup]="form" class="needs-validation" novalidate autocomplete="off" [class.disabled]="isDisabled">
+  @if (data?.protection || data?.audit_relevant) {
+    <p class="config-protection">
+      <i class="fas fa-shield-halved" aria-hidden="true"></i>
+      @if (data.protection) {
+        <span>Field class: <b>{{ data.protection === 'system' ? 'System' : data.protection }}</b></span>
+      }
+      @if (data.audit_relevant) {
+        <span class="config-protection__badge">Audit relevant</span>
+      }
+      <span class="config-protection__hint">Change it under Access &amp; Data Rules → Field Protection.</span>
+    </p>
+  }
+
   @if (manageableOption) {
     <div class="d-flex justify-content-end mb-2">
       <app-button

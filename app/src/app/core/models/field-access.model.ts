@@ -34,3 +34,6 @@ export const FIELD_ACCESS_LABELS: Readonly<Record<FieldAccess, string>> = {
     read: 'Read only',
     system: 'Set by the system'
 };
+
+/** Field keys only the Field Protection routes change; a type or template write sends them as stored. */
+export const FIELD_PROTECTION_KEYS = ['protection', 'audit_relevant'] as const;

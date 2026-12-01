@@ -34,6 +34,7 @@ import { SectionTemplateCloneModalComponent } from './layout/modals/section-temp
 import { PreviewModalComponent } from 'src/app/framework/builder/modals/preview-modal/preview-modal.component';
 import { LoaderService } from 'src/app/core/services/loader.service';
 import { ExtendableOptionCatalogService } from 'src/app/core/services/extendable-option-catalog.service';
+import { withoutFieldProtection } from 'src/app/core/utils/field-protection.util';
 import { SectionTemplateListItem, isVirtualSectionTemplate } from './models/virtual-section-template.model';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
@@ -266,7 +267,7 @@ export class SectionTemplateComponent implements OnInit, OnDestroy {
      * @returns The given fields with new IDs
      */
     private setNewFieldIDs(fields: readonly Field[]): Field[] {
-        return fields.map((field) => ({ ...field, name: this.generateFieldName(field.type) }));
+        return fields.map((field) => ({ ...withoutFieldProtection(field), name: this.generateFieldName(field.type) }));
     }
 
 

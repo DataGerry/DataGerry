@@ -24,6 +24,7 @@ import { TypeService } from '../../services/type.service';
 import { UserService } from '../../../management/services/user.service';
 
 import { CmdbType } from '../../models/cmdb-type';
+import { withoutFieldProtection } from 'src/app/core/utils/field-protection.util';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Component({
@@ -88,7 +89,7 @@ export class TypeAddComponent {
                         if (aField.name == aFieldName) {
                             const newFieldID = this.generateNewID(aField.type);
                             renamedFields.set(aField.name, newFieldID);
-                            aField.name = newFieldID;
+                            type.fields[aFieldIndex] = { ...withoutFieldProtection(aField), name: newFieldID };
                             aSection.fields[fieldNameIndex] = newFieldID;
                         }
                     }
