@@ -25,3 +25,5 @@ export const ASSIGNMENT_EDIT_RIGHT = 'base.access.assignment.edit';
 export const ASSIGNMENT_DELEGATE_RIGHT = 'base.access.assignment.delegate';
 export const FIELD_PROTECTION_EDIT_RIGHT = 'base.access.field.edit';
 export const FIELD_RULE_EDIT_RIGHT = 'base.access.fieldrule.edit';
+/** Export of the change history and its retention setting. */
+export const HISTORY_EXPORT_RIGHT = 'base.access.history.export';

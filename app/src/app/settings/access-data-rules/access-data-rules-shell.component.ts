@@ -41,8 +41,8 @@ export class AccessDataRulesShellComponent {
     private readonly catalogueService = inject(ScopeCatalogueService);
     private readonly allowedTabs = inject(AccessDataRulesTabsService).allowedTabs();
 
-    public readonly ruleTabs = this.allowedTabs.filter(tab => tab.step !== undefined);
-    public readonly settingsTab = this.allowedTabs.find(tab => tab.step === undefined) ?? null;
+    public readonly ruleTabs = this.allowedTabs.filter(tab => !tab.settings);
+    public readonly settingsTab = this.allowedTabs.find(tab => tab.settings) ?? null;
 
     /** The tab page in the outlet holds the loading popup. */
     public readonly migrationTab = toSignal(

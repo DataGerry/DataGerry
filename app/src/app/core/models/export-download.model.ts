@@ -23,7 +23,8 @@ export enum ExportKind {
     CsvTemplate = 'csv_template',
     Document = 'document',
     Ipam = 'ipam',
-    Configuration = 'configuration'
+    Configuration = 'configuration',
+    AccessHistory = 'access_history'
 }
 
 

@@ -25,6 +25,8 @@ export interface AccessDataRulesTab {
     right: string;
     /** Set on the access rule tabs: their order of setup, shown beside the label. */
     step?: number;
+    /** The settings page, opened from the header instead of the tab bar. */
+    settings?: boolean;
 }
 
 /** Ordered so the first page a user may open is the first access rule tab. */
@@ -34,7 +36,8 @@ export const ACCESS_DATA_RULES_TABS: readonly AccessDataRulesTab[] = [
     { path: 'scope-roles', label: 'Scope Roles', right: ACCESS_VIEW_RIGHT, step: 3 },
     { path: 'assignments', label: 'Assignments', right: ACCESS_VIEW_RIGHT, step: 4 },
     { path: 'field-rules', label: 'Field Rules', right: ACCESS_VIEW_RIGHT, step: 5 },
-    { path: 'person-sync', label: 'Sync settings', right: PERSON_SYNC_EDIT_RIGHT }
+    { path: 'history', label: 'Change History', right: ACCESS_VIEW_RIGHT },
+    { path: 'person-sync', label: 'Sync settings', right: PERSON_SYNC_EDIT_RIGHT, settings: true }
 ];
 
 /** Shown only while the backend holds a type ACL migration report. */

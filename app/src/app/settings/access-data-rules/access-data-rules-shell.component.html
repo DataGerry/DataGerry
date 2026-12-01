@@ -24,7 +24,9 @@
       @for (tab of ruleTabs; track tab.path) {
         <a class="rules-tabs__link" [routerLink]="tab.path" routerLinkActive="rules-tabs__link--active"
           ariaCurrentWhenActive="page">
-          <span class="rules-tabs__step"><span class="visually-hidden">Step </span>{{ tab.step }}</span>
+          @if (tab.step) {
+            <span class="rules-tabs__step"><span class="visually-hidden">Step </span>{{ tab.step }}</span>
+          }
           {{ tab.label }}
         </a>
       }
