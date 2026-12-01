@@ -35,6 +35,7 @@ import { PORT_VIEW_RIGHT } from '../object-view/ports-overview/models/ports-over
 import { finalize } from 'rxjs';
 import { buildObjectPatchPayload } from './object-patch.util';
 import { applySyncLocks, isSyncedPerson, syncLockNote } from '../../utils/synced-object.util';
+import { isOutsideAccessError, objectWriteErrorMessage } from '../../utils/object-write-error.util';
 import { PERSON_INACTIVE_ERROR, inactiveSelectorField } from '../../models/person-selector';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
@@ -209,9 +210,10 @@ export class ObjectEditComponent implements OnInit {
             .subscribe({
                 next: () => this.finalizeObjectUpdate(),
                 error: e => {
-                    this.toastService.error(e?.error?.message || 'The object could not be updated.');
+                    this.toastService.error(objectWriteErrorMessage(e, 'The object could not be updated.'));
 
-                    if (!this.markInactiveSelection(e?.error?.message)) {
+                    // Outside the user's access the form stays, so the change can be corrected.
+                    if (!isOutsideAccessError(e) && !this.markInactiveSelection(e?.error?.message)) {
                         this.router.navigate(['/framework/object/type/' + this.objectInstance.type_id]);
                     }
                 }

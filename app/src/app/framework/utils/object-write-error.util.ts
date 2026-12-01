@@ -1,0 +1,45 @@
+/*
+* DATAGERRY - OpenSource Enterprise CMDB
+* Copyright (C) 2026 becon GmbH
+*
+* This program is free software: you can redistribute it and/or modify
+* it under the terms of the GNU Affero General Public License as
+* published by the Free Software Foundation, either version 3 of the
+* License, or (at your option) any later version.
+*
+* This program is distributed in the hope that it will be useful,
+* but WITHOUT ANY WARRANTY; without even the implied warranty of
+* MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+* GNU Affero General Public License for more details.
+*
+* You should have received a copy of the GNU Affero General Public License
+* along with this program. If not, see <https://www.gnu.org/licenses/>.
+*/
+import { HttpErrorResponse } from '@angular/common/http';
+/* ------------------------------------------------------------------------------------------------------------------ */
+
+const OUTSIDE_ACCESS_HINT = 'The object would end up outside your access - check the values or the location you set.';
+/** A refused field write has its own message; the hint is about the object's new state. */
+const FIELDS_REFUSED_PATTERN = /write the fields/;
+
+
+/** The 403 of an object write whose new state leaves the user's scope. */
+export function isOutsideAccessError(error: unknown): boolean {
+    return error instanceof HttpErrorResponse
+        && error.status === 403
+        && !FIELDS_REFUSED_PATTERN.test(String(error.error?.message ?? ''));
+}
+
+
+/** The backend message of a failed object write, with a hint when the object would leave the user's access. */
+export function objectWriteErrorMessage(error: unknown, fallback: string): string {
+    const message = error instanceof HttpErrorResponse && typeof error.error?.message === 'string'
+        ? error.error.message
+        : '';
+
+    if (isOutsideAccessError(error)) {
+        return message ? `${message} ${OUTSIDE_ACCESS_HINT}` : OUTSIDE_ACCESS_HINT;
+    }
+
+    return message || fallback;
+}

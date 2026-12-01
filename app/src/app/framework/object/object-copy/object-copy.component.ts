@@ -36,6 +36,7 @@ import { PortsLicenseService } from '../object-view/ports-overview/services/port
 import { PortsAccess } from '../object-view/ports-overview/models/ports-license.types';
 import { PORT_ADD_RIGHT } from '../object-view/ports-overview/models/ports-overview.types';
 import { finalize, map } from 'rxjs';
+import { objectWriteErrorMessage } from '../../utils/object-write-error.util';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Component({
@@ -180,7 +181,7 @@ export class ObjectCopyComponent implements OnInit, OnDestroy {
                         ack = newObjectID;
                     },
                     error: (e) => {
-                        this.toastService.error(e?.error?.message || 'The object could not be copied.');
+                        this.toastService.error(objectWriteErrorMessage(e, 'The object could not be copied.'));
                     },
                     complete: () => {
                         this.locationService.locationTreeName = "";
