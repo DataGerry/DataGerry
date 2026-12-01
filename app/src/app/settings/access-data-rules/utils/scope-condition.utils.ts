@@ -50,7 +50,6 @@ export function createScopeRowForm(kind: ScopeRowKind = 'field'): ScopeRowForm {
         valueMode: new FormControl<ScopeRowValue['valueMode']>('value', { nonNullable: true }),
         value: new FormControl('', { nonNullable: true }),
         upper: new FormControl('', { nonNullable: true }),
-        listText: new FormControl('', { nonNullable: true }),
         listOptions: new FormControl<string[]>([], { nonNullable: true }),
         token: new FormControl<string | null>(null),
         target: new FormControl('', { nonNullable: true }),
@@ -298,7 +297,7 @@ function conditionValue(
     if (shape === 'list') {
         const values = isOptionKind(field.kind)
             ? row.listOptions
-            : row.listText.split('\n').map(line => line.trim()).filter(Boolean);
+            : row.listOptions.map(value => value.trim()).filter(Boolean);
         const scalars = values.map(value => scalarValue(value, field, row, catalogue));
 
         return scalars.length && scalars.every(scalar => scalar !== null) ? scalars as ScopeScalar[] : null;
@@ -372,7 +371,6 @@ function fieldConditionRow(condition: FieldCondition, catalogue: ScopeCatalogue)
         valueMode: isRelative ? 'days_ago' : 'value',
         value: texts[0] ?? '',
         upper: texts[1] ?? '',
-        listText: texts.join('\n'),
         listOptions: texts
     };
 }

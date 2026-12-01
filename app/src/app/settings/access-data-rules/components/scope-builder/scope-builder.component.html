@@ -60,9 +60,9 @@
                     placeholder="Values...">
                   </app-form-select>
                 } @else {
-                  <app-form-textarea class="scope-line__grow" formControlName="listText" [rows]="2" ariaLabel="Values"
-                    placeholder="One value per line" [hint]="'At most ' + catalogue().limits.list_values + ' values.'">
-                  </app-form-textarea>
+                  <app-scope-values-input class="scope-line__grow" formControlName="listOptions"
+                    [maxValues]="catalogue().limits.list_values">
+                  </app-scope-values-input>
                 }
               } @else if (shape === 'pair') {
                 <app-form-input class="scope-line__grow" formControlName="value" [type]="inputType(row)"

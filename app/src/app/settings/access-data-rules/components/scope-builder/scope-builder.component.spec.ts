@@ -159,9 +159,10 @@ describe('ScopeBuilderComponent', () => {
         expect(element().querySelector('.scope-limit')).not.toBeNull();
     });
 
-    it('moves focus to the next remove button after a removal', async () => {
+    it('moves focus to the next remove button after a keyboard removal', async () => {
         render(['field', 'within', 'in_network']);
 
+        removeButtons()[1].focus();
         removeButtons()[1].click();
         fixture.detectChanges();
         await fixture.whenStable();
@@ -172,14 +173,28 @@ describe('ScopeBuilderComponent', () => {
     });
 
 
-    it('moves focus to Add after the last condition is removed', async () => {
+    it('moves focus to Add after the last condition is removed by keyboard', async () => {
         render(['field']);
 
+        removeButtons()[0].focus();
         removeButtons()[0].click();
         fixture.detectChanges();
         await fixture.whenStable();
 
         expect(rows.length).toBe(0);
         expect(document.activeElement).toBe(addButton());
+    });
+
+
+    it('leaves focus alone after a mouse removal', async () => {
+        render(['field', 'within']);
+        (document.activeElement as HTMLElement | null)?.blur();
+
+        removeButtons()[0].click();
+        fixture.detectChanges();
+        await fixture.whenStable();
+
+        expect(rows.length).toBe(1);
+        expect(removeButtons()).not.toContain(document.activeElement as HTMLButtonElement);
     });
 });

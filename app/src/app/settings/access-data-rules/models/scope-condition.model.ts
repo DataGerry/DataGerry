@@ -161,9 +161,7 @@ export type ScopeRowForm = FormGroup<{
     valueMode: FormControl<ScopeValueMode>;
     value: FormControl<string>;
     upper: FormControl<string>;
-    /** One value per line for list operators on free-text kinds. */
-    listText: FormControl<string>;
-    /** Chosen options for list operators on select / radio / checkbox fields. */
+    /** The values of a list operator: chosen options, or typed values on free-text kinds. */
     listOptions: FormControl<string[]>;
     token: FormControl<string | null>;
     /** The object id, location id or CIDR of a block row. */

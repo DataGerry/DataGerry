@@ -134,9 +134,9 @@ describe('scope-condition.utils', () => {
             ]);
         });
 
-        it('reads list values one per line and relative dates as days_ago', () => {
+        it('reads typed list values without blanks and relative dates as days_ago', () => {
             const hosts = createScopeRowForm();
-            hosts.patchValue({ field: 'host', op: 'in', listText: 'a\n\n b \n' });
+            hosts.patchValue({ field: 'host', op: 'in', listOptions: ['a', '', ' b '] });
 
             const changed = createScopeRowForm();
             changed.patchValue({ field: 'changed', op: 'gte', valueMode: 'days_ago', value: '30' });

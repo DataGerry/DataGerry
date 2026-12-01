@@ -58,6 +58,7 @@ import {
     tokensFor,
     valueShapeOf
 } from '../../utils/scope-condition.utils';
+import { ScopeValuesInputComponent } from '../scope-values-input/scope-values-input.component';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 const CHECKBOX_ITEMS: ScopeOption[] = [{ value: 'true', label: 'Checked' }, { value: 'false', label: 'Not checked' }];
@@ -65,7 +66,7 @@ const CHECKBOX_ITEMS: ScopeOption[] = [{ value: 'true', label: 'Checked' }, { va
 /** Edits the condition rows of an assignment scope; the parent owns the form array. */
 @Component({
     selector: 'app-scope-builder',
-    imports: [CoreModule, ReactiveFormsModule, NgbDropdownModule],
+    imports: [CoreModule, ReactiveFormsModule, NgbDropdownModule, ScopeValuesInputComponent],
     templateUrl: './scope-builder.component.html',
     styleUrls: ['./scope-builder.component.scss'],
     changeDetection: ChangeDetectionStrategy.OnPush
@@ -128,9 +129,15 @@ export class ScopeBuilderComponent {
     }
 
 
+    /** Moves focus only after a keyboard removal, so a click draws no focus ring. */
     public onRemoveRow(index: number): void {
+        const fromKeyboard = this.document.activeElement?.matches(':focus-visible') ?? false;
+
         this.rows().removeAt(index);
-        afterNextRender(() => this.focusAfterRemoval(index), { injector: this.injector });
+
+        if (fromKeyboard) {
+            afterNextRender(() => this.focusAfterRemoval(index), { injector: this.injector });
+        }
     }
 
 
@@ -142,7 +149,6 @@ export class ScopeBuilderComponent {
             valueMode: 'value',
             value: '',
             upper: '',
-            listText: '',
             listOptions: [],
             token: null,
             target: '',
@@ -160,7 +166,6 @@ export class ScopeBuilderComponent {
             valueMode: 'value',
             value: '',
             upper: '',
-            listText: '',
             listOptions: [],
             token: null
         });
