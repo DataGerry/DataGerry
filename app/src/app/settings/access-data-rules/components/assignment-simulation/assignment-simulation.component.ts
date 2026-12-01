@@ -15,18 +15,22 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, signal } from '@angular/core';
 
+import { CoreModule } from 'src/app/core/core.module';
 import {
+    SIMULATION_DETAIL_TABS,
+    SimulationDetailTab,
     SimulationMemberRow,
     SimulationState,
     SimulationTypeRow
 } from '../../models/assignment-simulation.model';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
-/** What an assignment would reach, as POST /access/assignments/simulate answers it. */
+/** A compact summary of what an assignment would reach; the details scroll inside a fixed-height box. */
 @Component({
     selector: 'app-assignment-simulation',
+    imports: [CoreModule],
     templateUrl: './assignment-simulation.component.html',
     styleUrls: ['./assignment-simulation.component.scss'],
     changeDetection: ChangeDetectionStrategy.OnPush
@@ -34,14 +38,26 @@ import {
 export class AssignmentSimulationComponent {
     public readonly state = input.required<SimulationState>();
     public readonly typeLabels = input<ReadonlyMap<number, string>>(new Map());
+    /** What is missing before the assignment can be counted. */
+    public readonly idleMessage = input('Pick a user group and a scope role to see which objects they would reach.');
+
+    public readonly detailTabs = SIMULATION_DETAIL_TABS;
+    public readonly activeTab = signal<SimulationDetailTab>('types');
 
     public readonly result = computed(() => this.state().result);
+    public readonly isCounting = computed(() => this.state().status === 'counting');
 
-    public readonly typeRows = computed<SimulationTypeRow[]>(() => (this.result()?.by_type ?? []).map(entry => ({
-        type_id: entry.type_id,
-        label: this.typeLabel(entry.type_id),
-        count: entry.count
-    })));
+    public readonly typeRows = computed<SimulationTypeRow[]>(() => {
+        const entries = this.result()?.by_type ?? [];
+        const largest = Math.max(1, ...entries.map(entry => entry.count));
+
+        return entries.map(entry => ({
+            type_id: entry.type_id,
+            label: this.typeLabels().get(entry.type_id) ?? `Type ${entry.type_id}`,
+            count: entry.count,
+            share: Math.round((entry.count / largest) * 100)
+        }));
+    });
 
     /** Per-member counts when the scope holds a user token, else the listed members. */
     public readonly memberRows = computed<SimulationMemberRow[]>(() => {
@@ -58,6 +74,18 @@ export class AssignmentSimulationComponent {
 
         return (members?.members ?? []).map(member => ({ user_id: member.user_id, label: member.user_name, count: null }));
     });
+
+    public readonly tabCounts = computed<Record<SimulationDetailTab, number>>(() => ({
+        types: this.typeRows().length,
+        samples: this.result()?.samples.length ?? 0,
+        members: this.result()?.members.member_count ?? 0
+    }));
+
+/* ---------------------------------------------------- EVENTS ------------------------------------------------------ */
+
+    public onTabChange(tab: SimulationDetailTab): void {
+        this.activeTab.set(tab);
+    }
 
 /* ---------------------------------------------------- FUNCTIONS --------------------------------------------------- */
 

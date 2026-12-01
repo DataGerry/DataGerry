@@ -101,6 +101,8 @@ export interface SimulationTypeRow {
     type_id: number;
     label: string;
     count: number;
+    /** Share of the largest Type, 0 to 100, for the bar. */
+    share: number;
 }
 
 export interface SimulationMemberRow {
@@ -108,3 +110,16 @@ export interface SimulationMemberRow {
     label: string;
     count: number | null;
 }
+
+export type SimulationDetailTab = 'types' | 'samples' | 'members';
+
+export interface SimulationDetailTabOption {
+    id: SimulationDetailTab;
+    label: string;
+}
+
+export const SIMULATION_DETAIL_TABS: readonly SimulationDetailTabOption[] = [
+    { id: 'types', label: 'By Type' },
+    { id: 'samples', label: 'Examples' },
+    { id: 'members', label: 'Members' }
+];

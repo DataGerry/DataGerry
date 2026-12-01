@@ -70,6 +70,8 @@ import { ScopeBuilderComponent } from '../scope-builder/scope-builder.component'
 
 const SIMULATION_DEBOUNCE_MS = 600;
 const IDLE_SIMULATION: SimulationState = { status: 'idle', result: null, requestKey: '', error: '' };
+const PICK_GROUP_AND_ROLE = 'Pick a user group and a scope role to see which objects they would reach.';
+const COMPLETE_CONDITIONS = 'Complete every condition to see which objects the group would reach.';
 
 @Component({
     selector: 'app-assignment-modal',
@@ -103,6 +105,7 @@ export class AssignmentModalComponent implements OnInit {
     public readonly checkMessage = signal<{ valid: boolean; text: string } | null>(null);
     public readonly scopeError = signal('');
     public readonly saveHint = signal('');
+    public readonly idleMessage = signal(PICK_GROUP_AND_ROLE);
     public selectableGroups: AssignmentGroupOption[] = [];
     public selectableRoles: ScopeRole[] = [];
     public typeLabels: ReadonlyMap<number, string> = new Map();
@@ -390,6 +393,7 @@ export class AssignmentModalComponent implements OnInit {
         merge(this.form.valueChanges, this.scopeRows.valueChanges).pipe(
             startWith(null),
             debounceTime(SIMULATION_DEBOUNCE_MS),
+            tap(() => this.idleMessage.set(this.describeMissingInput())),
             map(() => this.buildSimulationRequest()),
             distinctUntilChanged((left, right) => JSON.stringify(left) === JSON.stringify(right)),
             switchMap(request => request ? this.runSimulation(request) : of(IDLE_SIMULATION)),
@@ -522,6 +526,13 @@ export class AssignmentModalComponent implements OnInit {
         return group_id !== null && role_id !== null && scope !== null
             ? this.simulationRequestFor({ group_id, role_id, scope, description: '' })
             : null;
+    }
+
+
+    private describeMissingInput(): string {
+        const { group_id, role_id } = this.form.getRawValue();
+
+        return group_id === null || role_id === null ? PICK_GROUP_AND_ROLE : COMPLETE_CONDITIONS;
     }
 
 

@@ -7,23 +7,59 @@ form {
     min-height: 0;
 }
 
-// The preview sits beside the form; below it on narrow screens, where the body scrolls.
+// The body does not scroll: the form column does, and the preview fills the row beside it, so it stays
+// in view. On narrow screens the columns stack and scroll together.
 .assignment-grid {
+    flex: 1 1 auto;
+    min-height: 0;
     display: grid;
     grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
     gap: 1.5rem;
 
     @media (max-width: 991.98px) {
-        grid-template-columns: minmax(0, 1fr);
+        display: flex;
+        flex-direction: column;
+        overflow-y: auto;
+    }
+}
+
+.assignment-main {
+    min-height: 0;
+    overflow-y: auto;
+    // Keeps focus rings and the scrollbar off the field edges.
+    margin: -0.25rem;
+    padding: 0.25rem;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(15, 23, 42, 0.15) transparent;
+
+    // The last field ends in Bootstrap's 1rem mb-3, which would leave empty space to scroll.
+    > :last-child {
+        display: block;
+        margin-bottom: -1rem;
+    }
+
+    @media (max-width: 991.98px) {
+        flex-shrink: 0;
+        overflow: visible;
     }
 }
 
 .assignment-preview {
-    align-self: start;
-    padding: 1rem 1.25rem;
-    border: 1px solid var(--dg-border);
-    border-radius: 1rem;
-    background: var(--dg-surface);
+    position: relative;
+    min-height: 0;
+
+    app-assignment-simulation {
+        position: absolute;
+        inset: 0;
+    }
+
+    @media (max-width: 991.98px) {
+        flex-shrink: 0;
+
+        app-assignment-simulation {
+            position: static;
+        }
+    }
 }
 
 .assignment-section {

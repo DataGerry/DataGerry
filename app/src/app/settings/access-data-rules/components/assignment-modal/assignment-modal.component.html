@@ -1,7 +1,7 @@
 <form [formGroup]="form" novalidate (ngSubmit)="onSubmit()">
   <dg-modal icon="fas fa-user-shield" eyebrow="Assignment" titleId="assignment-modal-title"
     [title]="isEditMode ? 'Edit assignment' : 'New assignment'" [dismissDisabled]="isSaving()"
-    subtitle="Give a group of users a role: every member gets what the role allows."
+    subtitle="Give a group of users a role: every member gets what the role allows." [scrollBody]="false"
     (dismiss)="activeModal.dismiss()">
 
     <div class="assignment-grid">
@@ -66,9 +66,8 @@
       </div>
 
       <aside class="assignment-preview" aria-labelledby="assignment-preview-title">
-        <h3 id="assignment-preview-title" class="assignment-section__title">Preview</h3>
-        <p class="assignment-section__subtitle">What the group would reach with this assignment.</p>
-        <app-assignment-simulation [state]="simulation()" [typeLabels]="typeLabels"></app-assignment-simulation>
+        <app-assignment-simulation [state]="simulation()" [typeLabels]="typeLabels" [idleMessage]="idleMessage()">
+        </app-assignment-simulation>
       </aside>
     </div>
 
