@@ -30,6 +30,7 @@ import {
 } from 'src/app/services/models/api-response';
 import { AccessListParams } from '../models/access-list-params.model';
 import { withComment } from '../utils/access-comment.utils';
+import { unmaskTableSearch } from '../utils/access-search.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 /** Shared REST calls of the field class, scope role and assignment routes. */
@@ -91,7 +92,7 @@ export abstract class AccessResourceService<TModel, TPayload extends object, TUs
             order: params.order ?? 1,
             filter: params.filter
         });
-        const search = params.search?.trim();
+        const search = unmaskTableSearch(params.search ?? '').trim();
 
         if (search) {
             httpParams = httpParams.set('search', search);
