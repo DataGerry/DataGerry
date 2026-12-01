@@ -74,6 +74,11 @@ export class GroupDeleteComponent implements OnInit, OnDestroy {
     return this.usage?.sole_members ?? 0;
   }
 
+  /** The backend always refuses this delete, so no Delete button is offered. */
+  public get locksTypes(): boolean {
+    return !!this.usage?.locked_type_ids.length;
+  }
+
   public get canDelete(): boolean {
     return !!this.usage && !this.usage.blocks_delete && this.deleteForm.valid && !this.deleting;
   }
@@ -182,7 +187,7 @@ export class GroupDeleteComponent implements OnInit, OnDestroy {
   }
 
   private describeBlock(usage: GroupUsage): string {
-    if (!usage.blocks_delete) {
+    if (!usage.blocks_delete && !usage.locked_type_ids.length) {
       return '';
     }
 
