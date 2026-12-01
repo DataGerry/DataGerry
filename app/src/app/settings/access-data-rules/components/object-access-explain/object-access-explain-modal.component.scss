@@ -1,6 +1,11 @@
 $depends-ink: #92400e;
 $depends-bg: #fffbeb;
 $depends-border: #fde68a;
+$allowed-ink: #146c43;
+$neutral-ink: #4b5563;
+$neutral-bg: #eef0f3;
+$row-line: #f1f3f5;
+$pane-radius: calc(var(--dg-radius-md) - 1px);
 
 // Passes the modal height down, so the dialog body can scroll.
 :host {
@@ -8,6 +13,8 @@ $depends-border: #fde68a;
     flex: 1 1 auto;
     flex-direction: column;
     min-height: 0;
+    font-variant-numeric: lining-nums;
+    container: explain / inline-size;
 }
 
 .explain-note {
@@ -22,169 +29,443 @@ $depends-border: #fde68a;
     color: var(--dg-label);
 }
 
-.explain-section {
-    margin-bottom: 1.25rem;
-
-    &__title {
-        margin: 0 0 0.25rem;
-        font-size: 1rem;
-        font-weight: 600;
-        color: var(--dg-ink);
-    }
-
-    &__subtitle {
-        margin: 0 0 0.75rem;
-        color: var(--dg-muted);
-        font-size: 0.875rem;
-    }
+.explain-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.25rem;
+    height: 1.25rem;
+    padding: 0 0.375rem;
+    border-radius: 999px;
+    background: $neutral-bg;
+    color: var(--dg-label);
+    font-size: 0.6875rem;
+    font-weight: 700;
+    letter-spacing: 0;
 }
 
-.explain-cards {
+.explain-empty {
+    margin: 0;
+    padding: 0.75rem 0.875rem;
+    color: var(--dg-muted);
+    font-size: 0.8125rem;
+}
+
+/* ----------------------------------------------------- SPLIT ------------------------------------------------------- */
+
+.explain-split {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
-    gap: 0.75rem;
-    margin: 0.5rem 0 0;
-    padding: 0;
-    list-style: none;
-}
-
-.explain-card {
-    padding: 0.85rem 1rem;
+    grid-template-columns: minmax(14rem, 17rem) minmax(0, 1fr);
+    height: clamp(22rem, calc(100dvh - 19rem), 42rem);
     border: 1px solid var(--dg-border);
     border-radius: var(--dg-radius-md);
-    background: var(--dg-surface);
-
-    &__title {
-        display: flex;
-        gap: 0.5rem;
-        align-items: center;
-        margin: 0 0 0.5rem;
-        font-size: 0.95rem;
-        font-weight: 600;
-        color: var(--dg-ink);
-    }
-
-    &__meta {
-        margin: 0 0 0.5rem;
-        color: var(--dg-muted);
-        font-size: 0.8rem;
-    }
+    background: #fff;
 }
 
-.explain-ops,
-.explain-assignments,
-.explain-conditions {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-}
-
-.explain-ops__row {
-    display: grid;
-    grid-template-columns: 4rem max-content 1fr;
-    gap: 0.25rem 0.6rem;
-    align-items: baseline;
-    padding: 0.3rem 0;
-    font-size: 0.85rem;
-
-    & + & {
-        border-top: 1px solid var(--dg-hairline);
-    }
-}
-
-.explain-ops__name {
-    font-weight: 600;
-    color: var(--dg-label);
-}
-
-.explain-ops__step {
-    color: var(--dg-muted);
-    min-width: 0;
-    overflow-wrap: anywhere;
-}
-
-.explain-subtitle {
-    caption-side: top;
-    margin: 0.75rem 0 0.35rem;
-    padding: 0;
-    font-size: 0.75rem;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    color: var(--dg-muted);
-}
-
-.explain-assignment {
+.explain-list {
     display: flex;
     flex-direction: column;
-    gap: 0.2rem;
-    padding: 0.4rem 0;
-    font-size: 0.85rem;
+    min-height: 0;
+    border-right: 1px solid var(--dg-border);
+    border-radius: $pane-radius 0 0 $pane-radius;
+    background: var(--dg-surface);
+}
 
-    & + & {
-        border-top: 1px solid var(--dg-hairline);
-    }
+.explain-groups {
+    flex: 1 1 auto;
+    min-height: 0;
+    margin: 0;
+    padding: 0 0.5rem 0.5rem;
+    border: 0;
+    overflow-y: auto;
 
-    &__title {
-        font-weight: 600;
-        color: var(--dg-label);
-    }
-
-    &__grants,
-    &__condition {
+    &__legend {
+        float: none;
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        width: 100%;
+        margin: 0;
+        padding: 0.875rem 0.5rem 0.5rem;
+        font-size: 0.6875rem;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
         color: var(--dg-muted);
     }
 }
 
-.explain-conditions__row {
+.explain-group {
     display: flex;
-    flex-wrap: wrap;
-    gap: 0.4rem;
-    align-items: baseline;
-    overflow-wrap: anywhere;
+    align-items: center;
+    gap: 0.625rem;
+    min-height: 3rem;
+    margin: 0 0 2px;
+    padding: 0.375rem 0.625rem;
+    border: 1px solid transparent;
+    border-radius: 0.5rem;
+    cursor: pointer;
+    transition: background-color 0.12s ease, border-color 0.12s ease;
+
+    &:hover {
+        background: rgba(15, 23, 42, 0.04);
+    }
+
+    &:has(input:focus-visible) {
+        box-shadow: var(--dg-focus-ring);
+    }
+
+    &--active,
+    &--active:hover {
+        border-color: var(--dg-border);
+        background: #fff;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+
+        .explain-avatar {
+            background: rgba(var(--dg-brand-rgb), 0.1);
+            color: var(--dg-brand-ink);
+        }
+    }
+
+    &__text {
+        display: flex;
+        flex-direction: column;
+        gap: 0.25rem;
+        min-width: 0;
+    }
+
+    &__name {
+        overflow: hidden;
+        font-size: 0.875rem;
+        font-weight: 600;
+        color: var(--dg-ink);
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    &__tags {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.25rem;
+    }
 }
 
-.explain-badge {
-    display: inline-block;
-    padding: 0.05rem 0.5rem;
-    border: 1px solid transparent;
-    border-radius: 0.6rem;
+.explain-avatar {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    width: 1.875rem;
+    height: 1.875rem;
+    border-radius: 0.5rem;
+    background: $neutral-bg;
+    color: var(--dg-label);
     font-size: 0.75rem;
+    font-weight: 700;
+
+    &--lg {
+        width: 2.25rem;
+        height: 2.25rem;
+        border-radius: 0.625rem;
+        font-size: 0.8125rem;
+    }
+
+    &--active {
+        background: rgba(var(--dg-brand-rgb), 0.1);
+        color: var(--dg-brand-ink);
+    }
+}
+
+.explain-tag {
+    display: inline-flex;
+    align-items: center;
+    height: 1.125rem;
+    padding: 0 0.375rem;
+    border-radius: 0.3125rem;
+    background: $neutral-bg;
+    color: $neutral-ink;
+    font-size: 0.6875rem;
     font-weight: 600;
-    line-height: 1.4;
     white-space: nowrap;
 
     &--allowed {
         background: rgba(var(--dg-success-rgb), 0.1);
-        border-color: rgba(var(--dg-success-rgb), 0.3);
-        color: #146c43;
-    }
-
-    &--denied {
-        background: rgba(var(--dg-danger-rgb), 0.08);
-        border-color: rgba(var(--dg-danger-rgb), 0.3);
-        color: #b02a37;
+        color: $allowed-ink;
     }
 
     &--depends {
         background: $depends-bg;
-        border-color: $depends-border;
         color: $depends-ink;
     }
 }
 
 .explain-user {
     display: flex;
-    flex-wrap: wrap;
-    gap: 0.75rem;
-    align-items: flex-end;
-    margin-bottom: 0.75rem;
+    flex: 0 0 auto;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.75rem 0.875rem 0.875rem;
+    border-top: 1px solid var(--dg-border);
+}
 
-    &__select {
-        flex: 1 1 16rem;
+/* ---------------------------------------------------- DETAIL ------------------------------------------------------- */
+
+.explain-detail {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    min-width: 0;
+    min-height: 0;
+    padding: 1.25rem 1.5rem;
+    overflow-y: auto;
+
+    &__head {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+    }
+
+    &__titles {
+        min-width: 0;
+    }
+
+    &__title {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.5rem;
+        margin: 0;
+        font-size: 1.0625rem;
+        font-weight: 700;
+        color: var(--dg-ink);
+        overflow-wrap: anywhere;
+    }
+
+    &__meta {
+        margin: 0.125rem 0 0;
+        color: var(--dg-muted);
+        font-size: 0.8125rem;
     }
 }
 
-.explain-fields {
+.explain-panel {
+    border: 1px solid var(--dg-border);
+    border-radius: 0.625rem;
+    background: #fff;
+
+    &__head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+        padding: 0.625rem 0.875rem;
+        border-bottom: 1px solid var(--dg-hairline);
+    }
+
+    &__title {
+        margin: 0;
+        font-size: 0.875rem;
+        font-weight: 700;
+        color: var(--dg-ink);
+    }
+}
+
+.explain-scroll {
     overflow-x: auto;
+    border-radius: 0 0 0.625rem 0.625rem;
+
+    &:focus-visible {
+        outline: none;
+        box-shadow: var(--dg-focus-ring);
+    }
+}
+
+.explain-table {
+    width: 100%;
+    min-width: 26rem;
+    border-collapse: collapse;
+    font-size: 0.8125rem;
+    color: var(--dg-label);
+
+    &--wide {
+        min-width: 34rem;
+    }
+
+    thead th {
+        padding: 0.5rem 0.875rem;
+        border-bottom: 1px solid var(--dg-hairline);
+        font-size: 0.6875rem;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+        text-align: left;
+        text-transform: uppercase;
+        color: var(--dg-muted);
+        white-space: nowrap;
+    }
+
+    tbody th,
+    tbody td {
+        padding: 0.625rem 0.875rem;
+        border-bottom: 1px solid $row-line;
+        vertical-align: middle;
+    }
+
+    tbody tr:last-child th,
+    tbody tr:last-child td {
+        border-bottom: 0;
+    }
+
+    tbody tr:hover {
+        background: var(--dg-surface-tint);
+    }
+
+    tbody th {
+        font-weight: 600;
+        text-align: left;
+        color: var(--dg-ink);
+    }
+
+    &__action {
+        width: 5.5rem;
+    }
+
+    &__access {
+        width: 8.5rem;
+    }
+
+    &__id {
+        width: 3.5rem;
+    }
+
+    &__muted {
+        color: var(--dg-muted);
+    }
+}
+
+.explain-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.125rem 0.5rem;
+    border-radius: 0.375rem;
+    background: $neutral-bg;
+    color: $neutral-ink;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.4;
+    white-space: nowrap;
+
+    &::before {
+        content: "";
+        flex: 0 0 auto;
+        width: 0.375rem;
+        height: 0.375rem;
+        border-radius: 50%;
+        background: currentColor;
+    }
+
+    &--allowed {
+        background: rgba(var(--dg-success-rgb), 0.1);
+        color: $allowed-ink;
+    }
+
+    &--denied {
+        background: $neutral-bg;
+        color: $neutral-ink;
+    }
+
+    &--depends {
+        background: $depends-bg;
+        color: $depends-ink;
+        box-shadow: inset 0 0 0 1px $depends-border;
+    }
+}
+
+.explain-reason {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+    color: var(--dg-muted);
+    overflow-wrap: anywhere;
+}
+
+.explain-ref {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.0625rem 0.4375rem;
+    border: 1px solid var(--dg-border);
+    border-radius: 0.375rem;
+    background: #fff;
+    color: var(--dg-label);
+    font-size: 0.75rem;
+    font-weight: 600;
+    white-space: nowrap;
+
+    &__id {
+        color: var(--dg-muted);
+    }
+}
+
+.explain-conditions {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+
+    &__row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 0.4rem;
+        overflow-wrap: anywhere;
+    }
+}
+
+/* ---------------------------------------------------- SMALL SCREENS ------------------------------------------------ */
+
+// The modal is 500px wide below the lg breakpoint, so the dialog width decides, not the viewport.
+@container explain (max-width: 40rem) {
+    .explain-split {
+        grid-template-columns: minmax(0, 1fr);
+        height: auto;
+    }
+
+    .explain-list {
+        border-right: 0;
+        border-bottom: 1px solid var(--dg-border);
+        border-radius: $pane-radius $pane-radius 0 0;
+    }
+
+    .explain-groups {
+        max-height: 15rem;
+    }
+
+    .explain-detail {
+        padding: 1rem;
+        overflow-y: visible;
+    }
+
+    .explain-table:not(.explain-table--wide) {
+        min-width: 0;
+
+        .explain-ref {
+            display: inline-block;
+            white-space: normal;
+        }
+
+        .explain-table__action,
+        .explain-table__access {
+            width: auto;
+        }
+    }
+
+    .explain-table thead th,
+    .explain-table tbody th,
+    .explain-table tbody td {
+        padding-inline: 0.625rem;
+    }
 }

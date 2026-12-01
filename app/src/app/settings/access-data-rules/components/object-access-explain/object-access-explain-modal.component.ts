@@ -15,13 +15,14 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { catchError, finalize, forkJoin, map, of } from 'rxjs';
 
+import { ButtonSize } from 'src/app/core/components/base/button/app-button.types';
 import { ACCESS_OPERATION_LABELS } from 'src/app/core/models/access-operation.model';
 import { FIELD_ACCESS_LABELS } from 'src/app/core/models/field-access.model';
 import { CoreModule } from 'src/app/core/core.module';
@@ -32,23 +33,23 @@ import { PermissionService } from 'src/app/modules/auth/services/permission.serv
 import {
     AssignmentExplanation,
     ConditionExplanation,
-    EXPLAIN_STEP_TEXTS,
-    EXPLAIN_VERDICT_LABELS,
+    ExplainDetail,
     ExplainTone,
     ExplainUserOption,
     FieldRuleRef,
+    GroupExplanation,
     ObjectExplanation,
-    OperationExplanation,
     UserExplanation
 } from '../../models/access-explain.model';
 import { USER_VIEW_RIGHT } from '../../models/access-rights.model';
 import { ScopeRole } from '../../models/scope-role.model';
 import { AccessExplainService } from '../../services/access-explain.service';
 import { ScopeRoleService } from '../../services/scope-role.service';
+import { buildExplainDetail, buildGroupItems, initialsOf } from '../../utils/access-explain.utils';
 import { describeScope } from '../../utils/scope-condition.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
-/** "Who may do what here?": every user group on one object, and on request one user. */
+/** "Who may do what here?": a list of user groups beside the selected group's access, or one explained user's. */
 @Component({
     selector: 'app-object-access-explain-modal',
     imports: [CoreModule, NgTemplateOutlet, ReactiveFormsModule],
@@ -71,6 +72,9 @@ export class ObjectAccessExplainModalComponent implements OnInit {
 
     public readonly canExplainUser = this.permissionService.hasRight(USER_VIEW_RIGHT)
         || this.permissionService.hasExtendedRight(USER_VIEW_RIGHT);
+    /** Touch screens get the 44px button size. */
+    public readonly buttonSize: ButtonSize =
+        inject(DOCUMENT).defaultView?.matchMedia('(pointer: coarse)').matches ? 'lg' : 'md';
     public readonly operationLabels = ACCESS_OPERATION_LABELS;
     public readonly fieldAccessLabels = FIELD_ACCESS_LABELS;
 
@@ -81,8 +85,35 @@ export class ObjectAccessExplainModalComponent implements OnInit {
     public readonly isExplainingUser = signal(false);
     public readonly userControl = new FormControl<number | null>(null);
 
-    private roleNames = new Map<number, string>();
+    /** The detail pane shows the explained user until a group is picked again. */
+    public readonly showsUser = signal(false);
+    private readonly selectedGroupId = signal<number | null>(null);
+    private readonly roleNames = signal<ReadonlyMap<number, string>>(new Map());
     private groupNames = new Map<number, string>();
+
+    public readonly groupItems = computed(() => buildGroupItems(this.explanation()?.groups ?? []));
+
+    public readonly selectedGroup = computed<GroupExplanation | null>(() => {
+        const groups = this.explanation()?.groups ?? [];
+
+        return groups.find(group => group.group_id === this.selectedGroupId()) ?? groups[0] ?? null;
+    });
+
+    public readonly selectedGroupInitials = computed(() => initialsOf(this.selectedGroup()?.name ?? ''));
+
+    public readonly groupDetail = computed<ExplainDetail | null>(() => {
+        const group = this.selectedGroup();
+
+        return group ? buildExplainDetail(group.operations, group.assignments, this.roleNames()) : null;
+    });
+
+    public readonly userDetail = computed<ExplainDetail | null>(() => {
+        const result = this.userExplanation();
+
+        return result ? buildExplainDetail(result.operations, result.assignments, this.roleNames()) : null;
+    });
+
+    public readonly userInitials = computed(() => initialsOf(this.userExplanation()?.user.user_name ?? ''));
 
 /* --------------------------------------------------- LIFE CYCLE --------------------------------------------------- */
 
@@ -96,6 +127,12 @@ export class ObjectAccessExplainModalComponent implements OnInit {
 
 /* ---------------------------------------------------- EVENTS ------------------------------------------------------ */
 
+    public onSelectGroup(groupId: number): void {
+        this.selectedGroupId.set(groupId);
+        this.showsUser.set(false);
+    }
+
+
     public onExplainUser(): void {
         const userId = this.userControl.value;
 
@@ -104,7 +141,6 @@ export class ObjectAccessExplainModalComponent implements OnInit {
         }
 
         this.isExplainingUser.set(true);
-        this.userExplanation.set(null);
         this.loaderService.show();
 
         this.explainService.explainUser(userId, this.objectId).pipe(
@@ -114,29 +150,18 @@ export class ObjectAccessExplainModalComponent implements OnInit {
             }),
             takeUntilDestroyed(this.destroyRef)
         ).subscribe({
-            next: result => this.userExplanation.set(result),
+            next: result => {
+                this.userExplanation.set(result);
+                this.showsUser.set(true);
+            },
             error: error => this.toastService.error(error?.error?.message || 'The user\'s access could not be explained.')
         });
     }
 
 /* ---------------------------------------------------- FUNCTIONS --------------------------------------------------- */
 
-    public operationTone(operation: OperationExplanation): ExplainTone {
-        if (operation.verdict === 'depends_on_member') {
-            return 'depends';
-        }
-
-        return operation.allowed ? 'allowed' : 'denied';
-    }
-
-
-    public operationVerdict(operation: OperationExplanation): string {
-        return operation.verdict ? EXPLAIN_VERDICT_LABELS[operation.verdict] : (operation.allowed ? 'Allowed' : 'Denied');
-    }
-
-
-    public stepText(operation: OperationExplanation): string {
-        return EXPLAIN_STEP_TEXTS[operation.step] ?? '';
+    public isGroupShown(groupId: number): boolean {
+        return !this.showsUser() && this.selectedGroup()?.group_id === groupId;
     }
 
 
@@ -163,17 +188,13 @@ export class ObjectAccessExplainModalComponent implements OnInit {
     }
 
 
-    public assignmentTitle(assignment: AssignmentExplanation): string {
-        const role = this.roleNames.get(assignment.role_id) ?? `Scope role ${assignment.role_id}`;
-
-        return `Assignment ${assignment.assignment_id} · ${role}`;
+    public roleName(assignment: AssignmentExplanation): string {
+        return this.roleNames().get(assignment.role_id) ?? `Scope role ${assignment.role_id}`;
     }
 
 
     public grantsText(assignment: AssignmentExplanation): string {
-        return assignment.grants_here.length
-            ? `Grants here: ${assignment.grants_here.map(operation => this.operationLabels[operation]).join(', ')}`
-            : 'Grants nothing here';
+        return assignment.grants_here.map(operation => this.operationLabels[operation]).join(', ') || 'Nothing';
     }
 
 
@@ -203,7 +224,7 @@ export class ObjectAccessExplainModalComponent implements OnInit {
             takeUntilDestroyed(this.destroyRef)
         ).subscribe({
             next: ({ explanation, roles }) => {
-                this.roleNames = new Map(roles.map(role => [role.public_id, role.name]));
+                this.roleNames.set(new Map(roles.map(role => [role.public_id, role.name])));
                 this.groupNames = new Map(explanation.groups.map(group => [group.group_id, group.name]));
                 this.explanation.set(explanation);
             },

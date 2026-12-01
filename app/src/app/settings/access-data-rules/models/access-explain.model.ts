@@ -127,3 +127,36 @@ export interface ExplainUserOption {
 
 /** How an operation or a condition reads in the explanation, for its badge. */
 export type ExplainTone = 'allowed' | 'denied' | 'depends';
+
+/** A user group in the group list, with the operations it may take. */
+export interface ExplainGroupItem {
+    group_id: number;
+    name: string;
+    initials: string;
+    allowed: string[];
+    depends: string[];
+}
+
+/** An assignment named in an operation's reason. */
+export interface ExplainAssignmentRef {
+    assignment_id: number;
+    label: string;
+}
+
+/** One operation as a row of the actions table. */
+export interface ExplainOperationRow {
+    operation: AccessOperation;
+    label: string;
+    tone: ExplainTone;
+    verdict: string;
+    /** Leads the assignment tags, or is the whole reason when there are none. */
+    reason: string;
+    assignments: ExplainAssignmentRef[];
+    refusedFields: string[];
+}
+
+/** The operations of a group or a user, ready for the detail pane. */
+export interface ExplainDetail {
+    rows: ExplainOperationRow[];
+    summary: string;
+}
