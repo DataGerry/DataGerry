@@ -35,7 +35,9 @@ import { PORT_VIEW_RIGHT } from '../object-view/ports-overview/models/ports-over
 import { finalize } from 'rxjs';
 import { buildObjectPatchPayload } from './object-patch.util';
 import { applySyncLocks, isSyncedPerson, syncLockNote } from '../../utils/synced-object.util';
-import { isOutsideAccessError, objectWriteErrorMessage } from '../../utils/object-write-error.util';
+import { isFieldRefusedError, isOutsideAccessError, objectWriteErrorMessage } from '../../utils/object-write-error.util';
+import { applyFieldAccessLocks, fieldAccessNote } from '../../utils/field-access.util';
+import { parseFieldWarnings } from '../../utils/field-warnings.util';
 import { PERSON_INACTIVE_ERROR, inactiveSelectorField } from '../../models/person-selector';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
@@ -57,6 +59,7 @@ export class ObjectEditComponent implements OnInit {
     /** A synced person is active exactly while its user is. */
     public activeLocked = false;
     public syncLockNote: string | null = null;
+    public fieldAccessNote: string | null = null;
 
     // Object state as loaded from the backend, used to diff the PATCH payload
     private originalSnapshot: CmdbObject;
@@ -104,6 +107,7 @@ export class ObjectEditComponent implements OnInit {
         this.objectService.getObject(this.objectID).pipe(finalize(() => this.loaderService.hide())).subscribe({
             next: (rr: RenderResult) => {
                 applySyncLocks(rr);
+                this.fieldAccessNote = fieldAccessNote(applyFieldAccessLocks(rr));
                 this.renderResult = rr;
                 this.activeState = this.renderResult.object_information.active;
                 this.activeLocked = isSyncedPerson(rr);
@@ -208,12 +212,16 @@ export class ObjectEditComponent implements OnInit {
         this.objectService.patchObject(this.objectID, payload)
             .pipe(finalize(() => this.loaderService.hide()))
             .subscribe({
-                next: () => this.finalizeObjectUpdate(),
+                next: response => {
+                    parseFieldWarnings(response?.field_warnings)
+                        .forEach(warning => this.toastService.warning(warning.message));
+                    this.finalizeObjectUpdate();
+                },
                 error: e => {
                     this.toastService.error(objectWriteErrorMessage(e, 'The object could not be updated.'));
 
-                    // Outside the user's access the form stays, so the change can be corrected.
-                    if (!isOutsideAccessError(e) && !this.markInactiveSelection(e?.error?.message)) {
+                    // A refused field or a state outside the user's access keeps the form, so it can be corrected.
+                    if (!isOutsideAccessError(e) && !isFieldRefusedError(e) && !this.markInactiveSelection(e?.error?.message)) {
                         this.router.navigate(['/framework/object/type/' + this.objectInstance.type_id]);
                     }
                 }

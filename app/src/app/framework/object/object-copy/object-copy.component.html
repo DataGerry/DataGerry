@@ -28,6 +28,10 @@
 
 <div id="object-edit" class="card">
     <div class="card-body">
+        @if (fieldAccessNote) {
+            <app-warning-alert iconClass="fas fa-lock" title="Some fields are locked for you:" [message]="fieldAccessNote">
+            </app-warning-alert>
+        }
         <form
             [formGroup]="renderForm"
             class="renderForm needs-validation"

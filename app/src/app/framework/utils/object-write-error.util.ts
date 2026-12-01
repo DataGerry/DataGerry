@@ -23,6 +23,14 @@ const OUTSIDE_ACCESS_HINT = 'The object would end up outside your access - check
 const FIELDS_REFUSED_PATTERN = /write the fields/;
 
 
+/** The 403 of an object write changing a field the user may not write. */
+export function isFieldRefusedError(error: unknown): boolean {
+    return error instanceof HttpErrorResponse
+        && error.status === 403
+        && FIELDS_REFUSED_PATTERN.test(String(error.error?.message ?? ''));
+}
+
+
 /** The 403 of an object write whose new state leaves the user's scope. */
 export function isOutsideAccessError(error: unknown): boolean {
     return error instanceof HttpErrorResponse

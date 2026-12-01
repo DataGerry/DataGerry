@@ -82,7 +82,7 @@ describe('ObjectCopyComponent', () => {
         rights = [PORT_ADD_RIGHT];
         access$ = new BehaviorSubject<PortsAccess>(PortsAccess.FULL);
         objectService = jasmine.createSpyObj<ObjectService>('ObjectService', ['getObject', 'postObject']);
-        objectService.postObject.and.returnValue(of(77));
+        objectService.postObject.and.returnValue(of({ publicId: 77, fieldWarnings: [] }));
 
         TestBed.configureTestingModule({
             declarations: [ObjectCopyComponent, CheckboxComponent, PermissionLinkDirective],

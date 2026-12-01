@@ -256,8 +256,9 @@ export class ObjectAddComponent implements OnInit, OnDestroy {
                 this.isSaving = false;
             }))
                 .subscribe({
-                    next: newObjectID => {
-                        newID = newObjectID;
+                    next: ({ publicId, fieldWarnings }) => {
+                        newID = publicId;
+                        fieldWarnings.forEach(warning => this.toastService.warning(warning.message));
                     },
                     error: (e) => {
                         this.toastService.error(objectWriteErrorMessage(e, 'The object could not be created.'));

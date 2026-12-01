@@ -17,7 +17,7 @@
 */
 import { HttpErrorResponse } from '@angular/common/http';
 
-import { isOutsideAccessError, objectWriteErrorMessage } from './object-write-error.util';
+import { isFieldRefusedError, isOutsideAccessError, objectWriteErrorMessage } from './object-write-error.util';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 function httpError(status: number, message?: string): HttpErrorResponse {
@@ -38,6 +38,8 @@ describe('object-write-error.util', () => {
         const fields = httpError(403, 'You may not write the fields [\'ip\'] of objects of Type 7!');
 
         expect(isOutsideAccessError(fields)).toBeFalse();
+        expect(isFieldRefusedError(fields)).toBeTrue();
+        expect(isFieldRefusedError(httpError(403, 'You may not edit objects of Type 7!'))).toBeFalse();
         expect(objectWriteErrorMessage(fields, 'fallback')).not.toContain('outside your access');
         expect(objectWriteErrorMessage(httpError(400, 'Bad value'), 'fallback')).toBe('Bad value');
         expect(objectWriteErrorMessage(httpError(500), 'fallback')).toBe('fallback');
