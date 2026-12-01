@@ -29,4 +29,6 @@ export interface FieldChangeRow {
     removed: boolean;
     oldEmpty: boolean;
     newEmpty: boolean;
+    /** The Field Rules that wrote the value. */
+    ruleNames?: string[];
 }

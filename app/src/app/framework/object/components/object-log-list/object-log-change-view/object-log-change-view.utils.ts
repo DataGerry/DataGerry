@@ -16,6 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
+import { ObjectLogRuleChange } from '../../../../models/cmdb-log';
 import { FieldChangeEntry, FieldChangeRow } from './object-log-change-view.types';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
@@ -39,6 +40,37 @@ export function pairByFieldName(oldEntries: FieldChangeEntry[], newEntries: Fiel
             newEmpty: isEmptyValue(newValue),
         };
     });
+}
+
+/** Names the rules on the rows they wrote; a rule change on a field without a row gets its own. */
+export function markRuleChanges(rows: FieldChangeRow[], ruleChanges: ObjectLogRuleChange[]): FieldChangeRow[] {
+    const marked = rows.map(row => ({ ...row, ruleNames: [] as string[] }));
+    const byName = new Map(marked.map(row => [row.name, row]));
+
+    for (const change of ruleChanges) {
+        let row = byName.get(change.field);
+
+        if (!row) {
+            row = {
+                name: change.field,
+                oldValue: change.before,
+                newValue: change.after,
+                added: false,
+                removed: false,
+                oldEmpty: isEmptyValue(change.before),
+                newEmpty: isEmptyValue(change.after),
+                ruleNames: []
+            };
+            byName.set(change.field, row);
+            marked.push(row);
+        }
+
+        if (!row.ruleNames.includes(change.rule_name)) {
+            row.ruleNames.push(change.rule_name);
+        }
+    }
+
+    return marked;
 }
 
 /** Values that would otherwise render as blank text. */

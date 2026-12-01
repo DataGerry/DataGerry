@@ -101,7 +101,8 @@
               }
               @if (item.event.mode === MODES.EDIT && item.event.changedFields.length) {
                 <div class="log-timeline__diff">
-                  <cmdb-object-log-change-view [mode]="MODES.EDIT" [changes]="item.event.log.changes"></cmdb-object-log-change-view>
+                  <cmdb-object-log-change-view [mode]="MODES.EDIT" [changes]="item.event.log.changes"
+                    [ruleChanges]="item.event.log.rule_changes"></cmdb-object-log-change-view>
                 </div>
               }
             </div>

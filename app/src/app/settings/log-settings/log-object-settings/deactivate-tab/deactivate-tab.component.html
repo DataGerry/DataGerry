@@ -52,7 +52,8 @@
       <ng-template #changeTemplate let-item="item">
           <cmdb-object-log-change-view 
               [mode]="item.action" 
-              [changes]="item.changes">
+              [changes]="item.changes"
+              [ruleChanges]="item.rule_changes">
           </cmdb-object-log-change-view>
       </ng-template>
       <ng-template #userTemplate let-item="item">

@@ -29,4 +29,15 @@ export class CmdbLog implements CmdbDao {
   public action_name: string;
   public log_time: any;
   public changes: any;
+  /** Only on an entry a Field Rule changed. */
+  public rule_changes?: ObjectLogRuleChange[];
+}
+
+/** One value a Field Rule wrote on the logged write. */
+export interface ObjectLogRuleChange {
+  rule_id: number;
+  rule_name: string;
+  field: string;
+  before: unknown;
+  after: unknown;
 }
