@@ -28,9 +28,13 @@ export interface SystemRef {
     id: number;
 }
 
+/** The backend refuses a Type override with more users. */
+export const PERSON_TYPE_OVERRIDE_MAX_USERS = 1000;
+
+/** The users whose person lives in this Type; a Type and a user appear in one override at most. */
 export interface PersonTypeOverride {
-    user_id: number;
     type_id: number;
+    user_ids: number[];
 }
 
 export interface UserSyncSettings {

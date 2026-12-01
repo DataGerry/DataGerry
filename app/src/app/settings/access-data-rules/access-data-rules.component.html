@@ -42,13 +42,13 @@
         <div class="override-list" formArrayName="type_overrides">
           @for (override of overrides.controls; track override; let index = $index) {
             <div class="override-row" [formGroupName]="index">
-              <app-form-select class="override-row__field" label="User" formControlName="user_id"
-                bindValue="public_id" bindLabel="label" placeholder="Select a user..." [items]="userOptions()"
-                [errorMessage]="override.controls.user_id.touched && override.controls.user_id.invalid ? 'Select a user.' : ''">
-              </app-form-select>
               <app-form-select class="override-row__field" label="Type" formControlName="type_id"
-                bindValue="public_id" bindLabel="label" placeholder="Select a Type..." [items]="typeOptions()"
+                bindValue="public_id" bindLabel="label" placeholder="Select a Type..." [items]="rowTypeOptions()[index]"
                 [errorMessage]="override.controls.type_id.touched && override.controls.type_id.invalid ? 'Select a Type.' : ''">
+              </app-form-select>
+              <app-form-select class="override-row__field" label="Users" formControlName="user_ids" [multiple]="true"
+                bindValue="public_id" bindLabel="label" placeholder="Select users..." [items]="rowUserOptions()[index]"
+                [errorMessage]="overrideUsersError(override)">
               </app-form-select>
               <app-button icon="fas fa-trash-alt icon-delete" variant="link" tone="danger" size="xs"
                 title="Remove override" ariaLabel="Remove override" (clicked)="onRemoveOverride(index)"></app-button>
