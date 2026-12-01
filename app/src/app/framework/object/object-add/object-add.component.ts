@@ -35,7 +35,6 @@ import { CmdbMode } from '../../modes.enum';
 import { RenderComponent } from '../../render/render.component';
 import { CmdbObject } from '../../models/cmdb-object';
 import { SpecialType } from '../../models/special-type';
-import { AccessControlPermission } from 'src/app/modules/acl/acl.types';
 import { finalize, take } from 'rxjs/operators';
 import { LoaderService } from 'src/app/core/services/loader.service';
 import { PORT_VIEW_RIGHT } from '../object-view/ports-overview/models/ports-overview.types';
@@ -113,7 +112,7 @@ export class ObjectAddComponent implements OnInit, OnDestroy {
 
     public ngOnInit(): void {
         this.loaderService.show();
-        this.typeService.getTypeList(AccessControlPermission.CREATE).pipe(takeUntil(this.subscriber),
+        this.typeService.getTypeList('create').pipe(takeUntil(this.subscriber),
              finalize(() => this.loaderService.hide()))
             .subscribe({
                 next: (typeList: CmdbType[]) => {

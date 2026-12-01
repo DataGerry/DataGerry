@@ -42,7 +42,6 @@ import { CmdbType } from '../../../../../framework/models/cmdb-type';
 import { JsonMappingComponent } from '../json-mapping/json-mapping.component';
 import { CsvMappingComponent } from '../csv-mapping/csv-mapping.component';
 import { TypeMappingBaseComponent } from './type-mapping-base.component';
-import { AccessControlPermission } from 'src/app/modules/acl/acl.types';
 import { LoaderService } from 'src/app/core/services/loader.service';
 import { UnsupportedImportFieldGroup } from '../../../models/import-object.models';
 /* ------------------------------------------------------------------------------------------------------------------ */
@@ -133,8 +132,7 @@ export class TypeMappingComponent extends TypeMappingBaseComponent implements On
 
     public ngOnInit(): void {
         this.loaderService.show();
-        this.typeListSubscription = this.typeService.getTypeList(
-            [AccessControlPermission.READ, AccessControlPermission.CREATE, AccessControlPermission.UPDATE])
+        this.typeListSubscription = this.typeService.getTypeList(['view', 'create', 'edit'])
             .pipe(finalize(() => this.loaderService.hide()))
             .subscribe((typeList: CmdbType[]) => {
                 this.typeList = typeList;

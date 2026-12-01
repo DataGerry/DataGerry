@@ -134,6 +134,19 @@ describe('TypeService (type CRUD)', () => {
         });
     });
 
+    it('getTypeList keeps only the Types allowing every required operation', (done) => {
+        const editable = buildType({ public_id: 1, allowed_operations: ['view', 'create', 'edit'] });
+        const viewOnly = buildType({ public_id: 2, allowed_operations: ['view'] });
+        const olderBackend = buildType({ public_id: 3 });
+        api.callGet.and.returnValue(of(new HttpResponse({ body: { results: [editable, viewOnly, olderBackend] } })));
+
+        service.getTypeList(['view', 'create']).subscribe((types) => {
+            expect(types.map(type => type.public_id)).toEqual([1, 3]);
+            expect(api.callGet.calls.mostRecent().args[1].params.has('acl')).toBeFalse();
+            done();
+        });
+    });
+
     it('getTypeByName returns the first match', (done) => {
         const type = buildType({ name: 'server' });
         api.callGet.and.returnValue(of(new HttpResponse({ body: { count: 1, results: [type] } })));
