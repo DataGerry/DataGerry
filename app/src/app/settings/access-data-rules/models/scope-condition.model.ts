@@ -134,6 +134,12 @@ export interface ScopeOption {
     label: string;
 }
 
+/** A row's option list, kept while the values it was built from stay the same. */
+export interface ScopeOptionCacheEntry {
+    deps: readonly unknown[];
+    items: ScopeOption[];
+}
+
 export type ScopeRowForm = FormGroup<{
     kind: FormControl<ScopeRowKind>;
     field: FormControl<string | null>;

@@ -26,6 +26,7 @@ import {
     ScopeCatalogue,
     ScopeFieldOption,
     ScopeOption,
+    ScopeOptionCacheEntry,
     ScopeRowForm,
     ScopeRowKind,
     ScopeValueShape,
@@ -68,6 +69,8 @@ export class ScopeBuilderComponent {
 
     private readonly fieldsByName = computed(() => new Map(this.fields().map(field => [field.name, field])));
     private readonly changeDetector = inject(ChangeDetectorRef);
+    /** ng-select rebuilds its options on every new array, which drops a click mid-hover. */
+    private readonly optionCache = new WeakMap<ScopeRowForm, Map<string, ScopeOptionCacheEntry>>();
 
     /** The parent replaces rows in the same array (a check, a loaded filter), which OnPush alone would not redraw. */
     constructor() {
@@ -129,8 +132,11 @@ export class ScopeBuilderComponent {
 
 
     public operatorItems(row: ScopeRowForm): ScopeOption[] {
-        return operatorsFor(this.fieldOf(row), this.catalogue())
-            .map(op => ({ value: op, label: SCOPE_OPERATOR_LABELS[op] ?? op }));
+        const field = this.fieldOf(row);
+        const catalogue = this.catalogue();
+
+        return this.cachedOptions(row, 'operators', [field, catalogue], () => operatorsFor(field, catalogue)
+            .map(op => ({ value: op, label: SCOPE_OPERATOR_LABELS[op] ?? op })));
     }
 
 
@@ -143,21 +149,18 @@ export class ScopeBuilderComponent {
     public valueModeItems(row: ScopeRowForm): ScopeOption[] {
         const field = this.fieldOf(row);
 
-        if (this.tokenItems(row).length) {
-            return [{ value: 'value', label: 'A fixed value' }, { value: 'token', label: 'The signed-in member' }];
-        }
-
-        if (isDateKind(field?.kind) && this.shapeOf(row) !== 'list') {
-            return [{ value: 'value', label: 'A date' }, { value: 'days_ago', label: 'Days before today' }];
-        }
-
-        return [];
+        return this.cachedOptions(row, 'valueModes', [field, row.controls.op.value, this.catalogue()],
+            () => this.buildValueModeItems(row, field));
     }
 
 
     public tokenItems(row: ScopeRowForm): ScopeOption[] {
-        return tokensFor(this.fieldOf(row), row.controls.op.value, this.catalogue())
-            .map(token => ({ value: token, label: USER_TOKEN_LABELS[token] ?? token }));
+        const field = this.fieldOf(row);
+        const op = row.controls.op.value;
+        const catalogue = this.catalogue();
+
+        return this.cachedOptions(row, 'tokens', [field, op, catalogue], () => tokensFor(field, op, catalogue)
+            .map(token => ({ value: token, label: USER_TOKEN_LABELS[token] ?? token })));
     }
 
 
@@ -168,7 +171,8 @@ export class ScopeBuilderComponent {
             return CHECKBOX_ITEMS;
         }
 
-        return (field?.options ?? []).map(option => ({ value: option, label: option }));
+        return this.cachedOptions(row, 'values', [field],
+            () => (field?.options ?? []).map(option => ({ value: option, label: option })));
     }
 
 
@@ -201,5 +205,46 @@ export class ScopeBuilderComponent {
         return kind === 'ref' || kind === 'person' || kind === this.catalogue().multiple_person_kind
             ? 'The public ID of the object.'
             : '';
+    }
+
+/* ------------------------------------------------ PRIVATE FUNCTIONS ----------------------------------------------- */
+
+    private buildValueModeItems(row: ScopeRowForm, field: ScopeFieldOption | undefined): ScopeOption[] {
+        if (this.tokenItems(row).length) {
+            return [{ value: 'value', label: 'A fixed value' }, { value: 'token', label: 'The signed-in member' }];
+        }
+
+        if (isDateKind(field?.kind) && this.shapeOf(row) !== 'list') {
+            return [{ value: 'value', label: 'A date' }, { value: 'days_ago', label: 'Days before today' }];
+        }
+
+        return [];
+    }
+
+
+    /** The row's list from the last call while every dependency is the same value. */
+    private cachedOptions(
+        row: ScopeRowForm,
+        list: string,
+        deps: readonly unknown[],
+        build: () => ScopeOption[]
+    ): ScopeOption[] {
+        let lists = this.optionCache.get(row);
+
+        if (!lists) {
+            lists = new Map();
+            this.optionCache.set(row, lists);
+        }
+
+        const cached = lists.get(list);
+
+        if (cached && cached.deps.length === deps.length && cached.deps.every((dep, index) => dep === deps[index])) {
+            return cached.items;
+        }
+
+        const items = build();
+        lists.set(list, { deps, items });
+
+        return items;
     }
 }
