@@ -115,6 +115,13 @@ $sb-speed : 200ms;
   }
 }
 
+// Below lg the sidebar is off-canvas and the navbar menu button opens it.
+@media (max-width: 991.98px) {
+  #sidebar:not(.set-sidebar-visible) .sb-toggle {
+    display: none;
+  }
+}
+
 // TOP NAV ELEMENTS (Add Object, Divider) 
 .sb-nav {
   list-style: none;

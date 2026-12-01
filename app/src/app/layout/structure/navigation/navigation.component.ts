@@ -219,8 +219,7 @@ export class NavigationComponent implements OnInit {
 
 
     public visibilitySidebar() {
-        const sidebar = document.getElementById('sidebar').classList;
-        sidebar.length === 0 ? sidebar.add('set-sidebar-visible') : sidebar.remove('set-sidebar-visible');
+        document.getElementById('sidebar')?.classList.toggle('set-sidebar-visible');
     }
 
 
