@@ -29,7 +29,7 @@ import { RouterLink } from '@angular/router';
 
 import { CoreModule } from 'src/app/core/core.module';
 import { ACCESS_OPERATIONS, AccessOperation } from 'src/app/core/models/access-operation.model';
-import { TYPE_ACCESS_OPERATION_LABELS, TypeAccessSummary } from '../../models/type-access-status.model';
+import { TYPE_ACCESS_OPERATION_LABELS, TypeAccessEntry, TypeAccessSummary } from '../../models/type-access-status.model';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 /** Lets the pointer cross the gap between the chip and the card. */
@@ -58,6 +58,8 @@ export class TypeAccessStatusComponent implements OnDestroy {
     /** What the current user may do with the objects of the Type. */
     public readonly allowedOperations = input.required<AccessOperation[]>();
     public readonly canManageAssignments = input(false);
+    /** The assignments reaching the Type; null hides the section. */
+    public readonly typeAccess = input<TypeAccessEntry[] | null>(null);
 
     public readonly operations = ACCESS_OPERATIONS;
     public readonly operationLabels = TYPE_ACCESS_OPERATION_LABELS;

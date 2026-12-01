@@ -14,7 +14,7 @@ $tb-ink-3: #726b64;
   z-index: 1050;
   top: calc(100% + 0.5rem);
   left: 0;
-  width: 18rem;
+  width: 20rem;
   max-width: calc(100vw - 2rem);
   background: #fff;
   border: 1px solid $tb-line;
@@ -65,6 +65,29 @@ $tb-ink-3: #726b64;
   gap: 0.5rem;
   border-top: 1px solid $tb-line-2;
   padding: 0.65rem 1.1rem;
+}
+
+.type-access-card__header--section {
+  border-top: 1px solid $tb-line;
+  border-radius: 0;
+}
+
+.type-access-card__entry {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  border-top: 1px solid $tb-line-2;
+  padding: 0.65rem 1.1rem;
+  overflow-wrap: anywhere;
+}
+
+.type-access-card__group {
+  font-weight: 600;
+}
+
+.type-access-card__role {
+  font-size: 0.85rem;
+  color: $tb-ink-3;
 }
 
 .type-access-card__allowed {

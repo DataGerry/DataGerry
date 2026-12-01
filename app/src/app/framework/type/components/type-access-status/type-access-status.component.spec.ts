@@ -130,7 +130,7 @@ describe('TypeAccessStatusComponent', () => {
             expect(host.querySelector('a')).toBeNull();
 
             render(['view'], true);
-            expect(host.textContent).toContain('Who else has access?');
+            expect(host.querySelector('a')?.textContent).toContain('Manage assignments');
             expect(host.querySelector('a')?.getAttribute('href')).toBe('/settings/access-data-rules/assignments');
         });
 
@@ -147,6 +147,28 @@ describe('TypeAccessStatusComponent', () => {
             expect(document.activeElement).toBe(chip());
             expect(card().hidden).toBeTrue();
             host.remove();
+        });
+
+        it('hides who has access until the assignments are known', () => {
+            render(['view'], true);
+            expect(host.textContent).not.toContain('Who has access');
+        });
+
+        it('lists each assignment reaching the Type with its group and role', () => {
+            fixture.componentRef.setInput('typeAccess', [
+                { assignmentId: 1, groupLabel: 'Operations', roleName: 'Server editors', operations: 'view, edit' }
+            ]);
+            render(['view'], true);
+
+            expect(host.textContent).toContain('Who has access');
+            expect(rows()).toContain('Operations Server editors: view, edit');
+        });
+
+        it('says the Type is not restricted when no assignment reaches it', () => {
+            fixture.componentRef.setInput('typeAccess', []);
+            render(['view'], true);
+
+            expect(host.textContent).toContain('Not restricted');
         });
     });
 });

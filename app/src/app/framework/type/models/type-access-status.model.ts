@@ -32,3 +32,11 @@ export const TYPE_ACCESS_OPERATION_LABELS: Readonly<Record<AccessOperation, stri
     edit: 'Change them',
     delete: 'Delete them'
 };
+
+/** One assignment reaching the Type, as the access card lists it. */
+export interface TypeAccessEntry {
+    assignmentId: number;
+    groupLabel: string;
+    roleName: string;
+    operations: string;
+}

@@ -39,9 +39,25 @@
         }
     </ul>
 
+    @if (typeAccess(); as entries) {
+        <h3 class="type-access-card__header type-access-card__header--section" [id]="cardId + '-who'">Who has access</h3>
+        @if (entries.length) {
+            <ul class="type-access-card__list" [attr.aria-labelledby]="cardId + '-who'">
+                @for (entry of entries; track entry.assignmentId) {
+                    <li class="type-access-card__entry">
+                        <span class="type-access-card__group">{{ entry.groupLabel }}</span>
+                        <span class="type-access-card__role">{{ entry.roleName }}: {{ entry.operations }}</span>
+                    </li>
+                }
+            </ul>
+        } @else {
+            <p class="type-access-card__text">Not restricted. Everyone with the object rights reaches it.</p>
+        }
+    }
+
     @if (canManageAssignments()) {
         <div class="type-access-card__footer">
-            Who else has access? <a [routerLink]="assignmentsUrl">Manage assignments</a>
+            <a [routerLink]="assignmentsUrl">Manage assignments</a>
         </div>
     }
 </section>
