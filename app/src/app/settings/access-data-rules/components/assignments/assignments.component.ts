@@ -334,7 +334,11 @@ export class AssignmentsComponent implements OnInit {
     private showAssignmentModal(assignment: Assignment | null, options: AssignmentDialogOptions): void {
         const modalRef = this.modalService.open(
             AssignmentModalComponent,
-            this.fullscreenModalService.withFullscreenContainer({ ...MODAL_OPTIONS, ariaLabelledBy: 'assignment-modal-title' })
+            this.fullscreenModalService.withFullscreenContainer({
+                ...MODAL_OPTIONS,
+                modalDialogClass: 'dg-modal-dialog-wide',
+                ariaLabelledBy: 'assignment-modal-title'
+            })
         );
         const instance: AssignmentModalComponent = modalRef.componentInstance;
 

@@ -13,8 +13,14 @@ form {
     flex: 1 1 auto;
     min-height: 0;
     display: grid;
-    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    grid-template-columns: minmax(0, 1fr) minmax(20rem, 24rem);
     gap: 1.5rem;
+
+    // Keeps the preview tall when the form is short; 18rem is the dialog frame around the body.
+    @media (min-width: 992px) {
+        min-height: min(36rem, calc(100vh - 18rem));
+        min-height: min(36rem, calc(100dvh - 18rem));
+    }
 
     @media (max-width: 991.98px) {
         display: flex;
@@ -54,10 +60,15 @@ form {
 
     @media (max-width: 991.98px) {
         flex-shrink: 0;
+        --sim-details-height: 18rem;
 
         app-assignment-simulation {
             position: static;
         }
+    }
+
+    @media (max-width: 575.98px) {
+        --sim-details-height: 14rem;
     }
 }
 

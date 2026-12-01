@@ -11,6 +11,13 @@
     }
 }
 
+// Pass as modalDialogClass with size 'xl' for a form beside a live preview; tablets get the full width.
+.modal-dialog.dg-modal-dialog-wide {
+    @media (min-width: 576px) {
+        --bs-modal-width: min(1320px, calc(100vw - 3.5rem));
+    }
+}
+
 .dg-modal-window-backdrop.modal-backdrop {
     background: rgba(17, 24, 39, 0.55);
     backdrop-filter: blur(3px);

@@ -200,7 +200,8 @@ $details-min-height: 6rem;
     }
 
     &__details {
-        flex: 1 1 $details-height;
+        // A host that lets the card size itself can set --sim-details-height.
+        flex: 1 1 var(--sim-details-height, #{$details-height});
         min-height: $details-min-height;
         overflow-y: auto;
         margin-top: -0.35rem;
