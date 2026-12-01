@@ -101,7 +101,12 @@ from cmdb.models.type_model.type_reference_key_enum import TypeReferenceKey
 from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
 from cmdb.models.user_model import CmdbUser
 from cmdb.utils import coerce_mongo_datetime
-from cmdb.framework.access_engine import allowed_operation_values, synthesised_acl_values
+from cmdb.framework.access_engine import (
+    allowed_operation_values,
+    object_field_access,
+    object_operation_values,
+    synthesised_acl_values,
+)
 from cmdb.framework.rendering.render_constants import (
     ANONYMOUS_NAME,
     DEFAULT_RENDER_LEVEL,
@@ -179,6 +184,9 @@ class CmdbMultiRender:
         self.objects_cache: dict[int, CmdbObject] = {}
         self.types_cache: dict[int, CmdbType] = shared_lookups.types if shared_lookups is not None else {}
         self.users_cache: dict[int, CmdbUser] = shared_lookups.users if shared_lookups is not None else {}
+        # The person selections only where the request shares them (``RenderLookups.selections``)
+        self.selections_cache: dict[int, dict[str, Any] | None] | None = (
+            shared_lookups.selections if shared_lookups is not None else None)
 
         # What each object's render lost. The constructor already reports into it - the referenced
         # objects are loaded here
@@ -235,6 +243,13 @@ class CmdbMultiRender:
                 # during merge (copy-on-write off the cache), so none of these need an extra deep copy
                 result.object_information = self._generate_object_information(obj)
                 result.type_information = self._generate_type_information(obj_type)
+                # For the object itself: its scope conditions decide view / edit / delete
+                document: dict[str, Any] = CmdbObject.to_json(obj)
+                result.type_information[RenderTypeInfoKey.ALLOWED_OPERATIONS.value] = object_operation_values(
+                    self.render_user, document)
+                # Per field of the object: write / read / system
+                result.type_information[RenderTypeInfoKey.FIELD_ACCESS.value] = object_field_access(
+                    self.render_user, document, obj_type.get_fields())
                 result.fields = self._set_fields(obj, obj_type, level)
                 # sections/externals/mds still serialise structures that share lists with the cache/object
                 result.sections = deepcopy(self._get_type_sections(obj_type))
@@ -247,7 +262,7 @@ class CmdbMultiRender:
             rendered_types.append(obj_type)
 
         apply_person_selector_render(list(zip(render_results, rendered_types)), self.objects_manager,
-                                     self.types_manager, hidden_types_of(self.render_user))
+                                     self.types_manager, hidden_types_of(self.render_user), self.selections_cache)
 
         if single_object:
             return render_results[0] if render_results else None
@@ -339,6 +354,8 @@ class CmdbMultiRender:
                 self.render_user, [type_instance.public_id])[type_instance.public_id],
             RenderTypeInfoKey.ALLOWED_OPERATIONS.value: allowed_operation_values(
                 self.render_user, [type_instance.public_id])[type_instance.public_id],
+            # Answered per object by the render (object_field_access) - none on the Type alone
+            RenderTypeInfoKey.FIELD_ACCESS.value: {},
             # TYPE-level presentation state a client needs while rendering an object: whether the
             # object may be picked as a location parent, whether it may carry ports (which is what
             # decides if the ports panel renders at all) and, when it does, where that panel sits

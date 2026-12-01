@@ -44,14 +44,17 @@ from flask import abort
 from pymongo import UpdateOne
 
 from cmdb.manager import ObjectsManager, TypesManager
-from cmdb.models.object_model import CmdbObjectKey, CmdbObjectFieldKey
+from cmdb.manager.object_scope_blocks import ObjectScopeBlocks
+from cmdb.models.object_model import CmdbObjectKey, CmdbObjectFieldKey, CmdbObjectScopeKey
 from cmdb.models.special_type_model.special_type_enum import SpecialType
 from cmdb.models.special_type_model.ipam_constants import (
     SubnetField,
     IpamUnassignKey,
     IpamUnassignLimits,
 )
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.user_model import CmdbUser
+from cmdb.framework.access_engine import AccessDecision, can, refusal_message
 from cmdb.framework.ipam.references import resolve_special_type_id, resolve_special_type_document
 from cmdb.framework.ipam.references_constants import EXISTENCE_LIMIT, REFERENCE_PROJECTION
 from cmdb.framework.object_edit import (
@@ -263,6 +266,34 @@ def verify_subnet_write_access(
         abort(403, "No permission to unassign SUBNETs from a supernet!")
 
 
+def verify_subnet_detaches_allowed(assigned_objs: list[dict[str, Any]], supernet_public_id: int,
+                                   request_user: CmdbUser | None) -> None:
+    """
+    Aborts 403 when the caller may not edit one of the SUBNETs from its stored state into the detached one
+
+    ``verify_subnet_write_access`` answers whether the caller may update *some* SUBNETs; a conditional grant reaches
+    only the SUBNETs its conditions match (judged on both states - a SUBNET in an ``in_network`` scope leaves it with
+    its supernet), so every target is judged itself, before anything is written - the batch stays all-or-nothing
+
+    Args:
+        assigned_objs (list[dict[str, Any]]): The SUBNET documents about to be detached
+        supernet_public_id (int): public_id of the supernet they are detached from
+        request_user (CmdbUser | None): The caller; None skips the check (an internal caller)
+
+    Raises:
+        HTTPException: 403 with the access engine's refusal for the first SUBNET refused
+    """
+    if request_user is None:
+        return
+
+    for subnet_doc in assigned_objs:
+        decision: AccessDecision = can(request_user, ScopeOperation.EDIT, subnet_doc,
+                                       clear_supernet_ref_in_document(subnet_doc, supernet_public_id))
+
+        if not decision.allowed:
+            abort(403, refusal_message(decision))
+
+
 def clear_supernet_ref_in_document(subnet_doc: dict[str, Any], supernet_public_id: int) -> dict[str, Any]:
     """
     Returns a copy of a SUBNET document whose dg-supernet-ref entry no longer names the supernet
@@ -376,15 +407,22 @@ def clear_supernet_ref(
         supernet_public_id (int): public_id of the supernet the SUBNETs must currently reference
         request_user (CmdbUser | None): The CmdbUser credited as editor; None stamps only the time
 
+    Raises:
+        BaseManagerUpdateError: If the detach or a scope block could not be written
+        BaseManagerGetError | BaseManagerIterationError: If the scope blocks of the subnets' objects could not be read
+
     Returns:
         int: How many SUBNETs were detached; fewer than planned when a concurrent writer moved some
     """
     edit_stamp: dict[str, Any] = build_edit_stamp(request_user)
-
-    return objects_manager.bulk_write([
+    detached: int = objects_manager.bulk_write([
         build_detach_operation(public_id, supernet_public_id, plan.version, edit_stamp)
         for public_id, plan in plans.items()
     ])
+    # The objects in these subnets are no longer in the supernet
+    ObjectScopeBlocks(objects_manager).refresh_naming(list(plans), (CmdbObjectScopeKey.NETWORKS,))
+
+    return detached
 
 
 def is_detached_by_this_write(after_doc: dict[str, Any], plan: PlannedEdit) -> bool:
@@ -430,13 +468,15 @@ def unassign_subnets_from_supernet(
       1. Coerce ``raw_subnet_ids`` to a deduplicated list of ints (aborts 400 on bad shape) and
          refuse a list longer than ``IpamUnassignLimits.MAX_SUBNET_IDS``
       2. Confirm ``supernet_public_id`` resolves to a SUPERNET CmdbObject (aborts 400/404)
-      3. Confirm the caller may update SUBNETs at all (aborts 403); one check for the batch,
-         because the ACL is per CmdbType and every target is a SUBNET
+      3. Confirm the caller may update SUBNETs at all (aborts 403); one check for the batch on the Type, the
+         objects are judged in step 6
       4. Load the SUBNETs that are currently assigned to the supernet AND whose public_id
          is in the requested list
       5. If any requested id is not present in step 4's result, abort 400 with the offending
          ids - the call is validate-all-or-nothing, so no write happens
-      6. Otherwise plan every detach (version bump + diff) and write them in one bulk write
+      6. Otherwise judge every detach as an edit of its SUBNET (aborts 403 when one is outside the caller's edit
+         scope - ``verify_subnet_detaches_allowed``), plan every detach (version bump + diff) and write them in one
+         bulk write
       7. Read the detached SUBNETs back in one query and hand each to ``on_write``, best-effort; a
          SUBNET the write skipped because it was moved concurrently is not handed over
 
@@ -486,6 +526,9 @@ def unassign_subnets_from_supernet(
             f"Cannot unassign subnets {missing} - they are not SUBNETs assigned to supernet"
             f" {supernet_public_id}!",
         )
+
+    # Each SUBNET is judged itself before the write - the Type check above answers only "some SUBNETs"
+    verify_subnet_detaches_allowed(assigned_objs, supernet_public_id, request_user)
 
     plans: dict[int, PlannedEdit] = plan_subnet_detaches(assigned_objs, supernet_public_id)
     modified: int = clear_supernet_ref(objects_manager, plans, supernet_public_id, request_user)

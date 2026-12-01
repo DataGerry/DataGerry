@@ -20,8 +20,8 @@ Object Groups are a shared entity the ISMS feature depends on (the object group 
 part of the licensed ISMS surface, so its HTTP routes are gated behind the ISMS feature too by a blueprint-level guard -
 even though it keeps its own top-level prefix (/object_groups) rather than living under /isms/. With no license active
 every route (reads included) is blocked with HTTP 403, before the view runs. When ISMS is licensed, or in local (cloud)
-mode, the guard lets the request through (asserted as "not 403"). Persons and person groups are objects since step 8
-of the persons plan: needed in every edition, they are not gated.
+mode, the guard lets the request through (asserted as "not 403"). Persons and person groups are objects:
+needed in every edition, they are not gated.
 """
 from http import HTTPStatus
 
@@ -42,7 +42,7 @@ GATED_READ_URLS: list[str] = [
     OBJECT_GROUPS_URL,
 ]
 
-# Persons and person groups are objects since step 8 of the persons plan: needed in every edition, not gated
+# Persons and person groups are objects: needed in every edition, not gated
 UNGATED_READ_URLS: list[str] = [PERSONS_URL, PERSON_GROUPS_URL]
 
 

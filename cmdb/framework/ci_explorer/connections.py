@@ -30,7 +30,7 @@ object's view of a cable is the same cable.
 **An INTERNAL pairing draws nothing.** A panel's front-to-rear pairing joins two ports of the SAME
 object, so it is a self-loop - and which face is patched to which is port-level detail the ports panel
 of the object view answers, not a relation between CIs. The same rule covers a cable between two ports
-of one object (Q39).
+of one object.
 
 **A half-patched panel is visible.** A cable landing on a face that was never paired, or on one whose
 rear is not cabled onward, is still a cable between two objects and is still drawn - what stops at the
@@ -195,7 +195,7 @@ def collect_connection_neighbours(
         sorted({far_port_id for _connection, far_port_id in hops}), managers,
     )
 
-    # A far end on the focal object itself is a real cable, but not an edge anyone can draw (Q39)
+    # A far end on the focal object itself is a real cable, but not an edge anyone can draw
     reachable: list[tuple[dict[str, Any], int]] = [
         (connection, owner_by_port[far_port_id])
         for connection, far_port_id in hops

@@ -15,12 +15,15 @@
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
 The permission data model: field classes, scope roles and assignments - which user group may perform which
-operation and write which field class on which objects
+operation and write which field class on which objects - the history of their changes, and the saved scope filters
 """
 from .scope_operation_enum import ScopeOperation
 from .access_constants import (
     FieldClassKey,
+    FieldRuleKey,
+    MAX_RULE_SET_FIELDS,
     ScopeRoleKey,
+    ScopeFilterKey,
     AccessAssignmentKey,
     SYSTEM_FIELD_CLASS,
     FIELD_CLASS_NAME_PATTERN,
@@ -39,27 +42,60 @@ from .access_constants import (
     VALUES_NOT_UNIQUE_MSG,
     ROLE_TYPES_SHAPE_MSG,
     ROLE_TYPES_TOO_MANY_MSG,
-    SCOPE_CONDITIONS_UNAVAILABLE_MSG,
+    SCOPE_SHAPE_MSG,
 )
 from .migration_report_constants import (
     MIGRATION_REPORT_COLLECTION,
     TYPE_ACL_MIGRATION_REPORT_ID,
+    ACCESS_RIGHTS_MIGRATION_REPORT_ID,
     MigrationReportStatus,
     MigrationReportKey,
     MigrationReportTypeKey,
+    RightsMigrationReportKey,
 )
 from .cmdb_field_class import CmdbFieldClass
 from .cmdb_scope_role import CmdbScopeRole
+from .cmdb_scope_filter import CmdbScopeFilter
 from .cmdb_access_assignment import CmdbAccessAssignment
+from .cmdb_field_rule import CmdbFieldRule
+from .access_history_constants import (
+    AccessHistoryKey,
+    HistoryAction,
+    HistoryKind,
+    HistorySource,
+    MAX_HISTORY_COMMENT_LENGTH,
+    HISTORY_TTL_INDEX_NAME,
+    HISTORY_COMMENT_KEY,
+    HISTORY_SETTINGS_SECTION,
+    MAX_RETENTION_DAYS,
+    HistorySettingsKey,
+)
+from .cmdb_access_history import CmdbAccessHistory
 # -------------------------------------------------------------------------------------------------------------------- #
 
 __all__: list[str] = [
+    'AccessHistoryKey',
+    'HistoryAction',
+    'HistoryKind',
+    'HistorySource',
+    'MAX_HISTORY_COMMENT_LENGTH',
+    'HISTORY_TTL_INDEX_NAME',
+    'HISTORY_COMMENT_KEY',
+    'HISTORY_SETTINGS_SECTION',
+    'MAX_RETENTION_DAYS',
+    'HistorySettingsKey',
+    'CmdbAccessHistory',
     'ScopeOperation',
     'CmdbFieldClass',
+    'CmdbFieldRule',
+    'FieldRuleKey',
+    'MAX_RULE_SET_FIELDS',
     'CmdbScopeRole',
+    'CmdbScopeFilter',
     'CmdbAccessAssignment',
     'FieldClassKey',
     'ScopeRoleKey',
+    'ScopeFilterKey',
     'AccessAssignmentKey',
     'SYSTEM_FIELD_CLASS',
     'FIELD_CLASS_NAME_PATTERN',
@@ -78,10 +114,12 @@ __all__: list[str] = [
     'VALUES_NOT_UNIQUE_MSG',
     'ROLE_TYPES_SHAPE_MSG',
     'ROLE_TYPES_TOO_MANY_MSG',
-    'SCOPE_CONDITIONS_UNAVAILABLE_MSG',
+    'SCOPE_SHAPE_MSG',
     'MIGRATION_REPORT_COLLECTION',
     'TYPE_ACL_MIGRATION_REPORT_ID',
     'MigrationReportStatus',
     'MigrationReportKey',
     'MigrationReportTypeKey',
+    'ACCESS_RIGHTS_MIGRATION_REPORT_ID',
+    'RightsMigrationReportKey',
 ]

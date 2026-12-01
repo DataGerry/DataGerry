@@ -35,10 +35,12 @@ from cmdb.interface.rest_api.routes.rack_routes.rack_access_helper import (
     authorize_object_read_or_abort,
     authorize_rack_or_abort,
     member_access_blocker,
+    object_scope_blocker,
     rack_access_blocker,
 )
 from cmdb.interface.rest_api.routes.rack_routes.rack_route_constants import RackAccessError
 from cmdb.errors.security import AccessDeniedError
+from cmdb.security.acl.permission import AccessControlPermission
 # -------------------------------------------------------------------------------------------------------------------- #
 
 MODULE: str = 'cmdb.interface.rest_api.routes.rack_routes.rack_access_helper'
@@ -139,12 +141,16 @@ class TestMemberAccessBlocker:
         """Its id and stored type id; the default (linked object) messages"""
         objects_manager = _objects_manager()
 
-        with patch(f'{MODULE}.object_write_blocker', return_value=None) as write_rule:
+        with patch(f'{MODULE}.object_write_blocker', return_value=None) as write_rule, \
+                patch(f'{MODULE}.verify_object_access') as judged:
             assert member_access_blocker(_member(), objects_manager, USER) is None
 
         write_rule.assert_called_once_with(
             MEMBER_ID, MEMBER_TYPE_ID, objects_manager.get_object_type.return_value, objects_manager, USER,
         )
+        # Then the member itself
+        assert [call.args[2] for call in judged.call_args_list] == [AccessControlPermission.READ,
+                                                                    AccessControlPermission.UPDATE]
 
     def test_a_member_without_a_type_is_left_to_the_mount_rules(self) -> None:
         """They refuse it as having no location field"""
@@ -239,3 +245,46 @@ class TestAuthorizeObjectReadOrAbort:
         """Nothing raised"""
         with flask_app.test_request_context(), patch(f'{MODULE}.verify_access'):
             authorize_object_read_or_abort(MEMBER_ID, _objects_manager({MEMBER_ID: _member()}), USER)
+
+
+
+class TestObjectScopeBlocker:
+    """The object itself - READ, then UPDATE on the stored object, its scope conditions judged"""
+
+    READ_DENIED: str = 'read {object_id}'
+    UPDATE_DENIED: str = 'update {object_id}'
+
+    def _blocker(self, refused: AccessControlPermission | None, user: Any = USER) -> str | None:
+        """Runs the blocker with the object judgement refusing one permission"""
+        def _judge(_document: Any, _user: Any, permission: AccessControlPermission) -> None:
+            if permission is refused:
+                raise AccessDeniedError('outside')
+
+        with patch(f'{MODULE}.verify_object_access', side_effect=_judge):
+            return object_scope_blocker(_member(), user, self.READ_DENIED, self.UPDATE_DENIED)
+
+    def test_an_object_within_the_scope_passes(self) -> None:
+        """Both judgements pass"""
+        assert self._blocker(None) is None
+
+    def test_an_unreadable_object_names_the_read_refusal(self) -> None:
+        """READ first"""
+        assert self._blocker(AccessControlPermission.READ) == self.READ_DENIED.format(object_id=MEMBER_ID)
+
+    def test_an_object_outside_the_edit_scope_names_the_update_refusal(self) -> None:
+        """Readable, not changeable"""
+        assert self._blocker(AccessControlPermission.UPDATE) == self.UPDATE_DENIED.format(object_id=MEMBER_ID)
+
+    def test_an_internal_caller_is_not_judged(self) -> None:
+        """No user, no ACL"""
+        assert self._blocker(AccessControlPermission.READ, user=None) is None
+
+    def test_a_rack_write_judges_the_rack_itself(self) -> None:
+        """After its Type's rule, the Rack object - with the Rack's own messages"""
+        objects_manager = _objects_manager()
+
+        with patch(f'{MODULE}.object_write_blocker', return_value=None), \
+                patch(f'{MODULE}.verify_object_access', side_effect=AccessDeniedError('outside')):
+            reason = rack_access_blocker(_rack(), objects_manager, USER, write=True)
+
+        assert reason == RackAccessError.RACK_READ_DENIED.format(object_id=RACK_ID)

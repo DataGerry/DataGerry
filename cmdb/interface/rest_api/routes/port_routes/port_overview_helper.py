@@ -288,7 +288,7 @@ def build_panel_rows(
 
     **The INTERNAL connection is the pairing**, never the names - the same rule the bulk creation
     writes it by. Front faces lead, each pulling in the rear it is paired with; a rear that no front
-    claims follows, alone in its row. Both halves of D3: a face whose counterpart is missing is listed
+    claims follows, alone in its row. A face whose counterpart is missing is listed
     with the other slot empty rather than hidden, because a half-built panel has to be visible to be
     fixable
 

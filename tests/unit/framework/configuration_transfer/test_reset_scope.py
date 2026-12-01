@@ -62,7 +62,14 @@ from cmdb.models.ci_explorer_model.ci_explorer_profile import CmdbCiExplorerProf
 from cmdb.framework.docapi.docapi_template.docapi_template import DocapiTemplate
 from cmdb.models.settings_model.cmdb_user_setting import CmdbUserSetting
 from cmdb.models.user_model import CmdbUser
-from cmdb.models.access_model import CmdbAccessAssignment, CmdbFieldClass, CmdbScopeRole
+from cmdb.models.access_model import (
+    CmdbAccessAssignment,
+    CmdbAccessHistory,
+    CmdbFieldClass,
+    CmdbFieldRule,
+    CmdbScopeFilter,
+    CmdbScopeRole,
+)
 from cmdb.models.group_model.cmdb_user_group import CmdbUserGroup
 from cmdb.models.extendable_option_model import CmdbExtendableOption
 from cmdb.models.isms_model import (
@@ -89,7 +96,10 @@ KEPT_COLLECTIONS: set[str] = {
     CmdbUserGroup.COLLECTION,
     CmdbFieldClass.COLLECTION,
     CmdbScopeRole.COLLECTION,
+    CmdbFieldRule.COLLECTION,
+    CmdbAccessHistory.COLLECTION,
     CmdbAccessAssignment.COLLECTION,
+    CmdbScopeFilter.COLLECTION,
     CmdbExtendableOption.COLLECTION,
     IsmsRisk.COLLECTION,
     IsmsThreat.COLLECTION,

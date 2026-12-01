@@ -119,7 +119,7 @@ class TestTypeAnswers:
         assert sorted(document['public_id'] for document in found) == [SERVER_TYPE_ID, FREE_TYPE_ID]
 
     def test_a_complement_lists_every_type_id_but_the_granted(self, database: Any) -> None:
-        """The existing Types and the gone Type an object still carries (T580) - not the granted one"""
+        """The existing Types and the gone Type an object still carries - not the granted one"""
         _every_type_restricted(database)
         denied: list[int] = denied_type_ids(USER, ScopeOperation.VIEW)
 

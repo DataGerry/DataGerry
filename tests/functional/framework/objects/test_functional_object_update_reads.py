@@ -16,9 +16,10 @@
 """
 Functional tests: how many reads one object update costs, counted at the driver
 
-An update reads its target once (raw - also the write ledger's snapshot) and once more after the write, and takes
-its type from the request's type cache for every step that needs it: the read check, the field validation, the IPAM
-and Rack checks, the licence, the write permission and the Rack consequence. The edit logs' renders share the
+An update reads its target once (raw - also the write ledger's snapshot) - and once more after the write only when a
+consequence of it may have changed the stored object (a placement mirrored, a Rack), which none of these do -
+and takes its type from the request's type cache for every step that needs it: the read check, the field validation,
+the IPAM and Rack checks, the licence, the write permission and the Rack consequence. The edit logs' renders share the
 request's lookups - the type cache and the users - so they read neither the type nor the users again per target; a
 bulk delete's logs share theirs the same way. The UPDATE event reads the subscribed webhooks once per request - and,
 with one subscribed, the type's ACL and the owners once per request as well. These counts guard against a step
@@ -53,7 +54,7 @@ from tests.functional.framework.objects.objects_route_helpers import (
 # -------------------------------------------------------------------------------------------------------------------- #
 
 #: Per target: the read before the write and the read after it
-OBJECT_READS_PER_TARGET: int = 2
+OBJECT_READS_PER_TARGET: int = 1
 #: Per request: the one read of the targets' shared type (the cache answers every later step and target)
 SHARED_TYPE_READS: int = 1
 #: Per target: the edit log's render reads no type - it shares the update's type cache

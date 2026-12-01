@@ -694,6 +694,32 @@ def test_enforce_interface_rows_on_update_passes_candidate_id_as_exclude_object_
     assert validate_mock.call_args.args[3] == CANDIDATE_OBJECT_ID
 
 
+def test_enforce_interface_rows_on_update_skips_rows_left_as_stored() -> None:
+    """An update leaving every row as stored is not judged again - no subnet, no uniqueness read"""
+    rows = [_make_interface_section([_make_interface_row(SIBLING_SUBNET_ID, '10.0.0.5')])]
+    candidate = _make_object_doc(CANDIDATE_OBJECT_ID, OTHER_TYPE_ID, mds=rows)
+    previous = _make_object_doc(CANDIDATE_OBJECT_ID, OTHER_TYPE_ID, mds=rows)
+
+    with patch(f'{ENF_PATH}.validate_interface_rows') as validate_mock:
+        errors = _enforce_interface_rows(MagicMock(), MagicMock(), candidate, previous_object=previous)
+
+    assert not errors
+    validate_mock.assert_not_called()
+
+
+def test_enforce_interface_rows_on_update_judges_a_changed_row() -> None:
+    """A changed address is judged as before"""
+    candidate = _make_object_doc(CANDIDATE_OBJECT_ID, OTHER_TYPE_ID, mds=[
+        _make_interface_section([_make_interface_row(SIBLING_SUBNET_ID, '10.0.0.6')])])
+    previous = _make_object_doc(CANDIDATE_OBJECT_ID, OTHER_TYPE_ID, mds=[
+        _make_interface_section([_make_interface_row(SIBLING_SUBNET_ID, '10.0.0.5')])])
+
+    with patch(f'{ENF_PATH}.validate_interface_rows', return_value=[]) as validate_mock:
+        _enforce_interface_rows(MagicMock(), MagicMock(), candidate, previous_object=previous)
+
+    validate_mock.assert_called_once()
+
+
 # -------------------------------------------------------------------------------------------------------------------- #
 #                                     CANONICALISATION (ON STORE)                                                      #
 # -------------------------------------------------------------------------------------------------------------------- #

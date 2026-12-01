@@ -28,17 +28,22 @@ from typing import Any
 
 from flask import abort
 
+from cmdb.database.json_codec import bson_round_trip
 from cmdb.manager import ObjectsManager
+from cmdb.models.special_type_model.special_type_enum import SpecialType
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.type_model import CmdbType
-from cmdb.security.acl.helpers import verify_access
+from cmdb.security.acl.helpers import verify_object_access
 from cmdb.security.acl.permission import AccessControlPermission
 
 from cmdb.errors.manager import BaseManagerGetError
 from cmdb.errors.manager.objects_manager import ObjectsManagerGetError
 from cmdb.errors.models.cmdb_object import CmdbObjectInitFromDataError
 
-from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_write_context import ObjectWriteContext
+from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_write_context import (
+    ObjectWriteContext,
+    WrittenObjectUpdate,
+)
 # -------------------------------------------------------------------------------------------------------------------- #
 
 @dataclass(frozen=True)
@@ -147,6 +152,33 @@ def read_update_target(obj_id: int, context: ObjectWriteContext) -> UpdateTarget
     current_type: CmdbType = resolve_object_type(
         context.objects_manager, current_object.get_type_id(), context.type_cache,
     )
-    verify_access(current_type, context.request_user, AccessControlPermission.READ)
+    # The stored object itself - its scope conditions judged
+    verify_object_access(stored_document, context.request_user, AccessControlPermission.READ)
 
     return UpdateTarget(stored_document, current_object, current_type)
+
+
+def stored_after_update(written: WrittenObjectUpdate, objects_manager: ObjectsManager) -> dict[str, Any] | None:
+    """
+    The object as an update left it stored - read again only when a consequence of the write may have changed it
+
+    The write stores the candidate as written (``update_object`` round-trips it through BSON), and only the
+    consequences run after it change stored objects further: a placement mirrored into the tree (and the Rack
+    membership that follows it), and a Rack's own consequences (its members). Without either, the stored state is the
+    written one, so a bulk update reads each target once, not twice. The scope block the write refreshed is
+    not part of an answer
+
+    Args:
+        written (WrittenObjectUpdate): The written update
+        objects_manager (ObjectsManager): db interface for CmdbObjects
+
+    Raises:
+        ObjectsManagerGetError: When the read fails
+
+    Returns:
+        dict[str, Any] | None: The stored document; None when it vanished after the write
+    """
+    if written.location_change is None and written.current_type.special_type != SpecialType.RACK:
+        return bson_round_trip(written.new_data)
+
+    return read_stored_object(objects_manager, written.obj_id)

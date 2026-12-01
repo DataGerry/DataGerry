@@ -29,17 +29,12 @@ class AccessRuleMessage(BaseStrEnum):
     )
     FIELD_CLASS_NAME_TAKEN = "A field class named '{name}' exists already!"
     SCOPE_ROLE_NAME_TAKEN = "A scope role named '{name}' exists already!"
+    SCOPE_FILTER_NAME_TAKEN = "A scope filter named '{name}' exists already!"
     UNKNOWN_TYPES = "The scope role names Types that do not exist: {ids}"
     UNKNOWN_FIELD_CLASSES = "The scope role names field classes that do not exist: {names}"
     UNKNOWN_GROUP = "User group {group_id} does not exist!"
     UNKNOWN_ROLE = "Scope role {role_id} does not exist!"
     ASSIGNMENT_TAKEN = "User group {group_id} holds scope role {role_id} with this scope already!"
-    FIELD_CLASS_IN_USE = (
-        "Field class '{name}' cannot be deleted - the scope roles {role_ids} grant it: take it out of them first!"
-    )
-    SCOPE_ROLE_IN_USE = (
-        "Scope role {role_id} cannot be deleted - the assignments {assignment_ids} grant it: delete them first!"
-    )
     GROUP_ASSIGNMENTS_DELETED = "the assignments of user group {group_id}"
     TYPES_LOCKED = "The change would leave Types {ids} readable by no user group - not even the administrators!"
     TYPES_OPENED = (
@@ -47,6 +42,9 @@ class AccessRuleMessage(BaseStrEnum):
     )
     BEYOND_OWN_REACH = (
         "Scope role {role_id} would give a user group you are in more than you hold yourself: {beyond}"
+    )
+    BEYOND_DELEGATION = (
+        "Scope role {role_id} grants more than your own access - you may delegate assignments only within it: {beyond}"
     )
 
 
@@ -56,6 +54,7 @@ class ReachPart(BaseStrEnum):
     """
     OPERATION = "{operation} on {types}"
     REGULAR_FIELDS = "writing fields on {types}"
+    FIELD_CLASS = "writing the field class '{name}' on {types}"
     EVERY_TYPE = "every Type"
     TYPE_IDS = "Types {ids}"
     SEPARATOR = "; "

@@ -55,7 +55,7 @@ OTHER_USER_ID: int = 6
 PROBLEM: str = 'Type 7 is deactivated'
 CALLER: CmdbUser = CmdbUser(public_id=1, user_name='admin', active=True)
 ON_BODY: dict[str, Any] = {'active': True, 'default_type_id': TYPE_ID, 'on_blocked': 'cancel',
-                           'type_overrides': [{'user_id': USER_ID, 'type_id': OTHER_TYPE_ID}]}
+                           'type_overrides': [{'type_id': OTHER_TYPE_ID, 'user_ids': [USER_ID]}]}
 BOTH_ON: PersonSyncSettings = PersonSyncSettings(users=UserSyncSettings(active=True, default_type_id=TYPE_ID),
                                                  groups=GroupSyncSettings(active=True, default_type_id=GROUP_TYPE_ID))
 
@@ -74,16 +74,35 @@ class TestBodyAndViews:
                                                                 type_overrides={USER_ID: OTHER_TYPE_ID})
 
     def test_a_user_overridden_twice_is_refused(self) -> None:
-        """400 naming the users"""
+        """400 naming the users - in two entries or twice in one"""
         body: dict[str, Any] = {**ON_BODY, 'type_overrides': [
-            {'user_id': OTHER_USER_ID, 'type_id': TYPE_ID}, {'user_id': USER_ID, 'type_id': TYPE_ID},
-            {'user_id': OTHER_USER_ID, 'type_id': OTHER_TYPE_ID},
+            {'type_id': TYPE_ID, 'user_ids': [OTHER_USER_ID, USER_ID, USER_ID]},
+            {'type_id': OTHER_TYPE_ID, 'user_ids': [OTHER_USER_ID]},
         ]}
 
         with pytest.raises(BadRequest) as raised:
             user_sync_from_body(body)
 
-        assert f'[{OTHER_USER_ID}]' in raised.value.description
+        assert f'Users {sorted([USER_ID, OTHER_USER_ID])}' in raised.value.description
+
+    def test_a_type_with_two_entries_and_a_user_twice_are_one_400(self) -> None:
+        """Every problem of the shape in one answer"""
+        body: dict[str, Any] = {**ON_BODY, 'type_overrides': [
+            {'type_id': TYPE_ID, 'user_ids': [USER_ID]}, {'type_id': TYPE_ID, 'user_ids': [USER_ID]},
+        ]}
+
+        with pytest.raises(BadRequest) as raised:
+            user_sync_from_body(body)
+
+        assert f'Types [{TYPE_ID}]' in raised.value.description
+        assert f'Users [{USER_ID}]' in raised.value.description
+
+    def test_several_users_of_one_entry_are_read_each_into_the_type(self) -> None:
+        """The settings keep user id -> Type id"""
+        body: dict[str, Any] = {**ON_BODY, 'type_overrides': [
+            {'type_id': OTHER_TYPE_ID, 'user_ids': [USER_ID, OTHER_USER_ID]}]}
+
+        assert user_sync_from_body(body).type_overrides == {USER_ID: OTHER_TYPE_ID, OTHER_USER_ID: OTHER_TYPE_ID}
 
     def test_the_views(self) -> None:
         """The stored shape; the group switch with the mappings"""

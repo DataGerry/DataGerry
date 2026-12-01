@@ -88,7 +88,15 @@ from cmdb.models.right_model.license_rights import (
 )
 from cmdb.models.right_model.export_rights import ExportRight, ExportObjectRight, ExportTypeRight
 from cmdb.models.right_model.docapi_rights import DocapiRight, DocapiTemplateRight
-from cmdb.models.right_model.access_rights import AccessRight, AssignmentRight, FieldClassRight, ScopeRoleRight
+from cmdb.models.right_model.access_rights import (
+    AccessRight,
+    AssignmentRight,
+    FieldClassRight,
+    FieldProtectionRight,
+    FieldRuleRight,
+    ScopeRoleRight,
+    AccessHistoryRight,
+)
 # -------------------------------------------------------------------------------------------------------------------- #
 
 BASE_RIGHT = (
@@ -763,8 +771,8 @@ ACCESS_RIGHTS = (
         AccessRight(
             'view',
             description=(
-                'View the access rules - field classes, scope roles and assignments - and where they are used. The '
-                'rules do not decide access yet: the type ACL still does'
+                'View the access rules - field classes, scope roles and assignments - which decide who may view, '
+                'create, edit and delete the objects of each type, and where they are used'
             ),
         ),
         FieldClassRight(GLOBAL_RIGHT_IDENTIFIER, description='All field class rights: create, change and delete them'),
@@ -774,6 +782,38 @@ ACCESS_RIGHTS = (
                 description=(
                     'Create, change and delete field classes - the protection classes a field can carry. A class a '
                     'scope role grants cannot be deleted'
+                ),
+            ),
+        ),
+        FieldProtectionRight(GLOBAL_RIGHT_IDENTIFIER,
+                             description='All field protection rights: change the class and validation of fields'),
+        (
+            FieldProtectionRight(
+                'edit',
+                description=(
+                    'Change the field class, the audit flag, required and the pattern of the fields of every type and '
+                    'global section template - who may write a classed field is decided by the scope roles'
+                ),
+            ),
+        ),
+        FieldRuleRight(GLOBAL_RIGHT_IDENTIFIER, description='All Field Rule rights: create, change and delete them'),
+        (
+            FieldRuleRight(
+                'edit',
+                description=(
+                    'Create, change and delete Field Rules - fields the server sets when a user changes other fields. '
+                    'A rule writes as the server, so it may only set fields one could write oneself (administrators '
+                    'exempt)'
+                ),
+            ),
+        ),
+        AccessHistoryRight(GLOBAL_RIGHT_IDENTIFIER, description='All access change history rights: export it'),
+        (
+            AccessHistoryRight(
+                'export',
+                description=(
+                    'Export the access change history (JSON or CSV) and set how long it is kept. Reading it needs the '
+                    'access rules view right'
                 ),
             ),
         ),
@@ -794,6 +834,14 @@ ACCESS_RIGHTS = (
                 description=(
                     'Create, change and delete assignments - which user group holds which scope role, and where. '
                     'Whoever edits them will control what every group may reach'
+                ),
+            ),
+            AssignmentRight(
+                'delegate',
+                description=(
+                    'Create, change and delete assignments only within one\'s own access: the scope role must grant no '
+                    'type, operation or field writing beyond what one\'s own assignments grant, before and after the '
+                    'change. Viewing the roles needs the access rules view right too'
                 ),
             ),
         ),

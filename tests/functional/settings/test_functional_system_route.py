@@ -115,8 +115,8 @@ class TestConfigInformation:
     def test_returns_config_information(self, rest_api) -> None:
         """The response carries the config path key and a properties list.
 
-        In config-less mode (the test harness) 'path' is None (regression for B7: the route used to
-        read ssc.config_file directly, which is unset config-less -> AttributeError -> 500).
+        In config-less mode (the test harness) 'path' is None - the route does not read
+        ssc.config_file directly, which is unset config-less and would raise an AttributeError -> 500.
         """
         response = rest_api.get('/settings/system/config/')
 

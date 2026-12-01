@@ -32,6 +32,8 @@ from ipaddress import IPv4Network, IPv6Network
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+from types import SimpleNamespace
+
 import pytest
 from werkzeug.exceptions import HTTPException
 
@@ -94,6 +96,13 @@ SUBNET_RANGE_V6: str = '2001:db8::/64'
 SUBNET_NETWORK_V6: IPv6Network = IPv6Network(SUBNET_RANGE_V6)
 
 PATH: str = 'cmdb.framework.ipam.subnet_unassign'
+
+
+
+@pytest.fixture(autouse=True)
+def _the_object_judgement_passes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every owner / SUBNET is within the caller's edit scope - the judgement is pinned on its own"""
+    monkeypatch.setattr(f'{PATH}.can', lambda *_args, **_kwargs: SimpleNamespace(allowed=True))
 
 
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -1023,3 +1032,26 @@ def test_unassign_ips_from_subnet_forwards_on_write_to_the_owner_writes() -> Non
         )
 
     assert apply_mock.call_args.args[-1] is on_write
+
+
+
+def test_an_owner_outside_the_edit_scope_is_refused_before_its_write(monkeypatch: pytest.MonkeyPatch) -> None:
+    """403 with the engine's refusal - judged on both states of the owner; nothing written"""
+    judged: list[tuple[Any, ...]] = []
+
+    def _refuse(*args: Any, **_kwargs: Any) -> SimpleNamespace:
+        judged.append(args)
+        return SimpleNamespace(allowed=False)
+
+    monkeypatch.setattr(f'{PATH}.can', _refuse)
+    monkeypatch.setattr(f'{PATH}.refusal_message', lambda _decision: 'outside')
+    objects_manager = MagicMock()
+    owner = _owner_with_target(OWNER_OBJECT_ID, '10.0.0.1')
+
+    with pytest.raises(HTTPException) as refused:
+        apply_unassign_to_owners(objects_manager, [owner], SUBNET_OBJECT_ID, {'10.0.0.1'},
+                                 MagicMock(public_id=EDITOR_ID), IpamUnassignMode.REFERENCE)
+
+    assert (refused.value.code, refused.value.description) == (403, 'outside')
+    objects_manager.update_object.assert_not_called()
+    assert judged[0][1].value == 'edit' and judged[0][2] is owner and judged[0][3] is not owner

@@ -24,7 +24,7 @@ from typing import Any
 
 import pytest
 
-from cmdb.framework.access_engine import access_filters
+from cmdb.framework.access_engine import access_grants, access_grants_reads, acl_synthesis
 from cmdb.framework.access_engine import (
     assignment_documents,
     held_permission_values,
@@ -161,8 +161,42 @@ def test_the_answer_form_reads_the_rules_once(monkeypatch: pytest.MonkeyPatch) -
         calls.append(user)
         return ASSIGNMENTS, ROLES
 
-    monkeypatch.setattr(access_filters, 'load_access_rules', _load)
+    monkeypatch.setattr(access_grants_reads, 'load_access_rules', _load)
 
     assert synthesised_acl_values('the-user', [ROUTER_TYPE_ID]) == {
         ROUTER_TYPE_ID: _on({OPERATORS_GROUP_ID: ['READ'], AUDITORS_GROUP_ID: ['READ']})}
     assert calls == ['the-user']
+
+
+class TestGroupEntriesReadEachAssignmentOnce:
+    """group_entries buckets the assignments by group - each assignment walked once, not once per group"""
+
+    CONDITIONAL: list[dict[str, Any]] = [
+        _assignment(44, OPERATORS_GROUP_ID, VIEW_ROLE_ID, [{'field': 'host', 'op': 'starts_with', 'value': 'srv'}]),
+        _assignment(45, AUDITORS_GROUP_ID, EDIT_ROLE_ID, [{'field': 'size', 'op': 'gte', 'value': 4}]),
+    ]
+
+    def test_the_same_entries_as_reading_every_group_over_every_assignment(self) -> None:
+        """Per group, in the stored order - what grant_entries answers for the group over the whole list"""
+        every: list[dict[str, Any]] = ASSIGNMENTS + self.CONDITIONAL
+        roles_by_id: dict[int, dict[str, Any]] = {role['public_id']: role for role in ROLES}
+
+        assert group_entries(every, ROLES) == {
+            group_id: access_grants.grant_entries(every, roles_by_id, [group_id])
+            for group_id in sorted({assignment['group_id'] for assignment in every})}
+
+    def test_every_assignment_is_handed_to_one_group_only(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Not every assignment to every group - 100 groups over 300 assignments walked 30,000 per synthesis"""
+        handed: list[int] = []
+        original = access_grants.grant_entries
+
+        def _counting(assignments: Any, roles_by_id: Any, group_ids: Any) -> Any:
+            listed: list[dict[str, Any]] = list(assignments)
+            handed.extend(assignment['public_id'] for assignment in listed)
+            return original(listed, roles_by_id, group_ids)
+
+        monkeypatch.setattr(acl_synthesis, 'grant_entries', _counting)
+
+        group_entries(ASSIGNMENTS + self.CONDITIONAL, ROLES)
+
+        assert sorted(handed) == sorted(assignment['public_id'] for assignment in ASSIGNMENTS + self.CONDITIONAL)

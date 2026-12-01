@@ -242,7 +242,7 @@ class TestGetAccessibleOwnerOrAbort:
 #                                             enforce_type_uses_ports                                                  #
 # -------------------------------------------------------------------------------------------------------------------- #
 class TestEnforceTypeUsesPorts:
-    """Step 1's flag, finally doing something."""
+    """A Type's uses_ports flag decides whether its objects may carry ports."""
 
     def test_passes_for_a_port_bearing_type(self, ctx) -> None:
         """uses_ports true is the only value that allows a port"""

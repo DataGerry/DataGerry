@@ -17,6 +17,7 @@
 The access engine: decides from the stored scope roles and assignments which objects a user may view, create, edit
 and delete. Every access decision goes through it - the type ACL functions in ``cmdb.security.acl`` delegate here
 """
+from cmdb.models.access_model import ScopeOperation
 from .access_engine_constants import (
     ObjectState,
     AccessDecisionStep,
@@ -35,6 +36,12 @@ from .access_engine_constants import (
     OPERATION_REFUSED_MESSAGE,
     FIELDS_REFUSED_MESSAGE,
     ALLOWED_OPERATIONS_KEY,
+    FieldAccess,
+    EXPLAINED_OPERATIONS,
+    OPERATION_RIGHTS,
+    ExplainKey,
+    ExplainStep,
+    ExplainVerdict,
 )
 from .access_type_set import TypeSet
 from .access_grants import (
@@ -52,6 +59,7 @@ from .access_grants_reads import (
     grants_cache_key,
     load_grants,
     load_access_rules,
+    load_synthesised_acls,
     forget_grants,
 )
 from .acl_synthesis import group_entries, held_permission_values, synthesised_acls
@@ -72,14 +80,28 @@ from .access_filters import (
     denied_types,
     denied_type_ids,
     scope_filter,
+    record_scope_filter,
+    type_reachable,
     permitted_types_criteria,
     type_allows,
     operations_on_types,
     allowed_operation_values,
+    object_operation_values,
     synthesised_acl_values,
 )
 from .object_field_changes import TOP_LEVEL, field_values, changed_field_names, same_value
-from .access_decision import AccessDecision, judged_states, refused_fields, decide, can, refusal_message
+from .scope_evaluation import ConditionalGrant, ScopeEvaluation, load_scope_evaluation
+from .access_decision import (
+    AccessDecision,
+    judged_states,
+    refused_fields,
+    decide,
+    can,
+    refusal_message,
+    unwritable_fields,
+    object_field_access,
+)
+from .field_class_lookup import classes_of_fields, type_field_classes
 from .type_acl_translation import (
     VALUE_OPERATIONS,
     TranslatedRole,
@@ -98,9 +120,34 @@ from .type_acl_migration import (
     inactive_type_ids,
     pending_report,
 )
+from .access_explanation import (
+    ExplainSubject,
+    condition_marks,
+    explain_assignment,
+    explain_operation,
+    explain_operations,
+    explained_states,
+    field_rows,
+    group_verdict,
+    names_member,
+)
 # -------------------------------------------------------------------------------------------------------------------- #
 
 __all__: list[str] = [
+    'EXPLAINED_OPERATIONS',
+    'OPERATION_RIGHTS',
+    'ExplainKey',
+    'ExplainStep',
+    'ExplainVerdict',
+    'ExplainSubject',
+    'condition_marks',
+    'explain_assignment',
+    'explain_operation',
+    'explain_operations',
+    'explained_states',
+    'field_rows',
+    'group_verdict',
+    'names_member',
     'ObjectState',
     'AccessDecisionStep',
     'PERMISSION_OPERATIONS',
@@ -132,13 +179,21 @@ __all__: list[str] = [
     'denied_types',
     'denied_type_ids',
     'scope_filter',
+    'record_scope_filter',
+    'type_reachable',
+    'ScopeOperation',
+    'ScopeEvaluation',
+    'ConditionalGrant',
+    'load_scope_evaluation',
     'permitted_types_criteria',
     'type_allows',
     'operations_on_types',
     'allowed_operation_values',
+    'object_operation_values',
     'synthesised_acl_values',
     'EVERY_ASSIGNMENT_KEY',
     'load_access_rules',
+    'load_synthesised_acls',
     'group_entries',
     'held_permission_values',
     'synthesised_acls',
@@ -154,6 +209,11 @@ __all__: list[str] = [
     'refused_fields',
     'decide',
     'can',
+    'unwritable_fields',
+    'object_field_access',
+    'FieldAccess',
+    'classes_of_fields',
+    'type_field_classes',
     'refusal_message',
     'OPERATION_REFUSED_MESSAGE',
     'FIELDS_REFUSED_MESSAGE',

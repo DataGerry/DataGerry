@@ -356,8 +356,8 @@ def _register_user_management(app: BaseCmdbApp) -> None:
     Mounts the users, their settings, the user groups, the rights catalogue, the persons and person groups, and the
     user -> person sync with a user's person
 
-    The persons and person groups are a layer over the objects of the person Types since step 8 of the persons plan:
-    not licence-gated, the object rights and the Type's ACL decide
+    The persons and person groups are a layer over the objects of the person Types: not licence-gated, the object
+    rights and the Type's ACL decide
 
     Args:
         app (BaseCmdbApp): Flask app the blueprints are mounted on
@@ -386,8 +386,9 @@ def _register_user_management(app: BaseCmdbApp) -> None:
 
 def _register_access(app: BaseCmdbApp) -> None:
     """
-    Mounts the access rules: field classes, scope roles and assignments under ``/access``, the type ACL
-    migration report and the assignments of one Type
+    Mounts the access rules: field classes, scope roles, assignments and saved scope filters under ``/access``, the
+    type ACL migration report, the assignments of one Type, the scope builder's catalogue, the field protection, the
+    Field Rules, the explanations and the change history
 
     Not licence-gated - every edition carries them
 
@@ -398,14 +399,26 @@ def _register_access(app: BaseCmdbApp) -> None:
     from cmdb.interface.rest_api.routes.access_routes.field_class_routes import field_classes_blueprint
     from cmdb.interface.rest_api.routes.access_routes.scope_role_routes import scope_roles_blueprint
     from cmdb.interface.rest_api.routes.access_routes.assignment_routes import assignments_blueprint
+    from cmdb.interface.rest_api.routes.access_routes.scope_filter_routes import scope_filters_blueprint
     from cmdb.interface.rest_api.routes.access_routes.migration_report_routes import migration_report_blueprint
     from cmdb.interface.rest_api.routes.access_routes.type_assignment_routes import access_types_blueprint
+    from cmdb.interface.rest_api.routes.access_routes.scope_catalogue_routes import scope_catalogue_blueprint
+    from cmdb.interface.rest_api.routes.access_routes.field_protection_routes import field_protection_blueprint
+    from cmdb.interface.rest_api.routes.access_routes.field_rule_routes import field_rules_blueprint
+    from cmdb.interface.rest_api.routes.access_routes.explain_routes import explain_blueprint
+    from cmdb.interface.rest_api.routes.access_routes.history_routes import access_history_blueprint
 
     app.register_blueprint(field_classes_blueprint, url_prefix='/access/field_classes')
     app.register_blueprint(scope_roles_blueprint, url_prefix='/access/scope_roles')
     app.register_blueprint(assignments_blueprint, url_prefix='/access/assignments')
+    app.register_blueprint(scope_filters_blueprint, url_prefix='/access/scope_filters')
     app.register_blueprint(migration_report_blueprint, url_prefix='/access/migration_report')
     app.register_blueprint(access_types_blueprint, url_prefix='/access/types')
+    app.register_blueprint(scope_catalogue_blueprint, url_prefix='/access/scope_catalogue')
+    app.register_blueprint(field_protection_blueprint, url_prefix='/access/field_protection')
+    app.register_blueprint(field_rules_blueprint, url_prefix='/access/field_rules')
+    app.register_blueprint(explain_blueprint, url_prefix='/access')
+    app.register_blueprint(access_history_blueprint, url_prefix='/access/history')
 
 def _register_import_export(app: BaseCmdbApp) -> None:
     """
@@ -522,8 +535,8 @@ def ipam_licensed_mounts() -> tuple[BlueprintMount, ...]:
     The ``/ipam`` surface (overviews, network tree, validation, assignable lookups) belongs to the feature
     outright. The ``/racks`` surface is Rack View, which the IPAM licence covers as well - a Rack is NOT an
     IPAM type, it is licensed with it (``SpecialType.get_license_gated_types``). The
-    ``/ports`` and ``/port_connections`` surfaces belong to Port Connectivity, gated behind IPAM by
-    decision D6: a type cannot declare ``uses_ports`` without that licence either, so an installation
+    ``/ports`` and ``/port_connections`` surfaces belong to Port Connectivity, gated behind IPAM:
+    a type cannot declare ``uses_ports`` without that licence either, so an installation
     without it has no ports to read and nothing to connect. The data itself stays readable through the
     generic ``/objects`` and ``/types`` routes (guarded separately at write time); only these dedicated
     surfaces are locked

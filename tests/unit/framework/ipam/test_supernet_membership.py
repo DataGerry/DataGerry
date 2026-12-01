@@ -30,6 +30,8 @@ from datetime import datetime, timezone
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+from types import SimpleNamespace
+
 import pytest
 from pymongo import UpdateOne
 from werkzeug.exceptions import Forbidden, HTTPException, NotFound
@@ -57,6 +59,7 @@ from cmdb.framework.ipam.supernet_membership import (
     plan_subnet_detaches,
     unassign_subnets_from_supernet,
     verify_subnet_write_access,
+    verify_subnet_detaches_allowed,
 )
 from cmdb.framework.ipam.references_constants import EXISTENCE_LIMIT, REFERENCE_PROJECTION, SPECIAL_TYPE_ID_PROJECTION
 from tests.utils.type_acl_engine_stub import decide_by_type_acls
@@ -80,6 +83,13 @@ PATCHED_VERSION: str = '1.0.1'
 EDIT_TIME: datetime = datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
 
 PATH: str = 'cmdb.framework.ipam.supernet_membership'
+
+
+
+@pytest.fixture(autouse=True)
+def _the_object_judgement_passes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every owner / SUBNET is within the caller's edit scope - the judgement is pinned on its own"""
+    monkeypatch.setattr(f'{PATH}.can', lambda *_args, **_kwargs: SimpleNamespace(allowed=True))
 
 
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -895,3 +905,44 @@ def test_unassign_hands_the_read_back_subnet_to_on_write_end_to_end() -> None:
     assert received[0].before.version == START_VERSION
     assert received[0].after.version == PATCHED_VERSION
     assert received[0].changes['new'] == [_supernet_ref(None)]
+
+
+
+class TestEverySubnetIsJudgedItself:
+    """verify_subnet_detaches_allowed - a conditional grant detaches only the SUBNETs it reaches"""
+
+    def test_a_subnet_outside_the_edit_scope_refuses_the_batch_before_the_write(
+            self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """403 with the engine's refusal; nothing written"""
+        monkeypatch.setattr(f'{PATH}.can', lambda *_args, **_kwargs: SimpleNamespace(allowed=False))
+        monkeypatch.setattr(f'{PATH}.refusal_message', lambda _decision: 'outside')
+        assigned_docs = [_make_cmdb_object(SUBNET_OBJECT_ID_A, SUBNET_TYPE_ID)]
+
+        with patch(f'{PATH}.assert_supernet_exists'), patch(f'{PATH}.verify_subnet_write_access'), \
+                patch(f'{PATH}.load_assigned_subnets', return_value=assigned_docs), \
+                patch(f'{PATH}.clear_supernet_ref') as clear_mock, pytest.raises(HTTPException) as refused:
+            unassign_subnets_from_supernet(MagicMock(), MagicMock(), SUPERNET_OBJECT_ID, [SUBNET_OBJECT_ID_A],
+                                           request_user=_user())
+
+        assert (refused.value.code, refused.value.description) == (403, 'outside')
+        clear_mock.assert_not_called()
+
+    def test_both_states_are_judged_as_an_edit(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The stored SUBNET and the SUBNET without its supernet"""
+        judged: list[tuple[Any, ...]] = []
+        monkeypatch.setattr(f'{PATH}.can', lambda *args, **_kwargs: judged.append(args) or SimpleNamespace(
+            allowed=True))
+        stored = _make_cmdb_object(SUBNET_OBJECT_ID_A, SUBNET_TYPE_ID)
+
+        verify_subnet_detaches_allowed([stored], SUPERNET_OBJECT_ID, _user())
+
+        _user_judged, operation, before, after = judged[0]
+        assert operation.value == 'edit' and before is stored
+        assert after == clear_supernet_ref_in_document(stored, SUPERNET_OBJECT_ID)
+
+    def test_an_internal_caller_is_not_judged(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """No user, no ACL"""
+        monkeypatch.setattr(f'{PATH}.can', lambda *_args, **_kwargs: pytest.fail('judged'))
+
+        verify_subnet_detaches_allowed([_make_cmdb_object(SUBNET_OBJECT_ID_A, SUBNET_TYPE_ID)], SUPERNET_OBJECT_ID,
+                                       None)

@@ -20,14 +20,22 @@ A Type is **restricted** when the role of some assignment - any group's - names 
 every Type. A restricted Type allows an operation only through an assignment of one of the user's groups whose role
 names the Type and lists the operation; the assignments add up and never deny. An unrestricted Type allows everything
 to everyone. Admins are not exempt
+
+**Conditional assignments** (a scope condition list rather than ``"*"``) restrict their role's Types like any
+other, but grant only where their condition matches an object: they are kept as entries carrying their ``scope`` and
+never count in ``granted`` / ``regular_write`` - so every Type-level answer built on those (the denied Types, the
+id-list paths, own reach, delegation) treats a Type the user holds only conditionally as denied (fail closed). The
+object-level answers (``scope_filter``, ``can``) evaluate them (``scope_evaluation``); ``may`` answers "possible on
+some objects"
 """
 from collections.abc import Collection, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
 from cmdb.models.access_model import AccessAssignmentKey, ScopeOperation, ScopeRoleKey, UNCONDITIONAL_SCOPE
 from cmdb.framework.access_engine.access_type_set import TypeSet
+from cmdb.framework.scope_compiler import is_conditional
 # -------------------------------------------------------------------------------------------------------------------- #
 
 
@@ -42,12 +50,26 @@ class GrantEntry:
         types (TypeSet): The Types the role names
         operations (frozenset[ScopeOperation]): The operations the role lists
         write_regular_fields (bool): Whether the role may write the fields carrying no field class
+        scope (tuple[dict[str, Any], ...] | None): The assignment's condition list; None for the unconditional scope
+        field_classes (frozenset[str]): The field classes whose fields the role may write
     """
     assignment_id: int
     role_id: int
     types: TypeSet
     operations: frozenset[ScopeOperation]
     write_regular_fields: bool
+    scope: tuple[dict[str, Any], ...] | None = field(default=None, hash=False, compare=False)
+    field_classes: frozenset[str] = frozenset()
+
+    @property
+    def conditional(self) -> bool:
+        """
+        Whether this assignment grants only where its condition matches
+
+        Returns:
+            bool: True for a condition list
+        """
+        return self.scope is not None
 
     def grants(self, operation: ScopeOperation, type_id: int) -> bool:
         """
@@ -73,12 +95,16 @@ class AccessGrants:
         granted (Mapping[ScopeOperation, TypeSet]): Per operation, the Types the user's assignments grant it on
         regular_write (Mapping[ScopeOperation, TypeSet]): Per operation, the Types where a role granting it may also
             write the fields carrying no field class
-        entries (tuple[GrantEntry, ...]): The user's assignments with their roles, ascending by assignment id
+        entries (tuple[GrantEntry, ...]): The user's assignments with their roles, ascending by assignment id - the
+            conditional ones included
+        reachable (Mapping[ScopeOperation, TypeSet]): Per operation, the Types the user's assignments grant it on at
+            least for some objects - ``granted`` and the conditional assignments' Types together
     """
     restricted: TypeSet
     granted: Mapping[ScopeOperation, TypeSet]
     regular_write: Mapping[ScopeOperation, TypeSet]
     entries: tuple[GrantEntry, ...]
+    reachable: Mapping[ScopeOperation, TypeSet] = field(default_factory=lambda: MappingProxyType({}))
 
     def is_restricted(self, type_id: int) -> bool:
         """
@@ -104,6 +130,22 @@ class AccessGrants:
             bool: True for an unrestricted Type, else when one of the user's assignments grants the operation
         """
         return not self.is_restricted(type_id) or self.granted[operation].contains(type_id)
+
+    def writes_class(self, operation: ScopeOperation, type_id: int, field_class: str) -> bool:
+        """
+        Whether an unconditional assignment granting the operation on the Type lets its role write a field class
+
+        Args:
+            operation (ScopeOperation): The writing operation
+            type_id (int): The Type
+            field_class (str): The class
+
+        Returns:
+            bool: True when such a role lists the class
+        """
+        return any(not entry.conditional and entry.grants(operation, type_id) and field_class in entry.field_classes
+                   for entry in self.entries)
+
 
     def writes_regular_fields(self, operation: ScopeOperation, type_id: int) -> bool:
         """
@@ -132,7 +174,39 @@ class AccessGrants:
         Returns:
             list[int]: Their public_ids, ascending; empty when none grants it
         """
-        return [entry.assignment_id for entry in self.entries if entry.grants(operation, type_id)]
+        return [entry.assignment_id for entry in self.entries
+                if not entry.conditional and entry.grants(operation, type_id)]
+
+
+    def may(self, operation: ScopeOperation, type_id: int) -> bool:
+        """
+        Whether the user may perform an operation on at least some objects of a Type - the Type-level answer
+
+        Args:
+            operation (ScopeOperation): The operation
+            type_id (int): The Type's public_id
+
+        Returns:
+            bool: True for an unrestricted Type, a Type granted in full, or one a conditional assignment grants it on
+        """
+        reachable: TypeSet | None = self.reachable.get(operation)
+
+        return self.allows(operation, type_id) or (reachable is not None and reachable.contains(type_id))
+
+
+    def conditional_entries(self, operation: ScopeOperation, type_id: int | None = None) -> tuple[GrantEntry, ...]:
+        """
+        The user's conditional assignments granting an operation - on one Type, or on any
+
+        Args:
+            operation (ScopeOperation): The operation
+            type_id (int | None): The Type, or None for every Type
+
+        Returns:
+            tuple[GrantEntry, ...]: The entries, ascending by assignment id
+        """
+        return tuple(entry for entry in self.entries if entry.conditional and operation in entry.operations
+                     and (type_id is None or entry.types.contains(type_id)))
 
 
 def role_operations(role: Mapping[str, Any]) -> frozenset[ScopeOperation]:
@@ -172,8 +246,8 @@ def grant_entries(user_assignments: Iterable[Mapping[str, Any]],
     """
     Reads the assignments of the user's groups together with their scope roles
 
-    An assignment of another group, one whose role is not among the roles read, or one whose scope is not the
-    unconditional scope (the only one there is yet) grants nothing and is passed over - fail closed
+    An assignment of another group, one whose role is not among the roles read, or one whose scope is neither the
+    unconditional scope nor a well-formed condition list grants nothing and is passed over - fail closed
 
     Args:
         user_assignments (Iterable[Mapping[str, Any]]): The stored assignments of the user's groups
@@ -189,8 +263,10 @@ def grant_entries(user_assignments: Iterable[Mapping[str, Any]],
     for assignment in user_assignments:
         role: Mapping[str, Any] | None = roles_by_id.get(assignment.get(AccessAssignmentKey.ROLE_ID.value))
 
+        stored_scope: Any = assignment.get(AccessAssignmentKey.SCOPE.value)
+
         if (assignment.get(AccessAssignmentKey.GROUP_ID.value) not in groups or role is None
-                or assignment.get(AccessAssignmentKey.SCOPE.value) != UNCONDITIONAL_SCOPE):
+                or (stored_scope != UNCONDITIONAL_SCOPE and not is_conditional(dict(assignment)))):
             continue
 
         entries.append(GrantEntry(
@@ -199,6 +275,9 @@ def grant_entries(user_assignments: Iterable[Mapping[str, Any]],
             types=TypeSet.from_role_types(role.get(ScopeRoleKey.TYPES.value)),
             operations=role_operations(role),
             write_regular_fields=role.get(ScopeRoleKey.WRITE_REGULAR_FIELDS.value) is True,
+            scope=None if stored_scope == UNCONDITIONAL_SCOPE else tuple(stored_scope),
+            field_classes=frozenset(name for name in role.get(ScopeRoleKey.FIELD_CLASSES.value) or []
+                                    if isinstance(name, str)),
         ))
 
     return tuple(sorted(entries, key=lambda entry: entry.assignment_id))
@@ -225,15 +304,19 @@ def build_grants(user_assignments: Iterable[Mapping[str, Any]],
 
     granted: dict[ScopeOperation, TypeSet] = {}
     regular_write: dict[ScopeOperation, TypeSet] = {}
+    reachable: dict[ScopeOperation, TypeSet] = {}
 
     for operation in ScopeOperation:
         granting: list[GrantEntry] = [entry for entry in entries if operation in entry.operations]
-        granted[operation] = TypeSet.union_of(entry.types for entry in granting)
-        regular_write[operation] = TypeSet.union_of(entry.types for entry in granting if entry.write_regular_fields)
+        full: list[GrantEntry] = [entry for entry in granting if not entry.conditional]
+        granted[operation] = TypeSet.union_of(entry.types for entry in full)
+        regular_write[operation] = TypeSet.union_of(entry.types for entry in full if entry.write_regular_fields)
+        reachable[operation] = TypeSet.union_of(entry.types for entry in granting)
 
     return AccessGrants(
         restricted=restricted_types(roles),
         granted=MappingProxyType(granted),
         regular_write=MappingProxyType(regular_write),
         entries=entries,
+        reachable=MappingProxyType(reachable),
     )

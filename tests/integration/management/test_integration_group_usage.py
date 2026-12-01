@@ -28,7 +28,7 @@ from typing import Any, Iterator
 import pytest
 
 from cmdb.database import MongoDatabaseManager
-from cmdb.interface.rest_api.routes.access_routes.access_change_guard import GroupDeleteEffect, group_delete_effect
+from cmdb.interface.rest_api.routes.access_routes.access_change_guard import AssignmentRemovalEffect, group_delete_effect
 from cmdb.interface.rest_api.routes.user_management_routes.cmdb_groups.group_usage_helper import (
     add_access_usage,
     read_group_usage,
@@ -132,9 +132,9 @@ def test_the_census_reads_the_members_and_the_ldap_settings(database_manager) ->
 
 def test_the_delete_effect_lists_own_assignments_and_the_types_locked_and_opened() -> None:
     """VIEWED_TYPE loses its only restriction (opened), EDITED_TYPE its only viewer (locked)"""
-    effect: GroupDeleteEffect = group_delete_effect(CALLER, GROUP)
+    effect: AssignmentRemovalEffect = group_delete_effect(CALLER, GROUP)
 
-    assert effect == GroupDeleteEffect([OWN_VIEW_ASSIGNMENT, OWN_EDITED_VIEW_ASSIGNMENT], [EDITED_TYPE], [VIEWED_TYPE])
+    assert effect == AssignmentRemovalEffect([OWN_VIEW_ASSIGNMENT, OWN_EDITED_VIEW_ASSIGNMENT], [EDITED_TYPE], [VIEWED_TYPE])
 
 
 def test_the_effect_joins_the_census(database_manager) -> None:

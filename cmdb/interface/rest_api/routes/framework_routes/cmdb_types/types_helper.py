@@ -47,6 +47,8 @@ from cmdb.manager.types_mds_helper import (
     build_mds_updates,
     plan_mds_changes,
 )
+from cmdb.models.access_model import HistorySource
+from cmdb.interface.rest_api.routes.access_routes.access_history_helper import pull_types_with_history
 from cmdb.manager import (
     TypesManager,
     LocationsManager,
@@ -56,6 +58,7 @@ from cmdb.manager import (
     CategoriesManager,
     CiExplorerProfileManager,
     ObjectGroupsManager,
+    FieldRulesManager,
     ScopeRolesManager,
     SectionTemplatesManager,
 )
@@ -69,7 +72,7 @@ from cmdb.models.type_model.person_selector_rules import person_value_shape_chan
 from cmdb.models.type_model.section_key_enum import SectionKey
 from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
 from cmdb.models.type_model.type_constants import DEFAULT_PORT_SECTION_INDEX, MIN_PORT_SECTION_INDEX
-from cmdb.security.acl.helpers import has_access_control, has_type_document_access
+from cmdb.security.acl.helpers import has_type_document_reach, type_reachable_for
 from cmdb.security.acl.permission import AccessControlPermission
 from cmdb.models.special_type_model.special_type_enum import SpecialType
 from cmdb.models.user_model.cmdb_user import CmdbUser
@@ -397,10 +400,11 @@ def is_type_readable(target_type: CmdbType | dict[str, Any], request_user: CmdbU
     Returns:
         bool: True when the caller may read the type
     """
+    # A Type is readable to whoever may view some of its objects - a conditional assignment counts
     if isinstance(target_type, CmdbType):
-        return has_access_control(target_type, request_user, AccessControlPermission.READ)
+        return type_reachable_for(target_type.public_id, request_user, AccessControlPermission.READ)
 
-    return has_type_document_access(target_type, request_user, AccessControlPermission.READ)
+    return has_type_document_reach(target_type, request_user, AccessControlPermission.READ)
 
 
 def abort_unless_type_readable(target_type: CmdbType | dict[str, Any], request_user: CmdbUser) -> None:
@@ -989,9 +993,16 @@ def type_deletion_followup(
     # Delete this type_id from all CiExplorerProfiles
     ci_explorer_profile_manager.remove_type_from_profiles(public_id)
 
-    # Delete this type_id from every scope role listing it - a role left with no Type stays and grants nothing
+    # Delete this type_id from every scope role and Field Rule listing it - one left with no Type stays and grants /
+    # runs nowhere; each change is recorded in the access change history
     scope_roles_manager: ScopeRolesManager = ManagerProvider.get_manager(ManagerType.SCOPE_ROLES, request_user)
-    scope_roles_manager.pull_type_from_roles(public_id)
+    field_rules_manager: FieldRulesManager = ManagerProvider.get_manager(ManagerType.FIELD_RULES, request_user)
+    pull_types_with_history(
+        request_user, HistorySource.TYPE_DELETE,
+        lambda type_ids: [type_id for type_id in type_ids if type_id != public_id],
+        scope_roles_manager.roles_naming_type(public_id), field_rules_manager.rules_naming_type(public_id),
+        lambda: (scope_roles_manager.pull_type_from_roles(public_id),
+                 field_rules_manager.pull_type_from_rules(public_id)))
     forget_grants()
 
     # Delete the type from all dynamic groups

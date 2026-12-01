@@ -59,6 +59,23 @@ class ScopeRoleKey(BaseStrEnum):
     FIELD_CLASSES = 'field_classes'
 
 
+class ScopeFilterKey(BaseStrEnum):
+    """
+    Keys of a stored scope filter - a named list of scope conditions, shared, which an assignment dialog copies into an
+    assignment's scope
+
+    Attributes:
+        PUBLIC_ID: The scope filter's public_id
+        NAME: The unique name it is listed under
+        DESCRIPTION: What the filter selects
+        SCOPE: The conditions - a list, as an assignment's scope holds them
+    """
+    PUBLIC_ID = 'public_id'
+    NAME = 'name'
+    DESCRIPTION = 'description'
+    SCOPE = 'scope'
+
+
 class AccessAssignmentKey(BaseStrEnum):
     """
     Keys of a stored assignment - a user group granted a scope role within a scope
@@ -97,6 +114,33 @@ ASSIGNMENT_ROLE_INDEX_NAME: str = 'role_id_public_id'
 # The name of the index storing one group, role and scope once
 ASSIGNMENT_UNIQUE_INDEX_NAME: str = 'group_role_scope'
 
+class FieldRuleKey(BaseStrEnum):
+    """
+    Keys of a stored Field Rule - fields the server sets when a user's write changes other fields
+
+    Attributes:
+        PUBLIC_ID: The rule's public_id - also the order rules run in
+        NAME: Its identifier - a slug, unique and immutable
+        DESCRIPTION: What the rule is for
+        ACTIVE: Whether it runs
+        TYPES: ``ALL_TYPES`` or the public_ids of the CmdbTypes it applies to
+        WHEN: The trigger - what the user's change must touch
+        UNLESS: The exception - when the user's change also touches this, the rule does not run; optional
+        SET: The values it writes, by field name
+    """
+    PUBLIC_ID = 'public_id'
+    NAME = 'name'
+    DESCRIPTION = 'description'
+    ACTIVE = 'active'
+    TYPES = 'types'
+    WHEN = 'when'
+    UNLESS = 'unless'
+    SET = 'set'
+
+
+# The most fields one Field Rule may set
+MAX_RULE_SET_FIELDS: int = 100
+
 # The longest scope role name
 NAME_MAX_LENGTH: int = 255
 
@@ -118,6 +162,4 @@ NOT_BLANK_MSG: str = 'must not be blank'
 VALUES_NOT_UNIQUE_MSG: str = 'names a value more than once: {values}'
 ROLE_TYPES_SHAPE_MSG: str = "must be '{all_types}' (every Type) or a list of Type ids"
 ROLE_TYPES_TOO_MANY_MSG: str = 'lists more than {limit} Types'
-SCOPE_CONDITIONS_UNAVAILABLE_MSG: str = (
-    "Scope conditions are not available yet - only '{unconditional}' (every object of the role's Types) is accepted"
-)
+SCOPE_SHAPE_MSG: str = "A scope is '{unconditional}' (every object of the role's Types) or a list of conditions"

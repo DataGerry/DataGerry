@@ -16,7 +16,7 @@
 """
 Integration tests for cmdb.database.updater.versions.updater_20261119 against a real MongoDB
 
-A scratch database holds what an installation from before step 6 holds: no person Type (only this migration stores
+A scratch database holds what an older installation holds: no person Type (only this migration stores
 the defaults), three person records, two group records (one naming a person that does not exist), user groups with old
 person rights, a risk assessment and a control-measure assignment pointing at persons and groups (one at a person that
 does not exist). Pinned:
@@ -81,7 +81,7 @@ ASSIGNMENT: dict[str, Any] = {
 
 @pytest.fixture(name='scratch')
 def fixture_scratch(database_manager: MongoDatabaseManager, database_name: str) -> Iterator[str]:
-    """A database as it was before step 6, dropped before and after"""
+    """A database as it was before this migration, dropped before and after"""
     scratch: str = f'{database_name}{SCRATCH_SUFFIX}'
     client = database_manager.connector.client
     client.drop_database(scratch)

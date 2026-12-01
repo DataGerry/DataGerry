@@ -99,12 +99,13 @@ class AccessAssignmentsManager(GenericManager):
         return self._find_assignments({}, 'all_assignments')
 
 
-    def assignments_of_role(self, role_id: int) -> list[dict[str, Any]]:
+    def assignments_of_role(self, role_id: int, with_mongo_id: bool = False) -> list[dict[str, Any]]:
         """
-        Reads the assignments granting a scope role - what keeps the role from being deleted
+        Reads the assignments granting a scope role - the ones its delete removes
 
         Args:
             role_id (int): The CmdbScopeRole's public_id
+            with_mongo_id (bool): Whether ``_id`` is kept, for a ledger's batch undo. Defaults to False
 
         Raises:
             AccessAssignmentsManagerGetError: When the read fails
@@ -112,7 +113,22 @@ class AccessAssignmentsManager(GenericManager):
         Returns:
             list[dict[str, Any]]: The assignments as stored, ascending by public_id
         """
-        return self._find_assignments({AccessAssignmentKey.ROLE_ID.value: role_id}, 'assignments_of_role')
+        return self._find_assignments({AccessAssignmentKey.ROLE_ID.value: role_id}, 'assignments_of_role',
+                                      with_mongo_id)
+
+
+    def conditional_assignments(self) -> list[dict[str, Any]]:
+        """
+        Reads the assignments whose scope is a condition list rather than ``"*"``, in one read - the stale-scope guards
+        of the Type, template and role updates read nothing more while there is none
+
+        Raises:
+            AccessAssignmentsManagerGetError: When the read fails
+
+        Returns:
+            list[dict[str, Any]]: The assignments as stored, ascending by public_id
+        """
+        return self._find_assignments({AccessAssignmentKey.SCOPE.value: {'$type': 'array'}}, 'conditional_assignments')
 
 
     def assignments_of_roles(self, role_ids: list[int]) -> list[dict[str, Any]]:
