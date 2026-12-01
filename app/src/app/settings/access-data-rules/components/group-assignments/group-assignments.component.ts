@@ -36,6 +36,7 @@ import { ToastService } from 'src/app/layout/toast/toast.service';
 import { Assignment } from '../../models/assignment.model';
 import { AssignmentService } from '../../services/assignment.service';
 import { ScopeRoleService } from '../../services/scope-role.service';
+import { describeScope } from '../../utils/scope-condition.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 const DEFAULT_SORT: Sort = { name: 'public_id', order: SortDirection.ASCENDING };
@@ -49,6 +50,7 @@ const DEFAULT_SORT: Sort = { name: 'public_id', order: SortDirection.ASCENDING }
 })
 export class GroupAssignmentsComponent implements OnInit {
     @ViewChild('roleTemplate', { static: true }) private roleTemplate: TemplateRef<unknown>;
+    @ViewChild('scopeTemplate', { static: true }) private scopeTemplate: TemplateRef<unknown>;
 
     public readonly groupId = input.required<number>();
 
@@ -110,6 +112,11 @@ export class GroupAssignmentsComponent implements OnInit {
         return this.roleNames().get(roleId) ?? `Scope role ${roleId}`;
     }
 
+
+    public scopeText(assignment: Assignment): string {
+        return describeScope(assignment.scope);
+    }
+
 /* ------------------------------------------------ PRIVATE FUNCTIONS ----------------------------------------------- */
 
     private loadRoleNames(): void {
@@ -162,6 +169,7 @@ export class GroupAssignmentsComponent implements OnInit {
         return [
             { display: 'Public ID', name: 'public_id', data: 'public_id', sortable: true, style: { width: '120px' } },
             { display: 'Scope role', name: 'role_id', data: 'role_id', sortable: false, template: this.roleTemplate },
+            { display: 'Objects', name: 'scope', data: 'scope', sortable: false, template: this.scopeTemplate },
             { display: 'Description', name: 'description', data: 'description', sortable: true }
         ];
     }

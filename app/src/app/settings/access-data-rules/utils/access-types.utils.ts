@@ -23,12 +23,6 @@ export function describeTypes(typeIds: number[], labels: ReadonlyMap<number, str
 }
 
 
-export function restrictsTypesMessage(typeIds: number[], labels: ReadonlyMap<number, string>): string {
-    return `These Types become visible only to groups with an assignment: ${describeTypes(typeIds, labels)}. `
-        + 'Give your own group a role on them too.';
-}
-
-
 export function opensTypesMessage(typeIds: number[], labels: ReadonlyMap<number, string>): string {
     return typeIds.length
         ? `These Types open to every user group: ${describeTypes(typeIds, labels)}.`

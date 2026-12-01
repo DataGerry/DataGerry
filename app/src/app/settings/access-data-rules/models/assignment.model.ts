@@ -17,13 +17,15 @@
 */
 import { FormControl, FormGroup } from '@angular/forms';
 
+import { ScopeCondition } from './scope-condition.model';
 import { ScopeRole, ScopeRoleTypeOption } from './scope-role.model';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
-/** Every object of the role's Types; the only scope the backend accepts for now. */
+/** Every object of the role's Types. */
 export const ALL_OBJECTS_SCOPE = '*';
 
-export type AssignmentScope = typeof ALL_OBJECTS_SCOPE;
+/** Every object, or only the objects matching all conditions. */
+export type AssignmentScope = typeof ALL_OBJECTS_SCOPE | ScopeCondition[];
 
 export interface Assignment {
     public_id: number;
@@ -49,6 +51,8 @@ export interface AssignmentGroupOption {
 
 export interface AssignmentDialogOptions {
     groups: AssignmentGroupOption[];
+    allScopeRoles: ScopeRole[];
+    /** The roles the caller may hand out; a delegate gets only those within their own access. */
     scopeRoles: ScopeRole[];
     /** Types the caller may read. */
     typeOptions: ScopeRoleTypeOption[];
@@ -57,25 +61,16 @@ export interface AssignmentDialogOptions {
 export type AssignmentForm = FormGroup<{
     group_id: FormControl<number | null>;
     role_id: FormControl<number | null>;
+    allObjects: FormControl<boolean>;
     description: FormControl<string>;
 }>;
 
-/** What an assignment write does to the Types of the roles involved. */
-export interface TypeAccessChange {
-    /** Types no assigned role named before; they become visible only through assignments. */
-    restricted: number[];
-    /** Types no assigned role names afterwards; every group may then do everything with them. */
-    opened: number[];
+export interface AssignmentScopeModeOption {
+    label: string;
+    allObjects: boolean;
 }
 
-/** The Types a set of assigned roles names. */
-export interface NamedTypes {
-    everyType: boolean;
-    ids: Set<number>;
-}
-
-export interface AccessChangeReview {
-    confirmed: boolean;
-    /** The user agreed to open Types, so the write may send unrestrict. */
-    opensTypes: boolean;
-}
+export const ASSIGNMENT_SCOPE_MODE_OPTIONS: readonly AssignmentScopeModeOption[] = [
+    { label: 'Every object', allObjects: true },
+    { label: 'Only matching objects', allObjects: false }
+];

@@ -87,8 +87,9 @@ export abstract class AccessResourceService<TModel, TPayload, TUsage> extends Ba
             filter: params.filter
         });
         const search = params.search?.trim();
+        const withSearch = search ? httpParams.set('search', search) : httpParams;
 
-        return search ? httpParams.set('search', search) : httpParams;
+        return params.withinReach ? withSearch.set('within_reach', 'true') : withSearch;
     }
 
 

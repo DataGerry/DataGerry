@@ -15,30 +15,10 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Assignment, AssignmentPayload, NamedTypes, TypeAccessChange } from '../models/assignment.model';
-import { ScopeRole } from '../models/scope-role.model';
-import { isAllTypes } from './scope-role.utils';
+import { ALL_OBJECTS_SCOPE, Assignment, AssignmentPayload, AssignmentScope } from '../models/assignment.model';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
-/**
- * The Types an assignment write restricts and opens, comparing which Types the assigned roles name before and after.
- * A role on every Type is resolved against the Types the caller can read.
- */
-export function getTypeAccessChange(
-    before: Assignment[],
-    after: Assignment[],
-    rolesById: ReadonlyMap<number, ScopeRole>,
-    readableTypeIds: number[]
-): TypeAccessChange {
-    const namedBefore = getNamedTypes(before, rolesById);
-    const namedAfter = getNamedTypes(after, rolesById);
-
-    return {
-        restricted: getTypesOnlyIn(namedAfter, namedBefore, readableTypeIds),
-        opened: getTypesOnlyIn(namedBefore, namedAfter, readableTypeIds)
-    };
-}
-
+const TYPES_LOCKED_HINT = 'readable by no user group';
 
 /** Keys of the payload that differ from the stored assignment; PUT keeps every key it does not receive. */
 export function getAssignmentChanges(stored: Assignment, payload: AssignmentPayload): Partial<AssignmentPayload> {
@@ -52,6 +32,10 @@ export function getAssignmentChanges(stored: Assignment, payload: AssignmentPayl
         changes.role_id = payload.role_id;
     }
 
+    if (JSON.stringify(payload.scope) !== JSON.stringify(stored.scope)) {
+        changes.scope = payload.scope;
+    }
+
     if (payload.description !== stored.description) {
         changes.description = payload.description;
     }
@@ -59,36 +43,11 @@ export function getAssignmentChanges(stored: Assignment, payload: AssignmentPayl
     return changes;
 }
 
-/* ------------------------------------------------ PRIVATE FUNCTIONS ----------------------------------------------- */
 
-function getNamedTypes(assignments: Assignment[], rolesById: ReadonlyMap<number, ScopeRole>): NamedTypes {
-    const ids = new Set<number>();
-    let everyType = false;
-
-    for (const assignment of assignments) {
-        const role = rolesById.get(assignment.role_id);
-
-        if (!role) {
-            continue;
-        }
-
-        if (isAllTypes(role.types)) {
-            everyType = true;
-        } else {
-            role.types.forEach(typeId => ids.add(typeId));
-        }
-    }
-
-    return { everyType, ids };
-}
-
-
-function getTypesOnlyIn(named: NamedTypes, other: NamedTypes, readableTypeIds: number[]): number[] {
-    if (other.everyType) {
-        return [];
-    }
-
-    const candidates = named.everyType ? new Set([...readableTypeIds, ...named.ids]) : named.ids;
-
-    return [...candidates].filter(typeId => !other.ids.has(typeId)).sort((left, right) => left - right);
+/** The lock guard refuses a first conditional assignment on an open Type unless some group views all its objects. */
+export function lockGuardHint(message: string, scope: AssignmentScope): string {
+    return scope !== ALL_OBJECTS_SCOPE && message.includes(TYPES_LOCKED_HINT)
+        ? 'Only matching objects would leave the other objects of these Types visible to nobody. '
+            + 'First give a user group this role with "Every object", then add the conditional assignment.'
+        : '';
 }

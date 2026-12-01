@@ -25,14 +25,18 @@
 
 <ng-template #roleTemplate let-data="data">{{ roleName(data) }}</ng-template>
 
+<ng-template #scopeTemplate let-item="item">{{ scopeText(item) }}</ng-template>
+
 <ng-template #actionsTemplate let-item="item">
-  <app-button variant="link" size="xs" icon="far fa-edit icon-edit" [title]="'Edit assignment ' + item.public_id"
-    [ariaLabel]="'Edit assignment ' + item.public_id" (clicked)="onEdit(item)">
-  </app-button>
-  <app-button variant="link" tone="danger" size="xs" icon="far fa-trash-alt icon-delete"
-    [title]="'Delete assignment ' + item.public_id" [ariaLabel]="'Delete assignment ' + item.public_id"
-    (clicked)="onDelete(item)">
-  </app-button>
+  @if (canWrite(item)) {
+    <app-button variant="link" size="xs" icon="far fa-edit icon-edit" [title]="'Edit assignment ' + item.public_id"
+      [ariaLabel]="'Edit assignment ' + item.public_id" (clicked)="onEdit(item)">
+    </app-button>
+    <app-button variant="link" tone="danger" size="xs" icon="far fa-trash-alt icon-delete"
+      [title]="'Delete assignment ' + item.public_id" [ariaLabel]="'Delete assignment ' + item.public_id"
+      (clicked)="onDelete(item)">
+    </app-button>
+  }
 </ng-template>
 
 <app-loading-popup [isVisible]="isLoading$ | async" message="We're Processing the Data..."></app-loading-popup>

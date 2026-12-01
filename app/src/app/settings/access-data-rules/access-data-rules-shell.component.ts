@@ -16,14 +16,15 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { Observable, filter, finalize, map, of } from 'rxjs';
+import { EMPTY, Observable, catchError, filter, finalize, map, of } from 'rxjs';
 
 import { LoaderService } from 'src/app/core/services/loader.service';
 import { AccessDataRulesTab, MIGRATION_TAB } from './models/access-data-rules-tab.model';
 import { AccessDataRulesTabsService } from './services/access-data-rules-tabs.service';
 import { AccessReportService } from './services/access-report.service';
+import { ScopeCatalogueService } from './services/scope-catalogue.service';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Component({
@@ -37,6 +38,7 @@ export class AccessDataRulesShellComponent {
     private readonly router = inject(Router);
     private readonly loaderService = inject(LoaderService);
     private readonly accessReportService = inject(AccessReportService);
+    private readonly catalogueService = inject(ScopeCatalogueService);
     private readonly allowedTabs = inject(AccessDataRulesTabsService).allowedTabs();
 
     public readonly ruleTabs = this.allowedTabs.filter(tab => tab.step !== undefined);
@@ -60,7 +62,27 @@ export class AccessDataRulesShellComponent {
         this.settingsTab !== null && this.url().split(/[?#]/)[0].endsWith(`/${this.settingsTab.path}`)
     );
 
+/* --------------------------------------------------- LIFE CYCLE --------------------------------------------------- */
+
+    constructor() {
+        if (this.ruleTabs.length) {
+            this.preloadScopeCatalogue();
+        }
+    }
+
 /* ------------------------------------------------ PRIVATE FUNCTIONS ----------------------------------------------- */
+
+    /** Cached for the session; on failure the assignment dialog loads it again and reports the error. */
+    private preloadScopeCatalogue(): void {
+        this.loaderService.show();
+
+        this.catalogueService.getCatalogue().pipe(
+            catchError(() => EMPTY),
+            finalize(() => this.loaderService.hide()),
+            takeUntilDestroyed()
+        ).subscribe();
+    }
+
 
     private probeMigrationTab(): Observable<AccessDataRulesTab | null> {
         this.loaderService.show();

@@ -21,3 +21,5 @@ export const ACCESS_VIEW_RIGHT = 'base.access.view';
 export const FIELD_CLASS_EDIT_RIGHT = 'base.access.fieldclass.edit';
 export const SCOPE_ROLE_EDIT_RIGHT = 'base.access.scoperole.edit';
 export const ASSIGNMENT_EDIT_RIGHT = 'base.access.assignment.edit';
+/** Assign roles within the holder's own access. */
+export const ASSIGNMENT_DELEGATE_RIGHT = 'base.access.assignment.delegate';

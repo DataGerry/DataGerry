@@ -4,20 +4,73 @@
     subtitle="Give a group of users a role: every member gets what the role allows."
     (dismiss)="activeModal.dismiss()">
 
-    <app-form-select label="User group" formControlName="group_id" [items]="selectableGroups" bindLabel="label"
-      bindValue="public_id" [required]="true" placeholder="Select a user group..." [errorMessage]="groupError()"
-      hint="Who gets access.">
-    </app-form-select>
+    <div class="assignment-grid">
+      <div class="assignment-main">
+        <app-form-select label="User group" formControlName="group_id" [items]="selectableGroups" bindLabel="label"
+          bindValue="public_id" [required]="true" placeholder="Select a user group..." [errorMessage]="groupError()"
+          hint="Who gets access.">
+        </app-form-select>
 
-    <app-form-select label="Scope role" formControlName="role_id" [items]="selectableRoles" bindLabel="name"
-      bindValue="public_id" [required]="true" placeholder="Select a scope role..." [errorMessage]="roleError()"
-      hint="What they may do: which Types, actions and fields.">
-    </app-form-select>
+        <app-form-select label="Scope role" formControlName="role_id" [items]="selectableRoles" bindLabel="name"
+          bindValue="public_id" [required]="true" placeholder="Select a scope role..." [errorMessage]="roleError()"
+          hint="What they may do: which Types, actions and fields.">
+        </app-form-select>
 
-    <app-form-textarea label="Description" formControlName="description" [rows]="3"
-      hint="Optional. Why this group needs the role, e.g. the finance team edits prices."
-      [errorMessage]="descriptionError()">
-    </app-form-textarea>
+        <section class="mb-3" aria-labelledby="assignment-scope-title">
+          <h3 id="assignment-scope-title" class="assignment-section__title">Objects</h3>
+          <p class="assignment-section__subtitle">Which objects of the role's Types the group gets.</p>
+
+          <div class="assignment-segment mb-3" role="group" aria-labelledby="assignment-scope-title">
+            @for (option of scopeModeOptions; track option.label) {
+              @let isActive = form.controls.allObjects.value === option.allObjects;
+              <app-button size="sm" [label]="option.label" [variant]="isActive ? 'soft' : 'outline'"
+                [tone]="isActive ? 'brand' : 'neutral'" [ariaPressed]="isActive" [disabled]="isSaving()"
+                (clicked)="onScopeModeChange(option.allObjects)">
+              </app-button>
+            }
+          </div>
+
+          @if (!form.controls.allObjects.value) {
+            @if (catalogue(); as scopeCatalogue) {
+              <app-scope-builder [rows]="scopeRows" [fields]="fieldOptions()" [catalogue]="scopeCatalogue"
+                [disabled]="isSaving()">
+              </app-scope-builder>
+
+              <div class="assignment-check">
+                <app-button variant="soft" tone="brand" size="sm" icon="fas fa-check" label="Check conditions"
+                  [disabled]="isSaving() || !scopeRows.length" (clicked)="onCheck()">
+                </app-button>
+                @if (checkMessage(); as message) {
+                  <p class="assignment-check__message" [class.assignment-check__message--error]="!message.valid"
+                    [attr.role]="message.valid ? 'status' : 'alert'">
+                    {{ message.text }}
+                  </p>
+                }
+              </div>
+            }
+
+            @if (scopeError()) {
+              <p class="assignment-error" role="alert">{{ scopeError() }}</p>
+            }
+          }
+        </section>
+
+        @if (saveHint()) {
+          <p class="assignment-error" role="alert">{{ saveHint() }}</p>
+        }
+
+        <app-form-textarea label="Description" formControlName="description" [rows]="3"
+          hint="Optional. Why this group needs the role, e.g. the finance team edits prices."
+          [errorMessage]="descriptionError()">
+        </app-form-textarea>
+      </div>
+
+      <aside class="assignment-preview" aria-labelledby="assignment-preview-title">
+        <h3 id="assignment-preview-title" class="assignment-section__title">Preview</h3>
+        <p class="assignment-section__subtitle">What the group would reach with this assignment.</p>
+        <app-assignment-simulation [state]="simulation()" [typeLabels]="typeLabels"></app-assignment-simulation>
+      </aside>
+    </div>
 
     <app-button dgModalFooter variant="outline" tone="neutral" label="Cancel" type="button" [disabled]="isSaving()"
       (clicked)="activeModal.dismiss()">

@@ -28,7 +28,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { Observable, Subscription, finalize, forkJoin, map, shareReplay } from 'rxjs';
+import { Observable, Subscription, finalize, forkJoin, map, of, shareReplay } from 'rxjs';
 
 import { CoreModule } from 'src/app/core/core.module';
 import { DeleteModalService } from 'src/app/core/services/delete-modal.service';
@@ -40,18 +40,19 @@ import { Column, Sort, SortDirection } from 'src/app/layout/table/table.types';
 import { ToastService } from 'src/app/layout/toast/toast.service';
 import { GroupService } from 'src/app/management/services/group.service';
 import { PermissionService } from 'src/app/modules/auth/services/permission.service';
-import { ASSIGNMENT_EDIT_RIGHT } from '../../models/access-rights.model';
+import { ASSIGNMENT_DELEGATE_RIGHT, ASSIGNMENT_EDIT_RIGHT } from '../../models/access-rights.model';
 import { Assignment, AssignmentDialogOptions, AssignmentGroupOption } from '../../models/assignment.model';
 import { AccessSafeguardService } from '../../services/access-safeguard.service';
 import { AssignmentService } from '../../services/assignment.service';
 import { describeTypes, opensTypesMessage } from '../../utils/access-types.utils';
+import { describeScope } from '../../utils/scope-condition.utils';
 import { ScopeRoleService } from '../../services/scope-role.service';
 import { AssignmentModalComponent } from '../assignment-modal/assignment-modal.component';
 import { DeleteBlockedModalComponent } from '../delete-blocked-modal/delete-blocked-modal.component';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 const DEFAULT_SORT: Sort = { name: 'public_id', order: SortDirection.ASCENDING };
-const MODAL_OPTIONS = { size: 'lg' as const, windowClass: 'dg-modal-window', backdropClass: 'dg-modal-window-backdrop' };
+const MODAL_OPTIONS = { size: 'xl' as const, windowClass: 'dg-modal-window', backdropClass: 'dg-modal-window-backdrop' };
 
 @Component({
     selector: 'app-assignments',
@@ -63,6 +64,7 @@ const MODAL_OPTIONS = { size: 'lg' as const, windowClass: 'dg-modal-window', bac
 export class AssignmentsComponent implements OnInit {
     @ViewChild('groupTemplate', { static: true }) private groupTemplate: TemplateRef<unknown>;
     @ViewChild('roleTemplate', { static: true }) private roleTemplate: TemplateRef<unknown>;
+    @ViewChild('scopeTemplate', { static: true }) private scopeTemplate: TemplateRef<unknown>;
     @ViewChild('actionsTemplate', { static: true }) private actionsTemplate: TemplateRef<unknown>;
 
     private readonly assignmentService = inject(AssignmentService);
@@ -79,8 +81,10 @@ export class AssignmentsComponent implements OnInit {
     private readonly destroyRef = inject(DestroyRef);
 
     public readonly isLoading$ = this.loaderService.isLoading$;
-    public readonly canEdit = this.permissionService.hasRight(ASSIGNMENT_EDIT_RIGHT)
-        || this.permissionService.hasExtendedRight(ASSIGNMENT_EDIT_RIGHT);
+    public readonly canEditAll = this.hasRight(ASSIGNMENT_EDIT_RIGHT);
+    /** A delegate writes only assignments whose role lies within their own access; the backend enforces it. */
+    public readonly isDelegate = !this.canEditAll && this.hasRight(ASSIGNMENT_DELEGATE_RIGHT);
+    public readonly canEdit = this.canEditAll || this.isDelegate;
 
     public readonly assignments = signal<Assignment[]>([]);
     public readonly totalAssignments = signal(0);
@@ -91,6 +95,8 @@ export class AssignmentsComponent implements OnInit {
     public readonly groupOptions = signal<AssignmentGroupOption[]>([]);
     public readonly groupLabels = signal(new Map<number, string>());
     public readonly roleNames = signal(new Map<number, string>());
+    /** Null when every role may be handed out. */
+    public readonly reachableRoleIds = signal<ReadonlySet<number> | null>(this.isDelegate ? new Set() : null);
     public columns: Column[] = [];
 
     private dialogOptions$: Observable<AssignmentDialogOptions>;
@@ -187,12 +193,27 @@ export class AssignmentsComponent implements OnInit {
         return this.roleNames().get(roleId) ?? `Scope role ${roleId}`;
     }
 
+
+    public scopeText(assignment: Assignment): string {
+        return describeScope(assignment.scope);
+    }
+
+
+    public canWrite(assignment: Assignment): boolean {
+        const reachable = this.reachableRoleIds();
+
+        return this.canEdit && (reachable === null || reachable.has(assignment.role_id));
+    }
+
 /* ------------------------------------------------ PRIVATE FUNCTIONS ----------------------------------------------- */
 
     private loadOptions(): void {
         this.dialogOptions$ = forkJoin({
             groups: this.groupService.getGroups({ filter: undefined, limit: 0, sort: 'label', order: 1, page: 1 }),
             scopeRoles: this.scopeRoleService.getList({ limit: 0, sort: 'name' }),
+            reachableRoles: this.isDelegate
+                ? this.scopeRoleService.getList({ limit: 0, sort: 'name', withinReach: true }).pipe(map(response => response.results))
+                : of(null),
             types: this.typeService.getTypes({
                 filter: undefined,
                 projection: { public_id: 1, label: 1 },
@@ -202,9 +223,10 @@ export class AssignmentsComponent implements OnInit {
                 page: 1
             })
         }).pipe(
-            map(({ groups, scopeRoles, types }) => ({
+            map(({ groups, scopeRoles, reachableRoles, types }) => ({
                 groups: (groups?.results ?? []).map(group => ({ public_id: group.public_id, label: group.label })),
-                scopeRoles: scopeRoles.results,
+                allScopeRoles: scopeRoles.results,
+                scopeRoles: reachableRoles ?? scopeRoles.results,
                 typeOptions: (types?.results ?? []).map(type => ({ public_id: type.public_id, label: type.label }))
             })),
             shareReplay({ bufferSize: 1, refCount: false })
@@ -224,10 +246,11 @@ export class AssignmentsComponent implements OnInit {
     }
 
 
-    private applyOptions({ groups, scopeRoles, typeOptions }: AssignmentDialogOptions): void {
+    private applyOptions({ groups, allScopeRoles, scopeRoles, typeOptions }: AssignmentDialogOptions): void {
         this.groupOptions.set(groups);
         this.groupLabels.set(new Map(groups.map(group => [group.public_id, group.label])));
-        this.roleNames.set(new Map(scopeRoles.map(role => [role.public_id, role.name])));
+        this.roleNames.set(new Map(allScopeRoles.map(role => [role.public_id, role.name])));
+        this.reachableRoleIds.set(this.isDelegate ? new Set(scopeRoles.map(role => role.public_id)) : null);
         this.typeLabels = new Map(typeOptions.map(type => [type.public_id, type.label]));
     }
 
@@ -366,6 +389,11 @@ export class AssignmentsComponent implements OnInit {
     }
 
 
+    private hasRight(right: string): boolean {
+        return this.permissionService.hasRight(right) || this.permissionService.hasExtendedRight(right);
+    }
+
+
     private describe(assignment: Assignment): string {
         return `${this.groupLabel(assignment.group_id)} - ${this.roleName(assignment.role_id)}`;
     }
@@ -376,6 +404,7 @@ export class AssignmentsComponent implements OnInit {
             { display: 'Public ID', name: 'public_id', data: 'public_id', sortable: true, style: { width: '120px' } },
             { display: 'User group', name: 'group_id', data: 'group_id', sortable: false, template: this.groupTemplate },
             { display: 'Scope role', name: 'role_id', data: 'role_id', sortable: false, template: this.roleTemplate },
+            { display: 'Objects', name: 'scope', data: 'scope', sortable: false, template: this.scopeTemplate },
             { display: 'Description', name: 'description', data: 'description', sortable: true }
         ];
 

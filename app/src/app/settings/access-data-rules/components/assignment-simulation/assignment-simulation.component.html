@@ -1,0 +1,78 @@
+<div class="sim" aria-live="polite">
+  @switch (state().status) {
+    @case ('idle') {
+      <p class="sim__muted">Choose a user group, a scope role and complete the conditions to see what the assignment
+        would reach.</p>
+    }
+    @case ('counting') {
+      <p class="sim__muted"><i class="fas fa-spinner fa-spin" aria-hidden="true"></i> Counting objects...</p>
+    }
+    @case ('timeout') {
+      <p class="sim__muted">The objects could not be counted in time. The assignment can still be saved.</p>
+    }
+    @case ('invalid') {
+      <p class="sim__error" role="alert">{{ state().error }}</p>
+    }
+    @case ('failed') {
+      <p class="sim__error" role="alert">{{ state().error }}</p>
+    }
+  }
+
+  @if (result(); as simulation) {
+    <div class="sim__total" [class.sim__total--stale]="state().status === 'counting'">
+      <span class="sim__number">{{ simulation.total }}</span>
+      <span>{{ simulation.total === 1 ? 'object' : 'objects' }} reached</span>
+    </div>
+    <p class="sim__muted">Counts only objects you can view yourself.</p>
+
+    @if (simulation.gained || simulation.lost) {
+      <ul class="sim__delta">
+        <li><strong>+{{ simulation.gained?.count ?? 0 }}</strong> gained by this change</li>
+        <li><strong>-{{ simulation.lost?.count ?? 0 }}</strong> lost by this change</li>
+      </ul>
+    }
+
+    @if (typeRows().length) {
+      <h4 class="sim__heading">By Type</h4>
+      <ul class="sim__list">
+        @for (row of typeRows(); track row.type_id) {
+          <li><span>{{ row.label }}</span><span class="sim__count">{{ row.count }}</span></li>
+        }
+      </ul>
+    }
+
+    @if (simulation.samples.length) {
+      <h4 class="sim__heading">Examples</h4>
+      <ul class="sim__list">
+        @for (sample of simulation.samples; track sample.public_id) {
+          <li><span>{{ sample.summary }}</span></li>
+        }
+      </ul>
+    }
+
+    <h4 class="sim__heading">Members ({{ simulation.members.member_count }})</h4>
+    @if (memberRows().length) {
+      <ul class="sim__list">
+        @for (member of memberRows(); track member.user_id) {
+          <li>
+            <span>{{ member.label }}</span>
+            @if (member.count !== null) {
+              <span class="sim__count">{{ member.count }}</span>
+            }
+          </li>
+        }
+      </ul>
+    } @else if (simulation.members.member_count === 0) {
+      <p class="sim__muted">The group has no members yet.</p>
+    }
+
+    @if (simulation.warnings.length) {
+      <h4 class="sim__heading">Check before saving</h4>
+      <ul class="sim__warnings">
+        @for (warning of simulation.warnings; track $index) {
+          <li><i class="fas fa-exclamation-triangle" aria-hidden="true"></i> {{ warning.message }}</li>
+        }
+      </ul>
+    }
+  }
+</div>

@@ -17,9 +17,16 @@
 */
 import { Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
+import { map } from 'rxjs/operators';
 
 import { ApiCallService } from 'src/app/services/api-call.service';
+import { APIGetSingleResponse } from 'src/app/services/models/api-response';
 import { Assignment, AssignmentPayload, AssignmentUsage } from '../models/assignment.model';
+import {
+    AssignmentScopeCheck,
+    AssignmentSimulation,
+    AssignmentSimulationRequest
+} from '../models/assignment-simulation.model';
 import { AccessResourceService } from './access-resource.service';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
@@ -45,5 +52,19 @@ export class AssignmentService extends AccessResourceService<Assignment, Assignm
 
     public deleteAssignment(publicId: number, unrestrict = false): Observable<Assignment> {
         return this.deleteItem(publicId, unrestrict);
+    }
+
+
+    /** Judges the scope as a save would and answers it cast and canonical; writes nothing. */
+    public checkScope(check: AssignmentScopeCheck): Observable<AssignmentScopeCheck> {
+        return this.handlePostRequest<APIGetSingleResponse<AssignmentScopeCheck>>(`${this.servicePrefix}/check`, check)
+            .pipe(map(response => response.result));
+    }
+
+
+    /** What the assignment would reach within the caller's own view; writes nothing. */
+    public simulate(request: AssignmentSimulationRequest): Observable<AssignmentSimulation> {
+        return this.handlePostRequest<APIGetSingleResponse<AssignmentSimulation>>(`${this.servicePrefix}/simulate`, request)
+            .pipe(map(response => response.result));
     }
 }

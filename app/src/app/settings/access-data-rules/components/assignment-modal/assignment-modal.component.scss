@@ -6,3 +6,67 @@ form {
     flex-direction: column;
     min-height: 0;
 }
+
+// The preview sits beside the form; below it on narrow screens, where the body scrolls.
+.assignment-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    gap: 1.5rem;
+
+    @media (max-width: 991.98px) {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.assignment-preview {
+    align-self: start;
+    padding: 1rem 1.25rem;
+    border: 1px solid var(--dg-border);
+    border-radius: 1rem;
+    background: var(--dg-surface);
+}
+
+.assignment-section {
+    &__title {
+        margin: 0;
+        font-size: 1rem;
+        font-weight: 600;
+        color: var(--dg-ink);
+    }
+
+    &__subtitle {
+        margin: 0.15rem 0 0.75rem;
+        font-size: 0.85rem;
+        color: var(--dg-muted);
+    }
+}
+
+.assignment-segment {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+}
+
+.assignment-check {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+    margin-top: 0.75rem;
+
+    &__message {
+        margin: 0;
+        font-size: 0.85rem;
+        color: var(--dg-success);
+
+        &--error {
+            color: var(--dg-danger);
+        }
+    }
+}
+
+.assignment-error {
+    margin: 0.5rem 0 0;
+    font-size: 0.85rem;
+    color: var(--dg-danger);
+}

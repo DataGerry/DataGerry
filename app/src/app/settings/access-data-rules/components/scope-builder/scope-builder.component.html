@@ -1,0 +1,108 @@
+<div class="scope-rows">
+  @for (row of rows().controls; track row; let index = $index) {
+    <fieldset class="scope-row" [formGroup]="row" [disabled]="disabled()">
+      <legend class="scope-row__title">
+        @if (index > 0) {
+          <span class="scope-row__and">and</span>
+        }
+        {{ rowKindLabels[row.controls.kind.value] }}
+      </legend>
+      <div class="scope-row__remove">
+        <app-button variant="link" tone="danger" size="xs" icon="far fa-trash-alt icon-delete"
+          [ariaLabel]="'Remove condition ' + (index + 1)" [title]="'Remove condition ' + (index + 1)"
+          [disabled]="disabled()" (clicked)="onRemoveRow(index)">
+        </app-button>
+      </div>
+
+      @switch (row.controls.kind.value) {
+        @case ('within') {
+          <app-form-input label="Location object ID" formControlName="target" type="number" [required]="true"
+            hint="Objects placed in this location or anywhere below it.">
+          </app-form-input>
+        }
+        @case ('in_network') {
+          <app-form-input label="Network" formControlName="target" [required]="true" placeholder="e.g. 10.0.0.0/8"
+            hint="A CIDR, or the public ID of a subnet or supernet object.">
+          </app-form-input>
+        }
+        @case ('related_to') {
+          <div class="scope-row__grid">
+            <app-form-input label="Object ID" formControlName="target" type="number" [required]="true"
+              hint="Objects linked to this object.">
+            </app-form-input>
+            <app-form-input label="Relation ID" formControlName="relation" type="number"
+              hint="Optional. Only links of this relation.">
+            </app-form-input>
+          </div>
+        }
+        @default {
+          @let shape = shapeOf(row);
+          @let modes = valueModeItems(row);
+          <div class="scope-row__grid">
+            <app-form-select label="Field" formControlName="field" [items]="fields()" bindLabel="label"
+              bindValue="name" [required]="true" placeholder="Select a field..." (selectedItemChange)="onFieldChange(row)">
+            </app-form-select>
+            <app-form-select label="Condition" formControlName="op" [items]="operatorItems(row)" bindLabel="label"
+              bindValue="value" [required]="true" placeholder="Select..."
+              (selectedItemChange)="onOperatorChange(row)">
+            </app-form-select>
+          </div>
+
+          @if (shape !== 'none') {
+            @if (modes.length) {
+              <app-form-select label="Compare with" formControlName="valueMode" [items]="modes" bindLabel="label"
+                bindValue="value">
+              </app-form-select>
+            }
+
+            @if (row.controls.valueMode.value === 'token') {
+              <app-form-select label="Member" formControlName="token" [items]="tokenItems(row)" bindLabel="label"
+                bindValue="value" [required]="true" placeholder="Select..."
+                hint="Resolved for each member of the group when they open objects.">
+              </app-form-select>
+            } @else if (shape === 'list') {
+              @if (usesValueSelect(row)) {
+                <app-form-select label="Values" formControlName="listOptions" [items]="valueItems(row)"
+                  bindLabel="label" bindValue="value" [multiple]="true" [required]="true" placeholder="Select...">
+                </app-form-select>
+              } @else {
+                <app-form-textarea label="Values" formControlName="listText" [rows]="3"
+                  [hint]="'One value per line, at most ' + catalogue().limits.list_values + '.'">
+                </app-form-textarea>
+              }
+            } @else if (shape === 'pair') {
+              <div class="scope-row__grid">
+                <app-form-input label="From" formControlName="value" [type]="inputType(row)" [required]="true"
+                  [hint]="valueHint(row)">
+                </app-form-input>
+                <app-form-input label="To" formControlName="upper" [type]="inputType(row)" [required]="true">
+                </app-form-input>
+              </div>
+            } @else if (usesValueSelect(row)) {
+              <app-form-select label="Value" formControlName="value" [items]="valueItems(row)" bindLabel="label"
+                bindValue="value" [required]="true" placeholder="Select...">
+              </app-form-select>
+            } @else {
+              <app-form-input label="Value" formControlName="value" [type]="inputType(row)" [required]="true"
+                [hint]="valueHint(row)">
+              </app-form-input>
+            }
+          }
+        }
+      }
+    </fieldset>
+  } @empty {
+    <p class="scope-empty">Add at least one condition. An object must match all of them.</p>
+  }
+</div>
+
+<div class="scope-add" role="group" aria-label="Add a condition">
+  @for (kind of addableKinds(); track kind) {
+    <app-button variant="outline" tone="neutral" size="sm" icon="fas fa-plus" [label]="rowKindLabels[kind]"
+      [disabled]="disabled() || isAtLimit()" (clicked)="onAddRow(kind)">
+    </app-button>
+  }
+</div>
+@if (isAtLimit()) {
+  <p class="scope-limit">A scope holds at most {{ catalogue().limits.conditions }} conditions.</p>
+}

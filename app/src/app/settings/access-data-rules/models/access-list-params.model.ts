@@ -20,4 +20,6 @@ import { CollectionParameters } from 'src/app/services/models/api-parameter';
 
 export interface AccessListParams extends CollectionParameters {
     search?: string;
+    /** Scope roles only: just the roles the caller may hand out as a delegate. */
+    withinReach?: boolean;
 }
