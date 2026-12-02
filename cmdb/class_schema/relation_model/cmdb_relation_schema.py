@@ -141,7 +141,8 @@ def get_cmdb_relation_schema() -> dict[str, Any]:
                         'type': 'string',
                         'required': True,
                         'empty': False,
-                        'allowed': [field_type.value for field_type in FieldType],
+                        # Every kind but an icon: its value is converted from an upload on the object writes only
+                        'allowed': [field_type.value for field_type in FieldType if field_type != FieldType.ICON],
                     },
                     "required": {  # If field is required
                         'type': 'boolean',

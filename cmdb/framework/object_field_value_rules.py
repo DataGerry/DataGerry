@@ -14,19 +14,25 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-The shared value rules of a CmdbObject write: the length cap and the field's pattern
+The shared value rules of a CmdbObject write: the length cap, the link and icon shapes and the field's pattern
 
-Two rules a CmdbType places on what an object may store in a field, applied wherever an object is
-written - the REST write pipeline (insert / update / patch) and the object importer:
+Four rules a CmdbType places on what an object may store in a field, applied wherever an object is
+written - the REST write pipeline (insert / update / patch), the Field Rules and the object importer:
 
-  - **the length cap**, per field kind (``FIELD_VALUE_MAX_LENGTHS``): a text or textarea value may
+  - **the length cap**, per field kind (``FIELD_VALUE_MAX_LENGTHS``): a text, textarea or link value may
     not be longer than its kind allows. The same cap for every type, so no type has to declare it
+  - **the link shape**, for a link field (``FieldType.LINK``): the value is a safe web address
+    (``cmdb.utils.url_problem``: http or https, a host, no whitespace or control character) - the client opens it
+    with a click, so a ``javascript:`` or ``data:`` URL is never stored
+  - **the icon shape**, for an icon field (``FieldType.ICON``): the value is a small PNG the server converted
+    (``object_icon_values.icon_problem``) - every write path converts an upload first, so this names why an upload
+    could not be converted. An icon field's ``regex`` is not applied: a pattern means nothing on image data
   - **the pattern**, per field (``FieldKey.REGEX``): a value must match the regex its field declares,
     read the way the object form reads it (Angular's ``Validators.pattern``): a pattern not starting
     with ``^`` is anchored at the start, one not ending with ``$`` at the end, and nothing else is
     added - so ``a|b`` means ``^a|b$``, exactly as in the form
 
-Both rules judge a VALUE, so a field holding no value (None, the empty string, an empty list) passes
+The rules judge a VALUE, so a field holding no value (None, the empty string, an empty list) passes
 them - whether a value is needed at all is the required-field rule's question. The pattern is tested
 against a string or a number (a number the way JavaScript spells it); a value of any other shape is not
 pattern-checked. A declared pattern that cannot be compiled is skipped with a warning rather than failing
@@ -75,7 +81,10 @@ from cmdb.models.object_model.cmdb_object_key_enum import (
     CmdbObjectMdsRowKey,
 )
 from cmdb.models.type_model.field_key_enum import FieldKey
+from cmdb.models.type_model.field_type_enum import FieldType
 from cmdb.models.type_model.type_constants import FIELD_VALUE_MAX_LENGTHS
+from cmdb.framework.object_icon_values import icon_problem
+from cmdb.utils import UrlProblem, url_problem
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LOGGER: Logger = getLogger(__name__)
@@ -95,10 +104,14 @@ class FieldValueRule:
             ``regex`` engine, which can be given a timeout); None when the field declares none (or one that cannot
             be compiled)
         regex (str | None): The pattern as the field declares it, quoted back in the error message
+        link (bool): Whether the value must be a safe web address - the field is a link. Defaults to False
+        icon (bool): Whether the value must be a converted icon - the field is an icon. Defaults to False
     """
     max_length: int | None = None
     pattern: regex_engine.Pattern | None = None
     regex: str | None = None
+    link: bool = False
+    icon: bool = False
 
 
 def anchor_field_regex(regex: str) -> str:
@@ -154,18 +167,25 @@ def build_field_value_rules(type_fields: list[dict[str, Any]] | None) -> dict[st
         type_fields (list[dict[str, Any]] | None): The CmdbType's field definitions
 
     Returns:
-        dict[str, FieldValueRule]: ``{field name: rule}``; a field with neither a cap nor a pattern is
+        dict[str, FieldValueRule]: ``{field name: rule}``; a field with no cap, no pattern and no link shape is
             left out
     """
     rules: dict[str, FieldValueRule] = {}
 
     for field in type_fields or []:
         name: Any = field.get(FieldKey.NAME.value)
-        max_length: int | None = FIELD_VALUE_MAX_LENGTHS.get(field.get(FieldKey.TYPE.value))
+        kind: Any = field.get(FieldKey.TYPE.value)
+        max_length: int | None = FIELD_VALUE_MAX_LENGTHS.get(kind)
+
+        if kind == FieldType.ICON.value:
+            rules[name] = FieldValueRule(icon=True)
+            continue
+
         pattern: regex_engine.Pattern | None = compile_field_regex(name, field.get(FieldKey.REGEX.value))
 
         if max_length is not None or pattern is not None:
-            rules[name] = FieldValueRule(max_length, pattern, field.get(FieldKey.REGEX.value) if pattern else None)
+            rules[name] = FieldValueRule(max_length, pattern, field.get(FieldKey.REGEX.value) if pattern else None,
+                                         link=kind == FieldType.LINK.value)
 
     return rules
 
@@ -296,7 +316,7 @@ def find_rule_errors(field_name: str,
     """
     Judges one value against its field's rule, worded with the given message set
 
-    The core the value check and the default check share: the length cap, then the pattern
+    The core the value check and the default check share: the length cap, the link or icon shape, then the pattern
 
     Args:
         field_name (str): The field's name, for the messages
@@ -315,6 +335,18 @@ def find_rule_errors(field_name: str,
 
     if rule.max_length is not None and isinstance(value, str) and len(value) > rule.max_length:
         errors.append(messages.TOO_LONG.format(field=field_name, length=len(value), max_length=rule.max_length))
+
+    if rule.link:
+        problem: UrlProblem | None = url_problem(value)
+
+        if problem is not None:
+            errors.append(messages.NOT_A_LINK.format(field=field_name, problem=problem.value))
+
+    if rule.icon:
+        icon_refusal: str | None = icon_problem(value)
+
+        if icon_refusal is not None:
+            errors.append(messages.NOT_AN_ICON.format(field=field_name, problem=icon_refusal))
 
     text: str | None = value_as_pattern_text(value)
 

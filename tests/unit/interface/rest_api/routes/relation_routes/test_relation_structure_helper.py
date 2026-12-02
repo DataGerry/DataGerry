@@ -18,7 +18,7 @@ Unit tests for the CmdbRelation structure rules
 
 Pure: no Mongo, no Flask app. A relation declares every field once in its flat ``fields`` list; its
 sections carry only the NAMES. What is pinned here is the pairing, the two identifier-uniqueness
-rules, and the shapes that are deliberately NOT refused.
+rules, every field's default against its own value rules, and the shapes that are deliberately NOT refused.
 
 The stakes differ from the CmdbType version of the same rules: a relation's declared fields are
 written onto every dependent CmdbObjectRelation by the update cascade, so its sections have to show
@@ -30,8 +30,11 @@ from unittest.mock import MagicMock
 import pytest
 from werkzeug.exceptions import HTTPException
 
+from cmdb.framework.object_field_value_constants import FieldDefaultError
+from cmdb.models.type_model import TEXT_VALUE_MAX_LENGTH
 from cmdb.models.relation_model.relation_constants import RelationKey
 from cmdb.interface.rest_api.routes.relation_routes.relation_constants import (
+    RELATION_FIELD_VALUE_ERROR_SEPARATOR,
     RELATION_NAME_SHAPE_MESSAGE,
     RELATION_NAME_TAKEN_MESSAGE,
 )
@@ -39,11 +42,13 @@ from cmdb.models.type_model.field_key_enum import FieldKey
 from cmdb.models.type_model.field_type_enum import FieldType
 from cmdb.models.type_model.section_key_enum import SectionKey
 from cmdb.models.type_model.section_type_enum import SectionType
+from cmdb.utils import UrlProblem
 from cmdb.interface.rest_api.routes.relation_routes.relation_structure_helper import (
     duplicated_names,
     guard_relation_structure,
     relation_structure_blocker,
     guard_relation_name,
+    relation_default_blocker,
     relation_name_blocker,
 )
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -145,6 +150,52 @@ def test_duplicate_fields_are_reported_before_the_reference_rule() -> None:
 
     assert FIELD_A in blocker
     assert 'nope' not in blocker
+
+
+# -------------------------------------------------------------------------------------------------------------------- #
+#                                                      defaults                                                        #
+# -------------------------------------------------------------------------------------------------------------------- #
+def _link(name: str, default: Any = None) -> dict[str, Any]:
+    """A link field declaring the given default"""
+    return {**_field(name), FieldKey.TYPE.value: FieldType.LINK.value, FieldKey.VALUE.value: default}
+
+
+def test_a_link_default_that_is_no_web_address_is_refused() -> None:
+    """Every broken default named, worded about the default"""
+    blocker = relation_structure_blocker(_payload(
+        [_link('l1', 'javascript:alert(1)'), _link('l2', 'https://ok.test'), _link('l3', 'www.test')],
+        [_section(SECTION_A, ['l1', 'l2', 'l3'])]))
+
+    assert blocker == RELATION_FIELD_VALUE_ERROR_SEPARATOR.join([
+        FieldDefaultError.NOT_A_LINK.format(field='l1', problem=UrlProblem.SCHEME.value),
+        FieldDefaultError.NOT_A_LINK.format(field='l3', problem=UrlProblem.SCHEME.value)])
+
+
+def test_a_text_default_over_the_cap_or_off_its_pattern_is_refused() -> None:
+    """Every kind's default meets its own rules, as on a CmdbType"""
+    too_long: str = 'x' * (TEXT_VALUE_MAX_LENGTH + 1)
+    fields: list[Any] = [{**_field(FIELD_A), FieldKey.VALUE.value: too_long},
+                         {**_field(FIELD_B), FieldKey.REGEX.value: '[A-Z]+', FieldKey.VALUE.value: 'abc'}, 'junk']
+
+    assert relation_default_blocker(fields) == RELATION_FIELD_VALUE_ERROR_SEPARATOR.join([
+        FieldDefaultError.TOO_LONG.format(field=FIELD_A, length=len(too_long), max_length=TEXT_VALUE_MAX_LENGTH),
+        FieldDefaultError.PATTERN_MISMATCH.format(field=FIELD_B, regex='[A-Z]+')])
+
+
+@pytest.mark.parametrize('fields', [
+    None, [], [_link('l1')], [{**_field(FIELD_A), FieldKey.VALUE.value: 'javascript:x'}],
+    [{**_field(FIELD_A), FieldKey.REGEX.value: '[A-Z]+', FieldKey.VALUE.value: 'ABC'}],
+], ids=['none', 'empty', 'no-default', 'text-is-free-text', 'matching-pattern'])
+def test_a_passing_or_absent_default_is_not_named(fields: Any) -> None:
+    """A text holding a URL is free text; only a link is held to the link shape"""
+    assert relation_default_blocker(fields) is None
+
+
+def test_the_structure_is_judged_before_the_defaults() -> None:
+    """An unknown section field is reported first"""
+    blocker = relation_structure_blocker(_payload([_link('l1', 'javascript:x')], [_section(SECTION_A, ['ghost'])]))
+
+    assert 'ghost' in blocker and 'javascript' not in blocker
 
 
 # -------------------------------------------------------------------------------------------------------------------- #

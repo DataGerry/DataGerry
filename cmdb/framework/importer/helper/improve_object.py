@@ -17,7 +17,7 @@
 Implementation of ImproveObject
 
 Coerces raw imported values (from CSV/JSON) into the types the CMDB expects: booleans for the
-``active`` property, ``datetime`` for date-typed fields, and ``str`` for text-typed fields.
+``active`` property, ``datetime`` for date-typed fields, and ``str`` for text- and link-typed fields.
 """
 import datetime
 from logging import Logger, getLogger
@@ -31,6 +31,9 @@ from cmdb.models.type_model.field_type_enum import FieldType
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LOGGER: Logger = getLogger(__name__)
+
+# The field kinds whose imported values are stored as text - a number in a link column is judged as the text it reads
+STRINGIFIED_KINDS: frozenset[str] = frozenset({FieldType.TEXT.value, FieldType.LINK.value})
 
 
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -65,7 +68,7 @@ class ImproveObject:
         """
         Converts the entry's field values to their appropriate types
 
-        Date-typed fields are parsed into ``datetime`` objects and text-typed fields are stringified when
+        Date-typed fields are parsed into ``datetime`` objects and text- and link-typed fields are stringified when
         not already strings - except an absent value, which stays absent rather than becoming the text
         'None'. Boolean coercion (for ``active`` and checkbox fields) is done by the import validator
         (``parse_import_bool``), not here.
@@ -88,7 +91,7 @@ class ImproveObject:
 
             if field_type == FieldType.DATE.value:
                 self.entry[entry_field.get_value()] = self.improve_date(value)
-            elif field_type == FieldType.TEXT.value and value is not None and not isinstance(value, str):
+            elif field_type in STRINGIFIED_KINDS and value is not None and not isinstance(value, str):
                 # An absent value stays absent: stringifying it would store the literal text 'None'
                 self.entry[entry_field.get_value()] = str(value)
 

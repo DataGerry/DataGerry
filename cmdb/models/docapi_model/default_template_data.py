@@ -24,6 +24,7 @@ from itertools import product
 from markupsafe import Markup, escape
 
 from cmdb.framework.rendering.render_result import RenderResult
+from cmdb.framework.object_icon_values import icon_text_value
 from cmdb.manager.query_builder import BuilderParameters
 
 from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
@@ -489,10 +490,10 @@ class DefaultTemplateData:
 
     @staticmethod
     def _object_base_fields(obj: CmdbObject) -> dict[str, Any]:
-        """Extracts an object's public id and flat field values."""
+        """Extracts an object's public id and flat field values - an icon as ``[icon]``, a report cell is text."""
         base_fields: dict[str, Any] = {"public_id": obj.public_id}
         for field in obj.fields:
-            base_fields[field["name"]] = field.get("value")
+            base_fields[field["name"]] = icon_text_value(field)
 
         return base_fields
 
@@ -506,7 +507,7 @@ class DefaultTemplateData:
             for entry in section.get("values", []):
                 row_data = {}
                 for field in entry.get("data", []):
-                    row_data[field["name"]] = field.get("value")
+                    row_data[field["name"]] = icon_text_value(field)
                 section_rows.append(row_data)
             mds_sections.append(section_rows)
 

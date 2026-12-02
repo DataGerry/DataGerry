@@ -38,6 +38,11 @@ from .type_constants import (
     MIN_PORT_SECTION_INDEX,
     TEXT_VALUE_MAX_LENGTH,
     TEXTAREA_VALUE_MAX_LENGTH,
+    LINK_VALUE_MAX_LENGTH,
+    ICON_MAX_BYTES,
+    ICON_MAX_SIDE,
+    ICON_MAX_SOURCE_PIXELS,
+    ICON_MAX_UPLOAD_BYTES,
     FIELD_VALUE_MAX_LENGTHS,
 )
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -64,5 +69,10 @@ __all__: list[str] = [
     'MIN_PORT_SECTION_INDEX',
     'TEXT_VALUE_MAX_LENGTH',
     'TEXTAREA_VALUE_MAX_LENGTH',
+    'LINK_VALUE_MAX_LENGTH',
+    'ICON_MAX_BYTES',
+    'ICON_MAX_SIDE',
+    'ICON_MAX_SOURCE_PIXELS',
+    'ICON_MAX_UPLOAD_BYTES',
     'FIELD_VALUE_MAX_LENGTHS',
 ]

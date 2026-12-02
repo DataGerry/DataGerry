@@ -53,6 +53,9 @@ __all__: list[str] = [
 # The kinds no rule may set: they decide where an object is (the IPAM interface rows sit in a multi-data section)
 FORBIDDEN_KINDS: frozenset[str] = frozenset({FieldType.LOCATION.value})
 
+# The kinds no rule may set because their value is uploaded: an icon is an image the server converts from an upload
+UPLOADED_KINDS: frozenset[str] = frozenset({FieldType.ICON.value})
+
 
 @dataclass(frozen=True)
 class ScopeComparison:
@@ -166,6 +169,8 @@ def _resolve(name: str, views: list[tuple[Any, dict[str, ScopeField]]], every_ty
 
     if kinds & FORBIDDEN_KINDS:
         problems.append(FieldRuleMessage.FORBIDDEN_FIELD.value.format(field=name))
+    elif kinds & UPLOADED_KINDS:
+        problems.append(FieldRuleMessage.UPLOADED_FIELD.value.format(field=name))
     elif len(kinds) > 1:
         problems.append(FieldRuleMessage.FIELD_KINDS_DIFFER.value.format(field=name))
 

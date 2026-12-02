@@ -25,13 +25,16 @@ Three things only a real database shows:
   both - so an oversized value written before the rules existed passes an edit that leaves it alone
 - **the importer's context.** ``build_import_type_context`` over the stored type carries the same
   rules, so an imported row is judged exactly like a POST - including the pattern's time limit, each row with
-  its own budget
+  its own budget, and a link field's shape (a number in a link column is judged as the text it reads)
 """
+import base64
+import io
 import time
 from datetime import datetime, timezone
 from typing import Any
 
 import pytest
+from PIL import Image
 
 from cmdb.database import MongoDatabaseManager
 from cmdb.manager import ObjectsManager, TypesManager
@@ -41,10 +44,15 @@ from cmdb.framework.importer.helper.object_import_validator import (
     normalize_and_validate_object,
 )
 from cmdb.framework.object_field_value_constants import FieldValueError
+from cmdb.framework.object_icon_constants import IconProblem
+from cmdb.framework.object_icon_values import is_stored_icon
+from cmdb.framework.importer.helper.improve_object import ImproveObject
+from cmdb.framework.importer.mapper.map_entry import MapEntry
 from cmdb.framework.object_field_value_rules import build_field_value_rules, collect_object_value_errors
 from cmdb.models.object_model import CmdbObject
-from cmdb.models.type_model import CmdbType, TEXT_VALUE_MAX_LENGTH
+from cmdb.models.type_model import CmdbType, LINK_VALUE_MAX_LENGTH, TEXT_VALUE_MAX_LENGTH
 from cmdb.models.user_model import CmdbUser
+from cmdb.utils import UrlProblem
 # -------------------------------------------------------------------------------------------------------------------- #
 
 # Every test here reaches the database through ManagerProvider, which reads the REST app's context
@@ -281,3 +289,115 @@ class TestTheTimeLimitInTheImporter:
         )
 
         assert FieldValueError.PATTERN_MISMATCH.format(field=CODE_FIELD, regex=BACKTRACKING_REGEX) in errors
+
+
+
+LINK_TYPE_ID: int = 9660
+LINK_FIELD: str = 'iv-link'
+GOOD_LINK: str = 'https://docs.test/cable'
+LINK_COLUMN: int = 0
+
+
+@pytest.fixture(name='link_type')
+def fixture_link_type(database_manager: MongoDatabaseManager, database_name: str):
+    """A stored type with a link field"""
+    types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
+    document: dict[str, Any] = _type_document()
+    document.update({'public_id': LINK_TYPE_ID, 'name': 'iv-link', 'label': 'IV Link'})
+    document['fields'] = [{'type': 'link', 'name': LINK_FIELD, 'label': 'Docs'}]
+    document['render_meta']['sections'] = [{'type': 'section', 'name': 'information', 'label': 'Information',
+                                            'fields': [LINK_FIELD]}]
+    document['render_meta']['summary'] = {'fields': [LINK_FIELD]}
+    types.delete_many({'public_id': LINK_TYPE_ID})
+    types.insert_one(document)
+
+    types_manager: TypesManager = ManagerProvider.get_manager(ManagerType.TYPES, ADMIN)
+    yield CmdbType.from_data(types_manager.get_type(LINK_TYPE_ID))
+
+    types.delete_many({'public_id': LINK_TYPE_ID})
+
+
+def _link_row(value: Any) -> dict[str, Any]:
+    """One imported row of the link type"""
+    return {'type_id': LINK_TYPE_ID, 'active': True, 'fields': [{'name': LINK_FIELD, 'value': value}]}
+
+
+class TestALinkFieldOfAStoredType:
+    """The link cap and shape, derived from the type read back, applied to an imported row"""
+
+    def test_the_stored_link_field_carries_cap_and_shape(self, link_type: CmdbType) -> None:
+        """The kind survives the round trip"""
+        rule = build_field_value_rules(link_type.get_fields())[LINK_FIELD]
+
+        assert (rule.max_length, rule.link) == (LINK_VALUE_MAX_LENGTH, True)
+
+    @pytest.mark.parametrize('value', ['javascript:alert(1)', 'www.docs.test'], ids=['javascript', 'no-scheme'])
+    def test_an_imported_link_that_is_no_web_address_is_refused(self, link_type: CmdbType, value: str) -> None:
+        """The same message the REST path gives"""
+        errors = normalize_and_validate_object(_link_row(value), None, AUTHOR_ID, build_import_type_context(link_type))
+
+        assert FieldValueError.NOT_A_LINK.format(field=LINK_FIELD, problem=UrlProblem.SCHEME.value) in errors
+
+    def test_a_web_address_imports(self, link_type: CmdbType) -> None:
+        """The control"""
+        assert normalize_and_validate_object(_link_row(GOOD_LINK), None, AUTHOR_ID,
+                                             build_import_type_context(link_type)) == []
+
+    def test_a_number_in_a_link_column_is_refused_as_the_text_it_reads(self, link_type: CmdbType) -> None:
+        """Stringified by the CSV path, then judged - no scheme"""
+        entry: dict[int | str, Any] = ImproveObject({LINK_COLUMN: 42}, [MapEntry(LINK_FIELD, LINK_COLUMN)],
+                                                    link_type.get_fields()).improve_entry()
+        errors = normalize_and_validate_object(_link_row(entry[LINK_COLUMN]), None, AUTHOR_ID,
+                                               build_import_type_context(link_type))
+
+        assert FieldValueError.NOT_A_LINK.format(field=LINK_FIELD, problem=UrlProblem.SCHEME.value) in errors
+
+
+
+ICON_TYPE_ID: int = 9664
+ICON_FIELD: str = 'iv-icon'
+
+
+@pytest.fixture(name='icon_type')
+def fixture_icon_type(database_manager: MongoDatabaseManager, database_name: str):
+    """A stored type with an icon field"""
+    types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
+    document: dict[str, Any] = _type_document()
+    document.update({'public_id': ICON_TYPE_ID, 'name': 'iv-icon', 'label': 'IV Icon'})
+    document['fields'] = [{'type': 'text', 'name': TEXT_FIELD, 'label': 'Text'},
+                          {'type': 'icon', 'name': ICON_FIELD, 'label': 'Logo'}]
+    document['render_meta']['sections'] = [{'type': 'section', 'name': 'information', 'label': 'Information',
+                                            'fields': [TEXT_FIELD, ICON_FIELD]}]
+    types.delete_many({'public_id': ICON_TYPE_ID})
+    types.insert_one(document)
+
+    types_manager: TypesManager = ManagerProvider.get_manager(ManagerType.TYPES, ADMIN)
+    yield CmdbType.from_data(types_manager.get_type(ICON_TYPE_ID))
+
+    types.delete_many({'public_id': ICON_TYPE_ID})
+
+
+def _icon_row(value: Any) -> dict[str, Any]:
+    """One imported row of the icon type"""
+    return {'type_id': ICON_TYPE_ID, 'active': True,
+            'fields': [{'name': TEXT_FIELD, 'value': 'fine'}, {'name': ICON_FIELD, 'value': value}]}
+
+
+class TestAnIconFieldOfAStoredType:
+    """An imported icon is converted like a POSTed one, an image that cannot be is refused with the reason"""
+
+    def test_an_imported_image_is_stored_converted(self, icon_type: CmdbType) -> None:
+        """The row's value becomes the stored PNG"""
+        buffer = io.BytesIO()
+        Image.new('RGB', (300, 200)).save(buffer, format='JPEG')
+        row: dict[str, Any] = _icon_row('data:image/jpeg;base64,' + base64.b64encode(buffer.getvalue()).decode())
+
+        assert normalize_and_validate_object(row, None, AUTHOR_ID, build_import_type_context(icon_type)) == []
+        assert is_stored_icon(next(entry['value'] for entry in row['fields'] if entry['name'] == ICON_FIELD))
+
+    def test_an_imported_svg_is_refused(self, icon_type: CmdbType) -> None:
+        """The value rules name the field and why"""
+        svg: str = 'data:image/svg+xml;base64,' + base64.b64encode(b'<svg onload="alert(1)"/>').decode()
+
+        assert FieldValueError.NOT_AN_ICON.format(field=ICON_FIELD, problem=IconProblem.NOT_AN_IMAGE.value) in \
+            normalize_and_validate_object(_icon_row(svg), None, AUTHOR_ID, build_import_type_context(icon_type))

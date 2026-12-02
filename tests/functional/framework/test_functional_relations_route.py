@@ -624,16 +624,24 @@ class TestTheRelationStructureIsEnforced:
 
         assert response.status_code == HTTPStatus.BAD_REQUEST
 
-    @pytest.mark.parametrize('field_type', [kind.value for kind in FieldType])
+    @pytest.mark.parametrize('field_type', [kind.value for kind in FieldType if kind != FieldType.ICON])
     def test_every_known_field_type_is_accepted(self, rest_api, database_manager: MongoDatabaseManager,
                                                 database_name: str, field_type: str) -> None:
-        """The rule may not narrow what a relation can hold"""
+        """The rule may not narrow what a relation can hold - every kind but an icon (object writes only)"""
         response = rest_api.post(f'{ROUTE_URL}/', json=self._payload(
             fields=[{'type': field_type, 'name': 'f1', 'label': 'F'}],
         ))
 
         assert response.status_code in (HTTPStatus.OK, HTTPStatus.CREATED)
         _purge_relation(database_manager, database_name, response.get_json()['result_id'])
+
+    def test_an_icon_field_is_refused(self, rest_api) -> None:
+        """An icon's value is converted from an upload on the object writes only"""
+        response = rest_api.post(f'{ROUTE_URL}/', json=self._payload(
+            fields=[{'type': FieldType.ICON.value, 'name': 'f1', 'label': 'F'}],
+        ))
+
+        assert response.status_code == HTTPStatus.BAD_REQUEST
 
     def test_two_sections_with_one_name_are_refused(self, rest_api) -> None:
         """The name is how a section is addressed"""

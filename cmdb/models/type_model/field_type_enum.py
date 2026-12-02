@@ -25,6 +25,11 @@ class FieldType(BaseStrEnum):
 
     PERSON is the person selector: its value is the public_id of an object whose type carries the PERSON or
     PERSON_GROUP marker - one id or None, or a list of ids, as the field's ``selectable`` / ``multiple`` settings say
+
+    LINK is a web address the client shows as a clickable link: one http or https URL (``cmdb.utils.url_problem``)
+
+    ICON is a small uploaded image, stored inline as a PNG data URI the server produced
+    (``cmdb.framework.object_icon_values``)
     """
     TEXT = 'text'
     NUMBER = 'number'
@@ -38,3 +43,5 @@ class FieldType(BaseStrEnum):
     LOCATION = 'location'
     REF_SECTION = 'ref-section-field'
     PERSON = 'person'
+    LINK = 'link'
+    ICON = 'icon'

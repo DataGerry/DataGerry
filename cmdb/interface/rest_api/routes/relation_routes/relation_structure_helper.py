@@ -25,7 +25,8 @@ list, which is what every dependent CmdbObjectRelation's ``field_values`` may na
 ``CmdbRelation.SCHEMA`` owns the SHAPE of both halves - a section's ``fields`` is a list of non-blank
 strings, a field's ``type`` is a known ``FieldType``. What a Cerberus schema cannot express is a rule
 that spans two keys, which is what this module holds: that a referenced name is declared, and that no
-identifier is used twice.
+identifier is used twice - and that every field's default is a value the field accepts (``relation_default_blocker``:
+the length cap, a link's shape and the field's pattern, as on a CmdbType - ``object_field_value_rules``).
 
 The relation's technical name has a rule of its own here too (``relation_name_blocker``): it is the relation's
 identifier, unique like a CmdbType's name, and holds letters, digits, '_' and '-' only. A stored name the shape
@@ -39,6 +40,7 @@ from typing import Any
 import regex as regex_engine
 from flask import abort
 
+from cmdb.framework.object_field_value_rules import find_default_value_errors
 from cmdb.models.relation_model.relation_constants import RELATION_NAME_PATTERN, RelationKey
 from cmdb.models.type_model.field_key_enum import FieldKey
 from cmdb.models.type_model.section_key_enum import SectionKey
@@ -47,6 +49,7 @@ from cmdb.interface.rest_api.routes.relation_routes.relation_constants import (
     RELATION_DUPLICATE_FIELD_IDENTIFIER_MESSAGE,
     RELATION_DUPLICATE_SECTION_IDENTIFIER_MESSAGE,
     RELATION_NAME_SHAPE_MESSAGE,
+    RELATION_FIELD_VALUE_ERROR_SEPARATOR,
     RELATION_NAME_TAKEN_MESSAGE,
     RELATION_SECTION_FIELD_UNKNOWN_MESSAGE,
 )
@@ -79,9 +82,10 @@ def relation_structure_blocker(data: dict[str, Any]) -> str | None:
     """
     Reports why a CmdbRelation payload is not internally consistent, if it is not
 
-    Three refusals, reported one at a time in the order a caller can act on them: duplicate field
-    identifiers, duplicate section identifiers, then the first section referencing an unknown field.
-    The identifier rules come first because an ambiguous name makes the pairing unanswerable.
+    Four refusals, reported one at a time in the order a caller can act on them: duplicate field
+    identifiers, duplicate section identifiers, the first section referencing an unknown field, then the defaults
+    the fields' own value rules refuse. The identifier rules come first because an ambiguous name makes the
+    pairing unanswerable.
 
     What is deliberately NOT checked here: a declared field that no section shows. A relation under
     construction legitimately has them, and they render nowhere without breaking anything - the same
@@ -133,7 +137,27 @@ def relation_structure_blocker(data: dict[str, Any]) -> str | None:
                 unknown=', '.join(str(name) for name in unknown),
             )
 
-    return None
+    return relation_default_blocker(fields)
+
+
+def relation_default_blocker(fields: list[Any] | None) -> str | None:
+    """
+    Reports the fields whose declared default their own value rules refuse - the default is what every instance of the
+    relation starts from (the field cascade writes it), so it has to be a value an instance write accepts
+
+    Args:
+        fields (list[Any] | None): The relation's flat ``fields`` list
+
+    Returns:
+        str | None: Every broken default's message, joined; None when every default passes
+    """
+    errors: dict[str, list[str]] = find_default_value_errors(
+        [field for field in fields or [] if isinstance(field, dict)])
+
+    if not errors:
+        return None
+
+    return RELATION_FIELD_VALUE_ERROR_SEPARATOR.join(message for messages in errors.values() for message in messages)
 
 
 def guard_relation_structure(data: dict[str, Any]) -> None:

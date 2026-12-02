@@ -38,6 +38,7 @@ from cmdb.models.type_model.type_identifier_rules import (
 from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
 from cmdb.framework.object_field_value_constants import FIELD_DEFAULT_ERROR_SEPARATOR
 from cmdb.framework.object_field_value_rules import find_default_value_errors
+from cmdb.framework.object_icon_values import store_icon_defaults
 from cmdb.framework.field_pattern_rule import find_field_pattern_errors
 from cmdb.models.type_model.type_structure_rules import validate_type_structure
 from cmdb.models.type_model.type_structure_repairs import DroppedReference, drop_unresolvable_references
@@ -284,7 +285,8 @@ def guard_field_defaults(data: dict[str, Any]) -> None:
 
     A default is what every new object of the Type starts from - the object form pre-fills it and a create
     fills an empty field with it - so it has to be a value the object write would accept: at most the text
-    / textarea cap, and matching the field's own ``regex``. Applied on create and on update, so a Type
+    / textarea cap, and matching the field's own ``regex`` - an icon default is converted first. Applied on create and
+    on update, so a Type
     stored with such a default before the rule existed cannot be saved again until the default is fixed
 
     Args:
@@ -293,6 +295,7 @@ def guard_field_defaults(data: dict[str, Any]) -> None:
     Raises:
         HTTPException: 400 naming every field whose default breaks a rule
     """
+    store_icon_defaults(data.get(TypeSchemaKey.FIELDS.value))
     errors: dict[str, list[str]] = find_default_value_errors(data.get(TypeSchemaKey.FIELDS.value))
 
     if errors:

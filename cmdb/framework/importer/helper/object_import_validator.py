@@ -51,6 +51,7 @@ from cmdb.models.special_type_model.special_type_enum import SpecialType
 from cmdb.utils import parse_import_bool
 from cmdb.framework.access_engine.field_class_lookup import system_field_names
 from cmdb.framework.object_field_value_rules import build_field_value_rules, collect_object_value_errors
+from cmdb.framework.object_icon_values import stored_icon
 from cmdb.framework.object_field_defaults import fill_entries_from_defaults, usable_default
 from cmdb.framework.object_section_structure import DeclaredSections, align_highest_ids, object_structure_reasons
 from cmdb.framework.object_required_fields import (
@@ -679,6 +680,10 @@ def _coerce_scalar_value(field_type: str, value: Any) -> tuple[Any, str | None]:
     if field_type == FieldType.DATE.value:
         date_value = ImproveObject.improve_date(value)
         return (date_value, None) if isinstance(date_value, datetime) else (None, f"'{value}' is not a valid date")
+
+    if field_type == FieldType.ICON.value:
+        # Converted here; an image that cannot be is refused by the value rules, naming the field and why
+        return stored_icon(value)[0], None
 
     return value, None  # text / textarea / password / unknown -> unchanged
 

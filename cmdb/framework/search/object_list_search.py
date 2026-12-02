@@ -64,6 +64,7 @@ from cmdb.models.type_model.field_type_enum import FieldType
 from cmdb.framework.search.list_search import as_text
 from cmdb.framework.search.search_constants import SEARCH_REGEX_FLAGS
 from cmdb.framework.search.search_pattern import escape_search_term
+from cmdb.framework.search.searchable_values import searchable_field_entries
 from cmdb.framework.search.search_reference_match import build_text_term_stages
 
 if TYPE_CHECKING:
@@ -85,15 +86,15 @@ def build_field_values_expression() -> dict[str, Any]:
     """
     Builds the expression collecting an object's field values, each as a string
 
-    What a **referenced** object is searched by. The array is `$ifNull`-guarded, so an object without
-    fields yields an empty list rather than null
+    What a **referenced** object is searched by - every entry but an icon's (``searchable_field_entries``). An
+    object without fields yields an empty list rather than null
 
     Returns:
         dict[str, Any]: The aggregation expression, an array of strings
     """
     return {
         '$map': {
-            'input': {'$ifNull': [f'${CmdbObjectKey.FIELDS.value}', []]},
+            'input': searchable_field_entries(),
             'as': 'entry',
             'in': as_text(f'$$entry.{CmdbObjectFieldKey.VALUE.value}'),
         }

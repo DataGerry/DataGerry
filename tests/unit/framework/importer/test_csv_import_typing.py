@@ -30,13 +30,17 @@ isolation is already covered by its own unit tests, and the composition is what 
 
 The property in one line: **a value is typed by the column it lands in, never by how it is spelled.**
 """
+import base64
+import io
 from typing import Any
 
 import pytest
+from PIL import Image
 
 from cmdb.framework.importer.helper.object_import_validator import _coerce_scalar_value
 from cmdb.models.type_model.field_type_enum import FieldType
 from cmdb.utils import auto_cast
+from cmdb.framework.object_icon_values import is_stored_icon
 # -------------------------------------------------------------------------------------------------------------------- #
 
 
@@ -140,3 +144,15 @@ class TestBooleansAreUnaffected:
     def test_a_checkbox_column_still_reads_a_boolean(self, raw: str) -> None:
         """A spreadsheet writes TRUE; the CHECKBOX coercion reads it either way."""
         assert _import_cell(raw, FieldType.CHECKBOX) is (raw.lower() == 'true')
+
+
+def test_an_icon_cell_is_converted_or_left_for_the_value_rules() -> None:
+    """A data URI becomes the stored PNG; anything else is kept, never an error here - the value rules name it"""
+    buffer = io.BytesIO()
+    Image.new('RGB', (300, 300)).save(buffer, format='JPEG')
+    upload: str = 'data:image/jpeg;base64,' + base64.b64encode(buffer.getvalue()).decode('ascii')
+
+    converted, error = _coerce_scalar_value(FieldType.ICON.value, upload)
+
+    assert error is None and is_stored_icon(converted)
+    assert _coerce_scalar_value(FieldType.ICON.value, 'not an image') == ('not an image', None)

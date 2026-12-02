@@ -153,8 +153,10 @@ class TestCastScope:
         (DATE, 'between', ['2026-01-01', '2026-02-01'], ['2026-01-01', '2026-02-01']),
         (SELECT, 'not_in', ['on'], ['on']),
         (ScopeField(MULTIPLE_PERSON_KIND), 'contains', '9', 9),
+        (ScopeField('link'), 'starts_with', 'https://intranet', 'https://intranet'),
+        (ScopeField('link'), 'contains', 'wiki', 'wiki'),
     ], ids=['text', 'prefix', 'number-text', 'decimal-text', 'between', 'ids', 'checkbox', 'relative-date', 'dates',
-            'option', 'person-member'])
+            'option', 'person-member', 'link-prefix', 'link-part'])
     def test_values_are_cast(self, field: ScopeField, op: str, value: Any, cast: Any) -> None:
         """No problem; the value as it will be compiled"""
         blocks, problems = _cast(field, op, value)
@@ -186,9 +188,13 @@ class TestCastScope:
             value='"01.02.2026"', field='f', expected='a date (YYYY-MM-DD) or {days_ago: n}')),
         (SELECT, 'equals', 'maybe', ScopeMessage.NOT_AN_OPTION.value.format(value='maybe', field='f')),
         (NUMBER, 'between', [5, 1], ScopeMessage.BETWEEN_ORDER.value.format(field='f')),
+        (ScopeField('link'), 'gt', 'a',
+         ScopeMessage.OPERATOR_NOT_FOR_KIND.value.format(field='f', kind='link', op='gt')),
+        (ScopeField('link'), 'equals', 3, ScopeMessage.VALUE_MISFIT.value.format(value='3', field='f',
+                                                                                 expected='a text')),
     ], ids=['password', 'location', 'ref-section', 'mds', 'number-contains', 'multi-person-equals', 'boolean-number',
             'word-number', 'negative-id', 'number-as-text', 'relative-on-text', 'text-boolean', 'german-date',
-            'not-an-option', 'between-order'])
+            'not-an-option', 'between-order', 'link-order', 'link-number'])
     def test_problems_are_named(self, field: ScopeField, op: str, value: Any, expected: str) -> None:
         """The condition comes back as sent"""
         blocks, problems = _cast(field, op, value, has_value=op != 'exists')

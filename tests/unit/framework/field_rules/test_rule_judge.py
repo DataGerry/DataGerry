@@ -41,6 +41,8 @@ from cmdb.framework.field_rules import (
     types_overlap,
 )
 from cmdb.framework.scope_compiler import ScopeField
+from cmdb.framework.scope_compiler.scope_compiler_constants import Expected
+from cmdb.utils import UrlProblem
 # -------------------------------------------------------------------------------------------------------------------- #
 
 SERVER, CLIENT, OTHER = 11, 12, 13
@@ -54,7 +56,9 @@ SERVER_DOC: dict[str, Any] = {
                {'name': 'place', 'type': 'location'},
                {'name': 'secret', 'type': 'text', 'protection': 'compliance'},
                {'name': 'stamp', 'type': 'text', 'protection': 'system'},
-               {'name': 'row_note', 'type': 'text'}],
+               {'name': 'row_note', 'type': 'text'},
+               {'name': 'homepage', 'type': 'link'},
+               {'name': 'logo', 'type': 'icon'}],
     'render_meta': {'sections': [{'type': 'multi-data-section', 'name': 'rows', 'fields': ['row_note']}]},
 }
 CLIENT_DOC: dict[str, Any] = {'public_id': CLIENT, 'fields': [{'name': 'status', 'type': 'number'}],
@@ -96,6 +100,7 @@ class TestJudging:
         ({'gone': 'x'}, FieldRuleMessage.FIELD_NOT_ON_TYPE.value.format(field='gone', type_id=SERVER)),
         ({'row_note': 'x'}, FieldRuleMessage.FIELD_IN_SECTION.value.format(field='row_note')),
         ({'place': 1}, FieldRuleMessage.FORBIDDEN_FIELD.value.format(field='place')),
+        ({'logo': 'data:image/png;base64,AAAA'}, FieldRuleMessage.UPLOADED_FIELD.value.format(field='logo')),
         ({'reviewed': RuleToken.USER_PERSON.value}, FieldRuleMessage.TOKEN_NOT_FOR_FIELD.value.format(
             token=RuleToken.USER_PERSON.value, field='reviewed', kind='date')),
     ])
@@ -108,6 +113,19 @@ class TestJudging:
         problems: list[str] = _judge(_rule({'level': 'nope'}))[1]
 
         assert len(problems) == 1 and "'level'" in problems[0]
+
+    def test_a_link_is_a_safe_web_address(self) -> None:
+        """Stored as sent when it is one; refused naming why when it is not"""
+        assert _judge(_rule({'homepage': 'https://example.com/docs'})) == ({'homepage': 'https://example.com/docs'}, [])
+        assert _judge(_rule({'homepage': 'javascript:alert(1)'}))[1] == [FieldRuleMessage.BAD_VALUE.value.format(
+            field='homepage', problem=UrlProblem.SCHEME.value)]
+        assert _judge(_rule({'homepage': 42}))[1] == [FieldRuleMessage.BAD_VALUE.value.format(
+            field='homepage', problem=Expected.TEXT.value)]
+
+    def test_a_link_takes_no_now_token(self) -> None:
+        """The moment of a write is no web address"""
+        assert _judge(_rule({'homepage': RuleToken.NOW.value}))[1] == [
+            FieldRuleMessage.TOKEN_NOT_FOR_FIELD.value.format(token=RuleToken.NOW.value, field='homepage', kind='link')]
 
     def test_kinds_must_agree_across_the_types(self) -> None:
         """A field one Type holds as text and another as number"""

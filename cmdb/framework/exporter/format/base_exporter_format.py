@@ -35,6 +35,7 @@ from cmdb.models.object_model.cmdb_object_key_enum import (
 )
 from cmdb.framework.exporter.config.exporter_config_type_enum import ExporterConfigType
 from cmdb.framework.exporter.exporter_constants import ExporterOptionKey, ExporterMetadataKey, LIST_CELL_SEPARATOR
+from cmdb.framework.object_icon_values import icon_text_value
 from cmdb.framework.rendering.render_constants import RenderedFieldKey
 from cmdb.framework.rendering.render_result import RenderResult
 from cmdb.framework.person_selector.selector_text import selection_labels_text
@@ -305,7 +306,7 @@ class BaseExporterFormat:
 
     @staticmethod
     def serialize_multi_data_sections(
-            multi_data_sections: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+            multi_data_sections: list[dict[str, Any]] | None, as_text: bool = False) -> list[dict[str, Any]]:
         """
         Serializes an object's multi-data sections into a plain, JSON-serializable structure
 
@@ -316,6 +317,8 @@ class BaseExporterFormat:
 
         Args:
             multi_data_sections (list[dict[str, Any]] | None): The object's raw multi-data sections (or None)
+            as_text (bool): Whether an icon's value is written as ``ICON_TEXT_PLACEHOLDER`` - a text export; the
+                JSON export carries the image. Defaults to False
 
         Returns:
             list[dict[str, Any]]: The serialized sections (an empty list when there are none)
@@ -328,7 +331,8 @@ class BaseExporterFormat:
             for row in mds.get(CmdbObjectMdsKey.VALUES.value, []):
                 data = [
                     {FieldKey.NAME.value: entry.get(FieldKey.NAME.value),
-                     FieldKey.VALUE.value: entry.get(FieldKey.VALUE.value)}
+                     FieldKey.VALUE.value: icon_text_value(entry) if as_text
+                     else entry.get(FieldKey.VALUE.value)}
                     for entry in row.get(CmdbObjectMdsRowKey.DATA.value, [])
                 ]
                 rows.append({
@@ -518,7 +522,7 @@ class BaseExporterFormat:
             if section:
                 for row in section.get(CmdbObjectMdsKey.VALUES.value, []):
                     rows.append({
-                        item.get(CmdbObjectFieldKey.NAME.value): item.get(CmdbObjectFieldKey.VALUE.value)
+                        item.get(CmdbObjectFieldKey.NAME.value): icon_text_value(item)
                         for item in row.get(CmdbObjectMdsRowKey.DATA.value, [])
                     })
 
@@ -669,7 +673,8 @@ class BaseExporterFormat:
         """
         Resolves the exported value of a single field
 
-        In a HUMAN_READABLE export a reference field becomes its summary line, a ref-section field a
+        An icon is written as ``ICON_TEXT_PLACEHOLDER`` in every view. In a HUMAN_READABLE export a reference field
+        becomes its summary line, a ref-section field a
         constructed summary line, a location field the location's name and a person selector the labels of its
         selections; every other field (and every
         field in a non-human-readable export) falls back to `summary_renderer`.
@@ -684,6 +689,9 @@ class BaseExporterFormat:
         Returns:
             Any: The resolved display value
         """
+        if isinstance(field, dict) and field.get(FieldKey.TYPE.value) == FieldType.ICON.value:
+            return icon_text_value(field)
+
         if human_readable and isinstance(field, dict):
             field_type = field.get(FieldKey.TYPE.value)
 

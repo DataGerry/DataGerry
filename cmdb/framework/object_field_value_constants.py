@@ -48,11 +48,15 @@ class FieldValueError(BaseStrEnum):
 
     Attributes:
         TOO_LONG: The value holds more characters than its field kind allows
+        NOT_A_LINK: The value of a link field is no safe web address - ``problem`` says why
+        NOT_AN_ICON: The value of an icon field is no icon the server could convert - ``problem`` says why
         PATTERN_MISMATCH: The value does not match the pattern its field declares
         PATTERN_TIMEOUT: The pattern could not decide within its time budget - the value is refused, since it
             could not be shown to match, but it is not called wrong
     """
     TOO_LONG = "Value of field '{field}' is {length} characters long, at most {max_length} are allowed"
+    NOT_A_LINK = "Value of field '{field}' {problem}"
+    NOT_AN_ICON = "Value of field '{field}' {problem}"
     PATTERN_MISMATCH = "Value of field '{field}' does not match the field's pattern '{regex}'"
     PATTERN_TIMEOUT = "Value of field '{field}' could not be checked against the field's pattern '{regex}' in time"
 
@@ -61,15 +65,19 @@ class FieldDefaultError(BaseStrEnum):
     """
     Why a field's declared default value is refused
 
-    The same two rules as FieldValueError, stated about the default a CmdbType or section-template field
+    The same rules as FieldValueError, stated about the default a CmdbType or section-template field
     declares - the value every new object of it starts from
 
     Attributes:
         TOO_LONG: The default holds more characters than its field kind allows
+        NOT_A_LINK: The default of a link field is no safe web address - ``problem`` says why
+        NOT_AN_ICON: The default of an icon field is no icon the server could convert - ``problem`` says why
         PATTERN_MISMATCH: The default does not match the pattern its own field declares
         PATTERN_TIMEOUT: The pattern could not decide about the default within its time budget
     """
     TOO_LONG = "Default value of field '{field}' is {length} characters long, at most {max_length} are allowed"
+    NOT_A_LINK = "Default value of field '{field}' {problem}"
+    NOT_AN_ICON = "Default value of field '{field}' {problem}"
     PATTERN_MISMATCH = "Default value of field '{field}' does not match the field's pattern '{regex}'"
     PATTERN_TIMEOUT = (
         "Default value of field '{field}' could not be checked against the field's pattern '{regex}' in time"

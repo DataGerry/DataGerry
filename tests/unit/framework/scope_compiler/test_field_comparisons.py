@@ -71,8 +71,10 @@ def _compiled(field: ScopeField, op: str, value: Any = None) -> dict[str, Any]:
     (TEXT, 'exists', None, _match({'$nin': EMPTY_VALUES})),
     (TEXT, 'is_empty', None, {'$or': [_match({'$in': EMPTY_VALUES}),
                                       {'fields': {'$not': {'$elemMatch': {'name': 'f'}}}}]}),
+    (ScopeField('link'), 'not_equals', 'https://a', _match({'$nin': ['https://a', *EMPTY_VALUES], '$type': 'string'})),
+    (ScopeField('link'), 'starts_with', 'https://', _match({'$regex': '^https://'})),
 ], ids=['equals', 'not-equals', 'in', 'not-in', 'contains-text', 'contains-member', 'starts-with', 'lt', 'gte',
-        'between', 'exists', 'is-empty'])
+        'between', 'exists', 'is-empty', 'link-not-equals', 'link-starts-with'])
 def test_the_fragment_per_operator(field: ScopeField, op: str, value: Any, expected: dict[str, Any]) -> None:
     """One $elemMatch on the named entry - is_empty also reaches an object without it"""
     assert _compiled(field, op, value) == expected

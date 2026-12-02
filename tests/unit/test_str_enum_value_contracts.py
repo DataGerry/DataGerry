@@ -487,6 +487,8 @@ VALUE_CONTRACTS: list[tuple[type[Enum], dict[str, str]]] = [
         'LOCATION': 'location',
         'REF_SECTION': 'ref-section-field',
         'PERSON': 'person',
+        'LINK': 'link',
+        'ICON': 'icon',
     }),
     (SectionType, {'SECTION': 'section', 'MDS_SECTION': 'multi-data-section', 'REF_SECTION': 'ref-section'}),
     (TypeSchemaKey, {

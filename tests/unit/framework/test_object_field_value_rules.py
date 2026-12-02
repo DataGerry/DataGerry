@@ -16,18 +16,21 @@
 """
 Unit tests for cmdb.framework.object_field_value_rules
 
-Pure tests (no database). Covers the length cap per field kind, the field's pattern read the way the
+Pure tests (no database). Covers the length cap per field kind, the link shape, the field's pattern read the way the
 object form reads it (anchored, not wrapped), which values the rules judge at all, where in an object
 the values are read from, that a value the stored object already holds is not judged again, and the time
 limit: a backtracking pattern answers TIMED_OUT within its per-match limit, one write shares one budget, and a
 timed-out value is refused with its own message
 """
+import base64
+import io
 import logging
 import time
 from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+from PIL import Image, PngImagePlugin
 
 from cmdb.framework.object_field_value_constants import (
     FieldDefaultError,
@@ -37,6 +40,8 @@ from cmdb.framework.object_field_value_constants import (
     PATTERN_WRITE_BUDGET_SECONDS,
     PatternVerdict,
 )
+from cmdb.framework.object_icon_constants import IconProblem
+from cmdb.framework.object_icon_values import stored_icon
 from cmdb.framework.object_field_value_rules import (
     FieldValueRule,
     PatternBudget,
@@ -53,7 +58,8 @@ from cmdb.framework.object_field_value_rules import (
     match_field_pattern,
     value_as_pattern_text,
 )
-from cmdb.models.type_model import FieldType, TEXT_VALUE_MAX_LENGTH, TEXTAREA_VALUE_MAX_LENGTH
+from cmdb.models.type_model import FieldType, LINK_VALUE_MAX_LENGTH, TEXT_VALUE_MAX_LENGTH, TEXTAREA_VALUE_MAX_LENGTH
+from cmdb.utils import UrlProblem
 # -------------------------------------------------------------------------------------------------------------------- #
 
 TEXT_FIELD: str = 'a-text'
@@ -393,6 +399,153 @@ class TestFindDefaultValueErrors:
         rule = build_field_value_rules(_type_fields())[CODE_FIELD]
 
         assert len(find_default_errors(CODE_FIELD, 'x' * (TEXT_VALUE_MAX_LENGTH + 1), rule)) == 2
+
+
+# -------------------------------------------------------------------------------------------------------------------- #
+#                                                 the link shape                                                       #
+# -------------------------------------------------------------------------------------------------------------------- #
+LINK_FIELD: str = 'a-link'
+GOOD_LINK: str = 'https://example.com/docs'
+LINK_HOST: str = 'https://example.com/'
+
+
+def _link_field(**settings: Any) -> dict[str, Any]:
+    """A link field with the given settings"""
+    return {'type': FieldType.LINK.value, 'name': LINK_FIELD, **settings}
+
+
+class TestTheLinkShape:
+    """A link field's value is a safe web address within the link cap."""
+
+    def test_a_link_field_gets_the_link_cap_and_shape(self) -> None:
+        """Every link field has a rule, pattern or not"""
+        assert build_field_value_rules([_link_field()])[LINK_FIELD] == \
+            FieldValueRule(max_length=LINK_VALUE_MAX_LENGTH, link=True)
+
+    def test_no_other_kind_gets_the_shape(self) -> None:
+        """A text field holding a URL is still free text"""
+        rules = build_field_value_rules(_type_fields())
+
+        assert not any(rule.link for rule in rules.values())
+        assert not find_value_errors(TEXT_FIELD, 'javascript:alert(1)', rules[TEXT_FIELD])
+
+    def test_a_web_address_passes(self) -> None:
+        """http or https and a host"""
+        assert not find_value_errors(LINK_FIELD, GOOD_LINK, build_field_value_rules([_link_field()])[LINK_FIELD])
+
+    @pytest.mark.parametrize(('value', 'problem'), [
+        ('javascript:alert(1)', UrlProblem.SCHEME),
+        ('www.example.com', UrlProblem.SCHEME),
+        ('https://example.com/a b', UrlProblem.WHITESPACE),
+        (42, UrlProblem.NOT_TEXT),
+    ], ids=['javascript', 'no-scheme', 'space', 'number'])
+    def test_anything_else_is_refused_naming_why(self, value: Any, problem: UrlProblem) -> None:
+        """One message: the field and the problem"""
+        errors = find_value_errors(LINK_FIELD, value, build_field_value_rules([_link_field()])[LINK_FIELD])
+
+        assert errors == [FieldValueError.NOT_A_LINK.format(field=LINK_FIELD, problem=problem.value)]
+
+    @pytest.mark.parametrize('value', [None, ''], ids=['none', 'empty'])
+    def test_no_value_is_no_link_to_judge(self, value: Any) -> None:
+        """Whether one is needed is the required rule's question"""
+        assert not find_value_errors(LINK_FIELD, value, build_field_value_rules([_link_field()])[LINK_FIELD])
+
+    def test_the_cap_itself_is_allowed_one_more_is_not(self) -> None:
+        """A link at the cap passes; one character more is too long - and still a link"""
+        rule = build_field_value_rules([_link_field()])[LINK_FIELD]
+        at_cap: str = LINK_HOST + 'a' * (LINK_VALUE_MAX_LENGTH - len(LINK_HOST))
+
+        assert not find_value_errors(LINK_FIELD, at_cap, rule)
+        assert find_value_errors(LINK_FIELD, at_cap + 'a', rule) == [FieldValueError.TOO_LONG.format(
+            field=LINK_FIELD, length=LINK_VALUE_MAX_LENGTH + 1, max_length=LINK_VALUE_MAX_LENGTH)]
+
+    def test_the_shape_comes_before_the_pattern(self) -> None:
+        """Both reported, in that order"""
+        rule = build_field_value_rules([_link_field(regex='https://intranet/.*')])[LINK_FIELD]
+
+        assert find_value_errors(LINK_FIELD, 'ftp://other', rule) == [
+            FieldValueError.NOT_A_LINK.format(field=LINK_FIELD, problem=UrlProblem.SCHEME.value),
+            FieldValueError.PATTERN_MISMATCH.format(field=LINK_FIELD, regex='https://intranet/.*'),
+        ]
+
+    def test_a_link_in_an_mds_row_is_judged(self) -> None:
+        """Read from the rows as from the top-level list, naming the section"""
+        document = _object(rows=[{LINK_FIELD: 'data:text/html,x'}])
+
+        assert collect_object_value_errors(document, build_field_value_rules([_link_field()])) == [
+            FieldValueError.NOT_A_LINK.format(field=LINK_FIELD, problem=UrlProblem.SCHEME.value)
+            + MDS_SECTION_SUFFIX.format(section_id=MDS_SECTION)]
+
+    def test_an_unchanged_stored_link_is_not_judged(self) -> None:
+        """A value stored before the field became a link stays editable around it"""
+        stored = _object({LINK_FIELD: 'www.example.com'})
+
+        assert not collect_object_value_errors(_object({LINK_FIELD: 'www.example.com'}),
+                                               build_field_value_rules([_link_field()]), stored)
+
+    def test_a_default_is_held_to_the_shape(self) -> None:
+        """Worded about the default"""
+        assert find_default_value_errors([_link_field(value='javascript:alert(1)')]) == {
+            LINK_FIELD: [FieldDefaultError.NOT_A_LINK.format(field=LINK_FIELD, problem=UrlProblem.SCHEME.value)]}
+        assert not find_default_value_errors([_link_field(value=GOOD_LINK)])
+
+
+# -------------------------------------------------------------------------------------------------------------------- #
+#                                                 the icon shape                                                       #
+# -------------------------------------------------------------------------------------------------------------------- #
+ICON_FIELD: str = 'a-icon'
+
+
+def _png_upload(side: int = 8) -> str:
+    """A PNG upload with a text chunk - not yet converted"""
+    info = PngImagePlugin.PngInfo()
+    info.add_text('Comment', 'upload')
+    buffer = io.BytesIO()
+    Image.new('RGB', (side, side)).save(buffer, format='PNG', pnginfo=info)
+
+    return 'data:image/png;base64,' + base64.b64encode(buffer.getvalue()).decode('ascii')
+
+
+class TestTheIconShape:
+    """An icon field's value is a converted icon; its regex means nothing"""
+
+    def test_an_icon_field_gets_the_icon_shape_and_no_pattern(self) -> None:
+        """No cap, no regex - only the shape"""
+        rules = build_field_value_rules([{'type': 'icon', 'name': ICON_FIELD, 'regex': '[A-Z]+'}])
+
+        assert rules[ICON_FIELD] == FieldValueRule(icon=True)
+
+    def test_a_converted_icon_and_no_value_pass(self) -> None:
+        """The control"""
+        rule = build_field_value_rules([{'type': 'icon', 'name': ICON_FIELD}])[ICON_FIELD]
+
+        assert not find_value_errors(ICON_FIELD, stored_icon(_png_upload())[0], rule)
+        assert not find_value_errors(ICON_FIELD, None, rule) and not find_value_errors(ICON_FIELD, '', rule)
+
+    @pytest.mark.parametrize(('value', 'problem'), [
+        ('data:image/svg+xml;base64,PHN2Zz4=', IconProblem.NOT_AN_IMAGE.value),
+        ('https://example.com/a.png', IconProblem.NOT_A_DATA_URI.value),
+        (7, IconProblem.NOT_TEXT.value),
+    ], ids=['svg', 'url', 'number'])
+    def test_anything_else_is_refused_naming_why(self, value: Any, problem: str) -> None:
+        """The conversion's reason"""
+        rule = build_field_value_rules([{'type': 'icon', 'name': ICON_FIELD}])[ICON_FIELD]
+
+        assert find_value_errors(ICON_FIELD, value, rule) == [
+            FieldValueError.NOT_AN_ICON.format(field=ICON_FIELD, problem=problem)]
+
+    def test_an_unconverted_upload_is_refused(self) -> None:
+        """Every write converts first"""
+        rule = build_field_value_rules([{'type': 'icon', 'name': ICON_FIELD}])[ICON_FIELD]
+
+        assert find_value_errors(ICON_FIELD, _png_upload(), rule) == [
+            FieldValueError.NOT_AN_ICON.format(field=ICON_FIELD, problem=IconProblem.NOT_CONVERTED.value)]
+
+    def test_a_default_is_held_to_the_shape(self) -> None:
+        """Worded about the default"""
+        assert find_default_value_errors([{'type': 'icon', 'name': ICON_FIELD, 'value': 'nope'}]) == {
+            ICON_FIELD: [FieldDefaultError.NOT_AN_ICON.format(field=ICON_FIELD,
+                                                              problem=IconProblem.NOT_A_DATA_URI.value)]}
 
 
 # -------------------------------------------------------------------------------------------------------------------- #

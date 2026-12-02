@@ -146,20 +146,23 @@ def stamp_object_relation_references(
         data: dict[str, Any],
         relation: dict[str, Any],
         request_user: CmdbUser,
-        scope: RelationReadScope) -> None:
+        scope: RelationReadScope,
+        stored_field_values: list[Any] | None = None) -> None:
     """
     Judges a CmdbObjectRelation write against its CmdbRelation and stamps what the server owns, in place
 
     Both endpoints are read (``resolve_object_relation_endpoints``): they must exist, be readable by the caller
     and be of a type the relation allows on their side. Their real type ids replace whatever the body sent, and
-    the field values must name the relation's declared fields. Shared by the create and the update, since an
-    update replaces both endpoints wholesale
+    the field values must name the relation's declared fields and meet their value rules (a value the stored instance
+    already holds is not judged again). Shared by the create and the update, since an update replaces both endpoints
+    wholesale
 
     Args:
         data (dict[str, Any]): The validated write payload, modified in place
         relation (dict[str, Any]): The referenced CmdbRelation, as stored
         request_user (CmdbUser): The user issuing the request
         scope (RelationReadScope): What the caller may read (``resolve_unreadable_type_ids_or_abort``)
+        stored_field_values (list[Any] | None): The stored instance's ``field_values`` on an update; None on a create
 
     Raises:
         werkzeug.exceptions.BadRequest: Aborts with 400 when an endpoint or a field value does not fit
@@ -177,7 +180,7 @@ def stamp_object_relation_references(
     data[ObjectRelationKey.RELATION_PARENT_TYPE_ID.value] = parent_type_id
     data[ObjectRelationKey.RELATION_CHILD_TYPE_ID.value] = child_type_id
 
-    guard_object_relation_field_values(relation, data.get(ObjectRelationKey.FIELD_VALUES.value))
+    guard_object_relation_field_values(relation, data.get(ObjectRelationKey.FIELD_VALUES.value), stored_field_values)
 
 
 @object_relations_blueprint.route('/', methods=['POST'])
@@ -523,7 +526,8 @@ def update_cmdb_object_relation(public_id: int, data: dict[str, Any], request_us
             relations_manager, data.get(ObjectRelationKey.RELATION_ID.value),
         )
         # An update replaces both endpoints wholesale, so it has to be as sound as a create
-        stamp_object_relation_references(data, relation, request_user, scope)
+        stamp_object_relation_references(data, relation, request_user, scope,
+                                         to_update_object_relation.get(ObjectRelationKey.FIELD_VALUES.value))
 
         # Moving the instance onto a pair another instance holds is refused; keeping its own pair is not
         abort_if_object_relation_pair_taken(object_relations_manager, data, exclude_id=public_id)
