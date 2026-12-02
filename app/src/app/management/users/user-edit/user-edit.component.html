@@ -11,12 +11,12 @@
     <cmdb-user-form [providers]="providers" [groups]="groups" [user]="user" (submit)="save($event)" />
 </div>
 
-@if (typeEditRight) {
+@if (canViewAssignments) {
 
 @for (userGroup of userGroups; track userGroup.public_id) {
-<h2>Object ACL of {{userGroup.label}}</h2>
+<h2>Assignments of {{userGroup.label}}</h2>
 <hr />
-<cmdb-acl-objects-table [group]="userGroup" />
+<app-group-assignments [groupId]="userGroup.public_id" />
 }
 
 }

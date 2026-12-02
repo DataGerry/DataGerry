@@ -35,6 +35,7 @@ import { LICENSE_TIER_LABELS, LicenseFeature, LicenseTier } from 'src/app/settin
 import { PremiumFeatureService } from 'src/app/settings/license-management/premium-feature/premium-feature.service';
 import { OnboardingTourService } from '../../onboarding-tour/services/onboarding-tour.service';
 import { LoaderService } from 'src/app/core/services/loader.service';
+import { AccessDataRulesTabsService } from 'src/app/settings/access-data-rules/services/access-data-rules-tabs.service';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 declare global {
@@ -68,6 +69,12 @@ export class NavigationComponent implements OnInit {
     private lockedFeatures = new Set<LicenseFeature>();
     private readonly onboardingTourService = inject(OnboardingTourService);
     private readonly loaderService = inject(LoaderService);
+    private readonly accessDataRulesTabsService = inject(AccessDataRulesTabsService);
+
+
+    public get canOpenAccessDataRules(): boolean {
+        return this.accessDataRulesTabsService.canOpenArea();
+    }
 
 
     /* --------------------------------------------------- LIFE CYCLE --------------------------------------------------- */
@@ -212,8 +219,7 @@ export class NavigationComponent implements OnInit {
 
 
     public visibilitySidebar() {
-        const sidebar = document.getElementById('sidebar').classList;
-        sidebar.length === 0 ? sidebar.add('set-sidebar-visible') : sidebar.remove('set-sidebar-visible');
+        document.getElementById('sidebar')?.classList.toggle('set-sidebar-visible');
     }
 
 

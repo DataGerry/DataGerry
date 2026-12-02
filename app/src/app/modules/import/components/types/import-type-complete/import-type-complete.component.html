@@ -63,6 +63,10 @@
             </div>
         </div>
 
+        @if (accessNote) {
+        <app-warning-alert title="Access rules:" [message]="accessNote"></app-warning-alert>
+        }
+
         @if (failedCount > 0) {
         <section class="result-section">
             <h2 class="result-section__title result-section__title--failed">

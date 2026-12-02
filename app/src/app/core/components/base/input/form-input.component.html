@@ -14,7 +14,7 @@
       [attr.inputmode]="digitsOnly ? 'numeric' : null"
       [attr.aria-label]="ariaLabel || null"
       [attr.aria-invalid]="errorMessage ? true : null"
-      [attr.aria-describedby]="errorMessage ? controlId + '-error' : null"
+      [attr.aria-describedby]="describedBy"
       [disabled]="disabled"
       [placeholder]="placeholder"
       [value]="value"
@@ -24,6 +24,9 @@
       [class.bg-light]="readonly"
       [class.text-muted]="readonly"
     />
+    @if (hint) {
+<div class="form-text" [id]="controlId + '-hint'">{{ hint }}</div>
+}
     @if (errorMessage) {
 <div class="invalid-feedback d-block" [id]="controlId + '-error'">
       {{ errorMessage }}

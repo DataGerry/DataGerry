@@ -1,0 +1,109 @@
+$tb-line: #ece8e4;
+$tb-line-2: #f3efeb;
+$tb-surface: #faf8f6;
+$tb-ink-2: #4a443f;
+$tb-ink-3: #726b64;
+
+:host {
+  position: relative;
+  display: inline-flex;
+}
+
+.type-access-card {
+  position: absolute;
+  z-index: 1050;
+  top: calc(100% + 0.5rem);
+  left: 0;
+  width: 20rem;
+  max-width: calc(100vw - 2rem);
+  background: #fff;
+  border: 1px solid $tb-line;
+  border-radius: 1rem;
+  box-shadow: 0 16px 32px -16px rgba(28, 25, 23, 0.35), 0 2px 6px -3px rgba(28, 25, 23, 0.12);
+  font-size: 0.9rem;
+  color: $tb-ink-2;
+
+  // Keeps the pointer inside the host while it crosses the gap to the chip.
+  &::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: -0.6rem;
+    height: 0.6rem;
+  }
+}
+
+.type-access-card__header {
+  margin: 0;
+  background: $tb-surface;
+  border-bottom: 1px solid $tb-line;
+  border-radius: 1rem 1rem 0 0;
+  padding: 0.9rem 1.1rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: $tb-ink-3;
+}
+
+.type-access-card__text {
+  margin: 0;
+  padding: 0.78rem 1.1rem;
+}
+
+.type-access-card__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.type-access-card__operation {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  border-top: 1px solid $tb-line-2;
+  padding: 0.65rem 1.1rem;
+}
+
+.type-access-card__header--section {
+  border-top: 1px solid $tb-line;
+  border-radius: 0;
+}
+
+.type-access-card__entry {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  border-top: 1px solid $tb-line-2;
+  padding: 0.65rem 1.1rem;
+  overflow-wrap: anywhere;
+}
+
+.type-access-card__group {
+  font-weight: 600;
+}
+
+.type-access-card__role {
+  font-size: 0.85rem;
+  color: $tb-ink-3;
+}
+
+.type-access-card__allowed {
+  color: var(--dg-success);
+}
+
+.type-access-card__denied {
+  color: $tb-ink-3;
+}
+
+.type-access-card__footer {
+  border-top: 1px solid $tb-line;
+  padding: 0.7rem 1.1rem;
+  font-size: 0.85rem;
+
+  a {
+    white-space: nowrap;
+  }
+}

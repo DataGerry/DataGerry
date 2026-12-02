@@ -28,9 +28,13 @@ export interface SystemRef {
     id: number;
 }
 
+/** The backend refuses a Type override with more users. */
+export const PERSON_TYPE_OVERRIDE_MAX_USERS = 1000;
+
+/** The users whose person lives in this Type; a Type and a user appear in one override at most. */
 export interface PersonTypeOverride {
-    user_id: number;
     type_id: number;
+    user_ids: number[];
 }
 
 export interface UserSyncSettings {
@@ -81,13 +85,18 @@ export interface GroupMapping {
     person_group_id: number;
 }
 
-export interface GroupSyncSettings {
+export interface GroupSyncRequest {
     active: boolean;
+    default_type_id: number | null;
+}
+
+export interface GroupSyncSettings extends GroupSyncRequest {
     mappings: GroupMapping[];
 }
 
-/** Exactly one key: an existing person group, or the Type a new one is created in. */
-export type GroupMappingRequest = { person_group_id: number } | { type_id: number };
+export interface GroupMappingRequest {
+    person_group_id: number;
+}
 
 export interface GroupMappingResult {
     left: LeftMembers[];
@@ -132,8 +141,6 @@ export interface SyncSourceLink {
     text: string;
     link: string[] | null;
 }
-
-export type GroupMapTarget = 'existing' | 'new';
 
 export interface SyncSelectOption {
     public_id: number;

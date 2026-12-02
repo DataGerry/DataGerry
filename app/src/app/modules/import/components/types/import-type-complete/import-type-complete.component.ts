@@ -19,6 +19,7 @@ import { Component, EventEmitter, Input, OnChanges, Output, SimpleChanges } from
 import { Router } from '@angular/router';
 
 import { ImportTypeAction, ImportTypeResponse } from '../../../models/import-type.models';
+import { accessNotImportedMessage } from 'src/app/settings/access-data-rules/utils/access-import.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 type ImportOutcome = 'success' | 'partial' | 'failed' | 'empty';
@@ -43,6 +44,7 @@ export class ImportTypeCompleteComponent implements OnChanges {
     public outcome: ImportOutcome = 'empty';
     public importedCount = 0;
     public failedCount = 0;
+    public accessNote = '';
 
 /* ------------------------------------------------------------------------------------------------------------------ */
 /*                                                     LIFE CYCLE                                                     */
@@ -80,6 +82,9 @@ export class ImportTypeCompleteComponent implements OnChanges {
         this.importedCount = this.importResponse?.success_imports ?? 0;
         this.failedCount = this.importResponse?.failed_imports?.length ?? 0;
         this.outcome = this.resolveOutcome(this.importedCount, this.failedCount);
+
+        const accessNotImported = this.importResponse?.access_not_imported ?? 0;
+        this.accessNote = accessNotImported > 0 ? accessNotImportedMessage(accessNotImported) : '';
     }
 
 

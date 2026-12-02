@@ -28,6 +28,9 @@ import { SpecialType } from 'src/app/framework/models/special-type';
 import { LocationService } from 'src/app/framework/services/location.service';
 import { ObjectService } from 'src/app/framework/services/object.service';
 import { ToastService } from 'src/app/layout/toast/toast.service';
+import { Right } from 'src/app/management/models/right';
+import { PermissionService } from 'src/app/modules/auth/services/permission.service';
+import { ApiCallService } from 'src/app/services/api-call.service';
 import { PremiumFeatureService } from 'src/app/settings/license-management/premium-feature/premium-feature.service';
 
 import { ConnectionEndpointService } from '../../object-view/ports-overview/services/connection-endpoint.service';
@@ -89,7 +92,8 @@ describe('ObjectTableActionsComponent delete', () => {
                 { provide: PortConnectionService, useValue: connectionService },
                 { provide: ConnectionEndpointService, useValue: endpointService },
                 { provide: LoaderService, useValue: loader },
-                { provide: FullscreenModalService, useValue: new FullscreenModalService() }
+                { provide: FullscreenModalService, useValue: new FullscreenModalService() },
+                { provide: ApiCallService, useValue: {} }
             ]
         }).overrideComponent(ObjectTableActionsComponent, { set: { template: '' } });
 
@@ -149,5 +153,62 @@ describe('ObjectTableActionsComponent delete', () => {
 
             expect(openedModals()).toEqual([ObjectDeleteModalComponent]);
         });
+    });
+});
+
+
+describe('ObjectTableActionsComponent more actions menu', () => {
+
+    let component: ObjectTableActionsComponent;
+    let permissionService: PermissionService;
+
+    function grant(...names: string[]): void {
+        permissionService.storeUserRights(names.map(name => ({ name }) as Right));
+    }
+
+    beforeEach(() => {
+        TestBed.configureTestingModule({
+            providers: [
+                { provide: NgbModal, useValue: jasmine.createSpyObj<NgbModal>('NgbModal', ['open']) },
+                { provide: PremiumFeatureService, useValue: jasmine.createSpyObj<PremiumFeatureService>('PremiumFeatureService', ['isAvailable']) },
+                { provide: ApiCallService, useValue: {} }
+            ]
+        }).overrideComponent(ObjectTableActionsComponent, { set: { template: '' } });
+
+        permissionService = TestBed.inject(PermissionService);
+        component = TestBed.createComponent(ObjectTableActionsComponent).componentInstance;
+        component.publicID = 9513;
+        component.result = row();
+        grant('base.framework.object.*');
+    });
+
+    afterEach(() => permissionService.clearUserRightStorage());
+
+    it('is offered when the Type allows copy or delete', () => {
+        component.allowedOperations = ['view', 'create'];
+        expect(component.hasMoreActions).toBeTrue();
+
+        component.allowedOperations = ['view', 'delete'];
+        expect(component.hasMoreActions).toBeTrue();
+    });
+
+    it('is not offered when the Type allows only view and edit', () => {
+        component.allowedOperations = ['view', 'edit'];
+
+        expect(component.hasMoreActions).toBeFalse();
+    });
+
+    it('is not offered without the object rights', () => {
+        grant('base.framework.object.view');
+        component.allowedOperations = ['view', 'create', 'edit', 'delete'];
+
+        expect(component.hasMoreActions).toBeFalse();
+    });
+
+    it('is not offered for an inactive Type', () => {
+        component.result = { ...row(), type_information: { ...row().type_information, active: false } } as RenderResult;
+        component.allowedOperations = ['view', 'create', 'edit', 'delete'];
+
+        expect(component.hasMoreActions).toBeFalse();
     });
 });

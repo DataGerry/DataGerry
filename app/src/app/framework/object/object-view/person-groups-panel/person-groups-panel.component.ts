@@ -31,6 +31,7 @@ import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
+import { NgbTooltip } from '@ng-bootstrap/ng-bootstrap';
 import { finalize } from 'rxjs';
 
 import { CoreModule } from 'src/app/core/core.module';
@@ -50,7 +51,7 @@ import {
     personDisplayLabel
 } from 'src/app/framework/models/person-selector';
 import { ObjectPersonGroupsService } from 'src/app/framework/services/object-person-groups.service';
-import { isSyncedPerson } from 'src/app/framework/utils/synced-object.util';
+import { MANAGED_GROUP_REMOVE_REASON, isSyncedPerson } from 'src/app/framework/utils/synced-object.util';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 const OBJECT_EDIT_RIGHT = 'base.framework.object.edit';
@@ -63,7 +64,7 @@ const SILENT_STATUSES = [403, 404];
 @Component({
     selector: 'cmdb-person-groups-panel',
     standalone: true,
-    imports: [CoreModule, PersonPickerComponent, ReactiveFormsModule, RouterLink, TableModule],
+    imports: [CoreModule, NgbTooltip, PersonPickerComponent, ReactiveFormsModule, RouterLink, TableModule],
     changeDetection: ChangeDetectionStrategy.OnPush,
     templateUrl: './person-groups-panel.component.html',
     styleUrls: ['./person-groups-panel.component.scss']
@@ -79,6 +80,8 @@ export class PersonGroupsPanelComponent implements OnInit {
     public readonly renderResult = input.required<RenderResult>();
 
     protected readonly groupKinds: ReadonlyArray<PersonKind> = ['PERSON_GROUP'];
+
+    protected readonly managedRemoveReason = MANAGED_GROUP_REMOVE_REASON;
 
     protected readonly canEdit = this.permissionService.hasRight(OBJECT_EDIT_RIGHT)
         || this.permissionService.hasExtendedRight(OBJECT_EDIT_RIGHT);
@@ -100,22 +103,19 @@ export class PersonGroupsPanelComponent implements OnInit {
 
         return this.groups().map(group => ({
             object_id: group.object_id,
-            label: personDisplayLabel({ ...group, active: true }),
+            label: personDisplayLabel(group),
             type_label: group.type_label,
-            inactive: group.active === false,
             managed: locksMappedGroups && group.system_ref?.kind === 'user_group'
         }));
     });
 
     private readonly nameTemplate = viewChild.required<TemplateRef<unknown>>('nameTemplate');
-    private readonly statusTemplate = viewChild.required<TemplateRef<unknown>>('statusTemplate');
     private readonly actionsTemplate = viewChild.required<TemplateRef<unknown>>('actionsTemplate');
 
     protected readonly columns = computed<Column[]>(() => {
         const columns: Column[] = [
             { display: 'Group', name: 'label', data: 'label', sortable: false, template: this.nameTemplate() },
-            { display: 'Type', name: 'type_label', data: 'type_label', sortable: false },
-            { display: 'Status', name: 'status', data: 'managed', sortable: false, template: this.statusTemplate() }
+            { display: 'Type', name: 'type_label', data: 'type_label', sortable: false }
         ];
 
         if (this.canEdit) {

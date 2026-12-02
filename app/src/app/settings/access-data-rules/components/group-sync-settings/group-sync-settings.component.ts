@@ -20,16 +20,24 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { finalize } from 'rxjs';
+import { finalize, forkJoin, merge } from 'rxjs';
 
 import { CoreModule } from 'src/app/core/core.module';
 import { LoaderService } from 'src/app/core/services/loader.service';
 import { ToastService } from 'src/app/layout/toast/toast.service';
+import { TypeService } from 'src/app/framework/services/type.service';
+import { SpecialType } from 'src/app/framework/models/special-type';
 import { PersonSyncService } from 'src/app/management/services/person-sync.service';
-import { GroupSyncSettings, SyncPassCounts } from 'src/app/management/models/person-sync';
+import {
+    GroupSyncRequest,
+    GroupSyncSettings,
+    SyncPassCounts,
+    SyncPassResult,
+    SyncSelectOption
+} from 'src/app/management/models/person-sync';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
-/** The user group sync switch; usable only while the person sync is on. Mappings are made on the Groups page. */
+/** The user group sync switch and its default person group Type; usable only while the person sync is on. */
 @Component({
     selector: 'app-group-sync-settings',
     standalone: true,
@@ -41,6 +49,7 @@ import { GroupSyncSettings, SyncPassCounts } from 'src/app/management/models/per
 export class GroupSyncSettingsComponent {
 
     private readonly personSyncService = inject(PersonSyncService);
+    private readonly typeService = inject(TypeService);
     private readonly loaderService = inject(LoaderService);
     private readonly toastService = inject(ToastService);
     private readonly destroyRef = inject(DestroyRef);
@@ -51,12 +60,14 @@ export class GroupSyncSettingsComponent {
     public readonly passCompleted = output<SyncPassCounts>();
 
     protected readonly settings = signal<GroupSyncSettings | null>(null);
+    protected readonly typeOptions = signal<SyncSelectOption[]>([]);
     protected readonly isBusy = signal(false);
 
     protected readonly mappingCount = computed(() => this.settings()?.mappings?.length ?? 0);
 
     protected readonly form = new FormGroup({
-        active: new FormControl(false, { nonNullable: true })
+        active: new FormControl(false, { nonNullable: true }),
+        default_type_id: new FormControl<number | null>(null)
     });
 
 /* --------------------------------------------------- LIFE CYCLE --------------------------------------------------- */
@@ -68,11 +79,11 @@ export class GroupSyncSettingsComponent {
             untracked(() => this.onUserSyncChange(userSyncActive));
         });
 
-        effect(() => this.syncControl());
+        effect(() => this.syncControls());
 
-        this.form.controls.active.valueChanges
+        merge(this.form.controls.active.valueChanges, this.form.controls.default_type_id.valueChanges)
             .pipe(takeUntilDestroyed())
-            .subscribe(active => this.saveSettings(active));
+            .subscribe(() => this.saveSettings(this.form.getRawValue()));
     }
 
 /* ------------------------------------------------ PRIVATE FUNCTIONS ----------------------------------------------- */
@@ -102,23 +113,38 @@ export class GroupSyncSettingsComponent {
     private loadSettings(): void {
         this.loaderService.show();
 
-        this.personSyncService.getGroupSync()
+        forkJoin({
+            settings: this.personSyncService.getGroupSync(),
+            types: this.typeService.getTypes({
+                filter: { special_type: SpecialType.PERSON_GROUP },
+                limit: 0,
+                sort: 'label',
+                order: 1,
+                page: 1
+            }, true)
+        })
             .pipe(
                 takeUntilDestroyed(this.destroyRef),
                 finalize(() => this.loaderService.hide())
             )
             .subscribe({
-                next: (settings) => this.settings.set(settings),
+                next: ({ settings, types }) => {
+                    this.typeOptions.set((types?.results ?? []).map(type => ({
+                        public_id: type.public_id,
+                        label: type.label || type.name
+                    })));
+                    this.settings.set(settings);
+                },
                 error: (error: HttpErrorResponse) => this.toastService.error(error?.error?.message)
             });
     }
 
 
-    private saveSettings(active: boolean): void {
+    private saveSettings(request: GroupSyncRequest): void {
         this.isBusy.set(true);
         this.loaderService.show();
 
-        this.personSyncService.updateGroupSync(active)
+        this.personSyncService.updateGroupSync(request)
             .pipe(
                 takeUntilDestroyed(this.destroyRef),
                 finalize(() => {
@@ -130,26 +156,45 @@ export class GroupSyncSettingsComponent {
                 next: (pass) => {
                     this.settings.set(pass.result);
                     this.passCompleted.emit(pass);
-                    this.toastService.success(`The group sync was switched ${ active ? 'on' : 'off' }!`);
+                    this.toastService.success(this.successMessage(pass));
                 },
                 error: (error: HttpErrorResponse) => this.toastService.error(error?.error?.message)
             });
     }
 
 
-    /** Mirrors the stored switch without re-sending it; a refused write falls back to the stored state. */
-    private syncControl(): void {
-        const control = this.form.controls.active;
+    private successMessage(pass: SyncPassResult<GroupSyncSettings>): string {
+        const message = 'The group sync was updated!';
+
+        return pass.created ? `${ message } ${ pass.created } person group(s) created.` : message;
+    }
+
+
+    /**
+     * Mirrors the stored settings without re-sending them; a refused write falls back to them. The switch goes on
+     * only with a stored default Type, and can always go off.
+     */
+    private syncControls(): void {
+        const { active, default_type_id: defaultType } = this.form.controls;
+        const settings = this.settings();
         const isBusy = this.isBusy();
+        const isEditable = this.userSyncActive() === true && !isBusy && !!settings;
 
         if (!isBusy) {
-            control.setValue(this.settings()?.active === true, { emitEvent: false });
+            active.setValue(settings?.active === true, { emitEvent: false });
+            defaultType.setValue(settings?.default_type_id ?? null, { emitEvent: false });
         }
 
-        if (this.userSyncActive() === true && !isBusy && this.settings()) {
-            control.enable({ emitEvent: false });
+        if (isEditable && (settings.active || settings.default_type_id !== null)) {
+            active.enable({ emitEvent: false });
         } else {
-            control.disable({ emitEvent: false });
+            active.disable({ emitEvent: false });
+        }
+
+        if (!isBusy && settings) {
+            defaultType.enable({ emitEvent: false });
+        } else {
+            defaultType.disable({ emitEvent: false });
         }
     }
 }

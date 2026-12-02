@@ -1,0 +1,31 @@
+<form [formGroup]="form" novalidate (ngSubmit)="onSubmit()">
+  <dg-modal icon="fas fa-clock" eyebrow="Change history" titleId="access-history-settings-title"
+    title="Retention" [dismissDisabled]="isSaving()"
+    subtitle="How long the change history keeps its entries. Older entries are removed automatically."
+    (dismiss)="activeModal.dismiss()">
+
+    <div class="mb-3">
+      <span class="form-label d-block" aria-hidden="true">Keep</span>
+      <app-toggle controlName="keepAll" [id]="'access-history-keep-all'" label="Keep every entry"></app-toggle>
+    </div>
+
+    @if (!form.controls.keepAll.value) {
+      <app-form-input label="Keep entries for (days)" formControlName="retention_days" [required]="true"
+        [digitsOnly]="true" placeholder="e.g. 365" [errorMessage]="retentionDaysError()"
+        [hint]="'Between 1 and ' + maxRetentionDays + ' days. Entries older than this are removed.'">
+      </app-form-input>
+    }
+
+    <app-form-textarea label="Comment" formControlName="comment" [rows]="2" [hint]="commentHint"
+      [errorMessage]="commentError()">
+    </app-form-textarea>
+
+    <app-button dgModalFooter variant="outline" tone="neutral" label="Cancel" type="button" [disabled]="isSaving()"
+      (clicked)="activeModal.dismiss()">
+    </app-button>
+    <app-button dgModalFooter variant="solid" tone="brand" type="submit" label="Save"
+      [disabled]="!isLoaded()">
+    </app-button>
+  </dg-modal>
+</form>
+<!-- The opening page's loading popup sits above this dialog. -->

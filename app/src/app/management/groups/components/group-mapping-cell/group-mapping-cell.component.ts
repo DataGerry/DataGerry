@@ -27,7 +27,7 @@ import { GroupSyncStore } from '../../services/group-sync.store';
 import { GroupMapModalComponent } from '../../modals/group-map-modal/group-map-modal.component';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
-/** "Mapped to X" of one user group, with Map / Unmap. */
+/** "Mapped to X" of one user group, with Map / Use another person group. */
 @Component({
     selector: 'app-group-mapping-cell',
     standalone: true,
@@ -63,16 +63,14 @@ export class GroupMappingCellComponent {
             ariaLabelledBy: 'group-map-title'
         }));
 
-        (modal.componentInstance as GroupMapModalComponent).groupLabel.set(this.groupName());
+        const dialog = modal.componentInstance as GroupMapModalComponent;
+
+        dialog.groupLabel.set(this.groupName());
+        dialog.currentPersonGroupId.set(this.mapping()?.person_group_id ?? null);
 
         modal.result.then(
             (request: GroupMappingRequest) => this.store.map(group.public_id, request, this.groupName()),
             () => undefined
         );
-    }
-
-
-    protected onUnmap(): void {
-        this.store.unmap(this.group().public_id, this.groupName());
     }
 }

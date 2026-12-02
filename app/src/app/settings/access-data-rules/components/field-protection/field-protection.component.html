@@ -1,0 +1,65 @@
+<section aria-labelledby="field-protection-title">
+  <h2 id="field-protection-title" class="h5">Field Protection</h2>
+  <p class="text-muted">
+    Every field once, where it is defined. Put sensitive fields into a field class, mark the ones an audit cares
+    about, and set what a value must look like.
+  </p>
+
+  <div class="protection-filters">
+    <app-form-select label="Type" [items]="typeOptions()" bindLabel="label" bindValue="public_id"
+      placeholder="All Types" hint="Only the fields on this Type." (selectedItemChange)="onTypeFilterChange($event)">
+    </app-form-select>
+    <app-form-select label="User group" [items]="groupOptions()" bindLabel="label" bindValue="public_id"
+      placeholder="No user group" hint="Shows what this group may do with each field."
+      (selectedItemChange)="onGroupFilterChange($event)">
+    </app-form-select>
+  </div>
+
+  <cmdb-table [items]="pageRows()" [columns]="columns" [totalItems]="filteredRows().length" [page]="page()"
+    [pageSize]="limit()" [sort]="sort()" [loading]="loading()" emptyMessage="No fields were found."
+    (pageChange)="onPageChange($event)" (pageSizeChange)="onPageSizeChange($event)"
+    (sortChange)="onSortChange($event)" (searchChange)="onSearchChange($event)">
+  </cmdb-table>
+</section>
+
+<ng-template #fieldTemplate let-item="item">
+  <span class="protection-field">{{ item.label || item.name }}</span>
+  <span class="protection-field__name">{{ item.name }}</span>
+</ng-template>
+
+<ng-template #sourceTemplate let-item="item">
+  {{ sourceText(item) }}
+  @if (item.source === 'template') {
+    <span class="protection-field__name">On {{ item.reach.length }} {{ item.reach.length === 1 ? 'Type' : 'Types' }}</span>
+  }
+</ng-template>
+
+<ng-template #classTemplate let-item="item">
+  @if (item.protection === 'system') {
+    <span class="badge bg-secondary">{{ item.classLabel }}</span>
+  } @else if (item.protection) {
+    {{ item.classLabel }}
+  } @else {
+    <span class="text-muted">None</span>
+  }
+</ng-template>
+
+<ng-template #flagTemplate let-data="data">{{ data ? 'Yes' : 'No' }}</ng-template>
+
+<ng-template #patternTemplate let-data="data">
+  @if (data) {
+    <code class="protection-pattern">{{ data }}</code>
+  } @else {
+    <span class="text-muted">None</span>
+  }
+</ng-template>
+
+<ng-template #groupAccessTemplate let-item="item">{{ groupAccessText(item) }}</ng-template>
+
+<ng-template #actionsTemplate let-item="item">
+  <app-button variant="link" size="xs" icon="far fa-edit icon-edit" [title]="'Edit ' + (item.label || item.name)"
+    [ariaLabel]="'Edit ' + (item.label || item.name)" (clicked)="onEdit(item)">
+  </app-button>
+</ng-template>
+
+<app-loading-popup [isVisible]="isLoading$ | async" message="We're Processing the Data..."></app-loading-popup>

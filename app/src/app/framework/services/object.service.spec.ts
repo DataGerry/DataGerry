@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { HttpParams, HttpResponse } from '@angular/common/http';
+import { HttpHeaders, HttpParams, HttpResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
@@ -54,10 +54,22 @@ describe('ObjectService', () => {
         it('creates the object and answers its public_id', () => {
             let created: number | undefined;
 
-            service.postObject(new CmdbObject()).subscribe(id => created = id);
+            service.postObject(new CmdbObject()).subscribe(result => created = result.publicId);
 
             expect(api.callPost.calls.mostRecent().args[0]).toBe('objects/');
             expect(created).toBe(42);
+        });
+
+
+        it('answers the field warnings of the header', () => {
+            const warning = { field: 'iso_verified', message: 'left empty' };
+            const headers = new HttpHeaders({ 'X-Field-Warnings': JSON.stringify([warning]) });
+            let warnings: unknown;
+
+            api.callPost.and.returnValue(of(new HttpResponse({ body: 42, status: 201, headers })));
+            service.postObject(new CmdbObject()).subscribe(result => warnings = result.fieldWarnings);
+
+            expect(warnings).toEqual([warning]);
         });
 
 

@@ -49,4 +49,6 @@ export class ImportTypeResponse {
     message?: string;
     success_imports = 0;
     failed_imports: ImportTypeFailedEntry[] = [];
+    /** Entries whose access rules were not imported. */
+    access_not_imported?: number;
 }

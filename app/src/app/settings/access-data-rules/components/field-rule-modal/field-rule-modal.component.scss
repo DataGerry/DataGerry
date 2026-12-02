@@ -1,0 +1,114 @@
+// A form between the modal frame and dg-modal must pass the height down, or the body cannot scroll.
+:host,
+form {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+}
+
+// Two cards per row; one column on narrow screens, where the body scrolls.
+.rule-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+    margin-bottom: 1rem;
+
+    @media (max-width: 991.98px) {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.rule-section {
+    // Each card ends in a control with Bootstrap's 1rem mb-3, so the bottom padding is 1rem shorter.
+    padding: 1.25rem 1.5rem 0.25rem;
+    background: #fff;
+    border: 1px solid var(--dg-border);
+    border-radius: 1rem;
+    box-shadow: 0 12px 30px -18px rgba(15, 23, 42, 0.28);
+
+    &__head {
+        display: flex;
+        align-items: flex-start;
+        gap: 0.75rem;
+        margin-bottom: 1rem;
+    }
+
+    &__step {
+        flex: none;
+        width: 1.75rem;
+        height: 1.75rem;
+        border-radius: 50%;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(var(--dg-brand-rgb), 0.1);
+        color: var(--dg-brand-ink);
+        font-size: 0.85rem;
+        font-weight: 700;
+    }
+
+    &__title {
+        margin: 0;
+        font-size: 1.15rem;
+        font-weight: 600;
+        color: var(--dg-ink);
+    }
+
+    &__subtitle {
+        margin: 0.15rem 0 0;
+        text-wrap: pretty;
+        font-size: 0.85rem;
+        color: var(--dg-muted);
+    }
+}
+
+.rule-segment {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+}
+
+.rule-hint {
+    font-size: 0.85rem;
+    color: var(--dg-muted);
+}
+
+// Field, value mode and literal side by side; stacked on narrow screens.
+.rule-set-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+    gap: 0 0.75rem;
+    align-items: start;
+    padding-bottom: 0.5rem;
+    border-bottom: 1px solid var(--dg-border);
+    margin-bottom: 0.75rem;
+
+    @media (max-width: 767.98px) {
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    &__remove {
+        // Lines the icon up with the inputs below their labels.
+        padding-top: 1.9rem;
+    }
+}
+
+.rule-check {
+    margin-bottom: 1rem;
+
+    &__message {
+        margin: 0.5rem 0 0;
+        font-size: 0.9rem;
+        color: var(--dg-label);
+
+        &--error {
+            color: var(--bs-danger-text-emphasis);
+        }
+    }
+
+    &__types {
+        margin: 0;
+        padding-left: 1.25rem;
+    }
+}

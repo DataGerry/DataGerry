@@ -37,6 +37,9 @@
           } @else {
             <span class="field-diff__new">{{change.newValue | dateFormatter}}</span>
           }
+          @for (ruleName of change.ruleNames; track ruleName) {
+            <span class="field-diff__rule"><i class="fas fa-wand-magic" aria-hidden="true"></i> Set by rule {{ruleName}}</span>
+          }
         </dd>
       </div>
     }

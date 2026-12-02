@@ -93,14 +93,23 @@ describe('AccessDataRulesComponent', () => {
 
     describe('loading', () => {
         it('fills the form from the stored settings and keeps it pristine', () => {
-            const component = create({ ...STORED_ON, type_overrides: [{ user_id: 9813, type_id: 9802 }] });
+            const component = create({ ...STORED_ON, type_overrides: [{ type_id: 9802, user_ids: [9813] }] });
 
             expect(component.form.getRawValue()).toEqual({
                 active: true,
                 default_type_id: 9801,
-                type_overrides: [{ user_id: 9813, type_id: 9802 }]
+                type_overrides: [{ type_id: 9802, user_ids: [9813] }]
             });
             expect(component.form.pristine).toBeTrue();
+        });
+
+        it('offers each Type and user in one override row only', () => {
+            const component = create({ ...STORED_ON, type_overrides: [{ type_id: 9802, user_ids: [9813] }] });
+            component.onAddOverride();
+
+            expect(component.rowTypeOptions()[0].map(option => option.public_id)).toEqual([9801, 9802]);
+            expect(component.rowTypeOptions()[1].map(option => option.public_id)).toEqual([9801]);
+            expect(component.rowUserOptions()[1].map(option => option.public_id)).toEqual([1]);
         });
 
         it('lists the PERSON Types and marks a deactivated one', () => {

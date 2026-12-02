@@ -1,4 +1,4 @@
-<h1>Object ACL Management</h1>
+<h1>Group Assignments</h1>
 <hr />
 
 <form [formGroup]="objectsACLGroupForm">
@@ -18,7 +18,7 @@
 </form>
 
 @if (selectedGroup) {
-<cmdb-acl-objects-table [group]="selectedGroup" />
+<app-group-assignments [groupId]="selectedGroup.public_id" />
 }
 
 

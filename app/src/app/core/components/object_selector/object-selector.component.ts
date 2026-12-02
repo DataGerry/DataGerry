@@ -79,9 +79,11 @@ export class ObjectSelectorComponent implements OnInit, OnChanges, OnDestroy {
   private isLoading: boolean = false;
   private loadingRequests: number = 0;
 
-  // Objects that are pre-selected (edit/view mode). Fetched by id so they render
-  // as selected regardless of which pagination page they naturally belong to.
+  // Selected objects, kept so they resolve regardless of the loaded page.
   private preselectedObjects: RenderResult[] = [];
+
+  /** Current selection from the input or the user's pick; consumers may not echo picks back. */
+  private currentSelectedIds: number[] = [];
 
   // Request pipelines. Each uses switchMap so a newer request supersedes and
   // cancels an in-flight one, preventing out-of-order responses.
@@ -126,7 +128,8 @@ export class ObjectSelectorComponent implements OnInit, OnChanges, OnDestroy {
     // Establish the baseline before the initial fetches so subsequent
     // ngOnChanges only refetch on real value changes.
     this.lastTypeScopeKey = this.typeScopeKey();
-    this.lastSelectedKey = this.selectedIdsKey();
+    this.currentSelectedIds = this.toNumericIds(this.selectedIds);
+    this.lastSelectedKey = this.selectedIdsKey(this.currentSelectedIds);
 
     this.requestOptions(true);
     this.requestSelectedObjects();
@@ -148,9 +151,11 @@ export class ObjectSelectorComponent implements OnInit, OnChanges, OnDestroy {
     // selected objects by id so they display even when they belong to a page
     // that has not been paginated into the list yet.
     if (changes.selectedIds && !changes.selectedIds.firstChange) {
-      const key = this.selectedIdsKey();
+      const ids = this.toNumericIds(this.selectedIds);
+      const key = this.selectedIdsKey(ids);
       if (key !== this.lastSelectedKey) {
         this.lastSelectedKey = key;
+        this.currentSelectedIds = ids;
         this.requestSelectedObjects();
       }
     }
@@ -183,6 +188,7 @@ export class ObjectSelectorComponent implements OnInit, OnChanges, OnDestroy {
     // Case 1: selectedValue is null or undefined
     if (!selectedValue) {
       this.selectedObjects = this.multiple ? [] : null;
+      this.rememberSelection([]);
       this.selectionChange.emit([]);
       this.fullSelectionChange.emit(null);
       return;
@@ -192,9 +198,7 @@ export class ObjectSelectorComponent implements OnInit, OnChanges, OnDestroy {
     if (this.multiple) {
       if (Array.isArray(selectedValue)) {
         this.selectedObjects = selectedValue; // Type: RenderResult[]
-        const idArray = selectedValue
-          .map(obj => obj?.object_information?.object_id)
-          .filter((id): id is number => id != null);
+        const idArray = this.rememberSelection(selectedValue);
         this.selectionChange.emit(idArray);
         this.fullSelectionChange.emit(selectedValue);
       }
@@ -203,8 +207,7 @@ export class ObjectSelectorComponent implements OnInit, OnChanges, OnDestroy {
     else {
       if (!Array.isArray(selectedValue)) {
         this.selectedObjects = selectedValue; // Type: RenderResult
-        const id = selectedValue?.object_information?.object_id;
-        this.selectionChange.emit(id != null ? [id] : []);
+        this.selectionChange.emit(this.rememberSelection([selectedValue]));
         this.fullSelectionChange.emit(selectedValue);
       }
     }
@@ -342,7 +345,7 @@ export class ObjectSelectorComponent implements OnInit, OnChanges, OnDestroy {
    * ng-select value regardless of the current page.
    */
   private runSelectedFetch(): Observable<APIGetMultiResponse<RenderResult> | null> {
-    const numericIds = this.getNumericSelectedIds();
+    const numericIds = this.currentSelectedIds;
 
     if (numericIds.length === 0) {
       this.preselectedObjects = [];
@@ -415,8 +418,20 @@ export class ObjectSelectorComponent implements OnInit, OnChanges, OnDestroy {
     return Array.from(uniqueByObjectId.values());
   }
 
-  private getNumericSelectedIds(): number[] {
-    return (this.selectedIds || []).map(item => {
+  /**
+   * Stores a user pick as the current selection, so an options reload keeps it
+   * and an input echo of the same ids does not refetch.
+   */
+  private rememberSelection(objects: RenderResult[]): number[] {
+    const ids = this.toNumericIds(objects);
+    this.preselectedObjects = this.getUniqueObjectsById(objects);
+    this.currentSelectedIds = ids;
+    this.lastSelectedKey = this.selectedIdsKey(ids);
+    return ids;
+  }
+
+  private toNumericIds(items: any[]): number[] {
+    return (items || []).map(item => {
       if (typeof item === 'number') {
         return item;
       }
@@ -432,12 +447,12 @@ export class ObjectSelectorComponent implements OnInit, OnChanges, OnDestroy {
     return `${this.allObjects}|${ids}`;
   }
 
-  private selectedIdsKey(): string {
-    return this.getNumericSelectedIds().slice().sort((a, b) => a - b).join(',');
+  private selectedIdsKey(ids: number[]): string {
+    return ids.slice().sort((a, b) => a - b).join(',');
   }
 
   private initSelectedObjects(): void {
-    const numericIds = this.getNumericSelectedIds();
+    const numericIds = this.currentSelectedIds;
     // Resolve the value from both the pre-selected objects and the paginated
     // list, so the selection survives regardless of which page is loaded.
     const pool = this.getUniqueObjectsById([...this.preselectedObjects, ...this.objectList]);

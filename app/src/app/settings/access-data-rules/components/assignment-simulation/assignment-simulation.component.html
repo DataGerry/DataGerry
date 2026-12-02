@@ -1,0 +1,126 @@
+<div class="sim" [class.sim--counting]="isCounting()" [attr.aria-busy]="isCounting()">
+  <div class="sim__head">
+    <span class="sim__chip" aria-hidden="true"><i class="fas fa-chart-pie"></i></span>
+    <div class="sim__titles">
+      <h3 id="assignment-preview-title" class="sim__title">Preview</h3>
+      <p class="sim__subtitle">Counts only objects you can view yourself.</p>
+    </div>
+    @if (isCounting()) {
+      <span class="sim__pill"><i class="fas fa-circle-notch fa-spin" aria-hidden="true"></i> Counting</span>
+    }
+  </div>
+
+  <div class="sim__status" aria-live="polite">
+    @switch (state().status) {
+      @case ('timeout') {
+        <p class="sim__note sim__note--muted">
+          <i class="fas fa-hourglass-half" aria-hidden="true"></i>
+          The objects could not be counted in time. The assignment can still be saved.
+        </p>
+      }
+      @case ('invalid') {
+        <p class="sim__note sim__note--danger" role="alert">
+          <i class="fas fa-exclamation-circle" aria-hidden="true"></i> {{ state().error }}
+        </p>
+      }
+      @case ('failed') {
+        <p class="sim__note sim__note--danger" role="alert">
+          <i class="fas fa-exclamation-circle" aria-hidden="true"></i> {{ state().error }}
+        </p>
+      }
+    }
+  </div>
+
+  @if (result(); as simulation) {
+    <div class="sim__total">
+      <span class="sim__number">{{ simulation.total }}</span>
+      <span class="sim__unit">{{ simulation.total === 1 ? 'object' : 'objects' }} reached</span>
+    </div>
+
+    <ul class="sim__stats" aria-label="Summary">
+      <li class="sim__stat"><i class="fas fa-users" aria-hidden="true"></i>
+        {{ simulation.members.member_count }} {{ simulation.members.member_count === 1 ? 'member' : 'members' }}
+      </li>
+      @if (simulation.gained) {
+        <li class="sim__stat sim__stat--gain">+{{ simulation.gained.count }} gained</li>
+      }
+      @if (simulation.lost) {
+        <li class="sim__stat sim__stat--loss">&minus;{{ simulation.lost.count }} lost</li>
+      }
+    </ul>
+
+    @if (simulation.warnings.length) {
+      <div class="sim__warnings">
+        <p class="sim__warnings-title">
+          <i class="fas fa-exclamation-triangle" aria-hidden="true"></i> Check before saving
+        </p>
+        <ul>
+          @for (warning of simulation.warnings; track $index) {
+            <li>{{ warning.message }}</li>
+          }
+        </ul>
+      </div>
+    }
+
+    <div class="sim__tabs" role="group" aria-label="Preview details">
+      @for (tab of detailTabs; track tab.id) {
+        @let isActive = activeTab() === tab.id;
+        <app-button size="xs" [label]="tab.label" [badge]="tabCounts()[tab.id]"
+          [variant]="isActive ? 'soft' : 'ghost'" [tone]="isActive ? 'brand' : 'neutral'" [ariaPressed]="isActive"
+          (clicked)="onTabChange(tab.id)">
+        </app-button>
+      }
+    </div>
+
+    <div class="sim__details" tabindex="0" role="region" aria-label="Preview details">
+      @switch (activeTab()) {
+        @case ('types') {
+          <ul class="sim__list">
+            @for (row of typeRows(); track row.type_id) {
+              <li class="sim__row sim__row--bar">
+                <span class="sim__row-label">{{ row.label }}</span>
+                <span class="sim__row-count">{{ row.count }}</span>
+                <span class="sim__bar" aria-hidden="true"><span [style.width.%]="row.share"></span></span>
+              </li>
+            } @empty {
+              <li class="sim__empty">No object matches.</li>
+            }
+          </ul>
+        }
+        @case ('samples') {
+          <ul class="sim__list">
+            @for (sample of simulation.samples; track sample.public_id) {
+              <li class="sim__row">
+                <span class="sim__row-label">{{ sample.summary }}</span>
+                <span class="sim__row-meta">{{ typeLabel(sample.type_id) }}</span>
+              </li>
+            } @empty {
+              <li class="sim__empty">No object matches.</li>
+            }
+          </ul>
+        }
+        @case ('members') {
+          <ul class="sim__list">
+            @for (member of memberRows(); track member.user_id) {
+              <li class="sim__row">
+                <span class="sim__row-label">{{ member.label }}</span>
+                @if (member.count !== null) {
+                  <span class="sim__row-count">{{ member.count }}</span>
+                }
+              </li>
+            } @empty {
+              <li class="sim__empty">
+                {{ simulation.members.member_count ? 'You may not list the members.' : 'The group has no members yet.' }}
+              </li>
+            }
+          </ul>
+        }
+      }
+    </div>
+  } @else if (state().status === 'idle' || (state().status === 'counting' && !result())) {
+    <div class="sim__placeholder">
+      <i class="fas fa-search" aria-hidden="true"></i>
+      <p>{{ idleMessage() }}</p>
+    </div>
+  }
+</div>

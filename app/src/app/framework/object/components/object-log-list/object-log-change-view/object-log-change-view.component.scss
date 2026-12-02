@@ -56,6 +56,12 @@ $pill-empty-border: #d1d5db;
     color: $text-strong;
   }
 
+  &__rule {
+    flex-basis: 100%;
+    font-size: 0.75rem;
+    color: $text-muted;
+  }
+
   &__arrow {
     font-size: 0.7rem;
     color: $arrow;

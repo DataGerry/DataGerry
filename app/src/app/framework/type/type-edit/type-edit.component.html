@@ -1,2 +1,17 @@
-<cmdb-content-header title="Edit type {{typeInstance?.label}}"></cmdb-content-header>
+<div class="type-edit-header">
+  <cmdb-content-header title="Edit type {{typeInstance?.label}}" [separator]="false"></cmdb-content-header>
+  @if (allowedOperations) {
+    <cmdb-type-access-status
+      [allowedOperations]="allowedOperations"
+      [canManageAssignments]="canViewAccess"
+      [typeAccess]="typeAccess()"
+    ></cmdb-type-access-status>
+  }
+</div>
+<hr />
 <cmdb-type-builder [stepIndex]="stepIndex" [typeInstance]="typeInstance" [mode]="mode"></cmdb-type-builder>
+
+<app-loading-popup
+  [isVisible]="isLoading$ | async"
+  message="We're Processing the Data..."
+></app-loading-popup>

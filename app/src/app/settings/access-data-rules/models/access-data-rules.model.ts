@@ -19,6 +19,6 @@ import { FormControl, FormGroup } from '@angular/forms';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 export type PersonTypeOverrideForm = FormGroup<{
-    user_id: FormControl<number | null>;
     type_id: FormControl<number | null>;
+    user_ids: FormControl<number[]>;
 }>;

@@ -28,3 +28,12 @@
     // Cancels the bottom margin the core select reserves, so the row stays in line.
     margin-bottom: -1rem;
 }
+
+// A disabled button swallows hover in some browsers, so the host carrying the tooltip takes it.
+.person-groups__locked-remove {
+    display: inline-block;
+
+    ::ng-deep .dg-button:disabled {
+        pointer-events: none;
+    }
+}

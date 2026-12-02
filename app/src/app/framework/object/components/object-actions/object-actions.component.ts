@@ -20,17 +20,23 @@ import { Router } from '@angular/router';
 
 import { finalize, ReplaySubject, takeUntil } from 'rxjs';
 
-import { NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
+import { NgbModal, NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 
 import { ObjectService } from '../../../services/object.service';
 import { SidebarService } from 'src/app/layout/services/sidebar.service';
 import { ToastService } from 'src/app/layout/toast/toast.service';
 
 import { RenderResult } from '../../../models/cmdb-render';
-import { AccessControlList } from 'src/app/modules/acl/acl.types';
+import { AccessOperation } from 'src/app/core/models/access-operation.model';
 import { LoaderService } from 'src/app/core/services/loader.service';
 import { CableDeleteGuardService } from '../../object-view/ports-overview/services/cable-delete-guard.service';
-import { isSyncDeleteBlocked } from '../../../utils/synced-object.util';
+import { syncDeleteReason } from '../../../utils/synced-object.util';
+import { FullscreenModalService } from 'src/app/core/services/fullscreen-modal.service';
+import { PermissionService } from 'src/app/modules/auth/services/permission.service';
+import { ACCESS_VIEW_RIGHT } from 'src/app/settings/access-data-rules/models/access-rights.model';
+import {
+    ObjectAccessExplainModalComponent
+} from 'src/app/settings/access-data-rules/components/object-access-explain/object-access-explain-modal.component';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Component({
@@ -42,7 +48,7 @@ import { isSyncDeleteBlocked } from '../../../utils/synced-object.util';
 export class ObjectActionsComponent implements OnDestroy {
 
     @Input() renderResult: RenderResult;
-    @Input() acl: AccessControlList;
+    @Input() allowedOperations: AccessOperation[];
 
     public subscriber: ReplaySubject<void>;
     public isLoading$ = this.loaderService.isLoading$;
@@ -50,9 +56,16 @@ export class ObjectActionsComponent implements OnDestroy {
     private modalRef: NgbModalRef;
 
     private readonly cableDeleteGuard = inject(CableDeleteGuardService);
+    private readonly ngbModal = inject(NgbModal);
+    private readonly fullscreenModalService = inject(FullscreenModalService);
+    private readonly permissionService = inject(PermissionService);
 
-    public get deletable(): boolean {
-        return !isSyncDeleteBlocked(this.renderResult);
+    /** Frontend visibility only; the explain route checks the right itself. */
+    public readonly canExplainAccess = this.permissionService.hasRight(ACCESS_VIEW_RIGHT)
+        || this.permissionService.hasExtendedRight(ACCESS_VIEW_RIGHT);
+
+    public get deleteBlockedReason(): string | null {
+        return syncDeleteReason(this.renderResult);
     }
 
 /* --------------------------------------------------- LIFE CYCLE --------------------------------------------------- */
@@ -77,6 +90,27 @@ export class ObjectActionsComponent implements OnDestroy {
     }
 
 /* ------------------------------------------------- MODAL FUNCTIONS ------------------------------------------------ */
+
+    public openAccessExplanation(): void {
+        const objectId = this.renderResult?.object_information?.object_id;
+
+        if (objectId == null) {
+            return;
+        }
+
+        this.modalRef = this.ngbModal.open(
+            ObjectAccessExplainModalComponent,
+            this.fullscreenModalService.withFullscreenContainer({
+                size: 'xl',
+                windowClass: 'dg-modal-window',
+                backdropClass: 'dg-modal-window-backdrop',
+                ariaLabelledBy: 'object-access-explain-title'
+            })
+        );
+        (this.modalRef.componentInstance as ObjectAccessExplainModalComponent).objectId = objectId;
+        this.modalRef.result.catch(() => undefined);
+    }
+
 
     /**
      * Opens the delete confirmation for the given object

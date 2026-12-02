@@ -18,10 +18,10 @@
 import { inject, Injectable } from '@angular/core';
 
 import { PermissionService } from '../../modules/auth/services/permission.service';
-import { AclPermissionService } from '../../modules/auth/services/acl-permission.service';
+import { isOperationAllowed } from '../../modules/auth/utils/allowed-operations.utils';
 
 import { RenderResult } from '../models/cmdb-render';
-import { AccessControlList } from '../../modules/acl/acl.types';
+import { AccessOperation } from 'src/app/core/models/access-operation.model';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 /** Row click targets for the shared table; null when the user may not open the row. */
@@ -31,14 +31,13 @@ import { AccessControlList } from '../../modules/acl/acl.types';
 export class TableRowLinkService {
 
     private readonly permissionService = inject(PermissionService);
-    private readonly aclPermissionService = inject(AclPermissionService);
 
 /* ---------------------------------------------------- FUNCTIONS --------------------------------------------------- */
 
     public readonly objectView = (object: Partial<RenderResult>): string[] | null => {
         const publicID = object?.object_information?.object_id;
 
-        if (!publicID || !this.isAllowed(['base.framework.object.view'], object.type_information?.acl, 'READ')) {
+        if (!publicID || !this.isAllowed(['base.framework.object.view'], object.type_information?.allowed_operations, 'view')) {
             return null;
         }
 
@@ -57,15 +56,15 @@ export class TableRowLinkService {
 /* ------------------------------------------------ PRIVATE FUNCTIONS ----------------------------------------------- */
 
     /** Same check as the `permissionLink` directive used by the row action links. */
-    private isAllowed(rightNames: string[], acl?: AccessControlList, requirement?: string): boolean {
+    private isAllowed(rightNames: string[], allowedOperations?: AccessOperation[], requirement?: AccessOperation): boolean {
         const hasRights = rightNames.every(right =>
             this.permissionService.hasRight(right) || this.permissionService.hasExtendedRight(right)
         );
 
-        if (!hasRights || !acl || !requirement) {
+        if (!hasRights || !requirement) {
             return hasRights;
         }
 
-        return this.aclPermissionService.checkRights(acl, requirement) ?? true;
+        return isOperationAllowed(allowedOperations, requirement) ?? true;
     }
 }

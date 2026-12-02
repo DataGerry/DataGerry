@@ -20,7 +20,10 @@ import { of, throwError } from 'rxjs';
 
 import { LoaderService } from 'src/app/core/services/loader.service';
 import { ToastService } from 'src/app/layout/toast/toast.service';
+import { TypeService } from 'src/app/framework/services/type.service';
+import { SpecialType } from 'src/app/framework/models/special-type';
 import { PersonSyncService } from 'src/app/management/services/person-sync.service';
+import { GroupSyncSettings } from 'src/app/management/models/person-sync';
 import { GroupSyncSettingsComponent } from './group-sync-settings.component';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
@@ -28,10 +31,17 @@ describe('GroupSyncSettingsComponent', () => {
 
     let fixture: ComponentFixture<GroupSyncSettingsComponent>;
     let personSync: jasmine.SpyObj<PersonSyncService>;
+    let types: jasmine.SpyObj<TypeService>;
     let toast: jasmine.SpyObj<ToastService>;
 
     /** The protected form is read the way the template reads it. */
-    const activeControl = () => (fixture.componentInstance as any).form.controls.active;
+    const controls = () => (fixture.componentInstance as any).form.controls;
+
+    const stored: GroupSyncSettings = {
+        active: true,
+        default_type_id: 9803,
+        mappings: [{ user_group_id: 10, person_group_id: 3 }]
+    };
 
     function setUserSync(active: boolean | null): void {
         fixture.componentRef.setInput('userSyncActive', active);
@@ -40,13 +50,16 @@ describe('GroupSyncSettingsComponent', () => {
 
     beforeEach(() => {
         personSync = jasmine.createSpyObj<PersonSyncService>('PersonSyncService', ['getGroupSync', 'updateGroupSync']);
+        types = jasmine.createSpyObj<TypeService>('TypeService', ['getTypes']);
         toast = jasmine.createSpyObj<ToastService>('ToastService', ['success', 'error']);
-        personSync.getGroupSync.and.returnValue(of({ active: true, mappings: [{ user_group_id: 10, person_group_id: 3 }] }));
+        personSync.getGroupSync.and.returnValue(of(stored));
+        types.getTypes.and.returnValue(of({ results: [{ public_id: 9803, label: 'Teams', name: 'teams' }] } as any));
 
         TestBed.configureTestingModule({
             imports: [GroupSyncSettingsComponent],
             providers: [
                 { provide: PersonSyncService, useValue: personSync },
+                { provide: TypeService, useValue: types },
                 { provide: ToastService, useValue: toast },
                 { provide: LoaderService, useValue: jasmine.createSpyObj('LoaderService', ['show', 'hide']) }
             ]
@@ -60,16 +73,29 @@ describe('GroupSyncSettingsComponent', () => {
         setUserSync(null);
 
         expect(personSync.getGroupSync).not.toHaveBeenCalled();
-        expect(activeControl().disabled).toBeTrue();
+        expect(controls().active.disabled).toBeTrue();
     });
 
 
-    it('reads the group sync once and enables the switch while the person sync is on', () => {
+    it('reads the settings and the active PERSON_GROUP Types once', () => {
         setUserSync(true);
 
         expect(personSync.getGroupSync).toHaveBeenCalledTimes(1);
-        expect(activeControl().value).toBeTrue();
-        expect(activeControl().enabled).toBeTrue();
+        expect(types.getTypes).toHaveBeenCalledWith(
+            jasmine.objectContaining({ filter: { special_type: SpecialType.PERSON_GROUP } }), true);
+        expect(controls().active.value).toBeTrue();
+        expect(controls().active.enabled).toBeTrue();
+        expect(controls().default_type_id.value).toBe(9803);
+    });
+
+
+    it('keeps the switch off-only without a default Type', () => {
+        personSync.getGroupSync.and.returnValue(of({ active: false, default_type_id: null, mappings: [] }));
+
+        setUserSync(true);
+
+        expect(controls().active.disabled).toBeTrue();
+        expect(controls().default_type_id.enabled).toBeTrue();
     });
 
 
@@ -79,38 +105,49 @@ describe('GroupSyncSettingsComponent', () => {
         setUserSync(false);
 
         expect(personSync.getGroupSync).toHaveBeenCalledTimes(1);
-        expect(activeControl().value).toBeFalse();
-        expect(activeControl().disabled).toBeTrue();
+        expect(controls().active.value).toBeFalse();
+        expect(controls().active.disabled).toBeTrue();
     });
 
 
-    it('stores a switch change and reports the pass', () => {
+    it('sends the switch together with the default Type and reports the pass', () => {
         const passes: unknown[] = [];
-        const result = { active: false, mappings: [] };
+        const result = { active: false, default_type_id: 9803, mappings: [] };
         personSync.updateGroupSync.and.returnValue(of({ created: 0, edited: 1, left: [], result }));
         fixture.componentInstance.passCompleted.subscribe(value => passes.push(value));
         setUserSync(true);
 
-        activeControl().setValue(false);
+        controls().active.setValue(false);
         fixture.detectChanges();
 
-        expect(personSync.updateGroupSync).toHaveBeenCalledWith(false);
+        expect(personSync.updateGroupSync).toHaveBeenCalledWith({ active: false, default_type_id: 9803 });
         expect(passes.length).toBe(1);
-        expect(activeControl().value).toBeFalse();
+        expect(controls().active.value).toBeFalse();
+    });
+
+
+    it('names the person groups a pass created', () => {
+        personSync.getGroupSync.and.returnValue(of({ active: false, default_type_id: 9803, mappings: [] }));
+        personSync.updateGroupSync.and.returnValue(of({ created: 2, edited: 0, left: [], result: stored }));
+        setUserSync(true);
+
+        controls().active.setValue(true);
+        fixture.detectChanges();
+
+        expect(toast.success).toHaveBeenCalledWith('The group sync was updated! 2 person group(s) created.');
     });
 
 
     it('falls back to the stored state after a refusal', () => {
-        personSync.updateGroupSync.and.returnValue(throwError(() => ({
-            status: 400,
-            error: { message: 'The user group sync needs a Type carrying the PERSON_GROUP marker!' }
-        })));
+        const message = 'The user group sync needs a default person group Type before it can be switched on!';
+        personSync.updateGroupSync.and.returnValue(throwError(() => ({ status: 400, error: { message } })));
         setUserSync(true);
 
-        activeControl().setValue(false);
+        controls().default_type_id.setValue(null);
         fixture.detectChanges();
 
-        expect(toast.error).toHaveBeenCalledWith('The user group sync needs a Type carrying the PERSON_GROUP marker!');
-        expect(activeControl().value).toBeTrue();
+        expect(personSync.updateGroupSync).toHaveBeenCalledWith({ active: true, default_type_id: null });
+        expect(toast.error).toHaveBeenCalledWith(message);
+        expect(controls().default_type_id.value).toBe(9803);
     });
 });

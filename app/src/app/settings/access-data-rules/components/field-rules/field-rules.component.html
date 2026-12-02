@@ -1,0 +1,65 @@
+<section aria-labelledby="field-rules-title">
+  <h2 id="field-rules-title" class="h5">Field Rules</h2>
+  <p class="text-muted">Fill fields automatically when someone changes other fields, e.g. stamp the date of a review.</p>
+
+  <div class="field-rules-filter">
+    <app-form-select label="User group" [items]="groupOptions()" bindLabel="label" bindValue="public_id"
+      placeholder="All user groups" hint="Shows only the rules this group's changes can start."
+      (selectedItemChange)="onGroupFilterChange($event)">
+    </app-form-select>
+  </div>
+
+  <cmdb-table [items]="fieldRules()" [columns]="columns" [totalItems]="totalFieldRules()" [page]="page()"
+    [pageSize]="limit()" [sort]="sort()" [loading]="loading()" [customButtons]="canEdit ? [addTemplate] : []"
+    emptyMessage="No Field Rules were found."
+    (pageChange)="onPageChange($event)" (pageSizeChange)="onPageSizeChange($event)"
+    (sortChange)="onSortChange($event)" (searchChange)="onSearchChange($event)">
+  </cmdb-table>
+</section>
+
+<ng-template #addTemplate>
+  <app-button variant="solid" tone="brand" size="sm" icon="fas fa-plus" label="Add Field Rule" (clicked)="onAdd()">
+  </app-button>
+</ng-template>
+
+<ng-template #typesTemplate let-data="data">
+  @if (isAllTypes(data)) {
+    <span class="badge bg-secondary">Every Type</span>
+  } @else {
+    {{ describeTypes(data) }}
+  }
+</ng-template>
+
+<ng-template #triggerTemplate let-item="item">
+  <span>{{ describeWhen(item) }}</span>
+  @if (item.unless) {
+    <span class="field-rules-unless">Except: {{ describeUnless(item) }}</span>
+  }
+</ng-template>
+
+<ng-template #setTemplate let-item="item">
+  <ul class="field-rules-set">
+    @for (line of describeSet(item); track $index) {
+      <li>{{ line }}</li>
+    }
+  </ul>
+</ng-template>
+
+<ng-template #activeTemplate let-data="data">
+  @if (data) {
+    <span class="badge bg-success">Active</span>
+  } @else {
+    <span class="badge bg-secondary">Inactive</span>
+  }
+</ng-template>
+
+<ng-template #actionsTemplate let-item="item">
+  <app-button variant="link" size="xs" icon="far fa-edit icon-edit" [title]="'Edit ' + item.name"
+    [ariaLabel]="'Edit ' + item.name" (clicked)="onEdit(item)">
+  </app-button>
+  <app-button variant="link" tone="danger" size="xs" icon="far fa-trash-alt icon-delete"
+    [title]="'Delete ' + item.name" [ariaLabel]="'Delete ' + item.name" (clicked)="onDelete(item)">
+  </app-button>
+</ng-template>
+
+<app-loading-popup [isVisible]="isLoading$ | async" message="We're Processing the Data..."></app-loading-popup>

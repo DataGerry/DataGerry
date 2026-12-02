@@ -36,6 +36,8 @@ import { PortsLicenseService } from '../object-view/ports-overview/services/port
 import { PortsAccess } from '../object-view/ports-overview/models/ports-license.types';
 import { PORT_ADD_RIGHT } from '../object-view/ports-overview/models/ports-overview.types';
 import { finalize, map } from 'rxjs';
+import { objectWriteErrorMessage } from '../../utils/object-write-error.util';
+import { applyFieldAccessLocks, fieldAccessNote, lockedFieldNames } from '../../utils/field-access.util';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Component({
@@ -50,6 +52,8 @@ export class ObjectCopyComponent implements OnInit, OnDestroy {
     public typeInstance: CmdbType;
     public renderResult: RenderResult;
     public renderForm: UntypedFormGroup;
+    public fieldAccessNote: string | null = null;
+    private lockedFields = new Set<string>();
 
     private originalLocationData: RenderResult;
     private newLocationParentID: number = 0;
@@ -89,6 +93,8 @@ export class ObjectCopyComponent implements OnInit, OnDestroy {
     public ngOnInit(): void {
         this.loaderService.show();
         this.objectService.getObject(this.objectID).pipe(finalize(() => this.loaderService.hide())).subscribe((rr: RenderResult) => {
+            this.fieldAccessNote = fieldAccessNote(applyFieldAccessLocks(rr));
+            this.lockedFields = lockedFieldNames(rr);
             this.renderResult = rr;
 
             for (let field of this.renderResult.fields) {
@@ -99,7 +105,7 @@ export class ObjectCopyComponent implements OnInit, OnDestroy {
 
         },
             error => {
-                this.toastService.error(error?.error?.message)
+                this.toastService.error(error?.error?.message || 'The object could not be loaded.');
             },
             () => {
                 this.typeService.getType(this.renderResult.type_information.type_id).subscribe((value: CmdbType) => {
@@ -150,6 +156,10 @@ export class ObjectCopyComponent implements OnInit, OnDestroy {
             }
 
             Object.keys(this.renderForm.controls).forEach(field => {
+                if (this.lockedFields.has(field)) {
+                    return;
+                }
+
                 if (field == 'dg_location' && this.renderForm.get(field).value > 0) {
                     this.newLocationParentID = this.renderForm.get(field).value;
                 }
@@ -176,11 +186,12 @@ export class ObjectCopyComponent implements OnInit, OnDestroy {
             this.objectService.postObject(newObjectInstance, clonePortsFrom)
                 .pipe(finalize(() => this.loaderService.hide()))
                 .subscribe({
-                    next: (newObjectID) => {
-                        ack = newObjectID;
+                    next: ({ publicId, fieldWarnings }) => {
+                        ack = publicId;
+                        fieldWarnings.forEach(warning => this.toastService.warning(warning.message));
                     },
                     error: (e) => {
-                        this.toastService.error(e?.error?.message);
+                        this.toastService.error(objectWriteErrorMessage(e, 'The object could not be copied.'));
                     },
                     complete: () => {
                         this.locationService.locationTreeName = "";

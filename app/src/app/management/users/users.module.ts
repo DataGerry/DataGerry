@@ -26,7 +26,7 @@ import { UsersRoutingModule } from './users-routing.module';
 import { PasswordStrengthMeterModule } from '../../layout/password-strength-meter/password-strength-meter.module';
 import { LayoutModule } from '../../layout/layout.module';
 import { TableModule } from '../../layout/table/table.module';
-import { AclModule } from 'src/app/modules/acl/acl.module';
+import { GroupAssignmentsComponent } from 'src/app/settings/access-data-rules/components/group-assignments/group-assignments.component';
 import { RenderModule } from '../../framework/render/render.module';
 import { CoreModule } from 'src/app/core/core.module';
 
@@ -82,11 +82,11 @@ import { UserSyncPendingComponent } from './components/user-sync-pending/user-sy
         FontAwesomeModule,
         AuthModule,
         TableModule,
-        AclModule,
         RenderModule,
         CoreModule,
         UserPersonLinkComponent,
-        UserSyncPendingComponent
+        UserSyncPendingComponent,
+        GroupAssignmentsComponent
     ]
 })
 export class UsersModule {}

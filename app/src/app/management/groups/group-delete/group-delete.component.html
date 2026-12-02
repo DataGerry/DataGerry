@@ -5,9 +5,15 @@
   message="A person group mapped to this user group stays, with its name and members, and is no longer mapped.">
 </app-warning-alert>
 
+@if (blockedMessage) {
+<app-warning-alert iconClass="fas fa-lock" title="Cannot be deleted:" [message]="blockedMessage"></app-warning-alert>
+} @else if (assignmentsMessage) {
+<app-warning-alert title="Assignments:" [message]="assignmentsMessage"></app-warning-alert>
+}
+
 <form [formGroup]="deleteForm" (ngSubmit)="delete()">
 
-  @if (soleMembers > 0) {
+  @if (soleMembers > 0 && !usage.blocks_delete) {
   <p>This applies to the {{ soleMembers }} user(s) for whom this is their only group.</p>
 
   <div class="form-group row">
@@ -24,7 +30,7 @@
         <div class="col-sm-10">
           <select class="custom-select" formControlName="deleteGroupOption" aria-label="Target group">
             @for (g of groups | groupSelect: group.public_id; track g) {
-            <option [ngValue]="g.public_id">{{g.label}}</option>
+            <option [ngValue]="g.public_id" [disabled]="isBeyondCaller(g)">{{g.label}}</option>
             }
           </select>
         </div>
@@ -50,7 +56,9 @@
       [routerLink]="['/', 'management', 'groups']">
       <span class="dg-button__label">Cancel</span>
     </a>
-    <app-button type="submit" variant="solid" tone="danger" label="Delete" [disabled]="!usage || deleteForm.invalid"></app-button>
+    @if (!locksTypes) {
+    <app-button type="submit" variant="solid" tone="danger" label="Delete" [disabled]="!canDelete"></app-button>
+    }
   </div>
 
 </form>

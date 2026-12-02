@@ -5,11 +5,11 @@
 
 <cmdb-group-form [group]="group" [rights]="rights" (submit)="edit($event)" (validation)="valid = $event" />
 
-@if (typeEditRight) {
+@if (canViewAssignments) {
 
-<h2>Object ACL of {{group?.label}}</h2>
+<h2>Assignments of {{group?.label}}</h2>
 <hr />
-<cmdb-acl-objects-table [group]="group" />
+<app-group-assignments [groupId]="group.public_id" />
 
 }
 

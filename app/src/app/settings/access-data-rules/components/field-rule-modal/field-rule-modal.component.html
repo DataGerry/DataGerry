@@ -1,0 +1,237 @@
+<form [formGroup]="form" novalidate (ngSubmit)="onSubmit()">
+  <dg-modal icon="fas fa-wand-magic-sparkles" eyebrow="Field Rule" titleId="field-rule-modal-title"
+    [title]="isEditMode ? 'Edit Field Rule' : 'New Field Rule'" [dismissDisabled]="isSaving()"
+    subtitle="Let the system fill fields for you when someone changes other fields."
+    (dismiss)="activeModal.dismiss()">
+
+    <div class="rule-grid">
+      <section class="rule-section" aria-labelledby="field-rule-basics-title">
+        <div class="rule-section__head">
+          <span class="rule-section__step" aria-hidden="true">1</span>
+          <div>
+            <h3 id="field-rule-basics-title" class="rule-section__title">Basics</h3>
+            <p class="rule-section__subtitle">What is this rule for?</p>
+          </div>
+        </div>
+
+        <app-form-input label="Name" formControlName="name" [required]="!isEditMode" [readonly]="isEditMode"
+          placeholder="e.g. stamp-iso-review" [errorMessage]="nameError()"
+          [hint]="isEditMode ? 'The ID cannot be changed.' : 'A short ID in lowercase. It cannot be changed later.'">
+        </app-form-input>
+
+        <app-form-textarea label="Description" formControlName="description" [rows]="2"
+          hint="Optional. E.g. stamp who confirmed the ISO check and when." [errorMessage]="descriptionError()">
+        </app-form-textarea>
+
+        <div class="mb-3">
+          <span class="form-label d-block" aria-hidden="true">Status</span>
+          <app-toggle controlName="active" [id]="'field-rule-active'"
+            [label]="form.controls.active.value ? 'Active: the rule runs' : 'Inactive: the rule does not run'">
+          </app-toggle>
+        </div>
+      </section>
+
+      <section class="rule-section" aria-labelledby="field-rule-types-title">
+        <div class="rule-section__head">
+          <span class="rule-section__step" aria-hidden="true">2</span>
+          <div>
+            <h3 id="field-rule-types-title" class="rule-section__title">Types</h3>
+            <p class="rule-section__subtitle">Objects of which Types does it fill?</p>
+          </div>
+        </div>
+
+        <div class="mb-3">
+          <span id="field-rule-coverage-label" class="form-label d-block">Coverage</span>
+          <div class="rule-segment" role="group" aria-labelledby="field-rule-coverage-label">
+            @for (option of typeCoverageOptions; track option.label) {
+              @let isActive = form.controls.allTypes.value === option.allTypes;
+              <app-button size="sm" [label]="option.label" [variant]="isActive ? 'soft' : 'outline'"
+                [tone]="isActive ? 'brand' : 'neutral'" [ariaPressed]="isActive"
+                (clicked)="onTypeCoverageChange(option.allTypes)">
+              </app-button>
+            }
+          </div>
+        </div>
+
+        @if (form.controls.allTypes.value) {
+          <p class="rule-hint mb-3">Every Type, also Types created later. The rule can only fill fields all of them have.</p>
+        } @else {
+          <app-form-select label="Types" formControlName="types" [items]="selectableTypes" bindLabel="label"
+            bindValue="public_id" [multiple]="true" placeholder="Select Types..."
+            hint="The rule can only use fields every selected Type has.">
+          </app-form-select>
+        }
+      </section>
+
+      <section class="rule-section" aria-labelledby="field-rule-trigger-title">
+        <div class="rule-section__head">
+          <span class="rule-section__step" aria-hidden="true">3</span>
+          <div>
+            <h3 id="field-rule-trigger-title" class="rule-section__title">Trigger</h3>
+            <p class="rule-section__subtitle">Which change starts the rule?</p>
+          </div>
+        </div>
+
+        <ng-container *ngTemplateOutlet="triggerEditor; context: { $implicit: form.controls.when, key: 'when' }">
+        </ng-container>
+
+        <div class="mb-3">
+          <span class="form-label d-block" aria-hidden="true">Exception</span>
+          <app-toggle controlName="hasUnless" [id]="'field-rule-has-unless'"
+            label="Skip the rule when the same change also touches...">
+          </app-toggle>
+        </div>
+
+        @if (form.controls.hasUnless.value) {
+          <ng-container *ngTemplateOutlet="triggerEditor; context: { $implicit: form.controls.unless, key: 'unless' }">
+          </ng-container>
+        }
+      </section>
+
+      <section class="rule-section" aria-labelledby="field-rule-set-title">
+        <div class="rule-section__head">
+          <span class="rule-section__step" aria-hidden="true">4</span>
+          <div>
+            <h3 id="field-rule-set-title" class="rule-section__title">Fill</h3>
+            <p class="rule-section__subtitle">Which fields does it fill, and with what?</p>
+          </div>
+        </div>
+
+        @for (row of form.controls.set.controls; track row; let index = $index) {
+          <div class="rule-set-row" role="group" [attr.aria-label]="'Field ' + (index + 1)">
+            <app-form-select label="Field" [formControl]="row.controls.field" [items]="fieldOptions()"
+              bindLabel="label" bindValue="name" placeholder="Select a field..."
+              (selectedItemChange)="onSetFieldChange(row)">
+            </app-form-select>
+
+            <app-form-select label="Value" [formControl]="row.controls.mode" [items]="valueModes(row)"
+              bindLabel="label" bindValue="mode">
+            </app-form-select>
+
+            @if (row.controls.mode.value === 'literal') {
+              @switch (literalInput(row)) {
+                @case ('checkbox') {
+                  <app-form-select label="Fixed value" [formControl]="row.controls.value" [items]="booleanOptions"
+                    bindLabel="label" bindValue="value" placeholder="Select...">
+                  </app-form-select>
+                }
+                @case ('date') {
+                  <app-form-input label="Fixed value" type="date" [formControl]="row.controls.value">
+                  </app-form-input>
+                }
+                @case ('number') {
+                  <app-form-input label="Fixed value" type="number" [formControl]="row.controls.value">
+                  </app-form-input>
+                }
+                @case ('choice') {
+                  <app-form-select label="Fixed value" [formControl]="row.controls.value" [items]="choicesOf(row)"
+                    bindLabel="label" bindValue="name" placeholder="Select an option...">
+                  </app-form-select>
+                }
+                @case ('person') {
+                  <app-form-input label="Person IDs" [formControl]="row.controls.value" placeholder="e.g. 12"
+                    hint="Public IDs of persons, separated by commas.">
+                  </app-form-input>
+                }
+                @default {
+                  <app-form-input label="Fixed value" [formControl]="row.controls.value">
+                  </app-form-input>
+                }
+              }
+            } @else {
+              <span class="rule-set-row__spacer" aria-hidden="true"></span>
+            }
+
+            <div class="rule-set-row__remove">
+              <app-button variant="link" tone="danger" size="xs" icon="far fa-trash-alt icon-delete"
+                [title]="'Remove field ' + (index + 1)" [ariaLabel]="'Remove field ' + (index + 1)"
+                (clicked)="onRemoveSetRow(index)">
+              </app-button>
+            </div>
+          </div>
+        }
+
+        <div class="mb-3">
+          <app-button variant="soft" tone="brand" size="sm" icon="fas fa-plus" label="Add field"
+            [disabled]="form.controls.set.length >= maxSetFields" (clicked)="onAddSetRow()">
+          </app-button>
+        </div>
+      </section>
+    </div>
+
+    <div class="rule-check">
+      <app-button variant="soft" tone="brand" size="sm" icon="fas fa-check" label="Check rule"
+        [disabled]="isSaving()" (clicked)="onCheck()">
+      </app-button>
+
+      @if (formError()) {
+        <p class="rule-check__message rule-check__message--error" role="alert">{{ formError() }}</p>
+      }
+
+      @if (checkState(); as state) {
+        @if (state.status === 'done') {
+          <div class="rule-check__message" role="status">
+            <p class="mb-1">
+              The rule is valid and reaches <b>{{ state.result.objects }}</b>
+              {{ state.result.objects === 1 ? 'object' : 'objects' }}.
+            </p>
+            @if (state.result.types.length) {
+              <ul class="rule-check__types">
+                @for (reach of state.result.types; track reach.type_id) {
+                  <li>{{ typeLabel(reach.type_id) }}: {{ reach.objects }}</li>
+                }
+              </ul>
+            }
+          </div>
+        } @else if (state.status === 'invalid') {
+          <p class="rule-check__message rule-check__message--error" role="alert">{{ state.message }}</p>
+        }
+      }
+    </div>
+
+    <app-form-textarea label="Comment" formControlName="comment" [rows]="2" [hint]="commentHint"
+      [errorMessage]="commentError()">
+    </app-form-textarea>
+
+    <app-button dgModalFooter variant="outline" tone="neutral" label="Cancel" type="button" [disabled]="isSaving()"
+      (clicked)="activeModal.dismiss()">
+    </app-button>
+    <app-button dgModalFooter variant="solid" tone="brand" type="submit" [label]="isEditMode ? 'Save' : 'Create'">
+    </app-button>
+  </dg-modal>
+</form>
+<!-- The opening page's loading popup sits above this dialog. -->
+
+<ng-template #triggerEditor let-trigger let-key="key">
+  <div class="mb-3">
+    <span [id]="'field-rule-' + key + '-mode-label'" class="form-label d-block">
+      {{ key === 'when' ? 'Start when' : 'Skip when' }}
+    </span>
+    <div class="rule-segment" role="group" [attr.aria-labelledby]="'field-rule-' + key + '-mode-label'">
+      @for (option of triggerModes; track option.mode) {
+        @let isActive = trigger.controls.mode.value === option.mode;
+        <app-button size="sm" [label]="option.label" [variant]="isActive ? 'soft' : 'outline'"
+          [tone]="isActive ? 'brand' : 'neutral'" [ariaPressed]="isActive"
+          (clicked)="onTriggerModeChange(trigger, option.mode)">
+        </app-button>
+      }
+    </div>
+  </div>
+
+  @switch (trigger.controls.mode.value) {
+    @case ('fields') {
+      <app-form-select label="Fields" [formControl]="trigger.controls.fields" [items]="fieldOptions()"
+        bindLabel="label" bindValue="name" [multiple]="true" placeholder="Select fields..."
+        hint="A change to any one of them counts.">
+      </app-form-select>
+    }
+    @case ('class') {
+      <app-form-select label="Field class" [formControl]="trigger.controls.fieldClass" [items]="fieldClasses"
+        bindLabel="label" bindValue="name" placeholder="Select a field class...">
+      </app-form-select>
+    }
+    @default {
+      <p class="rule-hint mb-3">Fields marked as audit relevant under Field Protection.</p>
+    }
+  }
+</ng-template>

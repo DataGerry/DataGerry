@@ -13,6 +13,17 @@
   }
 }
 
+@media (pointer: coarse) {
+  .object-actions > a,
+  .object-actions__more {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+}
+
 .object-actions__menu {
   min-width: 10rem;
   padding: 0.25rem;
@@ -72,4 +83,40 @@
 
 ::ng-deep ngb-modal-backdrop {
   z-index: 100 !important;
+}
+
+.object-actions__item--locked {
+  align-items: flex-start;
+  color: var(--dg-muted);
+
+  &:not(:first-child) {
+    position: relative;
+    margin-top: 0.5rem;
+
+    &::before {
+      content: "";
+      position: absolute;
+      top: -0.3rem;
+      right: 0.25rem;
+      left: 0.25rem;
+      height: 1px;
+      background-color: var(--dg-hairline);
+    }
+  }
+
+  .object-actions__icon {
+    margin-top: 0.15rem;
+  }
+}
+
+.object-actions__text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.object-actions__reason {
+  max-width: 14rem;
+  white-space: normal;
+  line-height: 1.35;
 }

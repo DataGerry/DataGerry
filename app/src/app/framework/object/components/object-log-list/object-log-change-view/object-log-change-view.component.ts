@@ -19,7 +19,8 @@
 import { Component, Input } from '@angular/core';
 import { LogMode } from '../../../../modes.enum';
 import { FieldChangeRow } from './object-log-change-view.types';
-import { pairByFieldName } from './object-log-change-view.utils';
+import { ObjectLogRuleChange } from '../../../../models/cmdb-log';
+import { markRuleChanges, pairByFieldName } from './object-log-change-view.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
 export const isArray = Array.isArray || (<T>(x: any): x is T[] => x && typeof x.length === 'number');
 
@@ -33,6 +34,7 @@ export class ObjectLogChangeViewComponent {
 
     public readonly MODES = LogMode;
     private sortedChanges: any = {};
+    private sortedRuleChanges: ObjectLogRuleChange[] = [];
 
     public fieldChanges: FieldChangeRow[] = [];
 
@@ -43,14 +45,28 @@ export class ObjectLogChangeViewComponent {
     public set changes(value: any) {
         if (value && !Array.isArray(value)) {
             this.sortedChanges = value;
-            this.fieldChanges = isArray(value.old) && isArray(value.new)
-                ? pairByFieldName(value.old, value.new)
-                : [];
+            this.updateFieldChanges();
         }
+    }
+
+
+    /** The values Field Rules wrote on this entry. */
+    @Input()
+    public set ruleChanges(value: ObjectLogRuleChange[] | null | undefined) {
+        this.sortedRuleChanges = Array.isArray(value) ? value : [];
+        this.updateFieldChanges();
     }
 
 
     public get changes(): any {
         return this.sortedChanges;
+    }
+
+
+    private updateFieldChanges(): void {
+        const value = this.sortedChanges;
+        const rows = isArray(value?.old) && isArray(value?.new) ? pairByFieldName(value.old, value.new) : [];
+
+        this.fieldChanges = this.sortedRuleChanges.length ? markRuleChanges(rows, this.sortedRuleChanges) : rows;
     }
 }

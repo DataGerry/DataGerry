@@ -1,0 +1,137 @@
+// Condition | Operator | Value | remove, shared by the header and the rows.
+$columns: minmax(0, 1.25fr) minmax(7.5rem, 0.8fr) minmax(0, 1.2fr) 2rem;
+
+.scope-head,
+.scope-line {
+    display: grid;
+    grid-template-columns: $columns;
+    gap: 0.5rem;
+}
+
+.scope-head {
+    margin-bottom: 0.35rem;
+
+    span {
+        font-size: 0.72rem;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--dg-muted);
+    }
+
+    @media (max-width: 575.98px) {
+        display: none;
+    }
+}
+
+.scope-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.scope-line {
+    align-items: start;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+
+    // Core controls carry a stacked-form bottom margin.
+    ::ng-deep .mb-3 {
+        margin-bottom: 0 !important;
+    }
+
+    ::ng-deep .form-text {
+        margin-top: 0.2rem;
+        font-size: 0.78rem;
+    }
+
+    > * {
+        min-width: 0;
+    }
+
+    &__condition {
+        grid-column: 1;
+    }
+
+    &__operator {
+        grid-column: 2;
+    }
+
+    &__target {
+        grid-column: 3;
+    }
+
+    &__value {
+        grid-column: 3;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+
+        > * {
+            flex: 1 1 7rem;
+            min-width: 0;
+        }
+    }
+
+    // One input across Operator and Value.
+    &__wide {
+        grid-column: 2 / span 2;
+    }
+
+    &__remove {
+        grid-column: 4;
+        padding-top: 0.3rem;
+    }
+
+    @media (max-width: 575.98px) {
+        grid-template-columns: minmax(0, 1fr) 2rem;
+        padding-bottom: 0.75rem;
+        border-bottom: 1px solid var(--dg-hairline);
+
+        &__condition {
+            grid-column: 1;
+            grid-row: 1;
+        }
+
+        &__remove {
+            grid-column: 2;
+            grid-row: 1;
+        }
+
+        &__operator,
+        &__target,
+        &__value,
+        &__wide {
+            grid-column: 1 / -1;
+        }
+    }
+}
+
+.scope-empty,
+.scope-limit {
+    margin: 0;
+    font-size: 0.85rem;
+    color: var(--dg-muted);
+}
+
+.scope-empty {
+    padding: 0.85rem;
+    border: 1px dashed var(--dg-border);
+    border-radius: var(--dg-radius-sm);
+    text-align: center;
+}
+
+.scope-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-top: 0.75rem;
+}
+
+.scope-limit {
+    margin-top: 0.5rem;
+}

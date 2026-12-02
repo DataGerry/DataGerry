@@ -1,0 +1,73 @@
+// A form between the modal frame and dg-modal must pass the height down, or the body cannot scroll.
+:host,
+form {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.protection-facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+    gap: 0.5rem 1rem;
+    margin-bottom: 1rem;
+
+    dt {
+        font-size: 0.8rem;
+        font-weight: 600;
+        color: var(--bs-secondary-color);
+    }
+
+    dd {
+        margin: 0;
+        overflow-wrap: anywhere;
+    }
+}
+
+.protection-toggles {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 2rem;
+    margin-bottom: 1rem;
+}
+
+.protection-test {
+    margin-bottom: 1rem;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: 0.5rem;
+
+    &__title {
+        font-size: 0.95rem;
+        font-weight: 600;
+    }
+
+    &__error {
+        margin: 0.5rem 0 0;
+        color: var(--bs-danger-text-emphasis);
+    }
+
+    &__results {
+        margin: 0.75rem 0 0;
+        padding: 0;
+        list-style: none;
+    }
+
+    &__result {
+        display: flex;
+        justify-content: space-between;
+        gap: 1rem;
+        padding: 0.25rem 0;
+        color: var(--bs-danger-text-emphasis);
+        overflow-wrap: anywhere;
+
+        &--match {
+            color: var(--bs-success-text-emphasis);
+        }
+
+        & + & {
+            border-top: 1px solid var(--bs-border-color-translucent);
+        }
+    }
+}

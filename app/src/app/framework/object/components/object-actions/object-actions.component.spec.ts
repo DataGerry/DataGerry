@@ -30,6 +30,10 @@ import { LocationService } from 'src/app/framework/services/location.service';
 import { ObjectService } from 'src/app/framework/services/object.service';
 import { SidebarService } from 'src/app/layout/services/sidebar.service';
 import { ToastService } from 'src/app/layout/toast/toast.service';
+import { PermissionService } from 'src/app/modules/auth/services/permission.service';
+import {
+    ObjectAccessExplainModalComponent
+} from 'src/app/settings/access-data-rules/components/object-access-explain/object-access-explain-modal.component';
 
 import { ConnectionEndpointService } from '../../object-view/ports-overview/services/connection-endpoint.service';
 import { PortConnectionService } from '../../object-view/ports-overview/services/port-connection.service';
@@ -84,7 +88,14 @@ describe('ObjectActionsComponent delete', () => {
                 { provide: PortConnectionService, useValue: connectionService },
                 { provide: ConnectionEndpointService, useValue: endpointService },
                 { provide: LoaderService, useValue: loader },
-                { provide: FullscreenModalService, useValue: new FullscreenModalService() }
+                { provide: FullscreenModalService, useValue: new FullscreenModalService() },
+                {
+                    provide: PermissionService,
+                    useValue: jasmine.createSpyObj<PermissionService>('PermissionService', {
+                        hasRight: true,
+                        hasExtendedRight: false
+                    })
+                }
             ]
         }).overrideComponent(ObjectActionsComponent, { set: { template: '' } });
 
@@ -129,5 +140,17 @@ describe('ObjectActionsComponent delete', () => {
         component.handleDelete(9513);
 
         expect(objectService.openModalComponent).toHaveBeenCalled();
+    });
+
+    it('opens the access explanation of the object', () => {
+        const modalRef = { componentInstance: {} as { objectId?: number }, result: Promise.resolve(), close: () => undefined };
+        modalService.open.and.returnValue(modalRef as any);
+        component.renderResult = renderResult();
+
+        component.openAccessExplanation();
+
+        expect(component.canExplainAccess).toBeTrue();
+        expect(modalService.open).toHaveBeenCalledWith(ObjectAccessExplainModalComponent, jasmine.anything());
+        expect(modalRef.componentInstance.objectId).toBe(9513);
     });
 });

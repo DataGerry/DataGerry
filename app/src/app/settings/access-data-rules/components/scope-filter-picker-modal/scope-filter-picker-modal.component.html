@@ -1,0 +1,32 @@
+<dg-modal icon="fas fa-filter" eyebrow="Assignment" title="Load scope filter" titleId="scope-filter-picker-title"
+  subtitle="Loading replaces the conditions with a copy of the filter's. Changing or deleting a filter later changes no assignment."
+  (dismiss)="activeModal.dismiss()">
+
+  <cmdb-table [items]="scopeFilters()" [columns]="columns" [totalItems]="totalScopeFilters()" [page]="page()"
+    [pageSize]="limit()" [sort]="sort()" [loading]="loading()" emptyMessage="No scope filters were found."
+    (pageChange)="onPageChange($event)" (pageSizeChange)="onPageSizeChange($event)"
+    (sortChange)="onSortChange($event)" (searchChange)="onSearchChange($event)">
+  </cmdb-table>
+
+  <app-button dgModalFooter variant="outline" tone="neutral" label="Cancel" type="button"
+    (clicked)="activeModal.dismiss()">
+  </app-button>
+</dg-modal>
+
+<ng-template #scopeTemplate let-item="item">{{ describe(item) }}</ng-template>
+
+<ng-template #actionsTemplate let-item="item">
+  <app-button variant="link" tone="brand" size="xs" icon="fas fa-file-import" label="Load"
+    [title]="'Load ' + item.name" [ariaLabel]="'Load ' + item.name"
+    (clicked)="onLoad(item)">
+  </app-button>
+  @if (context.canEdit) {
+    <app-button variant="link" size="xs" icon="far fa-edit icon-edit" [title]="'Edit ' + item.name"
+      [ariaLabel]="'Edit ' + item.name" (clicked)="onEdit(item)">
+    </app-button>
+    <app-button variant="link" tone="danger" size="xs" icon="far fa-trash-alt icon-delete"
+      [title]="'Delete ' + item.name" [ariaLabel]="'Delete ' + item.name" (clicked)="onDelete(item)">
+    </app-button>
+  }
+</ng-template>
+<!-- The opening page's loading popup sits above this dialog. -->

@@ -18,7 +18,7 @@
 import { AsyncPipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormArray, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { EMPTY, Observable, catchError, finalize, forkJoin, map, of, switchMap } from 'rxjs';
@@ -35,6 +35,7 @@ import { PersonSyncService } from 'src/app/management/services/person-sync.servi
 import { User } from 'src/app/management/models/user';
 import {
     BlockedPersonRow,
+    PERSON_TYPE_OVERRIDE_MAX_USERS,
     PersonTypeOverride,
     SyncPassCounts,
     SyncSelectOption,
@@ -107,6 +108,30 @@ export class AccessDataRulesComponent implements OnInit {
     private readonly userLabels = computed(() =>
         new Map(this.userOptions().map(option => [option.public_id, option.label]))
     );
+
+    private readonly overrideValues = toSignal(this.form.controls.type_overrides.valueChanges, { initialValue: [] });
+
+    /** Per override row: the Types no other row holds. */
+    public readonly rowTypeOptions = computed(() => {
+        const rows = this.overrideValues();
+
+        return rows.map((_, index) => {
+            const taken = new Set(rows.filter((__, other) => other !== index).map(row => row.type_id));
+
+            return this.typeOptions().filter(option => !taken.has(option.public_id));
+        });
+    });
+
+    /** Per override row: the users no other row holds. */
+    public readonly rowUserOptions = computed(() => {
+        const rows = this.overrideValues();
+
+        return rows.map((_, index) => {
+            const taken = new Set(rows.filter((__, other) => other !== index).flatMap(row => row.user_ids ?? []));
+
+            return this.userOptions().filter(option => !taken.has(option.public_id));
+        });
+    });
 
     public get overrides(): FormArray<PersonTypeOverrideForm> {
         return this.form.controls.type_overrides;
@@ -188,6 +213,22 @@ export class AccessDataRulesComponent implements OnInit {
 
     public onGroupPass(pass: SyncPassCounts): void {
         this.lastPass.set(pass);
+    }
+
+/* ---------------------------------------------------- FUNCTIONS --------------------------------------------------- */
+
+    public overrideUsersError(override: PersonTypeOverrideForm): string {
+        const control = override.controls.user_ids;
+
+        if (!control.touched) {
+            return '';
+        }
+
+        if (control.hasError('required')) {
+            return 'Select at least one user.';
+        }
+
+        return control.hasError('maxlength') ? `Select at most ${ PERSON_TYPE_OVERRIDE_MAX_USERS } users.` : '';
     }
 
 /* ------------------------------------------------ PRIVATE FUNCTIONS ----------------------------------------------- */
@@ -358,8 +399,8 @@ export class AccessDataRulesComponent implements OnInit {
             active: value.active,
             default_type_id: value.default_type_id ?? null,
             type_overrides: value.type_overrides.map(override => ({
-                user_id: override.user_id,
-                type_id: override.type_id
+                type_id: override.type_id,
+                user_ids: override.user_ids
             }))
         };
     }
@@ -377,9 +418,10 @@ export class AccessDataRulesComponent implements OnInit {
     }
 
 
+    /** One user:Type pair per user, so row and user order do not count as a change. */
     private overrideKey(overrides: PersonTypeOverride[]): string {
         return (overrides ?? [])
-            .map(override => `${ override.user_id }:${ override.type_id }`)
+            .flatMap(override => override.user_ids.map(userId => `${ userId }:${ override.type_id }`))
             .sort()
             .join(',');
     }
@@ -395,8 +437,11 @@ export class AccessDataRulesComponent implements OnInit {
 
     private createOverride(override?: PersonTypeOverride): PersonTypeOverrideForm {
         return new FormGroup({
-            user_id: new FormControl<number | null>(override?.user_id ?? null, Validators.required),
-            type_id: new FormControl<number | null>(override?.type_id ?? null, Validators.required)
+            type_id: new FormControl<number | null>(override?.type_id ?? null, Validators.required),
+            user_ids: new FormControl<number[]>(override?.user_ids ?? [], {
+                nonNullable: true,
+                validators: [Validators.required, Validators.maxLength(PERSON_TYPE_OVERRIDE_MAX_USERS)]
+            })
         });
     }
 

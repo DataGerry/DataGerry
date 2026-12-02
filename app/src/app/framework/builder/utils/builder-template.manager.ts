@@ -24,6 +24,7 @@ import {
 import { BuilderSection } from '../schema/builder-section.model';
 import { BuilderContext } from './builder-context';
 import { BuilderInteractionPolicy } from './builder-interaction-policy';
+import { stripFieldProtection } from 'src/app/core/utils/field-protection.util';
 
 /**
  * Handles the global/section template palette bookkeeping and the generation of unique
@@ -123,8 +124,13 @@ export class BuilderTemplateManager {
         for (let fieldIndex in sectionTemplateFields) {
             let aField = sectionTemplateFields[fieldIndex];
 
-            if (!this.policy.isGlobalField(aField?.name) && !this.isUniqueID(aField?.name)) {
-                aField.name = this.createUniqueID(aField?.type);
+            if (!this.policy.isGlobalField(aField?.name)) {
+                // Stripped in place: the section built from the same template holds these field objects.
+                stripFieldProtection(aField);
+
+                if (!this.isUniqueID(aField?.name)) {
+                    aField.name = this.createUniqueID(aField?.type);
+                }
             }
 
             this.ctx.newFields?.push(aField);

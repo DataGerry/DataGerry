@@ -11,10 +11,22 @@
         <i class="fas fa-list" aria-hidden="true"></i>
       </a>
 
+      @if (canExplainAccess) {
+        <app-button
+          icon="fas fa-user-shield"
+          variant="ghost"
+          tone="neutral"
+          size="sm"
+          title="Who may do what here?"
+          ariaLabel="Who may do what here?"
+          (clicked)="openAccessExplanation()">
+        </app-button>
+      }
+
       @if (renderResult?.type_information?.active) {
         <a
           class="dg-button dg-button--ghost dg-button--neutral dg-button--sm dg-button--icon-only"
-          *permissionLink="'base.framework.object.edit';requirements:'UPDATE';acl:acl"
+          *permissionLink="'base.framework.object.edit';requirements:'edit';allowed:allowedOperations"
           routerLink="/framework/object/edit/{{renderResult?.object_information?.object_id}}"
           title="edit"
           aria-label="Edit object">
@@ -23,15 +35,27 @@
 
         <a
           class="dg-button dg-button--ghost dg-button--neutral dg-button--sm dg-button--icon-only"
-          *permissionLink="['base.framework.object.view', 'base.framework.object.add'];requirements:['CREATE', 'READ'];acl:acl"
+          *permissionLink="['base.framework.object.view', 'base.framework.object.add'];requirements:['create', 'view'];allowed:allowedOperations"
           routerLink="/framework/object/copy/{{renderResult?.object_information?.object_id}}"
           title="copy"
           aria-label="Copy object">
           <i class="fas fa-clone" aria-hidden="true"></i>
         </a>
 
-        @if (deletable) {
-          <app-button *permissionLink="'base.framework.object.delete';requirements:'DELETE';acl:acl"
+        @if (deleteBlockedReason; as reason) {
+          <app-button *permissionLink="'base.framework.object.delete';requirements:'delete';allowed:allowedOperations"
+              class="object-actions__locked"
+              icon="fas fa-trash-alt"
+              variant="ghost"
+              tone="neutral"
+              size="sm"
+              [disabled]="true"
+              [ngbTooltip]="reason"
+              container="body"
+              [ariaLabel]="'Delete object. ' + reason">
+          </app-button>
+        } @else {
+          <app-button *permissionLink="'base.framework.object.delete';requirements:'delete';allowed:allowedOperations"
               icon="fas fa-trash-alt"
               variant="ghost"
               tone="danger"
@@ -44,7 +68,7 @@
 
         <a
           class="dg-button dg-button--ghost dg-button--neutral dg-button--sm dg-button--icon-only"
-          *permissionLink="'base.framework.object.add';requirements:'CREATE';acl:acl"
+          *permissionLink="'base.framework.object.add';requirements:'create';allowed:allowedOperations"
           routerLink="/framework/object/add/{{renderResult?.type_information?.type_id}}"
           title="add new object"
           aria-label="Add new object">

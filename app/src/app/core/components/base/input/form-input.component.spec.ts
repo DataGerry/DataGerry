@@ -66,4 +66,14 @@ describe('FormInputComponent (app-form-input)', () => {
         expect(input.getAttribute('aria-invalid')).toBeNull();
         expect(input.getAttribute('aria-describedby')).toBeNull();
     });
+
+    it('announces a hint together with an error', () => {
+        component.hint = 'Shown under the field.';
+        component.errorMessage = 'Something is wrong.';
+        fixture.detectChanges();
+
+        const input = query<HTMLElement>('input');
+
+        expect(input.getAttribute('aria-describedby')).toBe(`${query('.form-text').id} ${query('.invalid-feedback').id}`);
+    });
 });

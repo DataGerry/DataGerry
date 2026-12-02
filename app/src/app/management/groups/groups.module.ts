@@ -28,7 +28,7 @@ import { LayoutModule } from '../../layout/layout.module';
 import { AuthModule } from '../../modules/auth/auth.module';
 import { TableModule } from '../../layout/table/table.module';
 import { UsersModule } from '../users/users.module';
-import { AclModule } from 'src/app/modules/acl/acl.module';
+import { GroupAssignmentsComponent } from 'src/app/settings/access-data-rules/components/group-assignments/group-assignments.component';
 
 import { GroupSelectPipe } from './pipes/group-select.pipe';
 
@@ -76,11 +76,11 @@ import { GroupMappingCellComponent } from './components/group-mapping-cell/group
         AuthModule,
         TableModule,
         UsersModule,
-        AclModule,
         NgbTooltipModule,
         CoreModule,
         GroupMapSummaryComponent,
-        GroupMappingCellComponent
+        GroupMappingCellComponent,
+        GroupAssignmentsComponent
     ]
 })
 export class GroupsModule {}

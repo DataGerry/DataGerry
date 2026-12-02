@@ -15,7 +15,8 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
-import { AccessControlList } from "src/app/modules/acl/acl.types";
+import { AccessOperation } from "src/app/core/models/access-operation.model";
+import { FieldAccess } from "src/app/core/models/field-access.model";
 import { SpecialType } from "./special-type";
 import { SystemRef } from "src/app/management/models/person-sync";
 /* ------------------------------------------------------------------------------------------------------------------ */
@@ -57,7 +58,9 @@ export class RenderResult {
         active: boolean;
         version: string;
         icon: string;
-        acl: AccessControlList;
+        allowed_operations?: AccessOperation[];
+        /** What the current user may do with each field of this object. */
+        field_access?: Record<string, FieldAccess>;
         uses_ports?: boolean;
         port_section_index?: number;
     };

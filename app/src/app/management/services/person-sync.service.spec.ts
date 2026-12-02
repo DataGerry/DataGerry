@@ -91,29 +91,25 @@ describe('PersonSyncService', () => {
     });
 
 
-    it('switches the group sync with only its active flag', (done) => {
-        api.callPut.and.returnValue(answer({ created: 0, edited: 0, left: [], result: { active: true, mappings: [] } }));
+    it('sends the group sync switch together with its default Type', (done) => {
+        const request = { active: true, default_type_id: 9803 };
+        api.callPut.and.returnValue(answer({ created: 2, edited: 0, left: [], result: { ...request, mappings: [] } }));
 
-        service.updateGroupSync(true).subscribe(() => {
-            expect(api.callPut.calls.mostRecent().args.slice(0, 2)).toEqual(['person_sync/groups', { active: true }]);
+        service.updateGroupSync(request).subscribe((pass) => {
+            expect(api.callPut.calls.mostRecent().args.slice(0, 2)).toEqual(['person_sync/groups', request]);
+            expect(pass.created).toBe(2);
             done();
         });
     });
 
 
-    it('maps and unmaps one user group by its id', (done) => {
+    it('maps one user group to an existing person group by its id', (done) => {
         api.callPut.and.returnValue(answer({ left: [], result: { user_group_id: 9811, person_group_id: 3 } }));
-        api.callDelete.and.returnValue(answer({ result: { user_group_id: 9811, person_group_id: 3 } }));
 
-        service.mapUserGroup(9811, { type_id: 9803 }).subscribe((mapped) => {
-            expect(api.callPut.calls.mostRecent().args.slice(0, 2)).toEqual(['person_sync/groups/9811', { type_id: 9803 }]);
+        service.mapUserGroup(9811, { person_group_id: 3 }).subscribe((mapped) => {
+            expect(api.callPut.calls.mostRecent().args.slice(0, 2)).toEqual(['person_sync/groups/9811', { person_group_id: 3 }]);
             expect(mapped.result.person_group_id).toBe(3);
-
-            service.unmapUserGroup(9811).subscribe((unmapped) => {
-                expect(api.callDelete.calls.mostRecent().args[0]).toBe('person_sync/groups/9811');
-                expect(unmapped).toEqual({ user_group_id: 9811, person_group_id: 3 });
-                done();
-            });
+            done();
         });
     });
 

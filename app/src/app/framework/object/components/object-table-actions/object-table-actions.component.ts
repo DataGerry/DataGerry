@@ -23,11 +23,12 @@ import { ReplaySubject, takeUntil } from 'rxjs';
 
 import { ObjectDeleteModalComponent } from '../../modals/object-delete-modal/object-delete-modal.component';
 import { RenderResult } from '../../../models/cmdb-render';
-import { AccessControlList } from 'src/app/modules/acl/acl.types';
+import { AccessOperation } from 'src/app/core/models/access-operation.model';
+import { PermissionService } from 'src/app/modules/auth/services/permission.service';
 import { LicenseFeature } from 'src/app/settings/license-management/models/license.model';
 import { PremiumFeatureService } from 'src/app/settings/license-management/premium-feature/premium-feature.service';
 import { CableDeleteGuardService } from '../../object-view/ports-overview/services/cable-delete-guard.service';
-import { isSyncDeleteBlocked } from '../../../utils/synced-object.util';
+import { syncDeleteReason } from '../../../utils/synced-object.util';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Component({
@@ -47,15 +48,26 @@ export class ObjectTableActionsComponent implements OnDestroy {
     // Rendered object
     @Input() public result: RenderResult;
 
-    @Input() public acl: AccessControlList;
+    @Input() public allowedOperations: AccessOperation[];
 
     // Emitter when element was deleted.
     @Output() public deleteEmitter: EventEmitter<number> = new EventEmitter<number>();
 
     private modalRef: NgbModalRef;
 
-    public get deletable(): boolean {
-        return !isSyncDeleteBlocked(this.result);
+    public get deleteBlockedReason(): string | null {
+        return syncDeleteReason(this.result);
+    }
+
+    /** Mirrors the menu items' own checks, so an empty menu is never offered. */
+    public get hasMoreActions(): boolean {
+        if (!this.result?.type_information?.active) {
+            return false;
+        }
+
+        return this.permissionService.canAccess(
+                ['base.framework.object.view', 'base.framework.object.add'], this.allowedOperations, ['create', 'view'])
+            || this.permissionService.canAccess(['base.framework.object.delete'], this.allowedOperations, 'delete');
     }
 
 /* ------------------------------------------------------------------------------------------------------------------ */
@@ -65,6 +77,7 @@ export class ObjectTableActionsComponent implements OnDestroy {
     private readonly modalService = inject(NgbModal);
     private readonly premiumFeatureService = inject(PremiumFeatureService);
     private readonly cableDeleteGuard = inject(CableDeleteGuardService);
+    private readonly permissionService = inject(PermissionService);
 
 
     public ngOnDestroy(): void {

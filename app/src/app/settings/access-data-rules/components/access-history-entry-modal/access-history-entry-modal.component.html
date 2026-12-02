@@ -1,0 +1,78 @@
+<dg-modal icon="fas fa-clock-rotate-left" eyebrow="Change history" titleId="access-history-entry-title"
+  [title]="kindLabel + ' ' + actionLabel.toLowerCase()" (dismiss)="activeModal.dismiss()">
+
+  <dl class="history-summary">
+    <div class="history-summary__item">
+      <dt>When</dt>
+      <dd>{{ entry.time?.$date | date: 'medium' }}</dd>
+    </div>
+    <div class="history-summary__item">
+      <dt>Who</dt>
+      <dd>{{ entry.user_name }}</dd>
+    </div>
+    <div class="history-summary__item">
+      <dt>What</dt>
+      <dd>{{ kindLabel }}: {{ documentText || entry.document_id }}</dd>
+    </div>
+    <div class="history-summary__item">
+      <dt>Made by</dt>
+      <dd>{{ sourceLabel }}</dd>
+    </div>
+    @if (groupNames) {
+      <div class="history-summary__item">
+        <dt>User groups</dt>
+        <dd>{{ groupNames }}</dd>
+      </div>
+    }
+    <div class="history-summary__item history-summary__item--wide">
+      <dt>Comment</dt>
+      <dd>
+        @if (entry.comment) {
+          {{ entry.comment }}
+        } @else {
+          <span class="text-muted">None</span>
+        }
+      </dd>
+    </div>
+  </dl>
+
+  <h3 class="history-diff__title">Changes</h3>
+
+  @if (diffRows.length) {
+    <div class="table-responsive">
+      <table class="table table-sm history-diff">
+        <caption class="visually-hidden">Changed values of this entry</caption>
+        <thead>
+          <tr>
+            <th scope="col">Key</th>
+            @if (showBefore) {
+              <th scope="col">Before</th>
+            }
+            @if (showAfter) {
+              <th scope="col">After</th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of diffRows; track row.key) {
+            <tr>
+              <th scope="row" class="history-diff__key">{{ row.key }}</th>
+              @if (showBefore) {
+                <td class="history-diff__value history-diff__value--before">{{ row.before }}</td>
+              }
+              @if (showAfter) {
+                <td class="history-diff__value">{{ row.after }}</td>
+              }
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  } @else {
+    <p class="text-muted mb-0">No values changed.</p>
+  }
+
+  <app-button dgModalFooter variant="outline" tone="neutral" label="Close" type="button"
+    (clicked)="activeModal.dismiss()">
+  </app-button>
+</dg-modal>

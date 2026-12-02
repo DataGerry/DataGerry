@@ -1,0 +1,52 @@
+.history-summary {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+    gap: 0.75rem 1.5rem;
+    margin-bottom: 1.25rem;
+
+    &__item {
+        min-width: 0;
+
+        &--wide {
+            grid-column: 1 / -1;
+        }
+
+        dt {
+            font-size: 0.75rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            color: var(--bs-secondary-color);
+        }
+
+        dd {
+            margin: 0;
+            overflow-wrap: anywhere;
+        }
+    }
+}
+
+.history-diff__title {
+    font-size: 1rem;
+    font-weight: 600;
+    margin-bottom: 0.5rem;
+}
+
+.history-diff {
+    margin-bottom: 0;
+
+    &__key {
+        font-weight: 600;
+        white-space: nowrap;
+    }
+
+    &__value {
+        font-family: var(--bs-font-monospace);
+        font-size: 0.8125rem;
+        overflow-wrap: anywhere;
+        white-space: pre-wrap;
+
+        &--before {
+            color: var(--bs-secondary-color);
+        }
+    }
+}

@@ -22,9 +22,9 @@ import { Observable, map } from 'rxjs';
 import { ApiCallService, resp } from '../../services/api-call.service';
 import { APIGetSingleResponse } from '../../services/models/api-response';
 import {
-    GroupMapping,
     GroupMappingRequest,
     GroupMappingResult,
+    GroupSyncRequest,
     GroupSyncSettings,
     SyncPassCounts,
     SyncPassResult,
@@ -75,8 +75,9 @@ export class PersonSyncService {
     }
 
 
-    public updateGroupSync(active: boolean): Observable<SyncPassResult<GroupSyncSettings>> {
-        return this.api.callPut<SyncPassResult<GroupSyncSettings>>(`${ this.route }/groups`, { active }, this.options)
+    /** Both keys are required; a null default_type_id clears it. */
+    public updateGroupSync(request: GroupSyncRequest): Observable<SyncPassResult<GroupSyncSettings>> {
+        return this.api.callPut<SyncPassResult<GroupSyncSettings>>(`${ this.route }/groups`, request, this.options)
             .pipe(map((response: HttpResponse<SyncPassResult<GroupSyncSettings>>) => response.body));
     }
 
@@ -84,12 +85,6 @@ export class PersonSyncService {
     public mapUserGroup(userGroupId: number, request: GroupMappingRequest): Observable<GroupMappingResult> {
         return this.api.callPut<GroupMappingResult>(`${ this.route }/groups/${ userGroupId }`, request, this.options)
             .pipe(map((response: HttpResponse<GroupMappingResult>) => response.body));
-    }
-
-
-    public unmapUserGroup(userGroupId: number): Observable<GroupMapping> {
-        return this.api.callDelete<APIGetSingleResponse<GroupMapping>>(`${ this.route }/groups/${ userGroupId }`, this.options)
-            .pipe(map((response: HttpResponse<APIGetSingleResponse<GroupMapping>>) => response.body.result));
     }
 
 

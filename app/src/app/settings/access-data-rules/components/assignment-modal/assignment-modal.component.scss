@@ -1,0 +1,226 @@
+// A form between the modal frame and dg-modal must pass the height down, or the body cannot scroll.
+:host,
+form {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+}
+
+$scrollbar-color: rgba(15, 23, 42, 0.15) transparent;
+
+// Three panes from 1200px, two columns from 992px, one stacked column below.
+.assignment-grid {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(20rem, 24rem);
+    gap: 1.5rem;
+
+    // 18rem: dialog header, footer and margins.
+    @media (min-width: 992px) {
+        min-height: min(36rem, calc(100vh - 18rem));
+        min-height: min(36rem, calc(100dvh - 18rem));
+    }
+
+    @media (min-width: 1200px) {
+        grid-template-columns: 17.5rem minmax(0, 1fr) 22rem;
+    }
+
+    // Room for focus rings at the scroll edge.
+    @media (max-width: 991.98px) {
+        display: flex;
+        flex-direction: column;
+        overflow-y: auto;
+        margin: -0.25rem;
+        padding: 0.25rem;
+    }
+}
+
+.assignment-main {
+    min-height: 0;
+    overflow-y: auto;
+    // Keeps focus rings and the scrollbar off the field edges.
+    margin: -0.25rem;
+    padding: 0.25rem;
+    scrollbar-width: thin;
+    scrollbar-color: $scrollbar-color;
+
+    // Its sections become grid panes.
+    @media (min-width: 1200px) {
+        display: contents;
+    }
+
+    @media (max-width: 991.98px) {
+        flex-shrink: 0;
+        overflow: visible;
+        margin: 0;
+        padding: 0;
+    }
+}
+
+.assignment-who {
+    margin-bottom: 0.5rem;
+
+    @media (min-width: 1200px) {
+        min-height: 0;
+        overflow-y: auto;
+        // Room for focus rings at the scroll edge.
+        margin: -0.25rem 0 -0.25rem -0.25rem;
+        padding: 0.25rem 1.5rem 0.25rem 0.25rem;
+        border-right: 1px solid var(--dg-hairline);
+        scrollbar-width: thin;
+        scrollbar-color: $scrollbar-color;
+    }
+
+    &__title {
+        margin: 0 0 0.75rem;
+        font-size: 0.72rem;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--dg-label);
+    }
+
+    // One column in the side pane and on phones.
+    &__fields {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0 1.25rem;
+
+        @media (min-width: 1200px), (max-width: 575.98px) {
+            grid-template-columns: minmax(0, 1fr);
+        }
+    }
+}
+
+.assignment-objects {
+    @media (min-width: 1200px) {
+        min-height: 0;
+        overflow-y: auto;
+        margin: -0.25rem;
+        padding: 0.25rem;
+        scrollbar-width: thin;
+        scrollbar-color: $scrollbar-color;
+    }
+}
+
+.assignment-preview {
+    position: relative;
+    min-height: 0;
+
+    app-assignment-simulation {
+        position: absolute;
+        inset: 0;
+    }
+
+    @media (max-width: 991.98px) {
+        flex-shrink: 0;
+        --sim-details-height: 18rem;
+
+        app-assignment-simulation {
+            position: static;
+        }
+    }
+
+    @media (max-width: 575.98px) {
+        --sim-details-height: 14rem;
+    }
+}
+
+.assignment-section {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+    margin-bottom: 1rem;
+
+    &__title {
+        margin: 0;
+        font-size: 1rem;
+        font-weight: 600;
+        color: var(--dg-ink);
+    }
+
+    &__subtitle {
+        margin: 0.15rem 0 0;
+        font-size: 0.85rem;
+        color: var(--dg-muted);
+    }
+}
+
+.assignment-segment {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+}
+
+.assignment-every {
+    margin: 0;
+    padding: 0.85rem;
+    border: 1px dashed var(--dg-border);
+    border-radius: var(--dg-radius-sm);
+    text-align: center;
+    font-size: 0.85rem;
+    color: var(--dg-muted);
+}
+
+.assignment-check {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+
+    // Hides the caret ngbDropdownAnchor adds.
+    app-button.dropdown-toggle::after {
+        display: none;
+    }
+
+    &__message {
+        margin: 0.5rem 0 0;
+        font-size: 0.85rem;
+        color: var(--dg-success);
+
+        &--error {
+            color: var(--dg-danger);
+        }
+    }
+}
+
+// Appended to the body, so it must sit above the modal (1055).
+.assignment-filter-menu {
+    z-index: 1060;
+    min-width: 12rem;
+    padding: 0.35rem;
+    border: 1px solid var(--dg-border);
+    border-radius: var(--dg-radius-md);
+    box-shadow: 0 16px 40px -12px rgba(15, 23, 42, 0.28);
+
+    &__item {
+        display: flex;
+        align-items: center;
+        gap: 0.55rem;
+        padding: 0.5rem 0.6rem;
+        border-radius: var(--dg-radius-sm);
+        font-size: 0.875rem;
+
+        i {
+            width: 1rem;
+            color: var(--dg-muted);
+        }
+
+        &:hover,
+        &:focus-visible,
+        &:active {
+            color: inherit;
+            background: var(--dg-surface);
+        }
+    }
+}
+
+.assignment-error {
+    margin: 0.5rem 0 0;
+    font-size: 0.85rem;
+    color: var(--dg-danger);
+}
