@@ -21,7 +21,7 @@ included. The access decision needs it for the fields a write changes: one proje
 """
 from typing import Any
 
-from cmdb.utils import request_cache
+from cmdb.utils import is_strict_int, request_cache
 from cmdb.manager import TypesManager
 from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
 from cmdb.models.access_model import SYSTEM_FIELD_CLASS
@@ -85,7 +85,7 @@ def type_field_classes(user: CmdbUser, type_id: Any) -> dict[str, str]:
     Returns:
         dict[str, str]: ``{field name: class}``; empty for a Type without classed fields, or none
     """
-    if not isinstance(type_id, int) or isinstance(type_id, bool):
+    if not is_strict_int(type_id):
         return {}
 
     cache: dict[Any, Any] | None = request_cache(FIELD_CLASSES_CACHE_KEY)

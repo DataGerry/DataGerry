@@ -30,7 +30,7 @@ from cmdb.framework.access_engine import (
     admitted_object_ids,
     object_reach,
     unreachable_type_ids,
-    visible_object_ids,
+    RecordReadScope,
 )
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.type_model import CmdbType
@@ -101,12 +101,17 @@ def test_the_fulda_server_is_admitted(access: ConditionalAccess) -> None:
     assert admitted_object_ids(access.user, VIEW, [FULDA_SERVER, KASSEL_SERVER]) == {FULDA_SERVER}
 
 
+def _by_object(records: list[tuple[int, int]]) -> dict[int, int]:
+    """The records' Type ids by object"""
+    return {object_id: type_id for type_id, object_id in records}
+
+
 def test_a_batch_of_records(access: ConditionalAccess) -> None:
     """The fulda server and the switch"""
-    assert visible_object_ids(access.user, VIEW, RECORDS) == {FULDA_SERVER, SWITCH_OBJECT}
+    assert RecordReadScope(access.user).hidden_ids(_by_object(RECORDS)) == {KASSEL_SERVER, ROUTER_OBJECT}
 
 
 @pytest.mark.usefixtures('access')
 def test_the_administrator_reaches_everything() -> None:
     """Granted every Type unconditionally"""
-    assert visible_object_ids(ADMIN, VIEW, RECORDS) == {FULDA_SERVER, KASSEL_SERVER, SWITCH_OBJECT, ROUTER_OBJECT}
+    assert RecordReadScope(ADMIN).hidden_ids(_by_object(RECORDS)) == frozenset()

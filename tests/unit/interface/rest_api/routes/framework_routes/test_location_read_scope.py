@@ -17,8 +17,9 @@
 Unit tests for the location read scope (location_read_scope)
 
 The reader's view: the Types it reaches no object of are excluded (asked with VIEW), conditional nodes are judged by
-their object in one batch (``HiddenObjects``), the synthetic root never hidden; a read naming one node is refused (403)
-when the node or a node above it is hidden, and costs nothing when nothing can be hidden, for the root, and for a node
+their object in one batch (the engine's ``RecordReadScope``), the synthetic root never hidden; a read naming one node
+is refused (403) when the node or a node above it is hidden, and costs nothing when nothing can be hidden, for the root,
+and for a node
 without an id
 """
 from unittest.mock import MagicMock, patch
@@ -26,7 +27,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from werkzeug.exceptions import HTTPException
 
-from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations import location_read_scope
+from cmdb.framework.access_engine import record_read_scope
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_constants import (
     LOCATION_NOT_READABLE_MSG,
 )
@@ -59,7 +60,7 @@ def test_the_excluded_types_are_the_unreached_ones_read_with_view() -> None:
     """Asked once, for VIEW"""
     user = MagicMock()
 
-    with patch.object(location_read_scope.access_engine, 'unreachable_type_ids', return_value=[DENIED_TYPE]) as reach:
+    with patch.object(record_read_scope, 'unreachable_type_ids', return_value=[DENIED_TYPE]) as reach:
         scope = read_location_scope(user)
         assert scope.excluded_type_ids == {DENIED_TYPE}
         assert scope.excluded_type_ids == {DENIED_TYPE}
@@ -69,24 +70,22 @@ def test_the_excluded_types_are_the_unreached_ones_read_with_view() -> None:
 
 def test_nodes_are_judged_by_object_only_with_a_conditional_grant() -> None:
     """The flag is the engine's"""
-    with patch.object(location_read_scope.access_engine, 'object_reach') as reach:
+    with patch.object(record_read_scope, 'object_reach') as reach:
         reach.return_value.conditional = True
         assert read_location_scope(MagicMock()).judges_objects is True
 
 
 def test_the_hidden_nodes_are_those_of_hidden_objects_root_never() -> None:
-    """One batch of the nodes' objects; the synthetic root is not even asked about"""
-    hidden_objects = MagicMock()
-    hidden_objects.hidden_ids.return_value = frozenset({OTHER_OBJECT})
+    """One batch of the nodes' objects through the engine's record read scope; the synthetic root never asked"""
     nodes = [{'public_id': 11, 'object_id': ADMITTED_OBJECT, 'type_id': CONDITIONAL_TYPE},
              {'public_id': 12, 'object_id': OTHER_OBJECT, 'type_id': CONDITIONAL_TYPE},
              {'public_id': RootLocationDefault.PUBLIC_ID, 'object_id': None, 'type_id': None}]
 
-    with patch.object(location_read_scope, 'hidden_types_of', return_value=hidden_objects):
+    with patch.object(record_read_scope.RecordReadScope, 'hidden_ids',
+                      return_value=frozenset({OTHER_OBJECT})) as hidden_ids:
         assert read_location_scope(MagicMock()).hidden_nodes(nodes) == {12}
 
-    hidden_objects.hidden_ids.assert_called_once_with({ADMITTED_OBJECT: CONDITIONAL_TYPE,
-                                                       OTHER_OBJECT: CONDITIONAL_TYPE})
+    hidden_ids.assert_called_once_with({ADMITTED_OBJECT: CONDITIONAL_TYPE, OTHER_OBJECT: CONDITIONAL_TYPE})
 
 
 def test_a_hidden_chain_is_a_403() -> None:

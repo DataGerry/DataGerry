@@ -297,10 +297,10 @@ def test_collect_collision_errors_names_a_readable_owner() -> None:
 
 def test_collect_collision_errors_reads_no_hidden_types_without_a_collision() -> None:
     """The writer's Types are read only for a refusal"""
-    hidden = MagicMock(return_value=frozenset())
+    hidden = MagicMock()
 
     assert not _collect_collision_errors([_typed_object(7, HIDDEN_TYPE_ID)], 42, '10.0.0.9', None, None, hidden)
-    hidden.assert_not_called()
+    assert not hidden.mock_calls
 
 
 def test_collect_collision_errors_skips_excluded_self_row() -> None:

@@ -55,6 +55,8 @@ def check_unique_ids(field: str, value: Any, error: Callable[[str, str], None]) 
         value (Any): Its value
         error (Callable[[str, str], None]): Cerberus' error reporter
     """
+    from cmdb.utils import is_strict_int  # pylint: disable=import-outside-toplevel
+
     if not isinstance(value, list):
         return
 
@@ -62,7 +64,7 @@ def check_unique_ids(field: str, value: Any, error: Callable[[str, str], None]) 
     repeated: set[Any] = set()
 
     for item in value:
-        if isinstance(item, int) and not isinstance(item, bool):
+        if is_strict_int(item):
             (repeated if item in seen else seen).add(item)
 
     if repeated:

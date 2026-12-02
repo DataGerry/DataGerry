@@ -46,7 +46,7 @@ from cmdb.models.location_model.location_constants import RootLocationDefault
 from cmdb.models.object_relation_model import CmdbObjectRelation
 from cmdb.models.relation_model import CmdbRelation
 from cmdb.models.user_model import CmdbUser
-from cmdb.interface.rest_api.routes.relation_routes import relations_helper
+from cmdb.framework.access_engine import record_read_scope
 from cmdb.interface.rest_api.routes.relation_routes.relation_constants import (
     OBJECT_RELATION_ACCESS_DENIED_MESSAGE,
     OBJECT_RELATION_ACL_LOOKUP_FAILED_MESSAGE,
@@ -287,7 +287,7 @@ class TestTheTabsOfAReadableObject:
         def _fail(*_args: Any, **_kwargs: Any) -> None:
             raise BaseManagerGetError('down')
 
-        monkeypatch.setattr(relations_helper.access_engine, 'unreachable_type_ids', _fail)
+        monkeypatch.setattr(record_read_scope, 'unreachable_type_ids', _fail)
 
         response = call(rest_api)
 

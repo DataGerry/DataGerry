@@ -46,6 +46,7 @@ from cmdb.framework.port.name_syntax_constants import (
     SyntaxToken,
     TOKEN_PATTERN,
 )
+from cmdb.utils import is_strict_int
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LOGGER: Logger = getLogger(__name__)
@@ -148,12 +149,12 @@ def syntax_blockers(syntax: Any, count: Any, start_index: Any) -> list[str]:
             if (parse_pad_width(token) or 0) > MAX_PAD_WIDTH
         )
 
-    if not isinstance(count, int) or isinstance(count, bool) or count < 1:
+    if not is_strict_int(count) or count < 1:
         blockers.append(PortNameSyntaxError.INVALID_COUNT.format(value=count))
     elif count > MAX_BULK_PORT_COUNT:
         blockers.append(PortNameSyntaxError.COUNT_TOO_LARGE.format(maximum=MAX_BULK_PORT_COUNT, value=count))
 
-    if not isinstance(start_index, int) or isinstance(start_index, bool) or start_index < 0:
+    if not is_strict_int(start_index) or start_index < 0:
         blockers.append(PortNameSyntaxError.INVALID_START_INDEX.format(value=start_index))
 
     return blockers

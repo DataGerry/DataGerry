@@ -435,12 +435,12 @@ def _typed_refs(type_id: int, *public_ids: int) -> list[dict[str, Any]]:
 
 def test_format_reference_list_reads_no_hidden_types_when_nothing_references() -> None:
     """An empty match asks nothing about the caller"""
-    hidden = MagicMock(return_value=frozenset({HIDDEN_TYPE_ID}))
+    hidden = MagicMock()
 
     with patch(f'{ENF_PATH}.find_references', return_value=[]):
         assert _format_reference_list(MagicMock(), {}, hidden) is None
 
-    hidden.assert_not_called()
+    assert not hidden.mock_calls
 
 
 def test_format_reference_list_with_nothing_hidden_reads_once() -> None:

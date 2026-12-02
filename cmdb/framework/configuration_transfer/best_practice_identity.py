@@ -42,6 +42,7 @@ from cmdb.framework.configuration_transfer.best_practice_constants import (
     TYPE_IGNORED_KEYS,
     TYPE_IGNORED_RENDER_META_KEYS,
 )
+from cmdb.utils import is_strict_int
 # -------------------------------------------------------------------------------------------------------------------- #
 
 __all__: list[str] = [
@@ -65,7 +66,7 @@ def is_id(value: Any) -> bool:
     Returns:
         bool: True for an int that is not a bool
     """
-    return isinstance(value, int) and not isinstance(value, bool)
+    return is_strict_int(value)
 
 
 def names_by_id(items: list[dict[str, Any]], name_key: str) -> dict[int, Any]:

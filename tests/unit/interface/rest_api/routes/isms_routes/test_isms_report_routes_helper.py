@@ -381,7 +381,8 @@ def test_hidden_ids_judges_the_unresolved_objects_that_exist() -> None:
 def test_hidden_ids_asks_the_reader_s_judgement_per_object() -> None:
     """A conditionally held Type: the objects the judgement names, not the whole Type"""
     manager = _StubObjectsManager({}, stored={11: DENIED_TYPE, 12: DENIED_TYPE})
-    hidden = MagicMock(return_value=frozenset({DENIED_TYPE}))
+    hidden = MagicMock()
+    hidden.hides_anything.return_value = True
     hidden.hidden_ids.return_value = frozenset({12})
 
     assert hidden_object_ids({11, 12}, manager, hidden) == {12}

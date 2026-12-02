@@ -67,24 +67,8 @@ from cmdb.framework.configuration_transfer.configuration_transfer_constants impo
     COUNT_MISMATCH,
     META_INVALID,
 )
-from cmdb.utils import is_non_blank_string
+from cmdb.utils import is_non_blank_string, is_strict_int
 # -------------------------------------------------------------------------------------------------------------------- #
-
-def is_strict_int(value: Any) -> bool:
-    """
-    Reports whether a value is a JSON integer
-
-    A transfer file is written by DataGerry itself, so a number arrives as an int and nothing else: a float, a
-    numeric string and a boolean (an int subclass in Python) are all refused
-
-    Args:
-        value (Any): The value to test
-
-    Returns:
-        bool: True for an int that is not a bool
-    """
-    return isinstance(value, int) and not isinstance(value, bool)
-
 
 def build_component_section(counter: int, items: list[dict[str, Any]]) -> dict[str, Any]:
     """

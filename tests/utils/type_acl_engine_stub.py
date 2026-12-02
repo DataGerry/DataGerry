@@ -17,10 +17,10 @@
 Lets a unit test's in-memory Types decide access through given access rules - the engine stubbed
 
 A unit test of a caller (a filter, a refusal) that works on Types without a database calls
-``decide_by_type_access(monkeypatch, {type_id: {group_id: [operations]}})``: the access engine's ``type_allows``,
-``type_reachable``, ``denied_type_ids``, ``scope_filter``, ``scope_match_stages``, ``permitted_types_criteria`` and
-``can`` (each state judged by its Type), ``unreachable_type_ids`` and ``object_reach`` (no conditional assignment) -
-wherever a caller reaches them - then answer from those rules: a Type given
+``decide_by_type_access(monkeypatch, {type_id: {group_id: [operations]}})``: the access engine's ``type_reachable``,
+``denied_type_ids``, ``scope_filter``, ``scope_match_stages``, ``permitted_types_criteria`` and ``can`` (each state
+judged by its Type), ``unreachable_type_ids`` and ``object_reach`` (no conditional assignment) - wherever a caller
+reaches them - then answer from those rules: a Type given
 is restricted, held by the union of the user's groups; a Type mapped to no group is granted nobody; a Type not given is
 unrestricted. Only the caller is under test, not the engine.
 
@@ -47,8 +47,10 @@ from cmdb.framework.access_engine import (
     access_decision,
     access_filters,
     access_grants_reads,
+    access_reach,
     build_grants,
     operation_list,
+    scope_evaluation,
 )
 from cmdb.framework.access_engine.access_denial import DeniedTypes
 from cmdb.models.object_model.cmdb_object_key_enum import CmdbObjectKey
@@ -60,6 +62,8 @@ from cmdb.interface.rest_api.routes.access_routes import access_scope_guard, fie
 CMDB_PACKAGE: str = 'cmdb.'
 ENGINE_PACKAGE: str = 'cmdb.framework.access_engine'
 GUARDS_MODULE: str = 'cmdb.framework.access_engine.access_guards'
+# The engine's read scope of records - asked by callers like the guards are, so it answers from the stand-ins too
+RECORD_SCOPE_MODULE: str = 'cmdb.framework.access_engine.record_read_scope'
 
 
 def decide_by_type_access(monkeypatch: pytest.MonkeyPatch,
@@ -139,7 +143,6 @@ def _install(monkeypatch: pytest.MonkeyPatch, type_allows: Callable[[Any, Any, A
         return ObjectReach(full=denied, unreachable=denied, conditional=False)
 
     stand_ins: dict[str, Any] = {
-        'type_allows': type_allows,
         'type_reachable': type_allows,
         'can': can,
         'denied_type_ids': denied_type_ids,
@@ -148,6 +151,7 @@ def _install(monkeypatch: pytest.MonkeyPatch, type_allows: Callable[[Any, Any, A
         'scope_filter': scope_filter,
         'scope_match_stages': scope_match_stages,
         'permitted_types_criteria': permitted_types_criteria,
+        'warm_scope_blocks': lambda _user, _documents: None,
     }
 
     for name, stand_in in stand_ins.items():
@@ -160,7 +164,8 @@ def _replace_everywhere(monkeypatch: pytest.MonkeyPatch, name: str, stand_in: An
     """
     Replaces an access engine function wherever a caller reaches it: on the engine package (a manager's
     ``access_engine()``, a module importing the package), in every loaded ``cmdb`` module that imported the function by
-    name, and inside the engine's guards (``access_guards`` asks ``type_allows``, ``type_reachable`` and ``can``). The
+    name, and inside the engine's guards (``access_guards`` asks ``type_reachable`` and ``can``) and its record read
+    scope (``record_read_scope``). The
     engine's other modules keep their own - what the engine decides internally is not the caller under test
 
     Args:
@@ -171,7 +176,8 @@ def _replace_everywhere(monkeypatch: pytest.MonkeyPatch, name: str, stand_in: An
     original: Any = getattr(access_engine, name)
 
     for module_name, module in list(sys.modules.items()):
-        internal: bool = module_name.startswith(ENGINE_PACKAGE) and module_name != GUARDS_MODULE
+        internal: bool = module_name.startswith(ENGINE_PACKAGE) and module_name not in (GUARDS_MODULE,
+                                                                                         RECORD_SCOPE_MODULE)
         reaches: bool = module_name.startswith(CMDB_PACKAGE) and getattr(module, name, None) is original
 
         if reaches and not internal:
@@ -182,8 +188,8 @@ def _replace_everywhere(monkeypatch: pytest.MonkeyPatch, name: str, stand_in: An
 
 def decide_without_assignments(monkeypatch: pytest.MonkeyPatch) -> None:
     """
-    Makes ``can()``, the operations answer and the synthesised ``acl`` answer read grants without any assignment for the
-    rest of the test - every Type unrestricted
+    Makes ``can()``, the operations answer and the reach by Type read grants without any assignment for the rest of the
+    test - every Type unrestricted
 
     Args:
         monkeypatch (pytest.MonkeyPatch): The test's monkeypatch
@@ -193,6 +199,10 @@ def decide_without_assignments(monkeypatch: pytest.MonkeyPatch) -> None:
     # No Type read for field classes either - the stubbed Types carry none
     monkeypatch.setattr(access_decision, 'type_field_classes', lambda _user, _type_id: {})
     monkeypatch.setattr(access_filters, 'load_grants', lambda _user: no_assignments)
+    # The reach by Type too - a render keeps only the Type definitions the user reaches
+    monkeypatch.setattr(access_reach, 'load_grants', lambda _user: no_assignments)
+    # The scope blocks a render warms ahead of judging its page - none, without a conditional assignment
+    monkeypatch.setattr(scope_evaluation, 'load_grants', lambda _user: no_assignments)
     monkeypatch.setattr(access_grants_reads, 'load_access_rules', lambda _user: ([], []))
     # No Field Rule either - the write funnels and the importer run none
     no_field_rules(monkeypatch)

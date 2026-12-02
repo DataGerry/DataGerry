@@ -23,11 +23,13 @@ failure is raised as the manager's own error carrying it, a programming error pr
 match is the integration tier's question
 """
 from typing import Any
-from unittest.mock import MagicMock, call
+from unittest.mock import MagicMock
 
 import pytest
 
 from cmdb.manager.access_assignments_manager import BY_PUBLIC_ID, AccessAssignmentsManager
+from cmdb.manager.generic_manager import GenericManager
+from cmdb.models.access_model import ASSIGNMENT_SCOPE_KEY, CmdbAccessAssignment, assignment_scope_key
 from cmdb.manager.field_classes_manager import FieldClassesManager
 from cmdb.manager.scope_roles_manager import ScopeRolesManager
 from cmdb.manager.scope_filters_manager import ScopeFiltersManager
@@ -35,6 +37,7 @@ from cmdb.errors.manager import BaseManagerDeleteError, BaseManagerGetError, Bas
 from cmdb.errors.manager.access_assignments_manager import (
     AccessAssignmentsManagerDeleteError,
     AccessAssignmentsManagerGetError,
+    AccessAssignmentsManagerUpdateError,
 )
 from cmdb.errors.manager.field_classes_manager import FieldClassesManagerGetError
 from cmdb.errors.manager.scope_roles_manager import ScopeRolesManagerGetError, ScopeRolesManagerUpdateError
@@ -47,6 +50,7 @@ CLASS_NAME: str = 'compliance'
 CHANGED: int = 3
 STORED: list[dict[str, Any]] = [{'public_id': 1}, {'public_id': 2}]
 WHOLE: dict[str, int] = {'_id': 0}
+CONDITIONS: list[dict[str, Any]] = [{'within': 5}, {'field': 'status', 'op': 'equals', 'value': 'active'}]
 
 
 def _mock(manager_class: type) -> MagicMock:
@@ -116,11 +120,14 @@ USAGE_READ_IDS: list[str] = [
 @pytest.mark.parametrize('manager_class, method, argument, criteria', USAGE_READS, ids=USAGE_READ_IDS)
 def test_a_usage_read_queries_whole_documents_in_order(manager_class: type, method: str, argument: Any,
                                                        criteria: dict[str, Any]) -> None:
-    """The criteria, no ``_id``, ascending by public_id; the documents as read"""
+    """The criteria, no ``_id`` (an assignment without its stored-only scope key), ascending by public_id; the
+    documents as read"""
     mock = _mock(manager_class)
+    projection: dict[str, int] = {**WHOLE, ASSIGNMENT_SCOPE_KEY: 0} if manager_class is AccessAssignmentsManager \
+        else WHOLE
 
     assert getattr(manager_class, method)(mock, argument) == STORED
-    mock.find.assert_called_once_with(criteria=criteria, projection=WHOLE, sort=BY_PUBLIC_ID)
+    mock.find.assert_called_once_with(criteria=criteria, projection=projection, sort=BY_PUBLIC_ID)
 
 
 @pytest.mark.parametrize('manager_class, method, argument, criteria', USAGE_READS, ids=USAGE_READ_IDS)
@@ -213,6 +220,44 @@ def test_a_role_read_for_a_ledger_keeps_the_mongo_id() -> None:
     mock.find.assert_called_once_with(criteria={'role_id': ROLE_ID}, projection=None, sort=BY_PUBLIC_ID)
 
 
+class TestAssignmentWritesStoreTheScopeKey:
+    """insert_item / update_item store the scope's canonical text beside it - from a document or a model"""
+
+    @staticmethod
+    def _manager() -> AccessAssignmentsManager:
+        """A real manager over a stand-in database manager"""
+        return AccessAssignmentsManager(MagicMock(), 'db')
+
+    def test_an_inserted_document_carries_it(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A copy of the document - the caller's stays as it was"""
+        written: list[dict[str, Any]] = []
+        monkeypatch.setattr(GenericManager, 'insert_item',
+                            lambda _self, document, id_from_counter=False: written.append(document) or 7)
+        document: dict[str, Any] = {'public_id': 7, 'group_id': GROUP_ID, 'role_id': ROLE_ID, 'scope': CONDITIONS}
+
+        assert self._manager().insert_item(document) == 7
+        assert written == [{**document, ASSIGNMENT_SCOPE_KEY: assignment_scope_key(CONDITIONS)}]
+        assert ASSIGNMENT_SCOPE_KEY not in document
+
+    def test_an_updated_model_carries_it(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The model's JSON plus the key - the model itself never holds it"""
+        written: list[tuple[int, dict[str, Any]]] = []
+        monkeypatch.setattr(GenericManager, 'update_item',
+                            lambda _self, public_id, data: written.append((public_id, data)) or True)
+        model = CmdbAccessAssignment(public_id=7, group_id=GROUP_ID, role_id=ROLE_ID, scope='*')
+
+        assert self._manager().update_item(7, model)
+        assert written == [(7, {**CmdbAccessAssignment.to_json(model), ASSIGNMENT_SCOPE_KEY: '*'})]
+
+    def test_a_model_that_cannot_be_serialised_is_the_writes_error(self) -> None:
+        """Carrying the cause - as the generic write answers it"""
+        model = CmdbAccessAssignment(public_id=7, group_id=GROUP_ID, role_id=ROLE_ID)
+        model.get_public_id = MagicMock(side_effect=RuntimeError('broken'))
+
+        with pytest.raises(AccessAssignmentsManagerUpdateError):
+            self._manager().update_item(7, model)
+
+
 class TestDeleteAssignments:
     """AccessAssignmentsManager.delete_assignments - one delete_many of exactly the given ids."""
 
@@ -273,51 +318,6 @@ def test_a_group_read_for_a_ledger_keeps_the_mongo_id() -> None:
     AccessAssignmentsManager.assignments_of_group(mock, GROUP_ID, with_mongo_id=True)
 
     mock.find.assert_called_once_with(criteria={'group_id': GROUP_ID}, projection=None, sort=BY_PUBLIC_ID)
-
-
-class TestMigrationReports:
-    """ScopeRolesManager.migration_reports"""
-
-    TYPE_REPORT: dict[str, Any] = {'status': 'complete', 'types': []}
-    RIGHTS_REPORT: dict[str, Any] = {'groups': [{'group_id': 7, 'granted': ['base.access.view']}]}
-
-    def test_each_report_read_by_its_id_without_mongo_id(self) -> None:
-        """The report collection, one document per id, keyed by it"""
-        mock = _mock(ScopeRolesManager)
-        mock.get_many_from_other_collection.side_effect = [[self.TYPE_REPORT], [self.RIGHTS_REPORT]]
-
-        assert ScopeRolesManager.migration_reports(mock) == {
-            'type_acl_migration': self.TYPE_REPORT, 'access_rights_migration': self.RIGHTS_REPORT,
-        }
-        assert mock.get_many_from_other_collection.call_args_list == [
-            call('access.migrationReport', limit=1, projection=WHOLE, criteria={'_id': report_id})
-            for report_id in ('type_acl_migration', 'access_rights_migration')
-        ]
-
-    def test_a_missing_report_is_absent(self) -> None:
-        """Only the rights migration ran"""
-        mock = _mock(ScopeRolesManager)
-        mock.get_many_from_other_collection.side_effect = [[], [self.RIGHTS_REPORT]]
-
-        assert ScopeRolesManager.migration_reports(mock) == {'access_rights_migration': self.RIGHTS_REPORT}
-
-    def test_no_report_is_empty(self) -> None:
-        """A database no migration wrote to"""
-        mock = _mock(ScopeRolesManager)
-        mock.get_many_from_other_collection.return_value = []
-
-        assert not ScopeRolesManager.migration_reports(mock)
-
-    def test_a_failed_read_is_the_managers_error(self) -> None:
-        """Carrying the cause"""
-        mock = _mock(ScopeRolesManager)
-        cause = BaseManagerGetError('down')
-        mock.get_many_from_other_collection.side_effect = cause
-
-        with pytest.raises(ScopeRolesManagerGetError) as raised:
-            ScopeRolesManager.migration_reports(mock)
-
-        assert raised.value.args[0] is cause
 
 
 def test_no_roles_read_no_assignments() -> None:

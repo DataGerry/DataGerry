@@ -24,6 +24,7 @@ is denied), and asserts that the denied types narrow, end-to-end, what the real 
   - the tab instances answer the same set in the page and the total, with the compound index still serving them
   - the list leaves the denied relations out of the rows and the total, ahead of a filter and of a client pipeline
   - nothing denied answers everything, as before
+  - with the caller's object filter the tab page joins each counterpart: page, total and paging agree
 """
 from typing import Any
 
@@ -32,6 +33,7 @@ import pytest
 from cmdb.database import MongoDatabaseManager
 from cmdb.manager.object_relations_manager import ObjectRelationsManager, build_readable_endpoints_condition
 from cmdb.manager.query_builder import BuilderParameters
+from cmdb.models.object_model import CmdbObject
 from cmdb.models.object_relation_model import CmdbObjectRelation, ObjectRelationRole
 from cmdb.models.relation_model import CmdbRelation
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -164,3 +166,61 @@ class TestTheList:
         result = manager.iterate(BuilderParameters(criteria=dict(SEEDED_ONLY), limit=0))
 
         assert result.total == len(ALL_ROWS)
+
+
+class TestTheJoinedTabPage:
+    """get_relation_tab_instances with the caller's object filter: the counterparts joined in one aggregation"""
+
+    SITE_FIELD: str = 'site'
+
+    @pytest.fixture(name='objects', autouse=True)
+    def fixture_objects(self, database_manager: MongoDatabaseManager, database_name: str):
+        """The counterpart objects - only READABLE_OBJ and UNSTAMPED_OBJ on the caller's site; removed after"""
+        objects = database_manager.get_collection(CmdbObject.COLLECTION, database_name)
+        seeded: list[int] = [READABLE_OBJ, DENIED_OBJ, UNSTAMPED_OBJ]
+        objects.delete_many({PUBLIC_ID: {'$in': seeded}})
+        objects.insert_many([{PUBLIC_ID: object_id, 'type_id': READABLE_TYPE,
+                              'fields': [{'name': self.SITE_FIELD, 'value': site, 'type': 'text'}]}
+                             for object_id, site in ((READABLE_OBJ, 'own'), (DENIED_OBJ, 'other'),
+                                                     (UNSTAMPED_OBJ, 'own'))])
+        yield
+        objects.delete_many({PUBLIC_ID: {'$in': seeded}})
+
+    def _site_filter(self) -> dict[str, Any]:
+        """The objects of the caller's own site"""
+        return {'fields': {'$elemMatch': {'name': self.SITE_FIELD, 'value': 'own'}}}
+
+    def test_a_counterpart_outside_the_filter_leaves_the_page_and_the_total(
+            self, manager: ObjectRelationsManager) -> None:
+        """The row to the other site's object goes from both"""
+        instances, total = manager.get_relation_tab_instances(MAIN_OBJ, RELATION_ID, PARENT, limit=10,
+                                                              endpoint_filter=self._site_filter())
+
+        assert ([row[PUBLIC_ID] for row in instances], total) == (READABLE_ROWS, len(READABLE_ROWS))
+
+    def test_the_page_is_cut_after_the_join(self, manager: ObjectRelationsManager) -> None:
+        """skip and limit count readable rows only; the total is the readable group; the order holds"""
+        first, total = manager.get_relation_tab_instances(MAIN_OBJ, RELATION_ID, PARENT, limit=1,
+                                                          endpoint_filter=self._site_filter())
+        second, _ = manager.get_relation_tab_instances(MAIN_OBJ, RELATION_ID, PARENT, limit=1, skip=1,
+                                                       endpoint_filter=self._site_filter())
+        backwards, _ = manager.get_relation_tab_instances(MAIN_OBJ, RELATION_ID, PARENT, limit=1, order=-1,
+                                                          endpoint_filter=self._site_filter())
+
+        assert [row[PUBLIC_ID] for row in first + second] == READABLE_ROWS
+        assert [row[PUBLIC_ID] for row in backwards] == [READABLE_ROWS[-1]]
+        assert total == len(READABLE_ROWS)
+
+    def test_only_the_counterpart_is_judged(self, manager: ObjectRelationsManager) -> None:
+        """The tab's own object is not in the objects collection here - its row still passes"""
+        assert manager.get_relation_tab_instances(MAIN_OBJ, RELATION_ID, CHILD, limit=10,
+                                                  endpoint_filter=self._site_filter()) == ([], 0)
+        instances, _ = manager.get_relation_tab_instances(MAIN_OBJ, RELATION_ID, PARENT, limit=10,
+                                                          endpoint_filter={'type_id': READABLE_TYPE})
+
+        assert [row[PUBLIC_ID] for row in instances] == [READABLE_ROW, DENIED_ROW, UNSTAMPED_ROW]
+
+    def test_a_group_nothing_passes_is_empty(self, manager: ObjectRelationsManager) -> None:
+        """No row, a zero total"""
+        assert manager.get_relation_tab_instances(MAIN_OBJ, RELATION_ID, PARENT, limit=10,
+                                                  endpoint_filter={'public_id': -1}) == ([], 0)

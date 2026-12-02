@@ -207,6 +207,37 @@ def test_can_decides_from_the_users_grants(monkeypatch: pytest.MonkeyPatch) -> N
     assert asked == [user]
 
 
+@pytest.mark.parametrize('operation, before, expected_calls', [
+    (EDIT, _object(ROUTER_TYPE_ID, 'r-1'), 1),
+    (CREATE, None, 1),
+    (VIEW, _object(ROUTER_TYPE_ID, 'r-1'), 0),
+], ids=['edit', 'create', 'view'])
+def test_can_works_out_the_changed_fields_once(monkeypatch: pytest.MonkeyPatch, operation: ScopeOperation,
+                                                before: dict[str, Any] | None, expected_calls: int) -> None:
+    """One comparison of the states per write decision - the class read and the field step share it; none for a read"""
+    user: CmdbUser = CmdbUser(public_id=51, user_name='editor', active=True, group_ids=[USER_GROUP_ID])
+    calls: list[Any] = []
+    original = access_decision.changed_field_names
+    monkeypatch.setattr(access_decision, 'load_grants', lambda _reader: GRANTS)
+    monkeypatch.setattr(access_decision, 'changed_field_names',
+                        lambda *args: calls.append(args) or original(*args))
+    after: dict[str, Any] | None = None if operation is VIEW else _object(SERVER_TYPE_ID, 'r-2')
+
+    decision: AccessDecision = can(user, operation, before=before, after=after, field_classes={})
+
+    assert len(calls) == expected_calls
+    assert decision.allowed
+
+
+def test_decide_takes_the_changed_fields_it_is_handed() -> None:
+    """Handed names are judged as given - the states are not compared again"""
+    state: dict[str, Any] = _object(ROUTER_TYPE_ID)
+
+    assert decide(GRANTS, EDIT, state, dict(state), changed=['hostname']) == AccessDecision(
+        False, EDIT, FIELD_CLASS, ROUTER_TYPE_ID, ('hostname',))
+    assert decide(GRANTS, EDIT, state, dict(state), changed=[]).allowed
+
+
 class TestRefusalMessage:
     """refusal_message"""
 

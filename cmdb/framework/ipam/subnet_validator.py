@@ -39,7 +39,13 @@ from cmdb.framework.ipam.cidr import (
     validate_family_selector,
 )
 from cmdb.framework.ipam.references import resolve_special_type_id
-from cmdb.framework.ipam.references_constants import IPAM_OBJECT_CHECK_PROJECTION, SIBLING_RANGE_PROJECTION
+from cmdb.framework.ipam.reference_disclosure import NO_HIDDEN_OBJECTS, HiddenObjects
+from cmdb.framework.ipam.references_constants import (
+    HIDDEN_SIBLING_OVERLAP_MSG,
+    HIDDEN_SUPERNET_LABEL,
+    IPAM_OBJECT_CHECK_PROJECTION,
+    SIBLING_RANGE_PROJECTION,
+)
 # -------------------------------------------------------------------------------------------------------------------- #
 
 
@@ -152,15 +158,20 @@ def _check_in_supernet(
     types_manager: TypesManager,
     candidate: Network,
     supernet_object_id: int,
+    hidden_types: HiddenObjects = NO_HIDDEN_OBJECTS,
 ) -> list[dict[str, Any]]:
     """
     Validates the candidate is a subnet of the referenced SUPERNET object's network range
+
+    The supernet is read unscoped - the rule holds whoever writes - but a supernet the writer may not see is never
+    described by its range: the refusals name it ``HIDDEN_SUPERNET_LABEL``, so an id is no probe for a network
 
     Args:
         objects_manager (ObjectsManager): db interface for CmdbObjects
         types_manager (TypesManager): db interface for CmdbTypes
         candidate (Network): The parsed candidate CIDR
         supernet_object_id (int): public_id of the referenced SUPERNET CmdbObject
+        hidden_types (HiddenObjects): The objects the writer may not see (``hidden_types_of``). Defaults to none
 
     Returns:
         list[dict[str, Any]]: Validation errors found, empty when containment holds
@@ -187,15 +198,20 @@ def _check_in_supernet(
             f"Supernet object {supernet_object_id} has no valid '{SupernetField.NETWORK_RANGE.value}' value",
         )]
 
+    hidden: bool = hidden_types.hides(supernet_object_id, supernet_obj.get(CmdbObjectKey.TYPE_ID))
+    supernet_label: str = HIDDEN_SUPERNET_LABEL if hidden else f"supernet {supernet_net}"
+
     if supernet_net.version != candidate.version:
+        family: str = '' if hidden else f"'{network_family(supernet_net)}' "
+
         return [build_error(
             f"Candidate {candidate} ({network_family(candidate)}) does not match the address family "
-            f"'{network_family(supernet_net)}' of supernet {supernet_net}",
+            f"{family}of {supernet_label}",
         )]
 
     if not contains(supernet_net, candidate):
         return [build_error(
-            f"Candidate {candidate} is not contained in supernet {supernet_net}",
+            f"Candidate {candidate} is not contained in {supernet_label}",
         )]
 
     return []
@@ -207,9 +223,14 @@ def _check_sibling_overlap(
     candidate: Network,
     parent_supernet_id: int,
     exclude_subnet_id: int | None,
+    hidden_types: HiddenObjects = NO_HIDDEN_OBJECTS,
 ) -> list[dict[str, Any]]:
     """
     Validates the candidate does not overlap with siblings sharing the same parent_supernet
+
+    Every sibling counts - the rule is global - but only a sibling the writer may see is named by its range; every
+    hidden overlapping sibling together is one error (``HIDDEN_SIBLING_OVERLAP_MSG``), naming neither range nor count.
+    Whether a sibling is hidden is judged once for all overlapping ones (one read at most)
 
     Standalone candidates (no parent_supernet) have no sibling check per project policy. A
     sibling of a different address family never overlaps (overlaps() guards on family), so
@@ -221,9 +242,11 @@ def _check_sibling_overlap(
         candidate (Network): The parsed candidate CIDR
         parent_supernet_id (int): public_id of chosen SUPERNET
         exclude_subnet_id (int | None): public_id of the candidate itself when editing
+        hidden_types (HiddenObjects): The objects the writer may not see (``hidden_types_of``). Defaults to none
 
     Returns:
-        list[dict[str, Any]]: One error per overlapping sibling, empty list when no overlap
+        list[dict[str, Any]]: One error per overlapping visible sibling plus one for the hidden ones, empty list when
+            no overlap
     """
     subnet_type_id: int | None = resolve_special_type_id(types_manager, SpecialType.SUBNET)
 
@@ -234,7 +257,7 @@ def _check_sibling_overlap(
         objects_manager, subnet_type_id, SubnetField.PARENT_SUPERNET, parent_supernet_id,
     )
 
-    errors: list[dict[str, Any]] = []
+    overlapping: list[tuple[Any, Network]] = []
 
     for sibling in siblings:
         sibling_id: int = sibling.get(CmdbObjectKey.PUBLIC_ID)
@@ -245,13 +268,20 @@ def _check_sibling_overlap(
         sibling_range_raw: Any = extract_field_value(sibling, SubnetField.NETWORK_RANGE)
         sibling_net: Network | None = parse_cidr(sibling_range_raw) if isinstance(sibling_range_raw, str) else None
 
-        if sibling_net is None:
-            continue
+        if sibling_net is not None and overlaps(candidate, sibling_net):
+            overlapping.append((sibling_id, sibling_net))
 
-        if overlaps(candidate, sibling_net):
-            errors.append(build_error(
-                f"Candidate {candidate} overlaps with sibling subnet {sibling_net}",
-            ))
+    if not overlapping:
+        return []
+
+    hidden: frozenset[Any] = hidden_types.hidden_ids({sibling_id: subnet_type_id for sibling_id, _ in overlapping})
+    errors: list[dict[str, Any]] = [
+        build_error(f"Candidate {candidate} overlaps with sibling subnet {sibling_net}")
+        for sibling_id, sibling_net in overlapping if sibling_id not in hidden
+    ]
+
+    if any(sibling_id in hidden for sibling_id, _ in overlapping):
+        errors.append(build_error(HIDDEN_SIBLING_OVERLAP_MSG.format(candidate=candidate)))
 
     return errors
 
@@ -266,6 +296,7 @@ def validate_subnet(
     parent_supernet_id: int | None = None,
     exclude_subnet_id: int | None = None,
     subnet_type: str | None = None,
+    hidden_types: HiddenObjects = NO_HIDDEN_OBJECTS,
 ) -> list[dict[str, Any]]:
     """
     Validates a candidate SUBNET CmdbObject's network range, address family and parent supernet
@@ -287,6 +318,8 @@ def validate_subnet(
         subnet_type (str | None): The 'dg-subnet-type' selector ('ipv4' / 'ipv6'); required -
             None is rejected, a given value is cross-checked against the CIDR
             family
+        hidden_types (HiddenObjects): The objects the writer may not see (``hidden_types_of``) - a hidden supernet
+            or sibling is never described by its range. Defaults to none hidden
 
     Returns:
         list[dict[str, Any]]: Structured validation errors; empty when the candidate is valid
@@ -299,9 +332,9 @@ def validate_subnet(
     errors.extend(_check_type_matches_family(candidate, subnet_type))
 
     if parent_supernet_id is not None:
-        errors.extend(_check_in_supernet(objects_manager, types_manager, candidate, parent_supernet_id))
+        errors.extend(_check_in_supernet(objects_manager, types_manager, candidate, parent_supernet_id, hidden_types))
         errors.extend(_check_sibling_overlap(
-            objects_manager, types_manager, candidate, parent_supernet_id, exclude_subnet_id,
+            objects_manager, types_manager, candidate, parent_supernet_id, exclude_subnet_id, hidden_types,
         ))
 
     return errors

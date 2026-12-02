@@ -102,10 +102,14 @@ from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
 from cmdb.models.user_model import CmdbUser
 from cmdb.utils import coerce_mongo_datetime
 from cmdb.framework.access_engine import (
+    ObjectReach,
     allowed_operation_values,
     object_field_access,
     object_operation_values,
+    object_reach,
+    warm_scope_blocks,
 )
+from cmdb.models.access_model import ScopeOperation
 from cmdb.framework.rendering.render_constants import (
     ANONYMOUS_NAME,
     DEFAULT_RENDER_LEVEL,
@@ -182,6 +186,8 @@ class CmdbMultiRender:
 
         self.objects_cache: dict[int, CmdbObject] = {}
         self.types_cache: dict[int, CmdbType] = shared_lookups.types if shared_lookups is not None else {}
+        # The Types this render loaded and left out because its user may not read them (``_readable_types``)
+        self.hidden_type_ids: set[int] = set()
         self.users_cache: dict[int, CmdbUser] = shared_lookups.users if shared_lookups is not None else {}
         # The person selections only where the request shares them (``RenderLookups.selections``)
         self.selections_cache: dict[int, dict[str, Any] | None] | None = (
@@ -228,8 +234,11 @@ class CmdbMultiRender:
         """
         render_results: list[RenderResult] = []
         rendered_types: list[CmdbType] = []
+        # The page's scope blocks computed at once - each object's judgement below reads none of its own
+        documents: list[dict[str, Any]] = [CmdbObject.to_json(obj) for obj in self.to_render_objects]
+        warm_scope_blocks(self.render_user, documents)
 
-        for obj in self.to_render_objects:
+        for obj, document in zip(self.to_render_objects, documents, strict=True):
             obj_type: CmdbType | None = self.types_cache.get(obj.get_type_id())
 
             if not obj_type:
@@ -243,7 +252,6 @@ class CmdbMultiRender:
                 result.object_information = self._generate_object_information(obj)
                 result.type_information = self._generate_type_information(obj_type)
                 # For the object itself: its scope conditions decide view / edit / delete
-                document: dict[str, Any] = CmdbObject.to_json(obj)
                 result.type_information[RenderTypeInfoKey.ALLOWED_OPERATIONS.value] = object_operation_values(
                     self.render_user, document)
                 # Per field of the object: write / read / system
@@ -619,7 +627,35 @@ class CmdbMultiRender:
         if missing_ref_type_ids:
             linked_types.update(self.types_manager.get_types_lookup(list(missing_ref_type_ids)))
 
-        return linked_types
+        return self._readable_types(linked_types)
+
+
+    def _readable_types(self, types: dict[int, CmdbType]) -> dict[int, CmdbType]:
+        """
+        Keeps the Type definitions the render user may read - a Type reached on some objects
+
+        The rendered objects' ``type_id`` may come from a client stage (``$addFields`` assigning one), and a readable
+        Type's reference section may target a hidden one: neither may bring a hidden Type's fields, sections or
+        summaries into an answer. Left out here, an object claiming a hidden Type is not rendered (as one whose Type
+        is gone) and a reference section targeting one renders without its definition. No read beyond the user's
+        grants; a render without a user (an internal one) keeps every Type
+
+        Args:
+            types (dict[int, CmdbType]): The loaded Types, by public_id
+
+        Raises:
+            BaseManagerGetError: When the user's access rules could not be read
+
+        Returns:
+            dict[int, CmdbType]: The readable ones
+        """
+        if self.render_user is None or not types:
+            return types
+
+        reach: ObjectReach = object_reach(self.render_user, ScopeOperation.VIEW)
+        self.hidden_type_ids.update(type_id for type_id in types if reach.hides_type(type_id))
+
+        return {type_id: type_ for type_id, type_ in types.items() if type_id not in self.hidden_type_ids}
 
 
     @staticmethod
@@ -1278,6 +1314,10 @@ class CmdbMultiRender:
 
         try:
             ref_type: CmdbType | None = self.types_cache.get(section.reference.type_id)
+            # A Type the reader may not read is no fault: the section is left out, as its definition is not the reader's
+            if not ref_type and section.reference.type_id in self.hidden_type_ids:
+                return None
+
             if not ref_type:
                 self._report_reference_problem(
                     section, "referenced Type ID:%s does not exist", section.reference.type_id,

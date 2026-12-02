@@ -31,6 +31,7 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
+from werkzeug.exceptions import Forbidden
 
 from cmdb.models.type_model.field_type_enum import FieldType
 from cmdb.interface.rest_api.routes.rack_routes.rack_location_helper import (
@@ -497,7 +498,8 @@ def test_the_member_rules_are_planned_on_the_stored_member_and_its_type() -> Non
     """The member as read, its Type, the new parent - and the plan answered with that Type"""
     objects_manager, user = _objects_manager(), MagicMock()
 
-    with patch(f'{HELPER_PATH}.plan_placement_rules') as plan:
+    with patch(f'{HELPER_PATH}.plan_placement_rules') as plan, patch(f'{HELPER_PATH}.CmdbObject'), \
+         patch(f'{HELPER_PATH}.abort_unless_move_allowed'):
         answered = plan_member_placement_rules(user, MEMBER_ID, RACK_NODE_ID, objects_manager)
 
     objects_manager.get_object.assert_called_once_with(MEMBER_ID)
@@ -508,8 +510,25 @@ def test_the_member_rules_are_planned_on_the_stored_member_and_its_type() -> Non
 
 def test_no_rule_change_plans_no_member_write() -> None:
     """The planner answers None: nothing to write after the membership"""
-    with patch(f'{HELPER_PATH}.plan_placement_rules', return_value=None):
+    with patch(f'{HELPER_PATH}.plan_placement_rules', return_value=None), patch(f'{HELPER_PATH}.CmdbObject'), \
+         patch(f'{HELPER_PATH}.abort_unless_move_allowed'):
         assert plan_member_placement_rules(MagicMock(), MEMBER_ID, RACK_NODE_ID, _objects_manager()) is None
+
+
+def test_the_member_move_is_judged_before_any_rule_runs() -> None:
+    """The placed state is the edit of the member: the location moves' check, on the member as read, its Type and
+    the new parent - a refusal stops before the Field Rules"""
+    objects_manager, user = _objects_manager(), MagicMock()
+
+    with patch(f'{HELPER_PATH}.plan_placement_rules') as plan, patch(f'{HELPER_PATH}.CmdbObject') as model, \
+         patch(f'{HELPER_PATH}.abort_unless_move_allowed', side_effect=Forbidden()) as judged:
+        with pytest.raises(Forbidden):
+            plan_member_placement_rules(user, MEMBER_ID, RACK_NODE_ID, objects_manager)
+
+    model.from_data.assert_called_once_with(objects_manager.get_object.return_value)
+    judged.assert_called_once_with(model.from_data.return_value, objects_manager.get_object_type.return_value,
+                                   RACK_NODE_ID, user)
+    plan.assert_not_called()
 
 
 @pytest.mark.parametrize('member_id', [None, True, 'x'], ids=['no-object', 'a-boolean', 'a-string'])

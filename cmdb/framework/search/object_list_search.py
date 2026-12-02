@@ -23,8 +23,14 @@ through `?filter=`, copied into five files. This module is the server-side repla
 `GET /objects/` and `GET /objects/references/<id>`.
 
 **What is searchable:** the object's `public_id`, its two timestamps and the values of its own fields;
-and, of every object it **references**, the values of that object's own fields. Not the summary line -
-it is composed during rendering and never stored.
+of every object it **references**, the values of that object's own fields; and the **name of the
+location node** its location field points at. Not the summary line - it is composed during rendering and
+never stored.
+
+**A location row is not a reference row.** It stores the public_id of a location node, not of an object,
+so it is matched by node name instead: the caller collects the nodes whose name contains the term and
+which the reader may see (`location_ids`), and a candidate is kept if one of its location rows carries
+one of them.
 
 **How a reference is followed** is the rule of `GET /search/` (`search_reference_match`), so the two
 cannot disagree:
@@ -52,7 +58,9 @@ removes it again), so a searched listing returns the same documents an unsearche
 """
 from typing import Any, TYPE_CHECKING
 
+from cmdb.utils import Builder
 from cmdb.models.object_model.cmdb_object_key_enum import CmdbObjectFieldKey, CmdbObjectKey
+from cmdb.models.type_model.field_type_enum import FieldType
 from cmdb.framework.search.list_search import as_text
 from cmdb.framework.search.search_constants import SEARCH_REGEX_FLAGS
 from cmdb.framework.search.search_pattern import escape_search_term
@@ -66,6 +74,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     'build_field_values_expression',
+    'build_location_rows_condition',
     'build_object_search_stages',
     'build_own_values_expression',
     'build_term_condition',
@@ -141,10 +150,34 @@ def build_term_condition(values_expression: dict[str, Any], term: str) -> dict[s
     }
 
 
+def build_location_rows_condition(location_ids: list[int]) -> dict[str, Any]:
+    """
+    Builds the condition "one of the object's location rows carries one of these location nodes"
+
+    Row kind and row value are matched in ONE `$elemMatch`, so both have to hold for the same row: a number
+    row holding one of the node ids does not match
+
+    Args:
+        location_ids (list[int]): The public_ids of the location nodes a location row has to carry
+
+    Returns:
+        dict[str, Any]: The query condition on `fields`
+    """
+    return {
+        CmdbObjectKey.FIELDS.value: {
+            '$elemMatch': {
+                CmdbObjectFieldKey.TYPE.value: FieldType.LOCATION.value,
+                CmdbObjectFieldKey.VALUE.value: {'$in': list(location_ids)},
+            }
+        }
+    }
+
+
 def build_object_search_stages(
         search_term: str | None,
         objects_manager: 'ObjectsManager',
-        acl_stages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        acl_stages: list[dict[str, Any]],
+        location_ids: list[int] | None = None) -> list[dict[str, Any]]:
     """
     Builds the aggregation stages that narrow an object listing to a free-text term
 
@@ -157,6 +190,9 @@ def build_object_search_stages(
         objects_manager (ObjectsManager): Runs the query collecting the referenced objects
         acl_stages (list[dict[str, Any]]): The caller's access-control stages for reading objects, which
             the referenced objects have to pass; empty for none
+        location_ids (list[int] | None): The location nodes whose name matches the term and which the
+            reader may see; a candidate one of whose location rows carries one of them is kept. None or
+            empty adds nothing
 
     Returns:
         list[dict[str, Any]]: The stages to splice into the listing pipeline, possibly empty
@@ -166,9 +202,14 @@ def build_object_search_stages(
     if not term:
         return []
 
+    own_condition: dict[str, Any] = build_term_condition(build_own_values_expression(), term)
+
+    if location_ids:
+        own_condition = Builder.or_([own_condition, build_location_rows_condition(location_ids)])
+
     return build_text_term_stages(
         objects_manager,
         build_term_condition(build_field_values_expression(), term),
         acl_stages,
-        own_condition=build_term_condition(build_own_values_expression(), term),
+        own_condition=own_condition,
     )

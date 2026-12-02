@@ -218,6 +218,38 @@ class TestStored:
         assert not blocks.ids_with_blocks([])
 
 
+class TestARefreshRacingAnotherWriter:
+    """refresh is a compare-and-swap on the block it read - a fresher block stored meanwhile is not overwritten"""
+
+    def test_a_block_stored_after_the_read_wins_and_is_recomputed_from_the_new_state(
+            self, objects: Any, manager: ObjectsManager, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Between this refresh's read and its write, another request moves the device into the other subnet's
+        network and stores that block: the stale block computed from the first read is not written over it"""
+        objects.update_one({'public_id': OTHER_SUPERNET}, {'$set': {'fields': [
+            {'name': 'dg-supernet-ref', 'type': 'ref', 'value': SUPERNET}]}})
+        racing = ObjectScopeBlocks(manager)
+        original = ObjectScopeBlocks.blocks_of
+        raced: list[bool] = []
+
+        def _blocks_of_racing(self: ObjectScopeBlocks, documents: list[dict[str, Any]]) -> list[dict[str, Any]]:
+            computed = original(self, documents)
+
+            if self is racing and not raced:
+                raced.append(True)
+                objects.update_one({'public_id': DEVICE},
+                                   {'$set': {'multi_data_sections': _interfaces(OTHER_SUPERNET)}})
+                ObjectScopeBlocks(manager).refresh([DEVICE])
+
+            return computed
+
+        monkeypatch.setattr(ObjectScopeBlocks, 'blocks_of', _blocks_of_racing)
+
+        racing.refresh([DEVICE])
+
+        assert raced
+        assert _block(objects, DEVICE)['networks'] == [SUPERNET, OTHER_SUPERNET]
+
+
 class TestRelated:
     """The related list read from the object relations"""
 

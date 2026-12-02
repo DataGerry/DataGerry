@@ -18,8 +18,8 @@ Unit tests for cmdb.framework.access_engine.engine_read_errors
 
 The wrapper: an engine read failure is re-raised as a BaseManagerGetError carrying it, any other exception passes as
 it is, a result passes untouched. Its use: every public function of access_filters and can answer a failed read that
-way - nested ones carry the original error, not a wrapper of a wrapper - and the guards built on them answer the same
-error
+way, as does every reading function of access_decision - nested ones carry the original error, not a wrapper of a
+wrapper - and the guards built on them answer the same error
 """
 import inspect
 from collections.abc import Callable
@@ -57,13 +57,17 @@ ENGINE_CALLS: dict[str, Callable[[], Any]] = {
     'scope_match_stages': lambda: access_filters.scope_match_stages(USER, VIEW),
     'record_scope_filter': lambda: access_filters.record_scope_filter(USER, VIEW),
     'permitted_types_criteria': lambda: access_filters.permitted_types_criteria(USER, VIEW),
-    'type_allows': lambda: access_filters.type_allows(USER, VIEW, TYPE_ID),
     'type_reachable': lambda: access_filters.type_reachable(USER, VIEW, TYPE_ID),
     'operations_on_types': lambda: access_filters.operations_on_types(USER, [TYPE_ID]),
     'allowed_operation_values': lambda: access_filters.allowed_operation_values(USER, [TYPE_ID]),
     'object_operation_values': lambda: access_filters.object_operation_values(USER, DOCUMENT),
     'can': lambda: access_decision.can(USER, VIEW, DOCUMENT),
+    'unwritable_fields': lambda: access_decision.unwritable_fields(USER, DOCUMENT, ['host'], field_classes={}),
+    'object_field_access': lambda: access_decision.object_field_access(USER, DOCUMENT,
+                                                                        [{'name': 'host', 'type': 'text'}]),
 }
+# The access_decision functions that read - those taking the user - next to the filters
+READING_DECISIONS: set[str] = {'can', 'unwritable_fields', 'object_field_access'}
 
 
 def _public_filter_functions() -> list[str]:
@@ -128,8 +132,16 @@ class TestThePublicFunctions:
                      if not hasattr(getattr(access_filters, name), '__wrapped__')]
 
         assert unwrapped == []
-        assert hasattr(access_decision.can, '__wrapped__')
-        assert set(_public_filter_functions()) | {'can'} == set(ENGINE_CALLS)
+        assert set(_public_filter_functions()) | READING_DECISIONS == set(ENGINE_CALLS)
+
+    def test_every_reading_decision_function_is_wrapped(self) -> None:
+        """Every public access_decision function taking the user reads - and is wrapped; a new one is listed here"""
+        reading: set[str] = {name for name, member in inspect.getmembers(access_decision, inspect.isfunction)
+                             if not name.startswith('_') and member.__module__ == access_decision.__name__
+                             and next(iter(inspect.signature(member).parameters), None) == 'user'}
+
+        assert reading == READING_DECISIONS
+        assert all(hasattr(getattr(access_decision, name), '__wrapped__') for name in reading)
 
     @pytest.mark.parametrize('name', sorted(ENGINE_CALLS))
     @pytest.mark.parametrize('error', READ_ERRORS, ids=READ_ERROR_IDS)

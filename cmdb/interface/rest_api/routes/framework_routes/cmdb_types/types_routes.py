@@ -34,8 +34,8 @@ Blueprint ``types_blueprint`` is mounted at ``/rest/types`` (see ``init_rest_api
 All routes require authentication (JWT or ``x-api-key`` in cloud mode), ApiLevel.ADMIN and the
 per-route ``base.framework.type.*`` right (see ``TypeRight``). Domain logic lives in ``TypesManager`` and
 the ``types_*_helper`` modules - the update's three steps in ``types_update_helper``; manager-layer errors map
-to HTTP 400 (business-rule / lookup failures) or HTTP 500 (unexpected), following the codebase convention - 409
-is not used.
+to HTTP 400 (business rules, failed writes, a malformed client query) or HTTP 500 (a failed read, unexpected),
+following the codebase convention - 409 is not used.
 
 **Access control**: the two listing routes are additionally filtered by the type ACL. ``GET /types/``
 filters to the types the caller's groups hold the requested permissions on (``?acl=``, default READ);
@@ -65,9 +65,11 @@ from cmdb.interface.route_utils import (
     insert_request_user,
     verify_api_access,
 )
-from cmdb.models.access_model import AccessControlPermission
+from cmdb.models.access_model import ScopeOperation
 from cmdb.interface.rest_api.responses.response_parameters import ParameterKey
 from cmdb.interface.rest_api.api_level_enum import ApiLevel
+from cmdb.interface.rest_api.routes.access_routes.access_scope_guard import guard_scope_type_create
+from cmdb.interface.rest_api.routes.access_routes.field_rule_guard import guard_rule_type_create
 from cmdb.interface.rest_api.routes.routes_helper import request_wants_body, pin_public_id
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_operations_helper import (
     with_allowed_operations,
@@ -275,6 +277,11 @@ def insert_cmdb_type(data: dict[str, Any], request_user: CmdbUser) -> Response:
         # A field's default is what every new object starts from, so it has to pass the field's own rules
         guard_field_defaults(data)
 
+        # A role or a Field Rule on every Type covers the new one: its fields may not leave their conditions
+        # unresolvable, nor give a rule a field its value does not fit
+        guard_scope_type_create(request_user, data)
+        guard_rule_type_create(request_user, data)
+
         stamp_type_create_audit(data, request_user)
 
         # Server-owned and dropped from the request: a Type created through the API is never a system Type. Written
@@ -341,14 +348,15 @@ def get_cmdb_types(params: TypeIterationParameters, request_user: CmdbUser) -> R
     HTTP `GET`/`HEAD` route for getting multiple CmdbTypes
 
     Requires the ``base.framework.type.view`` right and ApiLevel.ADMIN, and the listing is
-    additionally restricted to the CmdbTypes the requesting user's groups may access under the type
-    ACL - the right decides whether the screen opens at all, the ACL decides what is in it.
+    additionally restricted to the CmdbTypes the requesting user may access under the access rules - the right
+    decides whether the screen opens at all, the rules decide what is in it.
 
-    ``?acl=`` names the permission that restriction asks about, defaulting to READ. It **replaces**
-    READ rather than adding to it, so ``?acl=CREATE`` answers "the types my group may create an
-    object of", and ``?acl=READ,CREATE`` requires both. Every route that addresses one type by id
-    refuses a type the group may not READ (403), so what this listing hides by default is hidden
-    everywhere.
+    ``?operations=`` names the operations that restriction asks about (``view`` / ``create`` / ``edit`` /
+    ``delete``, the words of ``allowed_operations``), defaulting to ``view``. It **replaces** ``view`` rather than
+    adding to it, so ``?operations=create`` answers "the types I may create an object of", and
+    ``?operations=view,create`` requires both; the old ``?acl=`` is a 400 naming the new parameter. Every route that
+    addresses one type by id refuses a type the user may not view (403), so what this listing hides by default is
+    hidden everywhere.
 
     ``?category=<public_id>`` restricts the listing to the CmdbTypes assigned to that CmdbCategory
     and ``?uncategorized=true`` to the CmdbTypes assigned to none; the two cannot be combined
@@ -374,7 +382,7 @@ def get_cmdb_types(params: TypeIterationParameters, request_user: CmdbUser) -> R
         iteration_result: IterationResult[CmdbType] = types_manager.iterate(
             builder_params,
             request_user,
-            params.acl,
+            params.operations,
         )
         types: list[dict[str, Any]] = [CmdbType.to_json(type) for type in iteration_result.results]
         with_allowed_operations(types, request_user)
@@ -420,15 +428,16 @@ def get_cmdb_types_overview(params: TypeIterationParameters, request_user: CmdbU
         request_user (CmdbUser): CmdbUser requesting this data
 
     Raises:
-        HTTPException: 400 when ``?acl=`` asks for anything but READ or when the iteration fails;
+        HTTPException: 400 when ``?operations=`` asks for anything but view (or the old ``?acl=`` is sent) or when
+            the iteration fails;
             500 on an unexpected error
 
     Returns:
         GetMultiResponse: The matching CmdbTypes, each as a {type_data, user_data} item
     """
     try:
-        if params.acl != [AccessControlPermission.READ]:
-            abort(400, f"The Types overview cannot be filtered by '{ParameterKey.ACL.value}'!")
+        if params.operations != [ScopeOperation.VIEW]:
+            abort(400, f"The Types overview cannot be filtered by '{ParameterKey.OPERATIONS.value}'!")
 
         types_manager: TypesManager = ManagerProvider.get_manager(ManagerType.TYPES, request_user)
         users_manager: UsersManager = ManagerProvider.get_manager(ManagerType.USERS, request_user)
@@ -438,7 +447,7 @@ def get_cmdb_types_overview(params: TypeIterationParameters, request_user: CmdbU
         iteration_result: IterationResult[CmdbType] = types_manager.iterate(
             builder_params,
             request_user,
-            AccessControlPermission.READ,
+            ScopeOperation.VIEW,
         )
         types: list[dict[str, Any]] = [CmdbType.to_json(type) for type in iteration_result.results]
 
@@ -529,7 +538,7 @@ def count_objects_of_cmdb_type(public_id: int, request_user: CmdbUser) -> Respon
         request_user (CmdbUser): CmdbUser requesting this data
 
     Raises:
-        HTTPException: 403 when the caller's groups may not READ the Type; 400 when the Type cannot be read or
+        HTTPException: 403 when the caller's groups may not READ the Type; 500 when the Type cannot be read or
             the count fails; 500 on an unexpected error
 
     Returns:
@@ -575,7 +584,7 @@ def get_location_field_usage_of_cmdb_type(public_id: int, request_user: CmdbUser
 
     Raises:
         HTTPException: 404 when no Type with that public_id exists; 403 when the caller's groups may not
-            READ it; 400 when the Type or its CmdbObjects could not be read; 500 on an unexpected error
+            READ it; 500 when the Type or its CmdbObjects could not be read or on an unexpected error
 
     Returns:
         DefaultResponse: { in_use: bool, count: int, object_public_ids: list[int] }
@@ -625,7 +634,7 @@ def get_referenced_section_usage_of_cmdb_type(public_id: int, request_user: Cmdb
 
     Raises:
         HTTPException: 404 when no Type with that public_id exists; 403 when the caller's groups may not
-            READ it; 400 when the Type or the referencing Types could not be read; 500 on an unexpected error
+            READ it; 500 when the Type or the referencing Types could not be read or on an unexpected error
 
     Returns:
         DefaultResponse: { in_use: bool, count: int, referencing_type_ids: list[int],
@@ -672,7 +681,7 @@ def get_uses_ports_usage_of_cmdb_type(public_id: int, request_user: CmdbUser) ->
 
     Raises:
         HTTPException: 404 when no Type with that public_id exists; 403 when the caller's groups may not
-            READ it; 400 when the Type, its Objects or their Ports could not be read; 500 on an unexpected error
+            READ it; 500 when the Type, its Objects or their Ports could not be read or on an unexpected error
 
     Returns:
         DefaultResponse: { in_use: bool, port_count: int, object_count: int }
@@ -710,7 +719,7 @@ def get_person_field_usage_of_cmdb_type(public_id: int, field_name: str, request
 
     Raises:
         HTTPException: 404 when no Type with that public_id exists or it declares no person selector of that name;
-            403 when the caller's groups may not READ it; 400 when the Type or its Objects could not be read; 500 on
+            403 when the caller's groups may not READ it; 500 when the Type or its Objects could not be read or on
             an unexpected error
 
     Returns:

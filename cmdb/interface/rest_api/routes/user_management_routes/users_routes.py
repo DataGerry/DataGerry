@@ -234,7 +234,8 @@ def get_cmdb_users(params: CollectionParameters, request_user: CmdbUser) -> Resp
         request_user (CmdbUser): User requesting this data
 
     Raises:
-        HTTPException: 400 if the CmdbUsers could not be read, 503 when the read ran past its time budget, 500 on any
+        HTTPException: 500 if the CmdbUsers could not be read (400 for a malformed filter), 503 when the read ran
+                       past its time budget, 500 on any
                        unexpected error - a lost connection (503) or a lock timeout (423) is answered by the app's
                        handlers
 
@@ -277,7 +278,7 @@ def get_cmdb_user(public_id: int, request_user: CmdbUser) -> Response:
         request_user (CmdbUser): User requesting this data
 
     Raises:
-        HTTPException: 400 when the stored user cannot be read (the read failed or the model refuses the document);
+        HTTPException: 500 when the stored user cannot be read (the read failed or the model refuses the document);
                        404 when the user does not exist; 500 on an unexpected error
 
     Returns:
@@ -313,7 +314,7 @@ def get_cmdb_user_rights(public_id: int, request_user: CmdbUser) -> Response:
         request_user (CmdbUser): User requesting this data
 
     Raises:
-        HTTPException: 400 when the stored user cannot be read; 403 when the caller neither holds the right nor reads
+        HTTPException: 500 when the stored user cannot be read; 403 when the caller neither holds the right nor reads
             themselves; 404 when the user does not exist; 500 when the user's groups cannot be read, or on an
             unexpected error
 
@@ -527,7 +528,7 @@ def delete_cmdb_user(public_id: int, request_user: CmdbUser) -> Response:
         HTTPException: 400 when the user is the bootstrap administrator or the last active administrator, the
             delete fails, or the stored user - or the other administrators the last-administrator rule counts -
             cannot be read; 403 when a non-administrator deletes an administrator; 404 when the user does not
-            exist (a user that exists but cannot be read is the 400, never this 404)
+            exist (a user that exists but cannot be read is the 500, never this 404)
 
     Returns:
         DeleteSingleResponse: Raw data of the deleted CmdbUser

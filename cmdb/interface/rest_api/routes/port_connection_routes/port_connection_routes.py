@@ -343,7 +343,7 @@ def get_cmdb_port_connections_of_object(object_id: int, request_user: CmdbUser) 
 
     Raises:
         HTTPException: 403 when the object's ACL denies it; 404 when the object does not exist;
-                       400 when the ports or the connections could not be read;
+                       500 when the ports or the connections could not be read;
                        500 on an unexpected error
 
     Returns:
@@ -405,7 +405,7 @@ def get_cable_usage_of_object(object_id: int, request_user: CmdbUser) -> Respons
 
     Raises:
         HTTPException: 403 when the object's ACL denies it; 404 when the object does not exist;
-                       400 when the connections could not be read; 500 on an unexpected error
+                       500 when the connections could not be read or on an unexpected error
 
     Returns:
         DefaultResponse: { in_use: bool, connection_id: int | None, endpoints: list[int] | None } -

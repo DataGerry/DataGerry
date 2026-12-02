@@ -31,7 +31,8 @@ from cmdb.models.type_model.cmdb_type import CmdbType
 from cmdb.models.type_model.field_type_enum import FieldType
 from cmdb.models.user_model import CmdbUser
 from cmdb.models.location_model.location_node import LocationNode
-from cmdb.framework.rendering.render_list import RenderList
+from cmdb.framework.rendering.cmdb_multi_render import CmdbMultiRender
+from cmdb.framework.rendering.render_lookups import RenderLookups
 from cmdb.framework.rendering.render_result import RenderResult
 from cmdb.framework.write_ledger import WriteLedger
 from cmdb.framework.access_engine import (
@@ -284,14 +285,37 @@ def read_placeable_object(
     return PlacementTarget(linked_object, object_type)
 
 
+def placed_document(object_doc: dict[str, Any], parent: int | None) -> dict[str, Any]:
+    """
+    A copy of an object document as a placement leaves it - every location-kind field holding ``parent``
+
+    The one rule of a placement on an object's fields (``with_location_parent`` builds on it); the field entries are
+    copied, so the stored document is left as it was whatever is later written into the copy
+
+    Args:
+        object_doc (dict[str, Any]): The stored object document
+        parent (int | None): The parent CmdbLocation id the placement stores; None clears it
+
+    Returns:
+        dict[str, Any]: The placed copy
+    """
+    fields: list[Any] = [
+        {**entry, CmdbObjectFieldKey.VALUE.value: parent}
+        if isinstance(entry, dict) and entry.get(CmdbObjectFieldKey.TYPE.value) == FieldType.LOCATION
+        else dict(entry) if isinstance(entry, dict) else entry
+        for entry in object_doc.get(CmdbObjectKey.FIELDS.value) or []
+    ]
+
+    return {**object_doc, CmdbObjectKey.FIELDS.value: fields}
+
+
 def with_location_parent(cmdb_object: CmdbObject, parent: int | None) -> CmdbObject:
     """
     Answers a copy of an object as it reads once its location field is pointed at ``parent``
 
-    The in-memory twin of ``ObjectsManager.set_location_field_for_objects``: every field of the location
-    kind takes the new value. A caller that read the object before that write hands this on, so what is
-    derived from it - the node name, when the location field is a summary field - matches the stored
-    object without reading it again
+    The in-memory twin of ``ObjectsManager.set_location_field_for_objects`` (``placed_document`` on the object's
+    document). A caller that read the object before that write hands this on, so what is derived from it - the node
+    name, when the location field is a summary field - matches the stored object without reading it again
 
     Args:
         cmdb_object (CmdbObject): The object as read before the write; left untouched
@@ -300,14 +324,8 @@ def with_location_parent(cmdb_object: CmdbObject, parent: int | None) -> CmdbObj
     Returns:
         CmdbObject: The copy carrying the new placement
     """
-    # The serialised form still shares the field entries with the object, so it is copied whole
-    placed: CmdbObject = CmdbObject.from_data(deepcopy(CmdbObject.to_json(cmdb_object)))
-
-    for field in placed.fields:
-        if isinstance(field, dict) and field.get(CmdbObjectFieldKey.TYPE) == FieldType.LOCATION:
-            field[CmdbObjectFieldKey.VALUE.value] = parent
-
-    return placed
+    # The serialised form still shares its nested values with the object, so it is copied whole
+    return CmdbObject.from_data(placed_document(deepcopy(CmdbObject.to_json(cmdb_object)), parent))
 
 
 def is_explicit_location_name(raw_name: str | None) -> bool:
@@ -323,27 +341,30 @@ def is_explicit_location_name(raw_name: str | None) -> bool:
     return raw_name not in ('', None)
 
 
-def derive_location_name(cmdb_object: CmdbObject, request_user: CmdbUser) -> str:
+def derive_location_name(cmdb_object: CmdbObject, request_user: CmdbUser,
+                         object_type: CmdbType | None = None) -> str:
     """
     Derives a CmdbLocation's name from its object: the rendered summary line, else ``ObjectID: <id>``
 
     Rendered without reference expansion: the summary line is built from the object's own values, so
-    loading what the object references would only cost queries. An object whose type cannot be read
-    renders nothing, and takes the fallback name too
+    loading what the object references would only cost queries. The object's Type, when the caller holds it, is
+    handed to the render as already read: the name is stored data the write itself authorized, so it is derived from
+    the Type whoever writes (the render keeps only the Types its user may read among those it loads itself). An
+    object whose type cannot be read renders nothing, and takes the fallback name too
 
     Args:
         cmdb_object (CmdbObject): The linked CmdbObject, already read by the caller
         request_user (CmdbUser): The user the summary line is rendered for
+        object_type (CmdbType | None): The object's Type when the caller holds it. Defaults to None
 
     Returns:
         str: The derived name
     """
-    rendered_list: list[RenderResult | dict[str, Any]] = RenderList(
-        [cmdb_object], request_user,
-    ).render_result_list(raw=True)
+    known: RenderLookups = RenderLookups(types={object_type.public_id: object_type} if object_type else {})
+    rendered_list: list[RenderResult] = CmdbMultiRender([cmdb_object], request_user, shared_lookups=known).result()
 
     if rendered_list:
-        summary_line: str | None = rendered_list[0]['summary_line']
+        summary_line: str | None = rendered_list[0].summary_line
 
         if summary_line not in ('', None):
             return summary_line
@@ -1036,7 +1057,7 @@ def sync_object_location(
 
         # The stored object is read only when the name has to be derived from it
         resolved_name: str = location_name if is_explicit_location_name(location_name) else derive_location_name(
-            cmdb_object or read_linked_object(object_id, objects_manager, None), request_user,
+            cmdb_object or read_linked_object(object_id, objects_manager, None), request_user, object_type,
         )
 
         if existing:

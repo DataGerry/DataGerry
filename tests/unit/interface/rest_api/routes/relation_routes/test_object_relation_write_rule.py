@@ -107,7 +107,9 @@ class TestReadObjectRelationOrAbort:
     def test_a_denied_type_at_either_end_is_a_403_naming_it(self, parent_type_id: int, child_type_id: int) -> None:
         """The less readable of the two objects decides"""
         with pytest.raises(HTTPException) as caught:
-            read_object_relation_or_abort(_reading(_stored(parent_type_id, child_type_id)), OBJECT_RELATION_ID, DENIED_SCOPE)
+            read_object_relation_or_abort(
+                _reading(_stored(parent_type_id, child_type_id)), OBJECT_RELATION_ID, DENIED_SCOPE,
+            )
 
         assert caught.value.code == HTTPStatus.FORBIDDEN
         assert caught.value.description == OBJECT_RELATION_ACCESS_DENIED_MESSAGE.format(public_id=OBJECT_RELATION_ID)
@@ -148,7 +150,8 @@ class TestBuildReadableObjectRelationCriteria:
 
     def test_with_nothing_denied_it_is_the_id_alone(self) -> None:
         """No condition to add"""
-        assert build_readable_object_relation_criteria(OBJECT_RELATION_ID, OPEN_SCOPE) == {'public_id': OBJECT_RELATION_ID}
+        assert build_readable_object_relation_criteria(OBJECT_RELATION_ID, OPEN_SCOPE) \
+            == {'public_id': OBJECT_RELATION_ID}
 
     def test_with_denied_types_both_ends_are_held_to_them(self) -> None:
         """The id plus the readable condition"""
@@ -217,7 +220,9 @@ class TestAbortIfSelectionHoldsHiddenRelation:
         manager = _finding([{'public_id': SECOND_OBJECT_RELATION_ID}])
 
         with pytest.raises(HTTPException) as caught:
-            abort_if_selection_holds_hidden_relation(manager, [OBJECT_RELATION_ID, SECOND_OBJECT_RELATION_ID], DENIED_SCOPE)
+            abort_if_selection_holds_hidden_relation(
+                manager, [OBJECT_RELATION_ID, SECOND_OBJECT_RELATION_ID], DENIED_SCOPE,
+            )
 
         assert caught.value.code == HTTPStatus.FORBIDDEN
         assert caught.value.description == OBJECT_RELATION_ACCESS_DENIED_MESSAGE.format(

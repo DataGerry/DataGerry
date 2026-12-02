@@ -26,7 +26,6 @@ import pytest
 from cmdb.framework.access_engine.legacy_type_acl import (
     acl_group_ids,
     acl_includes,
-    granting_group_ids,
     group_key_id,
     group_permissions,
 )
@@ -36,7 +35,6 @@ READ: str = 'READ'
 UPDATE: str = 'UPDATE'
 GROUP: int = 5
 OTHER_GROUP: int = 7
-UNGRANTED_GROUP: int = 8
 HIGH_GROUP: int = 12
 LOW_GROUP: int = 3
 
@@ -77,14 +75,6 @@ class TestAclGroupIds:
     def test_a_key_the_schema_would_refuse_names_no_group(self, key: str) -> None:
         """The type write schema's key rule"""
         assert not acl_group_ids(_acl({key: [READ]}))
-
-
-class TestGrantingGroupIds:
-    """granting_group_ids"""
-
-    def test_only_groups_with_a_permission(self) -> None:
-        """An empty list grants nothing"""
-        assert granting_group_ids(_acl({G: [READ], O: [], str(UNGRANTED_GROUP): None})) == {GROUP}
 
 
 class TestGroupKeyId:

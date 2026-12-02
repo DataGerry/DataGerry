@@ -240,7 +240,7 @@ def get_dangling_port_interface_links(request_user: CmdbUser) -> Response:
         request_user (CmdbUser): CmdbUser requesting this data
 
     Raises:
-        HTTPException: 400 when the links could not be read; 500 when the access rules could not be read or on an
+        HTTPException: 500 when the links or the access rules could not be read, or on an
                        unexpected error
 
     Returns:

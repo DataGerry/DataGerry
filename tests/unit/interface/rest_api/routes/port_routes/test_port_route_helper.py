@@ -768,7 +768,9 @@ class TestReadAssignableLookups:
         types_manager.get_types_lookup.return_value = {CAPABLE_TYPE_ID: MagicMock(label='Switch')}
         candidates = [{'public_id': OWNER_OBJECT_ID, 'type_id': CAPABLE_TYPE_ID}]
 
-        type_labels, summary_lines = read_assignable_lookups(objects_manager, types_manager, candidates, NO_HIDDEN_OBJECTS)
+        type_labels, summary_lines = read_assignable_lookups(
+            objects_manager, types_manager, candidates, NO_HIDDEN_OBJECTS,
+        )
 
         assert (type_labels, summary_lines) == ({CAPABLE_TYPE_ID: 'Switch'},
                                                 {OWNER_OBJECT_ID: 'Switch / edge-01'})

@@ -22,7 +22,8 @@ objects the way the listing applies it. What is pinned is the MATCH:
 
 - an object is found by its own public_id, timestamps or field values, or through a REFERENCE row pointing at an
   object whose field values match - never through a number that happens to equal an object's id, never through a
-  legacy row without a ``type``, never through an object the caller may not read
+  legacy row without a ``type``, never through a LOCATION row (it stores a location node's id, not an object's),
+  never through an object the caller may not read
 - every value is matched as a string, on both sides: a number value is found as text, its own or a referenced one
 - the term is a literal, case-insensitive
 - the hits come back exactly as stored, and the database-side join a broad term falls back to finds the same
@@ -56,7 +57,7 @@ HIDDEN_TYPE_ID: int = 89102
 TARGET_ID: int = 89111            # 'Switch-Q' - what the other objects point at
 NUMBER_ID: int = 89112            # a number field whose value equals TARGET_ID, and no reference
 REFERRER_ID: int = 89113          # a ref row to TARGET_ID
-LOCATION_REFERRER_ID: int = 89114
+LOCATION_REFERRER_ID: int = 89114  # a location row whose node id equals TARGET_ID
 SECTION_REFERRER_ID: int = 89115
 UNTYPED_REFERRER_ID: int = 89116  # a legacy row carrying TARGET_ID without a 'type'
 EDITED_ID: int = 89117            # edited, with a multi-data section: must come back whole
@@ -162,11 +163,14 @@ class TestWhatATermFinds:
         """'switch-q' finds 'Switch-Q'"""
         assert TARGET_ID in _ids(_search(TARGET_TERM))
 
-    @pytest.mark.parametrize('referrer', [REFERRER_ID, LOCATION_REFERRER_ID, SECTION_REFERRER_ID],
-                             ids=['ref', 'location', 'ref-section-field'])
+    @pytest.mark.parametrize('referrer', [REFERRER_ID, SECTION_REFERRER_ID], ids=['ref', 'ref-section-field'])
     def test_every_reference_kind_finds_its_referrer(self, referrer: int) -> None:
-        """A ref, a location and a ref-section row are each followed"""
+        """A ref and a ref-section row are each followed"""
         assert referrer in _ids(_search(TARGET_TERM))
+
+    def test_a_location_row_finds_nothing_through_an_object(self) -> None:
+        """A location row holds a location node's id - the object carrying the same id is not what it points at"""
+        assert LOCATION_REFERRER_ID not in _ids(_search(TARGET_TERM))
 
     def test_a_number_equal_to_an_id_finds_nothing(self) -> None:
         """The defect: a number field holding the target's id is a number, not a reference"""
@@ -177,8 +181,8 @@ class TestWhatATermFinds:
         assert UNTYPED_REFERRER_ID not in _ids(_search(TARGET_TERM))
 
     def test_the_exact_hit_set(self) -> None:
-        """The target and its three typed referrers - and nothing else of this module"""
-        assert _ids(_search(TARGET_TERM)) == [TARGET_ID, REFERRER_ID, LOCATION_REFERRER_ID, SECTION_REFERRER_ID]
+        """The target and its two typed referrers - and nothing else of this module"""
+        assert _ids(_search(TARGET_TERM)) == [TARGET_ID, REFERRER_ID, SECTION_REFERRER_ID]
 
     def test_a_referrers_own_value_still_finds_it(self) -> None:
         """Its own values are searched as before"""

@@ -39,6 +39,7 @@ from cmdb.framework.importer.helper.object_import_writer import (
     plan_overwrite,
     replace_stored_object,
     serialise_new_objects,
+    with_stored_entries,
 )
 from cmdb.models.user_model import CmdbUser
 from cmdb.errors.database import DocumentInsertError, DocumentNetworkError, DocumentUpdateError
@@ -227,6 +228,57 @@ class TestPlanOverwrite:
 
         with pytest.raises(ObjectsManagerUpdateError):
             plan_overwrite(stored, _imported_object(), _importer())
+
+
+class TestPlanOverwriteKeepsUnprovidedSystemFields:
+    """A system field the file leaves out is the stored one - not emptied, so no write the check refuses"""
+
+    def test_the_kept_field_carries_the_stored_value_and_counts_as_unchanged(self) -> None:
+        """The import emptied b; kept as stored, the diff names only a"""
+        imported = _imported_object()
+        imported['fields'][1]['value'] = None
+
+        replacement, changes = plan_overwrite(_stored_object(), imported, _importer(), {'b'})
+
+        assert replacement['fields'] == [{'name': 'a', 'value': 'imported'}, {'name': 'b', 'value': 'kept'}]
+        assert changes == {'old': [{'name': 'a', 'value': 'stored'}], 'new': [{'name': 'a', 'value': 'imported'}]}
+
+    def test_without_kept_fields_the_rows_value_is_written(self) -> None:
+        """As before - the default"""
+        imported = _imported_object()
+        imported['fields'][1]['value'] = None
+
+        replacement, _ = plan_overwrite(_stored_object(), imported, _importer())
+
+        assert replacement['fields'][1] == {'name': 'b', 'value': None}
+
+
+class TestWithStoredEntries:
+    """The named entries taken from the stored object"""
+
+    def test_a_named_entry_is_the_stored_copy_in_the_imported_order(self) -> None:
+        """Other entries as imported"""
+        merged = with_stored_entries([{'name': 'x', 'value': 1}, {'name': 's', 'value': None}],
+                                     [{'name': 's', 'value': 'stamp'}], {'s'})
+
+        assert merged == [{'name': 'x', 'value': 1}, {'name': 's', 'value': 'stamp'}]
+
+    def test_a_named_field_the_import_lacks_is_appended(self) -> None:
+        """The stored entry, so the replace does not drop it"""
+        assert with_stored_entries([{'name': 'x', 'value': 1}], [{'name': 's', 'value': 'stamp'}], {'s'}) == [
+            {'name': 'x', 'value': 1}, {'name': 's', 'value': 'stamp'}]
+
+    def test_a_named_field_the_stored_object_lacks_is_left_out(self) -> None:
+        """Nothing stored - the empty imported entry is not written either"""
+        assert with_stored_entries([{'name': 's', 'value': None}], [], {'s'}) == []
+
+    def test_the_stored_entries_are_copies(self) -> None:
+        """The stored object stays what was read"""
+        stored = [{'name': 's', 'value': 'stamp'}]
+
+        with_stored_entries([], stored, {'s'})[0]['value'] = 'changed'
+
+        assert stored == [{'name': 's', 'value': 'stamp'}]
 
 
 class TestPlanOverwriteKeepsTheSyncKeys:

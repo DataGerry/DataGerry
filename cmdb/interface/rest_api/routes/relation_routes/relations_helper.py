@@ -76,8 +76,7 @@ from cmdb.models.object_model.cmdb_object_key_enum import CmdbObjectKey
 from cmdb.models.type_model.field_key_enum import FieldKey
 from cmdb.models.relation_model import CmdbRelation, RelationKey, RelationDiffKey
 from cmdb.framework.rendering.cmdb_multi_render import CmdbMultiRender
-from cmdb.framework import access_engine
-from cmdb.models.access_model import ScopeOperation
+from cmdb.framework.access_engine import RecordReadScope
 from cmdb.models.access_model import AccessControlPermission
 from cmdb.utils import Builder, find_cause
 from cmdb.interface.rest_api.routes.routes_helper import (
@@ -119,7 +118,7 @@ from cmdb.errors.manager.object_relation_logs_manager import (
     ObjectRelationLogsManagerBuildError,
     ObjectRelationLogsManagerInsertError,
 )
-from cmdb.framework.ipam.reference_disclosure import HiddenObjects, hidden_types_from, hidden_types_of
+from cmdb.framework.ipam.reference_disclosure import HiddenObjects, hidden_types_from
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LOGGER: Logger = getLogger(__name__)
@@ -161,18 +160,21 @@ class RelationReadScope:
             judged by its object
     """
 
-    def __init__(self, denied_type_ids: list[int], user: CmdbUser | None = None) -> None:
+    def __init__(self, denied_type_ids: list[int], user: CmdbUser | None = None,
+                 record_scope: RecordReadScope | None = None) -> None:
         """
         Args:
             denied_type_ids (list[int]): The Types the caller reaches no object of
             user (CmdbUser | None): The caller when a conditional assignment grants it VIEW - its endpoints are then
                 judged by their objects; None judges by the stamped Types alone, without a read
+            record_scope (RecordReadScope | None): The caller's read scope when already worked out; None builds one
+                for ``user``
         """
         self.user: CmdbUser | None = user
         self.denied_type_ids: list[int] = denied_type_ids
         self.judges_objects: bool = user is not None
-        self._hidden: HiddenObjects = hidden_types_of(user) if user is not None else hidden_types_from(
-            denied_type_ids)
+        self._record: RecordReadScope | None = (record_scope or RecordReadScope(user)) if user is not None else None
+        self._listed: HiddenObjects = hidden_types_from(denied_type_ids)
 
     @cached_property
     def object_filter(self) -> dict[str, Any]:
@@ -187,8 +189,8 @@ class RelationReadScope:
         Returns:
             dict[str, Any]: The CmdbObject filter; empty when nothing is denied
         """
-        if self.user is not None:
-            return access_engine.scope_filter(self.user, ScopeOperation.VIEW)
+        if self._record is not None:
+            return self._record.object_filter()
 
         return {CmdbObjectKey.TYPE_ID.value: {'$nin': self.denied_type_ids}} if self.denied_type_ids else {}
 
@@ -208,7 +210,7 @@ class RelationReadScope:
         endpoints: dict[Any, Any] = {relation.get(id_key.value): relation.get(type_key.value)
                                      for relation in object_relations for id_key, type_key in ENDPOINT_KEY_PAIRS}
 
-        return self._hidden.hidden_ids(endpoints)
+        return self._record.hidden_ids(endpoints) if self._record is not None else self._listed.hidden_ids(endpoints)
 
     def readable(self, object_relation: dict[str, Any]) -> bool:
         """
@@ -223,7 +225,9 @@ class RelationReadScope:
         Returns:
             bool: True when neither endpoint is hidden
         """
-        return not any(self._hidden.hides(object_relation.get(id_key.value), object_relation.get(type_key.value))
+        judge: RecordReadScope | HiddenObjects = self._record if self._record is not None else self._listed
+
+        return not any(judge.hides(object_relation.get(id_key.value), object_relation.get(type_key.value))
                        for id_key, type_key in ENDPOINT_KEY_PAIRS)
 
 
@@ -259,16 +263,16 @@ def resolve_unreadable_type_ids_or_abort(request_user: CmdbUser) -> RelationRead
         request_user (CmdbUser): The caller
 
     Raises:
-        HTTPException: 400 when the grants or the types could not be read
+        HTTPException: 500 when the grants or the types could not be read
 
     Returns:
         RelationReadScope: The caller's scope
     """
     try:
-        denied_type_ids: list[int] = access_engine.unreachable_type_ids(request_user, ScopeOperation.VIEW)
-        judges_objects: bool = access_engine.object_reach(request_user, ScopeOperation.VIEW).conditional
+        record: RecordReadScope = RecordReadScope(request_user)
 
-        return RelationReadScope(denied_type_ids, request_user if judges_objects else None)
+        return RelationReadScope(record.unreachable_type_ids, request_user if record.judges_objects else None,
+                                 record)
     except (BaseManagerGetError, BaseManagerInitError) as err:
         LOGGER.error("[resolve_unreadable_type_ids_or_abort] %s", err, exc_info=True)
         abort_on_manager_error(err, OBJECT_RELATION_ACL_LOOKUP_FAILED_MESSAGE)
@@ -1130,7 +1134,7 @@ def guard_relation_field_identifier_change(
         object_relations_manager (ObjectRelationsManager): Manager counting the relation's instances
 
     Raises:
-        HTTPException: 400 when a field identifier would change, or when the instances could not be counted
+        HTTPException: 400 when a field identifier would change, 500 when the instances could not be counted
     """
     try:
         blocker: str | None = relation_field_identifier_change_blocker(

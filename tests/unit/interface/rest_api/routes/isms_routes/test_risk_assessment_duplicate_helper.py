@@ -228,7 +228,9 @@ class TestReadSourceAssignments:
 
         refusal: HTTPException = _refusal(read_source_assignments, manager, SOURCE_ID)
 
-        assert (refusal.code, refusal.description) == (HTTPStatus.INTERNAL_SERVER_ERROR, DUPLICATE_SOURCE_ASSIGNMENTS_READ_MSG)
+        assert (refusal.code, refusal.description) == (
+            HTTPStatus.INTERNAL_SERVER_ERROR, DUPLICATE_SOURCE_ASSIGNMENTS_READ_MSG,
+        )
 
 
 # -------------------------------------------------------------------------------------------------------------------- #

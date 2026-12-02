@@ -33,6 +33,8 @@ from cmdb.models.object_model import CmdbObjectKey
 # -------------------------------------------------------------------------------------------------------------------- #
 
 SCOPE_PATH: str = 'cmdb.framework.ipam.read_scope'
+# The object filter is the access engine's record read scope's
+ENGINE_SCOPE_PATH: str = 'cmdb.framework.access_engine.record_read_scope'
 
 ALLOWED_TYPE_ID: int = 11
 DENIED_TYPE_ID: int = 22
@@ -56,7 +58,7 @@ class TestResolveReadScope:
         """The scope is the engine's own answer for VIEW, not a second implementation of it."""
         user = MagicMock()
 
-        with patch(f'{SCOPE_PATH}.scope_filter', return_value={'x': 1}) as scope:
+        with patch(f'{ENGINE_SCOPE_PATH}.scope_filter', return_value={'x': 1}) as scope:
             assert resolve_read_scope(user).narrow({'a': 1}) == {'$and': [{'a': 1}, {'x': 1}]}
 
         scope.assert_called_once_with(user, ScopeOperation.VIEW, None)
@@ -65,7 +67,7 @@ class TestResolveReadScope:
         """Narrowed to one Type, the filter may be that Type's; asked twice, worked out once"""
         read_scope = resolve_read_scope(MagicMock())
 
-        with patch(f'{SCOPE_PATH}.scope_filter', return_value={'x': 1}) as scope:
+        with patch(f'{ENGINE_SCOPE_PATH}.scope_filter', return_value={'x': 1}) as scope:
             read_scope.narrow({'type_id': ALLOWED_TYPE_ID}, ALLOWED_TYPE_ID)
             read_scope.narrow({'type_id': ALLOWED_TYPE_ID}, ALLOWED_TYPE_ID)
 
@@ -76,17 +78,18 @@ class TestResolveReadScope:
         """An empty filter adds nothing - the caller's own dict comes back"""
         criteria: dict[str, Any] = {CmdbObjectKey.TYPE_ID.value: ALLOWED_TYPE_ID}
 
-        with patch(f'{SCOPE_PATH}.scope_filter', return_value={}):
+        with patch(f'{ENGINE_SCOPE_PATH}.scope_filter', return_value={}):
             assert resolve_read_scope(MagicMock()).narrow(criteria) is criteria
 
     def test_the_hidden_objects_are_the_readers(self) -> None:
-        """The mask and the person labels judge the reader's objects"""
-        user = MagicMock()
+        """The mask and the person labels judge the reader's objects - through the scope itself, its reads shared"""
+        read_scope = resolve_read_scope(MagicMock())
 
-        with patch(f'{SCOPE_PATH}.hidden_types_of') as hidden:
-            assert resolve_read_scope(user).hidden is hidden.return_value
+        with patch(f'{SCOPE_PATH}.HiddenObjects') as hidden:
+            assert read_scope.hidden is hidden.return_value
+            assert read_scope.hidden is hidden.return_value
 
-        hidden.assert_called_once_with(user)
+        hidden.assert_called_once_with(scope=read_scope)
 
 
 # -------------------------------------------------------------------------------------------------------------------- #

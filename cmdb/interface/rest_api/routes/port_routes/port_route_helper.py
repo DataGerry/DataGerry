@@ -69,7 +69,7 @@ from cmdb.interface.rest_api.routes.port_routes.port_route_constants import (
 
 LOGGER: Logger = getLogger(__name__)
 
-# A failed read of any of the three port collections: a port read route answers each with the same 400, since a
+# A failed read of any of the three port collections: a port read route answers each with the same 500, since a
 # port's response carries its connections (the `connected` flag) and its interface links
 PORT_READ_ERRORS: tuple[type[Exception], ...] = (
     PortsManagerGetError,

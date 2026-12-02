@@ -16,7 +16,7 @@
 """
 The access checks a caller asks with a Type id, a Type document or a stored object - and their refusals
 
-Each answers on the engine's own decisions (``type_allows``, ``type_reachable``, ``can``) and adds what the callers
+Each answers on the engine's own decisions (``type_reachable``, ``can``) and adds what the callers
 need around them:
 
 - **A Type without an id is refused** (fail closed): a document read without its ``public_id`` must not pass as an
@@ -30,7 +30,6 @@ need around them:
 A failed read is a ``BaseManagerGetError`` (the engine functions they call answer it so)
 """
 from collections.abc import Iterable
-from logging import Logger, getLogger
 from typing import Any
 
 from cmdb.errors.security import AccessDeniedError
@@ -40,10 +39,9 @@ from cmdb.models.user_model import CmdbUser
 from cmdb.framework.access_engine.access_engine_constants import ACCESS_DENIED_MESSAGE
 from cmdb.framework.access_engine.access_decision import can
 from cmdb.framework.access_engine.access_denial import operation_list
-from cmdb.framework.access_engine.access_filters import type_allows, type_reachable
+from cmdb.framework.access_engine.access_filters import type_reachable
+from cmdb.utils import is_strict_int
 # -------------------------------------------------------------------------------------------------------------------- #
-
-LOGGER: Logger = getLogger(__name__)
 
 # The operations whose judged object is the one given as it would be stored; every other reads the stored object
 WRITTEN_STATE_OPERATIONS: tuple[ScopeOperation, ...] = (ScopeOperation.CREATE, ScopeOperation.EDIT)
@@ -59,74 +57,7 @@ def _type_id(value: Any) -> int | None:
     Returns:
         int | None: The id; None for a value that is no int, a bool included
     """
-    return value if isinstance(value, int) and not isinstance(value, bool) else None
-
-
-def type_id_allows(user: CmdbUser, operations: ScopeOperation | Iterable[ScopeOperation], type_id: Any) -> bool:
-    """
-    Whether the user holds the operations on every object of a Type - a Type without an id is refused
-
-    Args:
-        user (CmdbUser): The user the request is made for
-        operations (ScopeOperation | Iterable[ScopeOperation]): The operation, or every operation that must be held
-        type_id (Any): The Type's public_id
-
-    Raises:
-        ValueError: When no operation is given
-        BaseManagerGetError: When the grants could not be read
-
-    Returns:
-        bool: True when allowed
-    """
-    checked: int | None = _type_id(type_id)
-
-    if checked is None:
-        LOGGER.warning("[type_id_allows] A Type without a public_id was judged - refused (%s)",
-                       [operation.value for operation in operation_list(operations)])
-        return False
-
-    return type_allows(user, operations, checked)
-
-
-def type_document_allows(user: CmdbUser, operations: ScopeOperation | Iterable[ScopeOperation],
-                         type_document: dict[str, Any]) -> bool:
-    """
-    ``type_id_allows`` for a raw CmdbType document, without building the model - one without its ``public_id`` is
-    refused
-
-    Args:
-        user (CmdbUser): The user the request is made for
-        operations (ScopeOperation | Iterable[ScopeOperation]): The operation, or every operation that must be held
-        type_document (dict[str, Any]): The CmdbType document
-
-    Raises:
-        ValueError: When no operation is given
-        BaseManagerGetError: When the grants could not be read
-
-    Returns:
-        bool: True when allowed
-    """
-    return type_id_allows(user, operations, type_document.get(TypeSchemaKey.PUBLIC_ID.value))
-
-
-def verify_type_allowed(user: CmdbUser | None, operations: ScopeOperation | Iterable[ScopeOperation] | None,
-                        type_id: Any) -> None:
-    """
-    Refuses the operations on a Type the user may not access every object of - nothing is checked without a user or
-    without operations (an internal caller)
-
-    Args:
-        user (CmdbUser | None): The user the request is made for
-        operations (ScopeOperation | Iterable[ScopeOperation] | None): The operation, or every operation that must be
-            held
-        type_id (Any): The Type's public_id
-
-    Raises:
-        AccessDeniedError: When not allowed
-        BaseManagerGetError: When the grants could not be read
-    """
-    if user and operations and not type_id_allows(user, operations, type_id):
-        raise AccessDeniedError(ACCESS_DENIED_MESSAGE)
+    return value if is_strict_int(value) else None
 
 
 def type_id_reachable(user: CmdbUser, operations: ScopeOperation | Iterable[ScopeOperation], type_id: Any) -> bool:

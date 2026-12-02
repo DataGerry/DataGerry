@@ -178,6 +178,19 @@ class TestRoutes:
         assert (result['types'], result['objects']) == ([{'type_id': SERVER, 'objects': 1}], 1)
         assert rest_api.get(FIELD_RULES).get_json()['total'] == 0
 
+    def test_the_check_asks_what_the_other_dry_runs_ask(self, rest_api, db) -> None:
+        """base.access.view at the ADMIN level, as the assignment check and the simulation: it writes nothing"""
+        db[CmdbUserGroup.COLLECTION].update_one({'public_id': OPERATORS}, {'$push': {'rights': 'base.access.view'}})
+
+        response = rest_api.post(f'{FIELD_RULES}/check', json=RULE_BODY, **_operator())
+
+        assert response.status_code == HTTPStatus.OK, response.get_json()
+        assert rest_api.get(FIELD_RULES).get_json()['total'] == 0
+
+    def test_the_check_needs_the_view_right(self, rest_api) -> None:
+        """The operators hold the framework rights only"""
+        assert rest_api.post(f'{FIELD_RULES}/check', json=RULE_BODY, **_operator()).status_code == HTTPStatus.FORBIDDEN
+
     def test_the_list_narrowed_to_a_group(self, rest_api) -> None:
         """The operators write host - the rule is theirs to trigger; an unknown group is a 404"""
         public_id: int = _create_rule(rest_api).get_json()['result_id']

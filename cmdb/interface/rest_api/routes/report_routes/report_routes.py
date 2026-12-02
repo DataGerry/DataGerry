@@ -193,7 +193,7 @@ def get_cmdb_report(public_id: int, request_user: CmdbUser) -> Response:
 
     Raises:
         HTTPException: 404 when the CmdbReport does not exist, 403 when the caller may not read the objects
-                       of its type, 400 on a failed retrieval, 500 on an unexpected failure
+                       of its type, 500 on a failed retrieval or an unexpected failure
     """
     try:
         reports_manager: ReportsManager = ManagerProvider.get_manager(ManagerType.REPORTS, request_user)
@@ -335,7 +335,7 @@ def run_cmdb_report_query(public_id: int, request_user: CmdbUser) -> Response:
         DefaultResponse: The query result (capped to a small preview set when ?preview=true)
 
     Raises:
-        HTTPException: 400 on a malformed 'preview' flag or a failed retrieval; 404 when the report
+        HTTPException: 400 on a malformed 'preview' flag, 500 on a failed retrieval; 404 when the report
                        does not exist; 403 when the caller may not read the objects of its type; 500 on an
                        unevaluable stored query or an unexpected failure
     """
@@ -453,7 +453,8 @@ def delete_cmdb_report(public_id: int, request_user: CmdbUser) -> Response:
 
     Raises:
         HTTPException: 404 when the CmdbReport does not exist, 403 when the caller may not read the
-                       objects of its type, 400 on a failed retrieval / deletion, 500 on an unexpected failure
+                       objects of its type, 500 on a failed retrieval, 400 on a failed deletion, 500 on an
+                       unexpected failure
     """
     try:
         reports_manager: ReportsManager = ManagerProvider.get_manager(ManagerType.REPORTS, request_user)

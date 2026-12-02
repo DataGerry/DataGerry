@@ -136,8 +136,13 @@ class TestOwnerMayReceive:
                                  (STATE,)) is False
 
     def test_a_type_that_cannot_be_read_back_is_not_refused(self) -> None:
-        """A deleted type: the rule the type access stage applies everywhere"""
+        """A deleted type, an event about no object: nothing to judge"""
         assert owner_may_receive(_owner(group_id=OTHER_GROUP_ID), None) is True
+
+    def test_without_a_type_the_states_are_still_judged(self) -> None:
+        """No Type document is no free pass: a state the owner may not view refuses the delivery, one it may passes"""
+        assert owner_may_receive(_owner(group_id=OTHER_GROUP_ID), None, (STATE,)) is False
+        assert owner_may_receive(_owner(), None, (STATE,)) is True
 
     def test_an_unrestricted_type_is_readable(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Access rules are opt-in"""

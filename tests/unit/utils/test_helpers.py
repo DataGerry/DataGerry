@@ -32,6 +32,7 @@ from cmdb.utils import (
     duplicate_names,
     is_hex_color,
     is_non_blank_string,
+    is_strict_int,
     load_class,
     parse_import_bool,
     process_bar,
@@ -487,6 +488,20 @@ class TestParseImportBool:
     def test_a_float_is_not_a_boolean(self) -> None:
         """1.0 is not a flag - only bool, int and str are inspected."""
         assert parse_import_bool(1.0) is None
+
+
+class TestIsStrictInt:
+    """is_strict_int: an int that is not a bool - the one id and number check"""
+
+    @pytest.mark.parametrize('value', [0, 1, -1, 2 ** 63])
+    def test_accepts_an_int(self, value: int) -> None:
+        """Any int, its sign and size aside - a range is the caller's rule"""
+        assert is_strict_int(value) is True
+
+    @pytest.mark.parametrize('value', [True, False, 1.0, '1', None, [1], {'id': 1}])
+    def test_rejects_a_bool_and_anything_else(self, value: Any) -> None:
+        """A JSON true never passes as 1"""
+        assert is_strict_int(value) is False
 
 
 class TestIsNonBlankString:

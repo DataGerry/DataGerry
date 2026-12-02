@@ -250,7 +250,7 @@ def update_cmdb_user_setting(user_id: int, resource: str, data: dict[str, Any], 
     Raises:
         HTTPException: 403 for another user's settings without ``base.user-management.user.edit``; 404 when no
                        user carries ``user_id`` - also for a setting already stored under it, the check comes first;
-                       400 for an invalid body or a failed read or write, 500 on an unexpected error
+                       400 for an invalid body or a failed write, 500 for a failed read or an unexpected error
 
     Returns:
         UpdateSingleResponse: The stored CmdbUserSetting - ``resource``, ``user_id``, ``payloads`` and

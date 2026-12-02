@@ -71,10 +71,12 @@ class TestGroupAssignments:
 
     def test_the_groups_assignments_go(self, database_manager: MongoDatabaseManager,
                                        collections: dict[str, Any]) -> None:
-        """Two deleted, the other group's stays"""
+        """Two deleted and answered, the other group's stays"""
         ledger = WriteLedger()
 
-        assert delete_group_assignments(ledger, AccessAssignmentsManager(database_manager), GROUP_ID) == 2
+        deleted = delete_group_assignments(ledger, AccessAssignmentsManager(database_manager), GROUP_ID)
+
+        assert len(deleted) == 2 and 3 not in [document['public_id'] for document in deleted]
         assert [document['public_id'] for document in _stored(collections['assignments'])] == [3]
 
     def test_the_undo_restores_them_exactly(self, database_manager: MongoDatabaseManager,

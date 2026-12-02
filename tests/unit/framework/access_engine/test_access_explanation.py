@@ -99,14 +99,15 @@ class TestStates:
     """What each operation is judged on"""
 
     def test_the_states(self) -> None:
-        """View / delete the stored object, create an object like it, edit it unchanged"""
+        """View / delete the stored object, create an object like it (without an id), edit it unchanged"""
         document: dict[str, Any] = _object()
+        new: dict[str, Any] = {key: value for key, value in document.items() if key != 'public_id'}
 
         assert explained_states(VIEW, document) == (document, None)
         assert explained_states(DELETE, document) == (document, None)
-        assert explained_states(CREATE, document) == (None, document)
+        assert explained_states(CREATE, document) == (None, new)
         assert explained_states(CREATE, document, {'size': 'system'}) == (
-            None, {**document, 'fields': [{'name': 'site', 'value': 'fulda'}]})
+            None, {**new, 'fields': [{'name': 'site', 'value': 'fulda'}]})
         assert explained_states(EDIT, document) == (document, document)
 
 
@@ -243,3 +244,35 @@ def test_the_field_list_names_the_rules() -> None:
 
     assert rows == [{'name': 'site', 'access': 'write', 'set_by': []},
                     {'name': 'size', 'access': 'system', 'set_by': [{'rule_id': 4, 'rule_name': 'stamp'}]}]
+
+
+class TestTheCreateIsExplainedOnANewObjectLikeIt:
+    """No system field anywhere, no id"""
+
+    def test_system_fields_are_left_out_of_the_multi_data_rows_too(self) -> None:
+        """A system field in a row would refuse every create (no one writes it) - the server fills it"""
+        document = {'public_id': 5, 'type_id': 7, 'fields': [{'name': 'sys', 'value': 1}, {'name': 'a', 'value': 2}],
+                    'multi_data_sections': [{'section_id': 'rows', 'values': [
+                        {'multi_data_id': 1, 'data': [{'name': 'sys', 'value': 3}, {'name': 'b', 'value': 4}]}]}]}
+
+        _before, after = explained_states(ScopeOperation.CREATE, document, {'sys': 'system'})
+
+        assert after['fields'] == [{'name': 'a', 'value': 2}]
+        assert after['multi_data_sections'][0]['values'][0]['data'] == [{'name': 'b', 'value': 4}]
+
+    def test_the_new_object_has_no_id(self) -> None:
+        """A related_to or placement condition is not met by the stored object's relations"""
+        _before, after = explained_states(ScopeOperation.CREATE, {'public_id': 5, 'type_id': 7, 'fields': []})
+
+        assert 'public_id' not in after and after['type_id'] == 7
+
+    def test_the_stored_object_is_not_changed(self) -> None:
+        """A copy"""
+        document = {'public_id': 5, 'type_id': 7, 'fields': [{'name': 'sys', 'value': 1}],
+                    'multi_data_sections': [{'section_id': 'rows', 'values': [
+                        {'multi_data_id': 1, 'data': [{'name': 'sys', 'value': 3}]}]}]}
+
+        explained_states(ScopeOperation.CREATE, document, {'sys': 'system'})
+
+        assert document['fields'] == [{'name': 'sys', 'value': 1}]
+        assert document['multi_data_sections'][0]['values'][0]['data'] == [{'name': 'sys', 'value': 3}]

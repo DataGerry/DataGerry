@@ -28,12 +28,14 @@ copies on its Types included - takes it out of the roles, and lets the operators
 import json
 from datetime import datetime, timezone
 from http import HTTPStatus
+from io import BytesIO
 from typing import Any, Iterator
 
 import pytest
 
 from cmdb.database import MongoDatabaseManager
 from cmdb.models.access_model import CmdbAccessAssignment, CmdbAccessHistory, CmdbFieldClass, CmdbScopeRole
+from cmdb.interface.rest_api.routes.access_routes import field_protection_helper
 from cmdb.interface.rest_api.routes.access_routes.access_route_constants import CONFIRM_PARAM
 from cmdb.models.group_model import CmdbUserGroup
 from cmdb.models.log_model.cmdb_meta_log import CmdbMetaLog
@@ -50,6 +52,7 @@ OPERATOR_ROLE, AUDITOR_ROLE, ADMIN_ROLE = 93931, 93932, 93933
 CLASS_ID: int = 93941
 TEMPLATE_ID: int = 93951
 OBJECT_ID, CREATED = 93961, 93962
+CONDITIONAL_ROLE, CONDITIONAL_ASSIGNMENT = 93937, 93978
 ADMIN_GROUP_ID: int = 1
 TEMPLATE_NAME: str = 'dg-iso-audit-93951'
 COMPLIANCE: str = 'compliance'
@@ -60,6 +63,7 @@ SERVER_FIELDS: list[dict[str, Any]] = [
 ]
 TEMPLATE_FIELDS: list[dict[str, Any]] = [{'type': 'text', 'name': 'audit_note', 'label': 'Audit note'}]
 FIELD_PROTECTION: str = '/access/field_protection'
+STAMPED_AT: datetime = datetime(2026, 11, 30, 12, 0)
 
 
 def _type(type_id: int, fields: list[dict[str, Any]], template: bool = False) -> dict[str, Any]:
@@ -149,6 +153,76 @@ def _put(rest_api: Any, body: dict[str, Any], **kwargs: Any) -> Any:
     return rest_api.put(f'/objects/{OBJECT_ID}', json=body, **kwargs)
 
 
+class TestAConditionalGrantAddsUpWithAFullOne:
+    """The auditors hold the servers in full (the compliance class only) and, where iso is false, a role writing the
+    regular fields - both count"""
+
+    @pytest.fixture(autouse=True)
+    def _conditional_regular_role(self, db: Any) -> None:
+        """The conditional role and its assignment; the module fixture removes every role and assignment after"""
+        db[CmdbScopeRole.COLLECTION].insert_one(_role(CONDITIONAL_ROLE, ['view', 'edit'], True, []))
+        db[CmdbAccessAssignment.COLLECTION].insert_one({
+            'public_id': CONDITIONAL_ASSIGNMENT, 'group_id': AUDITORS, 'role_id': CONDITIONAL_ROLE,
+            'scope': [{'field': 'iso', 'op': 'equals', 'value': False}], 'description': ''})
+
+    def test_where_the_condition_holds_the_auditor_writes_a_regular_field(self, rest_api) -> None:
+        """host changes on a server whose iso is false - the full grant does not hide the conditional role"""
+        response = _put(rest_api, _body(OBJECT_ID, host='b'), **_as(AUDITOR, AUDITORS))
+
+        assert response.status_code == HTTPStatus.ACCEPTED
+
+    def test_the_render_shows_the_field_writable(self, rest_api) -> None:
+        """The form asks the same question as the write"""
+        rendered = rest_api.get(f'/objects/{OBJECT_ID}', **_as(AUDITOR, AUDITORS)).get_json()
+
+        assert rendered['type_information']['field_access']['host'] == 'write'
+
+
+class TestAnUnchangedDateIsNoWrite:
+    """A system date stamped as a datetime, sent back unchanged as ``{"$date": ...}``"""
+
+    def test_the_object_saved_unchanged_passes(self, rest_api, db: Any) -> None:
+        """The stored value comes back naive, the sent one arrives aware - the same instant, no field written"""
+        db[CmdbObject.COLLECTION].update_one({'public_id': OBJECT_ID, 'fields.name': 'iso_at'},
+                                             {'$set': {'fields.$.value': STAMPED_AT}})
+        sent: dict[str, Any] = {'$date': int(STAMPED_AT.replace(tzinfo=timezone.utc).timestamp() * 1000)}
+
+        response = _put(rest_api, _body(OBJECT_ID, iso_at=sent))
+
+        assert response.status_code == HTTPStatus.ACCEPTED, response.get_json()
+
+    def test_the_forms_date_text_is_the_stored_datetime(self, rest_api, db: Any) -> None:
+        """The form sends YYYY-MM-DD: the write stores dates as datetimes, so the stamped midnight is unchanged"""
+        midnight: datetime = datetime(2026, 11, 30)
+        db[CmdbObject.COLLECTION].update_one({'public_id': OBJECT_ID, 'fields.name': 'iso_at'},
+                                             {'$set': {'fields.$.value': midnight}})
+        db[CmdbType.COLLECTION].update_one({'public_id': SERVER, 'fields.name': 'iso_at'},
+                                           {'$set': {'fields.$.type': 'date'}})
+
+        response = _put(rest_api, _body(OBJECT_ID, iso_at='2026-11-30'))
+
+        assert response.status_code == HTTPStatus.ACCEPTED, response.get_json()
+
+    def test_a_date_text_is_stored_as_a_datetime(self, rest_api, db: Any) -> None:
+        """A create sending the form's text stores the datetime it names"""
+        db[CmdbType.COLLECTION].update_one({'public_id': SERVER, 'fields.name': 'iso_at'},
+                                           {'$set': {'fields.$.type': 'date', 'fields.$.protection': None}})
+
+        response = rest_api.post('/objects/', json=_body(CREATED, iso=True, iso_at='2026-11-30'))
+
+        assert response.status_code == HTTPStatus.OK, response.get_json()
+        stored = db[CmdbObject.COLLECTION].find_one({'public_id': CREATED})
+        assert {field['name']: field['value'] for field in stored['fields']}['iso_at'] == datetime(2026, 11, 30)
+
+    def test_another_instant_is_still_refused(self, rest_api, db: Any) -> None:
+        """Nobody writes a system field"""
+        db[CmdbObject.COLLECTION].update_one({'public_id': OBJECT_ID, 'fields.name': 'iso_at'},
+                                             {'$set': {'fields.$.value': STAMPED_AT}})
+        sent: dict[str, Any] = {'$date': int(STAMPED_AT.replace(tzinfo=timezone.utc).timestamp() * 1000) + 1000}
+
+        assert _put(rest_api, _body(OBJECT_ID, iso_at=sent)).status_code == HTTPStatus.FORBIDDEN
+
+
 class TestWritingFields:
     """Each writes only its fields"""
 
@@ -181,6 +255,30 @@ class TestWritingFields:
         warnings = json.loads(response.headers['X-Field-Warnings'])
         assert [warning['field'] for warning in warnings] == ['iso']
         assert db[CmdbObject.COLLECTION].count_documents({'public_id': CREATED}) == 1
+
+    def test_a_default_of_a_class_the_operator_does_not_write_is_the_servers(self, rest_api, db) -> None:
+        """iso defaults to true: filled after the check, as the server - the operator's create passes and stores it"""
+        db[CmdbType.COLLECTION].update_one({'public_id': SERVER, 'fields.name': 'iso'},
+                                           {'$set': {'fields.$.value': True}})
+
+        response = rest_api.post('/objects/', json=_body(CREATED, iso=None), **_as(OPERATOR, OPERATORS))
+
+        assert response.status_code == HTTPStatus.OK, response.get_json()
+        stored = db[CmdbObject.COLLECTION].find_one({'public_id': CREATED})
+        assert {field['name']: field['value'] for field in stored['fields']}['iso'] is True
+
+    def test_an_import_is_judged_like_the_rest_create(self, rest_api, db) -> None:
+        """The operator imports a server without the required compliance field it may not write - as through POST
+        /objects/ it is not held to it (before, every row failed as missing a required value); nothing defaulted"""
+        db[CmdbUserGroup.COLLECTION].update_one({'public_id': OPERATORS}, {'$push': {'rights': 'base.import.object.*'}})
+        config: dict[str, Any] = {'type_id': SERVER, 'mapping': [{'name': 'host', 'value': 0, 'type': 'field'}]}
+
+        response = rest_api.post('/import/object/', content_type='multipart/form-data', data={
+            'file': (BytesIO(b'host\nimported-host\n'), 'import.csv'), 'file_format': 'csv',
+            'parser_config': json.dumps({}), 'importer_config': json.dumps(config)}, **_as(OPERATOR, OPERATORS))
+
+        assert response.status_code == HTTPStatus.OK, response.get_json()
+        assert (response.get_json()['success_imports'], response.get_json()['failed_imports']) == (1, [])
 
     def test_the_administrator_is_held_to_the_required_field(self, rest_api) -> None:
         """They may write the class"""
@@ -243,6 +341,50 @@ class TestFieldProtection:
         assert rest_api.put(FIELD_PROTECTION, json={'source': 'type', 'source_id': SERVER, 'name': 'host',
                                                     'required': True},
                             **_as(OPERATOR, OPERATORS)).status_code == HTTPStatus.FORBIDDEN
+
+    @pytest.mark.parametrize('name, protection', [('iso', None), ('host', COMPLIANCE)],
+                             ids=['free-the-class-field', 'protect-a-regular-field'])
+    def test_a_class_change_beyond_the_callers_own_writes_is_a_403(self, rest_api, db: Any, name: str,
+                                                                   protection: str | None) -> None:
+        """The auditors write compliance but no regular field - neither direction is theirs to move; nothing written"""
+        _grant_field_edit(db, AUDITORS)
+        before = _field(db, SERVER, name)
+
+        response = rest_api.put(FIELD_PROTECTION, json={'source': 'type', 'source_id': SERVER, 'name': name,
+                                                        'protection': protection}, **_as(AUDITOR, AUDITORS))
+
+        assert response.status_code == HTTPStatus.FORBIDDEN, response.get_json()
+        assert _field(db, SERVER, name) == before
+
+    def test_a_field_a_concurrent_type_write_added_survives(self, rest_api, db: Any,
+                                                            monkeypatch: pytest.MonkeyPatch) -> None:
+        """Between the update's read and its write another request adds a field - only the changed field is written,
+        the added one stays"""
+        original = field_protection_helper._changed_field
+
+        def _changed_while_another_writes(*args: Any) -> dict[str, Any]:
+            db[CmdbType.COLLECTION].update_one({'public_id': SERVER}, {'$push': {'fields': {
+                'type': 'text', 'name': 'added_meanwhile', 'label': 'Added'}}})
+            return original(*args)
+
+        monkeypatch.setattr(field_protection_helper, '_changed_field', _changed_while_another_writes)
+
+        response = rest_api.put(FIELD_PROTECTION, json={'source': 'type', 'source_id': SERVER, 'name': 'host',
+                                                        'audit_relevant': True})
+
+        assert response.status_code == HTTPStatus.ACCEPTED, response.get_json()
+        names = [field['name'] for field in db[CmdbType.COLLECTION].find_one({'public_id': SERVER})['fields']]
+        assert 'added_meanwhile' in names
+        assert _field(db, SERVER, 'host')['audit_relevant'] is True
+
+    def test_a_change_leaving_the_class_passes(self, rest_api, db: Any) -> None:
+        """Who writes the field is unchanged"""
+        _grant_field_edit(db, AUDITORS)
+
+        response = rest_api.put(FIELD_PROTECTION, json={'source': 'type', 'source_id': SERVER, 'name': 'iso',
+                                                        'audit_relevant': True}, **_as(AUDITOR, AUDITORS))
+
+        assert response.status_code == HTTPStatus.ACCEPTED, response.get_json()
 
     def test_the_pattern_test(self, rest_api) -> None:
         """Anchored like an object write"""
@@ -308,6 +450,11 @@ class TestTheConfirmedDelete:
         rest_api.delete(f'/access/field_classes/{CLASS_ID}', query_string={CONFIRM_PARAM: COMPLIANCE})
 
         assert _put(rest_api, _body(OBJECT_ID, iso=True), **operator).status_code == HTTPStatus.ACCEPTED
+
+
+def _grant_field_edit(db: Any, group_id: int) -> None:
+    """The group may change field protections too; the module fixture removes the group after"""
+    db[CmdbUserGroup.COLLECTION].update_one({'public_id': group_id}, {'$push': {'rights': 'base.access.field.edit'}})
 
 
 def _field(db: Any, type_id: int, name: str) -> dict[str, Any]:

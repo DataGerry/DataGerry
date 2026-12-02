@@ -21,7 +21,7 @@ group, switches granted in full, printers unrestricted); the objects manager is 
 Pinned: the split (full / conditional / unreached) per Type and operation, with no conditional assignment nothing is
 judged; ``unreachable_type_ids`` lists only the unreached Types; ``admitted_object_ids`` reads nothing without
 candidates or without a restricting filter, and otherwise one distinct of the candidates through ``scope_filter``;
-``visible_object_ids`` admits full Types, hides unreached ones and reads only the conditional Types' objects
+``RecordReadScope`` admits full Types, hides unreached ones and reads only the conditional Types' objects
 """
 from datetime import datetime, timezone
 from typing import Any
@@ -35,7 +35,7 @@ from cmdb.framework.access_engine import (
     build_grants,
     reach_of,
     unreachable_type_ids,
-    visible_object_ids,
+    RecordReadScope,
 )
 from cmdb.framework.access_engine.access_denial import DeniedTypes
 from cmdb.framework.access_engine.scope_evaluation import build_scope_evaluation
@@ -159,23 +159,54 @@ class TestAdmittedObjectIds:
         objects_manager.get_distinct.assert_not_called()
 
 
-class TestVisibleObjectIds:
-    """The records of a batch, judged by Type first"""
+class TestRecordReadScope:
+    """The engine's record read scope: by Type first, the conditional objects read once and remembered"""
+
+    @staticmethod
+    def _hidden(records: list[tuple[Any, Any]]) -> frozenset[Any]:
+        """The hidden objects of a batch of (Type, object) records"""
+        return RecordReadScope(USER).hidden_ids({object_id: type_id for type_id, object_id in records})
 
     def test_full_types_admitted_unreached_hidden_conditional_read(self, objects_manager: MagicMock) -> None:
-        """Only the servers' objects are read; the admitted one joins the switch and the printer"""
+        """Only the servers' objects are read; the one not admitted and the router are hidden"""
         records = [(SERVER, ADMITTED_SERVER), (SERVER, OTHER_SERVER), (SWITCH, SWITCH_OBJECT),
                    (ROUTER, ROUTER_OBJECT), (PRINTER, PRINTER_OBJECT)]
 
-        assert visible_object_ids(USER, VIEW, records) == {ADMITTED_SERVER, SWITCH_OBJECT, PRINTER_OBJECT}
+        assert self._hidden(records) == {OTHER_SERVER, ROUTER_OBJECT}
         _, criteria = objects_manager.get_distinct.call_args.args
         assert criteria['$and'][0] == {'public_id': {'$in': [ADMITTED_SERVER, OTHER_SERVER]}}
 
     def test_no_conditional_record_reads_nothing(self, objects_manager: MagicMock) -> None:
         """Switches and routers only"""
-        assert visible_object_ids(USER, VIEW, [(SWITCH, SWITCH_OBJECT), (ROUTER, ROUTER_OBJECT)]) == {SWITCH_OBJECT}
+        assert self._hidden([(SWITCH, SWITCH_OBJECT), (ROUTER, ROUTER_OBJECT)]) == {ROUTER_OBJECT}
         objects_manager.get_distinct.assert_not_called()
 
-    def test_a_record_without_an_object_id_is_left_out(self) -> None:
-        """Nothing to show it as"""
-        assert visible_object_ids(USER, VIEW, [(SWITCH, None)]) == frozenset()
+    def test_an_object_judged_once_is_remembered(self, objects_manager: MagicMock) -> None:
+        """A later batch asks only for the objects not judged yet"""
+        scope = RecordReadScope(USER)
+        scope.hidden_ids({ADMITTED_SERVER: SERVER})
+        scope.hidden_ids({ADMITTED_SERVER: SERVER, OTHER_SERVER: SERVER})
+
+        asked = [call.args[1]['$and'][0]['public_id']['$in'] for call in objects_manager.get_distinct.call_args_list]
+        assert asked == [[ADMITTED_SERVER], [OTHER_SERVER]]
+
+    def test_the_four_answers(self) -> None:
+        """Unreached Types, conditional judging, the filter and narrowing"""
+        scope = RecordReadScope(USER)
+
+        assert scope.unreachable_type_ids == access_filters.unreachable_type_ids(USER, VIEW)
+        assert scope.judges_objects is True
+        assert scope.object_filter() == access_filters.scope_filter(USER, VIEW)
+        assert scope.narrow({'a': 1}) == {'$and': [{'a': 1}, access_filters.scope_filter(USER, VIEW)]}
+        assert scope.hides_type(ROUTER) and not scope.hides_type(SWITCH)
+        assert scope.hides_anything()
+
+    def test_unscoped_reads_nothing_and_hides_nothing(self, objects_manager: MagicMock) -> None:
+        """An internal caller"""
+        scope = RecordReadScope(None)
+
+        assert (scope.unreachable_type_ids, scope.judges_objects, scope.object_filter()) == ([], False, {})
+        assert scope.narrow({'a': 1}) == {'a': 1}
+        assert scope.hidden_ids({OTHER_SERVER: SERVER}) == frozenset()
+        assert not scope.hides_anything()
+        objects_manager.get_distinct.assert_not_called()

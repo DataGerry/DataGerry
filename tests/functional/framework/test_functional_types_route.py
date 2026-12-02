@@ -62,8 +62,9 @@ from cmdb.errors.manager.types_manager import (
 )
 from cmdb.errors.manager.objects_manager import ObjectsManagerGetError
 from tests.utils.type_access_seed import (
-    SeededAccess, remove_type_access, remove_type_access_of_types, seed_type_access,
+    SeededAccess, lock_types, remove_type_access, remove_type_access_of_types, seed_type_access,
 )
+from cmdb.interface.rest_api.responses.response_parameters.type_parameters import OPERATIONS_RENAMED_MESSAGE
 # -------------------------------------------------------------------------------------------------------------------- #
 
 ROUTE_URL: str = '/types'
@@ -801,7 +802,8 @@ class TestTypeErrorMapping:
         """An ObjectsManagerGetError from count_documents maps the count route to 500."""
         monkeypatch.setattr(ObjectsManager, 'count_documents', _raiser(ObjectsManagerGetError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/count_objects/{MISSING_TYPE_ID}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+        assert rest_api.get(f'{ROUTE_URL}/count_objects/{MISSING_TYPE_ID}').status_code \
+            == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_count_objects_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error from count_documents maps the count route to 500."""
@@ -974,6 +976,38 @@ class TestReferencedSectionGuard:
 
         _drop_type(database_manager, database_name, TYPE_ID_REFERENCED)
         _drop_type(database_manager, database_name, TYPE_ID_DEPENDENT)
+
+    @pytest.fixture(name='dependent_hidden')
+    def fixture_dependent_hidden(self, database_manager: MongoDatabaseManager, database_name: str):
+        """Restricts the dependent Type so nobody - the suite's admin included - may read it; removed afterwards"""
+        database = database_manager.connector.client.get_database(database_name)
+        seeded = lock_types(database, [TYPE_ID_DEPENDENT])
+
+        yield
+
+        remove_type_access(database, seeded)
+
+    @pytest.mark.usefixtures('dependent_hidden')
+    def test_a_hidden_dependent_is_counted_not_named_in_the_removal_refusal(self, rest_api) -> None:
+        """Still refused - the dependent blocks - but neither its label nor its id is told"""
+        payload = _without_section(_referenced_type_payload(), REFERENCED_SECTION_NAME)
+
+        response = rest_api.put(f'{ROUTE_URL}/{TYPE_ID_REFERENCED}', json=payload)
+        message: str = response.get_json()['message']
+
+        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert '1 Type(s) you cannot see' in message
+        assert str(TYPE_ID_DEPENDENT) not in message and "'test'" not in message
+
+    @pytest.mark.usefixtures('dependent_hidden')
+    def test_a_hidden_dependent_is_counted_not_named_in_the_delete_refusal(self, rest_api) -> None:
+        """The Type delete refuses on it the same way"""
+        response = rest_api.delete(f'{ROUTE_URL}/{TYPE_ID_REFERENCED}')
+        message: str = response.get_json()['message']
+
+        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert '1 Type(s) you cannot see' in message
+        assert str(TYPE_ID_DEPENDENT) not in message
 
     def test_removing_the_referenced_section_returns_400(self, rest_api) -> None:
         """Removing the referenced section is refused, naming the dependent Type."""
@@ -1440,12 +1474,12 @@ class TestListingAccessControl:
         assert TYPE_ID_ACL_DENIED in listed
 
 
-class TestListingAclParameter:
-    """``?acl=`` names the permission the listing filter asks about, replacing the READ default."""
+class TestListingOperationsParameter:
+    """``?operations=`` names the operations the listing filter asks about, replacing the view default."""
 
     @pytest.fixture(autouse=True)
     def _seed(self, database_manager: MongoDatabaseManager, database_name: str):
-        """One readable type and one the admin group may CREATE but not READ."""
+        """One viewable type and one the admin group may create and edit but not view."""
         types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
         types.insert_one(_type_doc(TYPE_ID_UNCATEGORIZED, ORIGINAL_LABEL))
         types.insert_one(_type_doc(TYPE_ID_ACL_CREATE_ONLY, ORIGINAL_LABEL))
@@ -1460,23 +1494,23 @@ class TestListingAclParameter:
         """The public_ids in a listing response."""
         return [result['public_id'] for result in response.get_json()['results']]
 
-    def test_the_default_listing_asks_for_read(self, rest_api) -> None:
-        """Without the parameter nothing changes: a CREATE-only type stays hidden."""
+    def test_the_default_listing_asks_for_view(self, rest_api) -> None:
+        """Without the parameter nothing changes: a create-only type stays hidden."""
         response = rest_api.get(f'{ROUTE_URL}/?limit=0')
 
         assert response.status_code == HTTPStatus.OK
         assert TYPE_ID_ACL_CREATE_ONLY not in self._listed_ids(response)
 
     def test_asking_for_create_lists_the_create_only_type(self, rest_api) -> None:
-        """?acl=CREATE replaces READ - this is what object-add asks for."""
-        response = rest_api.get(f'{ROUTE_URL}/?limit=0&acl=CREATE')
+        """?operations=create replaces view - this is what object-add asks for."""
+        response = rest_api.get(f'{ROUTE_URL}/?limit=0&operations=create')
 
         assert response.status_code == HTTPStatus.OK
         assert TYPE_ID_ACL_CREATE_ONLY in self._listed_ids(response)
 
-    def test_asking_for_read_and_create_requires_both(self, rest_api) -> None:
-        """A comma list is a conjunction, so the CREATE-only type drops out again."""
-        response = rest_api.get(f'{ROUTE_URL}/?limit=0&acl=READ,CREATE')
+    def test_asking_for_view_and_create_requires_both(self, rest_api) -> None:
+        """A comma list is a conjunction, so the create-only type drops out again."""
+        response = rest_api.get(f'{ROUTE_URL}/?limit=0&operations=view,create')
 
         listed = self._listed_ids(response)
 
@@ -1484,41 +1518,48 @@ class TestListingAclParameter:
         assert TYPE_ID_ACL_CREATE_ONLY not in listed
         assert TYPE_ID_UNCATEGORIZED in listed
 
-    def test_the_total_follows_the_requested_permission(self, rest_api) -> None:
+    def test_the_total_follows_the_requested_operation(self, rest_api) -> None:
         """The rule is in the criteria, so the count aggregation asks the same question."""
-        body = rest_api.get(f'{ROUTE_URL}/?limit=0&acl=CREATE').get_json()
+        body = rest_api.get(f'{ROUTE_URL}/?limit=0&operations=create').get_json()
 
         assert body['total'] == len(body['results'])
 
-    def test_an_unlicensed_permission_name_is_refused(self, rest_api) -> None:
-        """An unknown permission would match no group entry and hide everything - so it is a 400."""
-        assert rest_api.get(f'{ROUTE_URL}/?acl=NOPE').status_code == HTTPStatus.BAD_REQUEST
+    @pytest.mark.parametrize('value', ['nope', 'VIEW', 'READ', ''], ids=['unknown', 'upper-case', 'old-name', 'empty'])
+    def test_an_unusable_value_is_refused(self, rest_api, value: str) -> None:
+        """An unknown, upper-case, old or empty value is a 400 naming the operations - never a silent filter"""
+        response = rest_api.get(f'{ROUTE_URL}/', query_string={'operations': value})
 
-    def test_a_lowercase_permission_is_refused(self, rest_api) -> None:
-        """A stored ACL holds the upper-case value; 'read' would silently match nothing."""
-        assert rest_api.get(f'{ROUTE_URL}/?acl=read').status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert 'view, create, edit, delete' in response.get_json()['message']
 
-    def test_an_empty_acl_is_refused(self, rest_api) -> None:
-        """An empty $all matches nothing, so an empty value must not mean 'no restriction'."""
-        assert rest_api.get(f'{ROUTE_URL}/?acl=').status_code == HTTPStatus.BAD_REQUEST
+    @pytest.mark.parametrize('value', ['READ', 'CREATE', 'view'])
+    def test_the_old_parameter_is_refused_naming_the_new_one(self, rest_api, value: str) -> None:
+        """?acl= is no longer read - a client still sending it gets a 400 instead of the view list"""
+        response = rest_api.get(f'{ROUTE_URL}/', query_string={'acl': value})
 
-    def test_a_repeated_key_is_refused_rather_than_silently_narrowed(self, rest_api) -> None:
+        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert OPERATIONS_RENAMED_MESSAGE in response.get_json()['message']
+
+    def test_a_repeated_key_is_answered_as_its_first_value(self, rest_api) -> None:
         """
-        ``?acl=READ&acl=CREATE`` is not how the parameter is spelled
+        ``?operations=create&operations=view`` is not how the parameter is spelled
 
-        ``request.args.to_dict()`` keeps only the first value of a repeated key, so this shape would
-        silently narrow to READ. The first value is a valid permission, so it parses - this pins that
-        the request is *answered as READ*, which is why the documented spelling is a comma list.
+        ``request.args.to_dict()`` keeps only the first value of a repeated key, so this shape is answered as its
+        first value - which is why the documented spelling is a comma list.
         """
-        repeated = rest_api.get(f'{ROUTE_URL}/?limit=0&acl=CREATE&acl=READ')
+        repeated = rest_api.get(f'{ROUTE_URL}/?limit=0&operations=create&operations=view')
 
         assert repeated.status_code == HTTPStatus.OK
         assert TYPE_ID_ACL_CREATE_ONLY in self._listed_ids(repeated)
 
     def test_the_overview_refuses_the_parameter(self, rest_api) -> None:
-        """It always asks for READ, and a parameter accepted and ignored is worse than none."""
-        assert rest_api.get(f'{ROUTE_URL}/overview?acl=CREATE').status_code == HTTPStatus.BAD_REQUEST
+        """It always asks for view, and a parameter accepted and ignored is worse than none."""
+        assert rest_api.get(f'{ROUTE_URL}/overview?operations=create').status_code == HTTPStatus.BAD_REQUEST
 
-    def test_the_overview_tolerates_an_explicit_read(self, rest_api) -> None:
-        """``?acl=READ`` asks the overview for exactly what it already does, so it is not an error."""
-        assert rest_api.get(f'{ROUTE_URL}/overview?limit=0&acl=READ').status_code == HTTPStatus.OK
+    def test_the_overview_tolerates_an_explicit_view(self, rest_api) -> None:
+        """``?operations=view`` asks the overview for exactly what it already does, so it is not an error."""
+        assert rest_api.get(f'{ROUTE_URL}/overview?limit=0&operations=view').status_code == HTTPStatus.OK
+
+    def test_the_overview_refuses_the_old_parameter_too(self, rest_api) -> None:
+        """The same 400 as the listing"""
+        assert rest_api.get(f'{ROUTE_URL}/overview?acl=READ').status_code == HTTPStatus.BAD_REQUEST

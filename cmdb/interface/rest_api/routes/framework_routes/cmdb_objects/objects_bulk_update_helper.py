@@ -43,9 +43,8 @@ from typing import Any
 from flask import abort
 
 from cmdb.utils import keep_omitted_keys
-from cmdb.manager import ObjectsManager
-from cmdb.manager.object_scope_blocks import ObjectScopeBlocks
-from cmdb.models.object_model import CmdbObject, CmdbObjectFieldKey, CmdbObjectKey, CmdbObjectScopeKey
+from cmdb.manager.object_scope_deferral import scope_refresh_deferred
+from cmdb.models.object_model import CmdbObject, CmdbObjectFieldKey, CmdbObjectKey
 from cmdb.models.type_model import CmdbType
 from cmdb.models.type_model.field_key_enum import FieldKey
 from cmdb.interface.rest_api.routes.routes_helper import normalize_public_id_list, undone_on_failure
@@ -247,18 +246,6 @@ def bulk_patch_payload(patch: dict[str, Any]) -> ObjectPayloadBuilder:
     return _build
 
 
-def refresh_written_blocks(objects_manager: ObjectsManager, object_ids: list[int]) -> None:
-    """
-    Refreshes the scope blocks of a bulk update's written objects, and of the objects naming one of them as their
-    network, in one pass - what each single write refreshes for itself (``ObjectsManager.update_object``)
-
-    Args:
-        objects_manager (ObjectsManager): db interface for CmdbObjects
-        object_ids (list[int]): The written objects
-    """
-    ObjectScopeBlocks(objects_manager).refresh_naming(object_ids, (CmdbObjectScopeKey.NETWORKS,))
-
-
 def apply_object_updates(
         object_ids: list[int],
         payload: dict[str, Any] | ObjectPayloadBuilder,
@@ -285,19 +272,11 @@ def apply_object_updates(
     Returns:
         list[dict[str, Any]]: One persisted document per target, in target order
     """
-    # The scope blocks of the whole selection are refreshed once after the writes, not once per object: the request's
-    # objects manager collects the written ids meanwhile (an undone bulk restores the stored documents, blocks included)
-    deferred: list[int] = []
-    context.objects_manager.deferred_scope_ids = deferred
-
-    try:
-        with undone_on_failure(residue_message) as ledger:
-            written: list[WrittenObjectUpdate] = [
-                write_object_update(object_id, payload, active_state, context, ledger) for object_id in object_ids
-            ]
-    finally:
-        context.objects_manager.deferred_scope_ids = None
-
-    refresh_written_blocks(context.objects_manager, deferred)
+    # The scope blocks of the whole selection are refreshed once after the writes, not once per object (an undone bulk
+    # restores the stored documents, blocks included)
+    with scope_refresh_deferred(context.objects_manager), undone_on_failure(residue_message) as ledger:
+        written: list[WrittenObjectUpdate] = [
+            write_object_update(object_id, payload, active_state, context, ledger) for object_id in object_ids
+        ]
 
     return [finish_object_update(entry, context) for entry in written]

@@ -35,7 +35,7 @@ from cmdb.models.section_template_model import CmdbSectionTemplate
 from cmdb.models.section_template_model.section_template_constants import SectionTemplateKey
 from cmdb.models.type_model import CmdbType, FieldKey, SectionType
 from cmdb.models.user_model import CmdbUser
-from cmdb.framework.scope_compiler import ScopeField, field_views, scope_field_names
+from cmdb.framework.scope_compiler import ScopeField, field_views, field_views_of_document, scope_field_names
 from cmdb.framework.field_rules import FieldRuleMessage, rule_set_fields, type_change_rule_problems
 from cmdb.interface.rest_api.routes.routes_helper import abort_on_problems
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -43,6 +43,8 @@ from cmdb.interface.rest_api.routes.routes_helper import abort_on_problems
 __all__: list[str] = [
     'rule_field_change_blocker',
     'guard_rule_field_change',
+    'rule_type_create_blocker',
+    'guard_rule_type_create',
     'guard_template_rule_change',
     'scope_rule_problems',
     'guard_scope_rule_fields',
@@ -107,6 +109,45 @@ def guard_rule_field_change(request_user: CmdbUser, old_type: CmdbType, new_type
         HTTPException: 400 naming the rules and fields
     """
     if blocker := rule_field_change_blocker(request_user, old_type, new_type):
+        abort(400, blocker)
+
+
+def rule_type_create_blocker(request_user: CmdbUser, document: dict[str, Any]) -> str | None:
+    """
+    Reports why a new Type would leave a stored rule on every Type unable to set its fields there - a field the rule
+    sets that the Type declares in a kind the rule's value does not fit
+
+    Args:
+        request_user (CmdbUser): The caller
+        document (dict[str, Any]): The Type a create (or an import) would store
+
+    Raises:
+        FieldRulesManagerGetError: When the rules could not be read
+
+    Returns:
+        str | None: The problems joined, or None when every rule stays valid
+    """
+    rules: list[dict[str, Any]] = _stored_rules(request_user)
+
+    if not rules:
+        return None
+
+    # No id yet - only a rule on every Type covers it (a rule names stored Types only)
+    return ' '.join(type_change_rule_problems(None, rules, {}, field_views_of_document(document))) or None
+
+
+def guard_rule_type_create(request_user: CmdbUser, document: dict[str, Any]) -> None:
+    """
+    Aborts a Type create that would leave a stored rule unable to set its fields on the Type
+
+    Args:
+        request_user (CmdbUser): The caller
+        document (dict[str, Any]): The Type the create would store
+
+    Raises:
+        HTTPException: 400 naming the rules and fields
+    """
+    if blocker := rule_type_create_blocker(request_user, document):
         abort(400, blocker)
 
 

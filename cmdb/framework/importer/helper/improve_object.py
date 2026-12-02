@@ -23,7 +23,7 @@ import datetime
 from logging import Logger, getLogger
 from typing import Any
 
-from cmdb.utils import MONGO_DATE_KEY, coerce_mongo_datetime
+from cmdb.framework.object_date_values import stored_date
 
 from cmdb.framework.importer.mapper.map_entry import MapEntry
 from cmdb.models.type_model.field_key_enum import FieldKey
@@ -32,15 +32,6 @@ from cmdb.models.type_model.field_type_enum import FieldType
 
 LOGGER: Logger = getLogger(__name__)
 
-# Date/datetime string formats attempted (in order) when coercing a date-typed field value
-DATE_FORMATS: tuple[str, ...] = (
-    '%Y/%m/%d', '%Y-%m-%d', '%Y.%m.%d', '%Y,%m,%d',
-    '%d/%m/%Y', '%d-%m-%Y', '%d.%m.%Y', '%d,%m,%Y',
-    '%d.%m.%y %H:%M', '%d.%m.%y %H:%M:%S', '%y.%m.%d %H:%M', '%y.%m.%d %H:%M:%S',
-    '%d.%m.%Y %H:%M', '%d.%m.%Y %H:%M:%S', '%Y.%m.%d %H:%M', '%Y.%m.%d %H:%M:%S',
-    '%d-%m-%y %H:%M', '%d-%m-%y %H:%M:%S', '%y-%m-%d %H:%M', '%y-%m-%d %H:%M:%S',
-    '%d-%m-%Y %H:%M', '%d-%m-%Y %H:%M:%S', '%Y-%m-%d %H:%M', '%Y-%m-%d %H:%M:%S',
-)
 
 # -------------------------------------------------------------------------------------------------------------------- #
 #                                                 ImproveObject - CLASS                                                #
@@ -118,21 +109,5 @@ class ImproveObject:
         Returns:
             datetime.datetime | Any: The parsed datetime if successful, otherwise the original value
         """
-        if isinstance(value, dict):
-            # The wrapper is read by the shared caster, so an imported date and a date sent by the
-            # frontend are interpreted identically
-            coerced: datetime.datetime | None = coerce_mongo_datetime(value)
-
-            if coerced is not None:
-                return coerced
-
-            LOGGER.debug("[improve_date] Could not convert %s value %s", MONGO_DATE_KEY, value)
-
-        if isinstance(value, str):
-            for fmt in DATE_FORMATS:
-                try:
-                    return datetime.datetime.strptime(value, fmt)
-                except ValueError:
-                    pass
-
-        return value
+        # One rule for every write path: the import stores a date as the REST write does (``object_date_values``)
+        return stored_date(value)

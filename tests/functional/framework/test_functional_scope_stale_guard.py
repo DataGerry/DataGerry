@@ -21,7 +21,9 @@ unconditional one. Its role covers a
 Type; its conditions compare a field of the Type and one from a global template. Pinned: a Type update removing or
 retyping a compared field is a 400 naming the field and the assignment, nothing written; keeping them passes; a
 template update retyping its compared field is refused; a role update adding a Type that carries a compared field with
-another kind is refused, adding one without it passes
+another kind is refused, adding one without it passes. A Type write bringing a compared field in a kind the role's other
+Types carry differently is refused - an update, and a create a role on every Type covers - and a create giving a rule
+on every Type a field its value does not fit is refused
 """
 import json
 from http import HTTPStatus
@@ -30,7 +32,7 @@ from typing import Any, Iterator
 import pytest
 
 from cmdb.database import MongoDatabaseManager
-from cmdb.models.access_model import CmdbAccessAssignment, CmdbScopeRole
+from cmdb.models.access_model import CmdbAccessAssignment, CmdbFieldRule, CmdbScopeRole
 from cmdb.models.section_template_model.cmdb_section_template import CmdbSectionTemplate
 from cmdb.models.type_model import CmdbType, SectionType
 from cmdb.framework.scope_compiler import ScopeMessage
@@ -45,6 +47,8 @@ ASSIGNMENT_ID: int = 9966
 GROUP_ID: int = 9967
 ADMIN_ROLE_ID: int = 9968
 TEMPLATE_NAME: str = 'fn-scope-template'
+NEW_TYPE_NAME: str = 'fn-scope-new-type'
+RULE_ID: int = 9969
 SCOPE: list[dict[str, Any]] = [{'field': 'badge', 'op': 'exists'}, {'field': 'host', 'op': 'equals', 'value': 'a'}]
 
 
@@ -93,6 +97,8 @@ def fixture_db(database_manager: MongoDatabaseManager, database_name: str) -> It
     database[CmdbType.COLLECTION].delete_many({'public_id': {'$in': [TYPE_ID, OTHER_TYPE_ID, PLAIN_TYPE_ID]}})
     database[CmdbScopeRole.COLLECTION].delete_many({})
     database[CmdbAccessAssignment.COLLECTION].delete_many({})
+    database[CmdbFieldRule.COLLECTION].delete_many({})
+    database[CmdbType.COLLECTION].delete_many({'name': {'$in': [NEW_TYPE_NAME]}})
 
 
 def _type_body(rest_api: Any, host_kind: str | None) -> dict[str, Any]:
@@ -165,3 +171,58 @@ def test_a_condition_on_a_field_the_role_does_not_carry_is_refused_on_save(rest_
 
     assert response.status_code == HTTPStatus.BAD_REQUEST
     assert response.get_json()['message'] == ScopeMessage.NO_CARRIER.value.format(field='gone')
+
+
+def _new_type(fields: list[dict[str, Any]]) -> dict[str, Any]:
+    """A POST /types/ body"""
+    return {'name': NEW_TYPE_NAME, 'label': 'New', 'author_id': 1, 'active': True, 'version': '1.0.0',
+            'fields': fields, 'global_template_ids': [],
+            'render_meta': {'icon': '', 'externals': [], 'summary': {'fields': []}, 'sections': [
+                {'type': 'section', 'name': 'main', 'label': 'Main', 'fields': [field['name'] for field in fields]}]}}
+
+
+def test_a_type_update_bringing_a_compared_field_in_another_kind_is_refused(rest_api, db: Any) -> None:
+    """The role also covers the plain Type, which gains badge as a number - badge's carriers would disagree"""
+    db[CmdbScopeRole.COLLECTION].update_one({'public_id': ROLE_ID}, {'$set': {'types': [TYPE_ID, PLAIN_TYPE_ID]}})
+    body: dict[str, Any] = rest_api.get(f'/types/{PLAIN_TYPE_ID}').get_json()['result']
+    body.pop('allowed_operations', None)
+    body['fields'].append({'type': 'number', 'name': 'badge', 'label': 'Badge'})
+    body['render_meta']['sections'][0]['fields'].append('badge')
+
+    response = rest_api.put(f'/types/{PLAIN_TYPE_ID}', json=body)
+
+    assert response.status_code == HTTPStatus.BAD_REQUEST, response.get_json()
+    assert response.get_json()['message'] == ScopeMessage.STALE_ON_TYPE_WRITE.value.format(
+        type=f'Type {PLAIN_TYPE_ID}', assignment_id=ASSIGNMENT_ID,
+        problems=ScopeMessage.KINDS_DISAGREE.value.format(field='badge', kinds=['number', 'text']))
+    assert 'badge' not in [field['name'] for field in db[CmdbType.COLLECTION].find_one({'public_id': PLAIN_TYPE_ID})[
+        'fields']]
+
+
+def test_a_new_type_a_role_on_every_type_covers_may_not_break_its_conditions(rest_api, db: Any) -> None:
+    """badge as a number on the new Type - refused, nothing stored; a Type without it is created. The scope compares
+    badge alone: across every Type host already disagrees, and an assignment broken before is not the create's doing"""
+    db[CmdbScopeRole.COLLECTION].update_one({'public_id': ROLE_ID}, {'$set': {'types': '*'}})
+    db[CmdbAccessAssignment.COLLECTION].update_one({'public_id': ASSIGNMENT_ID},
+                                                   {'$set': {'scope': [{'field': 'badge', 'op': 'exists'}]}})
+
+    refused = rest_api.post('/types/', json=_new_type([{'type': 'number', 'name': 'badge', 'label': 'Badge'}]))
+
+    assert refused.status_code == HTTPStatus.BAD_REQUEST, refused.get_json()
+    assert refused.get_json()['message'].startswith('The new Type would leave the scope of assignment')
+    assert db[CmdbType.COLLECTION].count_documents({'name': NEW_TYPE_NAME}) == 0
+    assert rest_api.post('/types/', json=_new_type([{'type': 'text', 'name': 'note', 'label': 'Note'}])
+                         ).status_code == HTTPStatus.CREATED
+
+
+def test_a_new_type_may_not_give_a_rule_on_every_type_a_field_its_value_does_not_fit(rest_api, db: Any) -> None:
+    """The rule sets owner to the writer's person - a text owner cannot take it"""
+    db[CmdbFieldRule.COLLECTION].insert_one({'public_id': RULE_ID, 'name': 'fn-owner-rule', 'active': True,
+                                             'types': '*', 'when': {'changed': ['size']},
+                                             'set': {'owner': '${user.person}'}})
+
+    response = rest_api.post('/types/', json=_new_type([{'type': 'text', 'name': 'owner', 'label': 'Owner'}]))
+
+    assert response.status_code == HTTPStatus.BAD_REQUEST, response.get_json()
+    assert "'fn-owner-rule'" in response.get_json()['message']
+    assert db[CmdbType.COLLECTION].count_documents({'name': NEW_TYPE_NAME}) == 0

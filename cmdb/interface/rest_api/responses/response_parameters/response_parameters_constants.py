@@ -111,7 +111,9 @@ class ParameterKey(BaseStrEnum):
     GROUP_ID = 'group_id'
     CATEGORY = 'category'
     UNCATEGORIZED = 'uncategorized'
+    # The old name of OPERATIONS - refused by name, so a client still sending it learns the new one
     ACL = 'acl'
+    OPERATIONS = 'operations'
     SEARCH = 'search'
 
 

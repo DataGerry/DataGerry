@@ -159,10 +159,14 @@ class TestReferenceRowsCondition:
             'fields': {'$elemMatch': {'type': {'$in': list(REFERENCE_FIELD_KINDS)}, 'value': {'$in': REFERENCED_IDS}}}
         }
 
-    @pytest.mark.parametrize('kind', ['ref', 'ref-section-field', 'location'])
+    @pytest.mark.parametrize('kind', ['ref', 'ref-section-field'])
     def test_every_reference_kind_counts(self, kind: str) -> None:
-        """A plain reference, a reference section's field and a location all point at an object"""
+        """A plain reference and a reference section's field both point at an object"""
         assert kind in build_reference_rows_condition(REFERENCED_IDS)['fields']['$elemMatch']['type']['$in']
+
+    def test_a_location_row_is_no_reference(self) -> None:
+        """A location row stores a location node's id - an object with that id is not what it points at"""
+        assert 'location' not in build_reference_rows_condition(REFERENCED_IDS)['fields']['$elemMatch']['type']['$in']
 
     @pytest.mark.parametrize('kind', ['number', 'text'])
     def test_a_non_reference_kind_does_not(self, kind: str) -> None:

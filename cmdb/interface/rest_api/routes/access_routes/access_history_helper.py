@@ -40,6 +40,7 @@ from cmdb.models.access_model import (
     ALL_TYPES,
     HISTORY_COMMENT_KEY,
     MAX_HISTORY_COMMENT_LENGTH,
+    AccessAssignmentKey,
     AccessHistoryKey,
     FieldClassKey,
     FieldRuleKey,
@@ -70,6 +71,7 @@ __all__: list[str] = [
     'take_comment',
     'query_comment',
     'concerned_groups',
+    'concerned_groups_each',
     'field_concerned_groups',
     'record_change',
     'record_changes',
@@ -155,9 +157,9 @@ def _grants_by_group(request_user: CmdbUser) -> dict[int, AccessGrants]:
     return {group_id: build_grants(every_assignment, roles, [group_id]) for group_id in group_ids}
 
 
-def _role_groups(request_user: CmdbUser, role_ids: Iterable[int]) -> set[int]:
+def _groups_by_role(request_user: CmdbUser, role_ids: Iterable[int]) -> dict[int, set[int]]:
     """
-    The groups holding an assignment of the roles
+    The groups holding an assignment of each role - one read for all of them
 
     Args:
         request_user (CmdbUser): The caller
@@ -167,33 +169,43 @@ def _role_groups(request_user: CmdbUser, role_ids: Iterable[int]) -> set[int]:
         AccessAssignmentsManagerGetError: When the read fails
 
     Returns:
-        set[int]: The group ids
+        dict[int, set[int]]: By role id, the group ids; a role no assignment grants is left out
     """
     ids: list[int] = sorted(set(role_ids))
 
     if not ids:
-        return set()
+        return {}
 
     assignments: AccessAssignmentsManager = ManagerProvider.get_manager(ManagerType.ACCESS_ASSIGNMENTS, request_user)
+    groups: dict[int, set[int]] = {}
 
-    return assignment_groups(assignments.assignments_of_roles(ids))
+    for assignment in assignments.assignments_of_roles(ids):
+        groups.setdefault(assignment.get(AccessAssignmentKey.ROLE_ID.value), set()).update(
+            assignment_groups([assignment]))
+
+    return groups
 
 
-def _rule_groups(request_user: CmdbUser, rules: Iterable[Mapping[str, Any] | None]) -> set[int]:
+def _rule_groups_each(request_user: CmdbUser, rule_sets: list[list[Mapping[str, Any]]]) -> list[set[int]]:
     """
-    The groups that can trigger any of the rules
+    Per change, the groups that can trigger any of its rule states - the Types and every group's grants read once
+    for all of them
 
     Args:
         request_user (CmdbUser): The caller
-        rules (Iterable[Mapping[str, Any] | None]): The rule's states (None skipped)
+        rule_sets (list[list[Mapping[str, Any]]]): Per change, its rule's states
 
     Raises:
         BaseManagerGetError: When a read fails
 
     Returns:
-        set[int]: The group ids
+        list[set[int]]: The group ids, in the order of the changes
     """
-    states: list[Mapping[str, Any]] = [rule for rule in rules if rule]
+    states: list[Mapping[str, Any]] = [rule for rules in rule_sets for rule in rules]
+
+    if not states:
+        return [set() for _ in rule_sets]
+
     types: TypesManager = ManagerProvider.get_manager(ManagerType.TYPES, request_user)
     every_type: bool = any(rule.get(FieldRuleKey.TYPES.value) == ALL_TYPES for rule in states)
     named: list[int] = sorted({type_id for rule in states if rule.get(FieldRuleKey.TYPES.value) != ALL_TYPES
@@ -208,8 +220,10 @@ def _rule_groups(request_user: CmdbUser, rules: Iterable[Mapping[str, Any] | Non
         return documents if listed == ALL_TYPES else [document for document in documents
                                                       if document[TypeSchemaKey.PUBLIC_ID.value] in (listed or [])]
 
-    return {group_id for group_id, grants in _grants_by_group(request_user).items()
-            if any(group_may_trigger(grants, rule, documents_of(rule)) for rule in states)}
+    grants_by_group: dict[int, AccessGrants] = _grants_by_group(request_user)
+
+    return [{group_id for group_id, grants in grants_by_group.items()
+             if any(group_may_trigger(grants, rule, documents_of(rule)) for rule in rules)} for rules in rule_sets]
 
 
 def field_concerned_groups(request_user: CmdbUser, name: str, field_classes: Iterable[str | None],
@@ -248,26 +262,70 @@ def concerned_groups(context: ChangeContext, before: Mapping[str, Any] | None,
     Returns:
         set[int]: The group ids
     """
-    states: list[Mapping[str, Any]] = [state for state in (before, after) if state]
+    return concerned_groups_each(context, [(before, after)])[0]
+
+
+def concerned_groups_each(context: ChangeContext,
+                          changes: list[tuple[Mapping[str, Any] | None, Mapping[str, Any] | None]]) -> list[set[int]]:
+    """
+    The user groups each of several changes of one kind concerns - a cascade's documents judged with one read per
+    kind for all of them, not one per document
+
+    Args:
+        context (ChangeContext): The changes' kind and writer
+        changes (list[tuple[...]]): Per change, the document before (None for a create) and after (None for a delete)
+
+    Raises:
+        BaseManagerGetError: When a read fails
+
+    Returns:
+        list[set[int]]: The group ids, in the order of the changes
+    """
+    state_sets: list[list[Mapping[str, Any]]] = [[state for state in pair if state] for pair in changes]
 
     if context.kind is HistoryKind.ASSIGNMENT:
-        return assignment_groups(states)
+        return [assignment_groups(states) for states in state_sets]
 
     if context.kind is HistoryKind.SCOPE_ROLE:
-        return _role_groups(context.request_user, [state[ScopeRoleKey.PUBLIC_ID.value] for state in states
-                                                   if isinstance(state.get(ScopeRoleKey.PUBLIC_ID.value), int)])
+        role_sets: list[set[int]] = [{state[ScopeRoleKey.PUBLIC_ID.value] for state in states
+                                      if isinstance(state.get(ScopeRoleKey.PUBLIC_ID.value), int)}
+                                     for states in state_sets]
+
+        return _groups_of_roles(context.request_user, role_sets)
 
     if context.kind is HistoryKind.FIELD_CLASS:
         roles: ScopeRolesManager = ManagerProvider.get_manager(ManagerType.SCOPE_ROLES, context.request_user)
-        names: set[str] = {state[FieldClassKey.NAME.value] for state in states}
+        name_sets: list[set[str]] = [{state[FieldClassKey.NAME.value] for state in states} for states in state_sets]
+        granting: dict[str, set[int]] = {name: {role[ScopeRoleKey.PUBLIC_ID.value]
+                                                for role in roles.roles_granting_class(name)}
+                                         for name in sorted(set().union(*name_sets))}
 
-        return _role_groups(context.request_user, [role[ScopeRoleKey.PUBLIC_ID.value] for name in sorted(names)
-                                                   for role in roles.roles_granting_class(name)])
+        return _groups_of_roles(context.request_user, [{role_id for name in names for role_id in granting[name]}
+                                                       for names in name_sets])
 
     if context.kind is HistoryKind.FIELD_RULE:
-        return _rule_groups(context.request_user, states)
+        return _rule_groups_each(context.request_user, state_sets)
 
-    return set()
+    return [set() for _ in changes]
+
+
+def _groups_of_roles(request_user: CmdbUser, role_sets: list[set[int]]) -> list[set[int]]:
+    """
+    Per change, the groups holding an assignment of any of its roles - the assignments read once
+
+    Args:
+        request_user (CmdbUser): The caller
+        role_sets (list[set[int]]): Per change, its role ids
+
+    Raises:
+        AccessAssignmentsManagerGetError: When the read fails
+
+    Returns:
+        list[set[int]]: The group ids, in the order of the changes
+    """
+    by_role: dict[int, set[int]] = _groups_by_role(request_user, set().union(*role_sets))
+
+    return [set().union(*(by_role.get(role_id, set()) for role_id in role_ids)) for role_ids in role_sets]
 
 
 def record_change(context: ChangeContext, action: HistoryAction, document_id: Any,
@@ -342,10 +400,11 @@ def pull_types_with_history(request_user: CmdbUser, source: HistorySource, remai
     """
     def changes(kind: HistoryKind, documents: list[dict[str, Any]], key: str) -> list[tuple[Any, ...]]:
         context: ChangeContext = ChangeContext(request_user, kind, source=source)
+        groups: list[set[int]] = concerned_groups_each(context, [(document, None) for document in documents])
 
         return [(HistoryAction.UPDATE, document[key], document,
                  {**document, ScopeRoleKey.TYPES.value: remaining(document.get(ScopeRoleKey.TYPES.value) or [])},
-                 concerned_groups(context, document, None)) for document in documents]
+                 group_ids) for document, group_ids in zip(documents, groups, strict=True)]
 
     role_changes: list[tuple[Any, ...]] = changes(HistoryKind.SCOPE_ROLE, roles, ScopeRoleKey.PUBLIC_ID.value)
     rule_changes: list[tuple[Any, ...]] = changes(HistoryKind.FIELD_RULE, rules, FieldRuleKey.PUBLIC_ID.value)

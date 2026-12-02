@@ -978,7 +978,8 @@ class TestErrorMapping:
         monkeypatch.setattr(RiskAssessmentManager, 'get_item',
                             _raiser(RiskAssessmentManagerGetError('boom')))
 
-        assert rest_api.post(f'{ROUTE_URL}/', json=_ra_body(RA_ID_FOR_GET)).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+        assert rest_api.post(f'{ROUTE_URL}/', json=_ra_body(RA_ID_FOR_GET)).status_code \
+            == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_insert_created_not_retrievable_returns_500(self, rest_api, monkeypatch) -> None:
         """A created item the server cannot read back is its own fault: 500, not a 404."""

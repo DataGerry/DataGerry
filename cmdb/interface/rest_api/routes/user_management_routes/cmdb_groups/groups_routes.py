@@ -46,7 +46,14 @@ from cmdb.manager import (
 from cmdb.framework.results import IterationResult
 from cmdb.framework.write_ledger import WriteLedger
 from cmdb.framework.access_rules import delete_group_assignments
-from cmdb.models.access_model import AccessAssignmentKey, HistoryAction, HistoryKind, HistorySource
+from cmdb.models.access_model import (
+    AccessAssignmentKey,
+    CmdbAccessAssignment,
+    HistoryAction,
+    HistoryKind,
+    HistorySource,
+)
+from cmdb.interface.rest_api.routes.access_routes.access_routes_helper import as_model_json
 from cmdb.interface.rest_api.routes.access_routes.access_history_helper import ChangeContext, record_changes
 from cmdb.framework.person_sync.sync_engine import (
     SyncContext,
@@ -281,7 +288,7 @@ def get_cmdb_user_group(public_id: int, request_user: CmdbUser) -> Response:
 
     Status codes:
         200 OK: Returns ``GetSingleResponse`` with the serialized group as ``result``
-        400 BAD_REQUEST: Lookup failed at the manager layer
+        500 INTERNAL_SERVER_ERROR: Lookup failed at the manager layer
         404 NOT_FOUND: No group with the given public_id exists
         500: Unexpected error
 
@@ -327,7 +334,7 @@ def get_cmdb_user_group_usage(public_id: int, request_user: CmdbUser) -> Respons
     Status codes:
         200 OK: ``GetSingleResponse`` carrying the census (``GroupUsageKey``)
         404 NOT_FOUND: No group with the given public_id exists
-        400 BAD_REQUEST: The group could not be read at the manager layer
+        500 INTERNAL_SERVER_ERROR: The group could not be read at the manager layer
         500: The access rules could not be read, or an unexpected error
 
     Args:
@@ -567,9 +574,11 @@ def delete_cmdb_user_group(public_id: int, params: GroupDeletionParameters, requ
             # Every member loses the group; the action decides about those whose only group it is
             redistribute_members(ledger, (users_manager, settings_manager), public_id, params.action, params.group_id)
 
-            # Its access assignments grant to no one once it is gone - each recorded in the access change history
-            priors: list[dict[str, Any]] = assignments_manager.assignments_of_group(public_id)
-            deleted_assignments.append(delete_group_assignments(ledger, assignments_manager, public_id))
+            # Its access assignments grant to no one once it is gone - each recorded in the access change history, from
+            # the one read the delete made, in the shape every assignment entry records
+            priors: list[dict[str, Any]] = as_model_json(
+                CmdbAccessAssignment, delete_group_assignments(ledger, assignments_manager, public_id))
+            deleted_assignments.append(len(priors))
             record_changes(ChangeContext(request_user, HistoryKind.ASSIGNMENT, source=HistorySource.GROUP_DELETE),
                            [(HistoryAction.DELETE, prior[AccessAssignmentKey.PUBLIC_ID.value], prior, None,
                              [public_id]) for prior in priors], ledger)

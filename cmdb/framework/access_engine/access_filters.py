@@ -23,7 +23,7 @@ held.
 
 **Conditional assignments**: ``scope_filter`` - the filter of the object lists - adds one clause per
 conditional assignment (its Types AND its compiled scope) beside the Types granted in full. Everything Type-level stays
-on the full grants - ``denied_types`` / ``denied_type_ids`` / ``type_allows`` / ``record_scope_filter`` treat a Type
+on the full grants - ``denied_types`` / ``denied_type_ids`` / ``record_scope_filter`` treat a Type
 held only conditionally as denied (fail closed: the id-list paths, history and the other collections) -
 except the "on some objects" answers: ``permitted_types_criteria`` (the Type lists), ``type_reachable`` and
 ``operations_on_types`` (``allowed_operations``)
@@ -39,7 +39,7 @@ from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
 from cmdb.models.access_model import ScopeOperation
 from cmdb.models.object_model.cmdb_object_key_enum import CmdbObjectKey
 from cmdb.models.user_model import CmdbUser
-from cmdb.utils import Builder
+from cmdb.utils import Builder, is_strict_int
 from cmdb.framework.access_engine.access_denial import (
     DeniedTypes,
     denied_types_of,
@@ -147,7 +147,7 @@ def _expanded_type_ids(user: CmdbUser, denied: DeniedTypes) -> list[int]:
     objects_manager: ObjectsManager = ManagerProvider.get_manager(ManagerType.OBJECTS, user)
     known: set[int] = set(types_manager.get_all_type_ids()) | {
         type_id for type_id in objects_manager.get_distinct(CmdbObjectKey.TYPE_ID.value, {})
-        if isinstance(type_id, int) and not isinstance(type_id, bool)}
+        if is_strict_int(type_id)}
 
     return sorted(type_id for type_id in known if denied.denies(type_id))
 
@@ -295,26 +295,6 @@ def permitted_types_criteria(user: CmdbUser, operations: ScopeOperation | Iterab
         dict[str, Any]: The filter; empty when nothing is denied
     """
     return type_criteria(denied_types_of(load_grants(user), operations, reachable=True))
-
-
-@as_manager_read_error
-def type_allows(user: CmdbUser, operations: ScopeOperation | Iterable[ScopeOperation], type_id: int) -> bool:
-    """
-    Whether the user may perform the operations on the objects of a Type - and, with view, read its definition
-
-    Args:
-        user (CmdbUser): The user the request is made for
-        operations (ScopeOperation | Iterable[ScopeOperation]): The operation, or every operation that must be held
-        type_id (int): The Type's public_id
-
-    Raises:
-        ValueError: When no operation is given
-        BaseManagerGetError: When the grants could not be read
-
-    Returns:
-        bool: True when every operation is allowed
-    """
-    return not denied_types(user, operations).denies(type_id)
 
 
 @as_manager_read_error

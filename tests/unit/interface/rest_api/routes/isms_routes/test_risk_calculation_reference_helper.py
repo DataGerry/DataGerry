@@ -274,7 +274,9 @@ class TestReadMissingImpactCategories:
 
         refusal: HTTPException = _refusal(lambda: read_missing_impact_categories(manager, {CATEGORY_A}))
 
-        assert (refusal.code, refusal.description) == (HTTPStatus.INTERNAL_SERVER_ERROR, IMPACT_CATEGORY_LOOKUP_FAILED_MSG)
+        assert (refusal.code, refusal.description) == (
+            HTTPStatus.INTERNAL_SERVER_ERROR, IMPACT_CATEGORY_LOOKUP_FAILED_MSG,
+        )
 
     def test_a_programming_error_propagates(self) -> None:
         """Not a failed read"""

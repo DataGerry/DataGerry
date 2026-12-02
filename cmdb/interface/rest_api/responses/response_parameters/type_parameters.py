@@ -20,11 +20,12 @@ Adds the ``active`` flag and the two category filters to the collection pager. E
 pager itself - the coercion, the validation and the JSON parsing - is inherited; this class only
 converts its own parameters and hands the rest to ``CollectionParameters.from_data``
 
-``acl`` names the permission the caller is asking about: ``?acl=CREATE`` answers "the types my group
-may create an object of" rather than the ones it may read. It **replaces** READ rather than adding to
-it, which is exact parity with the ``getAclFilter`` the Angular app posts today, and several
-permissions mean **all** of them. An absent parameter means READ; an empty or unrecognised one is
-refused, because an empty ``$all`` matches nothing and would silently hide every ACL-carrying type.
+``operations`` names the operations the caller is asking about - the access rules' own words (``view``, ``create``,
+``edit``, ``delete``), the ones a Type answer's ``allowed_operations`` uses: ``?operations=create`` answers "the types
+I may create an object of" rather than the ones I may view. It **replaces** ``view`` rather than adding to it, and
+several operations mean **all** of them. An absent parameter means ``view``; an empty or unknown one is refused. The
+old name ``?acl=`` (with the old permission names) is refused by name - a client still sending it would otherwise get
+the ``view`` list and offer Types it may not use.
 
 ``category`` and ``uncategorized`` are the server-side replacement for the ``$lookup`` pipelines the
 Angular app would otherwise post as ``?filter=`` to ask "types in category N" and "types in no
@@ -40,9 +41,15 @@ from typing import Any, Self
 
 from cmdb.interface.rest_api.responses.response_parameters.collection_parameters import CollectionParameters
 from cmdb.interface.rest_api.responses.response_parameters.response_parameters_constants import ParameterKey
-from cmdb.models.access_model import AccessControlPermission
+from cmdb.models.access_model import ScopeOperation
 from cmdb.utils import str_to_bool
 # -------------------------------------------------------------------------------------------------------------------- #
+
+# The 400 of the old parameter name: what it is called now, and the words it takes
+OPERATIONS_RENAMED_MESSAGE: str = (
+    f"Types are filtered by '?{ParameterKey.OPERATIONS.value}=' "
+    f"({', '.join(entry.value for entry in ScopeOperation)}) - '?{ParameterKey.ACL.value}=' is no longer read!"
+)
 
 
 class TypeIterationParameters(CollectionParameters):
@@ -58,7 +65,7 @@ class TypeIterationParameters(CollectionParameters):
             active: bool = True,
             category: int | None = None,
             uncategorized: bool = False,
-            acl: list[AccessControlPermission] | None = None,
+            operations: list[ScopeOperation] | None = None,
             **kwargs: Any) -> None:
         """
         Initialize the TypeIterationParameters
@@ -70,8 +77,8 @@ class TypeIterationParameters(CollectionParameters):
                 for no category restriction. Defaults to None
             uncategorized (bool): Whether only types belonging to no CmdbCategory at all are
                 requested. Defaults to False
-            acl (list[AccessControlPermission] | None): Every permission the requesting user's groups
-                must hold on a CmdbType for it to be listed. Defaults to None, meaning READ
+            operations (list[ScopeOperation] | None): Every operation the requesting user must hold on some objects of
+                a CmdbType for it to be listed. Defaults to None, meaning view
 
             **kwargs (Any): Additional keyword arguments passed to the parent class constructor
 
@@ -88,7 +95,7 @@ class TypeIterationParameters(CollectionParameters):
         self.active: bool = active
         self.category: int | None = category
         self.uncategorized: bool = uncategorized
-        self.acl: list[AccessControlPermission] = acl or [AccessControlPermission.READ]
+        self.operations: list[ScopeOperation] = operations or [ScopeOperation.VIEW]
         super().__init__(query_string=query_string, **kwargs)
 
 
@@ -126,65 +133,63 @@ class TypeIterationParameters(CollectionParameters):
             optional.pop(ParameterKey.CATEGORY.value, None),
         )
 
-        optional[ParameterKey.ACL.value] = cls._coerce_acl(
-            optional.pop(ParameterKey.ACL.value, None),
+        if ParameterKey.ACL.value in optional:
+            raise ValueError(OPERATIONS_RENAMED_MESSAGE)
+
+        optional[ParameterKey.OPERATIONS.value] = cls._coerce_operations(
+            optional.pop(ParameterKey.OPERATIONS.value, None),
         )
 
         return super().from_data(query_string, **optional)
 
 
     @staticmethod
-    def _coerce_acl(acl: Any) -> list[AccessControlPermission] | None:
+    def _coerce_operations(operations: Any) -> list[ScopeOperation] | None:
         """
-        Coerces the ``acl`` query value to the permissions a listed CmdbType must grant
+        Coerces the ``operations`` query value to the operations a listed CmdbType must grant
 
         The value is **one comma-separated string**, not a repeated key: ``parse_parameters`` builds
         its arguments with ``request.args.to_dict()``, which keeps only the first value of a repeated
-        key - so ``?acl=READ&acl=CREATE`` would silently narrow to READ.
+        key - so ``?operations=view&operations=create`` would silently narrow to view.
 
-        Matching is exact and case-sensitive: a stored ACL holds the permission's upper-case value, so
-        ``?acl=read`` would match no group entry at all and hide every ACL-carrying type. Refusing it
-        is the only answer that does not look like a working query
+        Matching is exact and case-sensitive (``view``, not ``VIEW``): an unknown value is refused rather than read as
+        a filter matching nothing
 
         Args:
-            acl (Any): The raw ``acl`` value - a comma-separated string when it came from the query
+            operations (Any): The raw ``operations`` value - a comma-separated string when it came from the query
                 parser, or an already-parsed list from an internal caller
 
         Raises:
-            ValueError: When the value is present but empty, or names something that is not an
-                AccessControlPermission; the ``parse_parameters`` decorator turns that into an
-                HTTP 400
+            ValueError: When the value is present but empty, or names something that is not a ScopeOperation; the
+                ``parse_parameters`` decorator turns that into an HTTP 400
 
         Returns:
-            list[AccessControlPermission] | None: The permissions to require, or None for the default
+            list[ScopeOperation] | None: The operations to require, or None for the default
         """
-        if acl is None:
+        if operations is None:
             return None
 
+        allowed: str = ', '.join(entry.value for entry in ScopeOperation)
         empty_value_error = ValueError(
-            f"'{ParameterKey.ACL.value}' must name at least one permission, "
-            f"one of: {', '.join(entry.value for entry in AccessControlPermission)}!"
+            f"'{ParameterKey.OPERATIONS.value}' must name at least one operation, one of: {allowed}!"
         )
 
-        # An internal caller may hand the permissions over already parsed
-        if isinstance(acl, list):
-            if not acl:
+        # An internal caller may hand the operations over already parsed
+        if isinstance(operations, list):
+            if not operations:
                 raise empty_value_error
 
-            return acl
+            return operations
 
-        names: list[str] = [entry.strip() for entry in str(acl).split(',')]
+        names: list[str] = [entry.strip() for entry in str(operations).split(',')]
 
         if not all(names):
             raise empty_value_error
 
         try:
-            return [AccessControlPermission(name) for name in names]
+            return [ScopeOperation(name) for name in names]
         except ValueError as err:
-            raise ValueError(
-                f"'{ParameterKey.ACL.value}' must only contain "
-                f"{', '.join(entry.value for entry in AccessControlPermission)}!"
-            ) from err
+            raise ValueError(f"'{ParameterKey.OPERATIONS.value}' must only contain {allowed}!") from err
 
 
     @staticmethod
@@ -221,12 +226,12 @@ class TypeIterationParameters(CollectionParameters):
 
         Returns:
             dict[str, Any]: The collection pager plus the ``active`` flag, the category filters and
-                the requested permissions
+                the requested operations
         """
         return {
             **CollectionParameters.to_dict(parameters),
             ParameterKey.ACTIVE.value: parameters.active,
             ParameterKey.CATEGORY.value: parameters.category,
             ParameterKey.UNCATEGORIZED.value: parameters.uncategorized,
-            ParameterKey.ACL.value: [entry.value for entry in parameters.acl],
+            ParameterKey.OPERATIONS.value: [entry.value for entry in parameters.operations],
         }

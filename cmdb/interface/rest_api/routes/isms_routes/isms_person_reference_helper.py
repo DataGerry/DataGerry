@@ -57,6 +57,7 @@ from cmdb.interface.rest_api.routes.isms_routes.isms_routes_constants import (
     UNKNOWN_PERSON_REFERENCE_TYPE_MSG,
     UNREADABLE_PERSON_REFERENCE_MSG,
 )
+from cmdb.utils import is_strict_int
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LOGGER: Logger = getLogger(__name__)
@@ -177,7 +178,7 @@ def _is_public_id(value: Any) -> bool:
     Returns:
         bool: True for an integer that is not a bool
     """
-    return isinstance(value, int) and not isinstance(value, bool)
+    return is_strict_int(value)
 
 
 def abort_on_unknown_person_references(

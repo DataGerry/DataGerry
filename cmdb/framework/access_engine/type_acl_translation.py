@@ -44,6 +44,7 @@ from cmdb.framework.access_engine.access_engine_constants import (
     TRANSLATED_ROLE_TYPE_PLURAL,
     TRANSLATED_ROLE_TYPE_SINGULAR,
 )
+from cmdb.utils import is_strict_int
 # -------------------------------------------------------------------------------------------------------------------- #
 
 # The scope operation each stored ACL permission value reads as
@@ -119,7 +120,7 @@ def group_rows(type_documents: Iterable[Mapping[str, Any]], existing_group_ids: 
     for type_document in type_documents:
         type_id: Any = type_document.get(TypeSchemaKey.PUBLIC_ID.value)
 
-        if not isinstance(type_id, int) or isinstance(type_id, bool) or not acl_is_activated(type_document):
+        if not is_strict_int(type_id) or not acl_is_activated(type_document):
             continue
 
         granted: bool = False

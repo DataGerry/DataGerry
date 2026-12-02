@@ -24,7 +24,7 @@ else in the product.
 Whether the caller may read a neighbour is the access engine's object decision - a Type held only through a
 conditional assignment answers the objects its condition matches. It is asked twice:
 
-* **once before any source reads** - ``load_unreachable_type_ids`` (the Types reached on no object, for the stamped
+* **once before any source reads** - the reader's ``RecordReadScope`` (the Types reached on no object, for the stamped
   type ids of the relation edges) and the engine's object filter on every object read (``type_scope.
   NeighbourTypeScope``), so unreadable neighbours spend none of the ``item_limit`` budget. Were they read and dropped
   afterwards, a capped graph would come back emptier than an uncapped one - fewer nodes than the cap while readable
@@ -50,9 +50,7 @@ unrestricted Type passes; with every Type restricted it is hidden). Such an obje
 from logging import Logger, getLogger
 from typing import Any
 
-from cmdb.models.user_model import CmdbUser
-from cmdb.framework.access_engine import unreachable_type_ids
-from cmdb.models.access_model import AccessControlPermission, ScopeOperation
+from cmdb.models.access_model import AccessControlPermission
 from cmdb.framework.ipam.reference_disclosure import HiddenObjects
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -63,28 +61,6 @@ CI_EXPLORER_PERMISSION: AccessControlPermission = AccessControlPermission.READ
 
 PUBLIC_ID_KEY: str = 'public_id'
 TYPE_ID_KEY: str = 'type_id'
-
-
-def load_unreachable_type_ids(user: CmdbUser | None) -> frozenset[int]:
-    """
-    Reads, once per request, the CmdbTypes the requesting user reaches no object of
-
-    Known before any source reads, it keeps the edges to such neighbours out of the relation read (their stamped type
-    ids); the objects of every other Type are judged by the access engine's object filter on each object read
-
-    Args:
-        user (CmdbUser | None): The CmdbUser the request was made for, or None to skip the check
-
-    Raises:
-        BaseManagerGetError: When the grants or the Types could not be read
-
-    Returns:
-        frozenset[int]: public_ids of the CmdbTypes the user reaches no object of; empty without a user
-    """
-    if user is None:
-        return frozenset()
-
-    return frozenset(unreachable_type_ids(user, ScopeOperation.VIEW))
 
 
 def collect_hidden_object_ids(documents: list[dict[str, Any]], hidden: HiddenObjects) -> frozenset[int]:

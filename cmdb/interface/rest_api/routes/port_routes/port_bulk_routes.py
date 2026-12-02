@@ -391,7 +391,7 @@ def preview_bulk_delete_ports(object_id: int, request_user: CmdbUser) -> Respons
         abort(403, str(err))
     except PORT_READ_ERRORS as err:
         LOGGER.error("[preview_bulk_delete_ports] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, f'Failed to retrieve the selected Ports of CmdbObject ID: {object_id}!')
+        abort_on_manager_error(err, f'Failed to retrieve the selected Ports of CmdbObject ID: {object_id}!')
 
 
 @port_bulk_blueprint.route('/object/<int:object_id>/bulk', methods=['DELETE'])
@@ -472,4 +472,4 @@ def bulk_delete_ports(object_id: int, request_user: CmdbUser) -> Response:
         abort(403, str(err))
     except PORT_DELETE_ERRORS as err:
         LOGGER.error("[bulk_delete_ports] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, f'Failed to delete the selected Ports of CmdbObject ID: {object_id}!')
+        abort_on_manager_error(err, f'Failed to delete the selected Ports of CmdbObject ID: {object_id}!')

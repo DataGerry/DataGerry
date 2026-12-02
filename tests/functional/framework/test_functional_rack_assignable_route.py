@@ -592,16 +592,17 @@ class TestRefusals:
     def test_a_failed_access_read_is_a_500(self, rest_api) -> None:
         """The caller's object filter narrows the candidates; without it the listing could show too much - a fault,
         not the caller's"""
-        with patch('cmdb.framework.ipam.reference_disclosure.scope_filter', side_effect=BaseManagerGetError('boom')):
+        with patch('cmdb.framework.access_engine.record_read_scope.scope_filter',
+                   side_effect=BaseManagerGetError('boom')):
             response = _get(rest_api)
 
         assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_the_object_filter_is_worked_out_once(self, rest_api) -> None:
-        """One filter narrows the candidates; the holding-rack masking reads no denied-Type list"""
-        with patch('cmdb.framework.ipam.reference_disclosure.scope_filter',
+        """One filter narrows the candidates; the holding-rack masking spells out no denied-Type list"""
+        with patch('cmdb.framework.access_engine.record_read_scope.scope_filter',
                    side_effect=access_engine.scope_filter) as filters, \
-             patch('cmdb.framework.ipam.reference_disclosure.denied_type_ids') as denials:
+             patch('cmdb.framework.access_engine.access_filters._expanded_type_ids') as denials:
             response = _get(rest_api, f'?filter={_own_ids_filter()}')
 
         assert response.status_code == HTTPStatus.OK

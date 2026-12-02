@@ -25,8 +25,8 @@ read when it decided. So that reading is kept here, on the raw stored block, unc
 
 - the block's keys (``ACL_FIELD``, ``AclKey``, ``ACL_GROUP_KEY_PATTERN``), the switched-off default
   (``default_acl_block``) and the block a stored value reads as (``normalize_stored_acl``)
-- the group readers: ``acl_includes``, ``group_key_id``, ``acl_group_ids``, ``granting_group_ids``,
-  ``group_permissions`` - each tolerates a missing or malformed block and a key that is no group id
+- the group readers: ``acl_includes``, ``group_key_id``, ``acl_group_ids``, ``group_permissions`` - each tolerates
+  a missing or malformed block and a key that is no group id
 - ``acl_grants_access``: one block, one user's groups, one permission - an absent or switched-off block grants
   everything; a switched-on one grants when any of the groups holds the permission, and no groups grant nothing
 - ``build_denied_types_criteria`` (with ``normalize_permissions`` and ``build_group_permissions_path``): the same rule
@@ -39,7 +39,7 @@ from collections.abc import Collection
 from typing import Any
 
 from cmdb.models.access_model import AccessControlPermission
-from cmdb.utils import BaseStrEnum
+from cmdb.utils import BaseStrEnum, is_strict_int
 # -------------------------------------------------------------------------------------------------------------------- #
 
 # The key a stored CmdbType carries its block under
@@ -100,7 +100,7 @@ def group_key_id(key: Any) -> int | None:
     if isinstance(key, str) and re.fullmatch(ACL_GROUP_KEY_PATTERN, key):
         return int(key)
 
-    if isinstance(key, int) and not isinstance(key, bool) and key > 0:
+    if is_strict_int(key) and key > 0:
         return key
 
     return None
@@ -117,20 +117,6 @@ def acl_group_ids(acl: Any) -> list[int]:
         list[int]: The group public_ids, sorted
     """
     return sorted({group_id for group_id in map(group_key_id, acl_includes(acl)) if group_id is not None})
-
-
-def granting_group_ids(acl: Any) -> set[int]:
-    """
-    The groups a block grants at least one permission
-
-    Args:
-        acl (Any): The block as stored
-
-    Returns:
-        set[int]: The group public_ids whose permission list is not empty
-    """
-    return {group_id for key, permissions in acl_includes(acl).items()
-            if (group_id := group_key_id(key)) is not None and isinstance(permissions, list) and permissions}
 
 
 def group_permissions(acl: Any) -> dict[int, list[str]]:

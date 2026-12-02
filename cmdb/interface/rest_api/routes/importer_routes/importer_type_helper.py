@@ -75,6 +75,8 @@ from cmdb.framework.importer.responses.import_report_response import build_impor
 from cmdb.framework.access_engine import acl_is_activated
 from cmdb.framework.ipam.special_type_wiring import handle_special_types
 from cmdb.security.license.license_constants import LicenseFeature
+from cmdb.interface.rest_api.routes.access_routes.access_scope_guard import scope_type_create_blocker
+from cmdb.interface.rest_api.routes.access_routes.field_rule_guard import rule_type_create_blocker
 from cmdb.interface.rest_api.routes.cmdb_license.license_guard import feature_locked
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_helper import (
     compute_removed_global_templates,
@@ -672,8 +674,10 @@ def create_type_from_entry(
     strip_uploaded_public_id(type_entry)
 
     # Judged before anything is assigned, so a rejected entry does not consume a public_id
+    # A role or a Field Rule on every Type covers the new one, as on POST /types/
     entry_error = unknown_field_class_error(type_entry, request_user) or prepare_create_entry(
-        type_entry, types_manager, section_templates_manager, ipam_locked)
+        type_entry, types_manager, section_templates_manager, ipam_locked) \
+        or scope_type_create_blocker(request_user, type_entry) or rule_type_create_blocker(request_user, type_entry)
 
     if entry_error:
         return entry_error

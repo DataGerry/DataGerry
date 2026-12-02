@@ -156,6 +156,20 @@ def test_build_subnet_sector_ips_ipv4_lists_assignable_window_free_and_assigned(
     assert statuses['10.0.0.4'] == IpamRowStatus.FREE
 
 
+def test_build_subnet_sector_ips_reads_both_loaders_through_the_readers_scope() -> None:
+    """The subnet and its assigned rows are read through the same scope - hidden subnet 404, hidden owner masked"""
+    subnet_doc = _make_subnet_doc(SUBNET_OBJECT_ID, SUBNET_RANGE)
+    read_scope = MagicMock()
+
+    with patch(f'{PATH}.load_subnet_object', return_value=subnet_doc) as subnet_loader, \
+         patch(f'{PATH}.load_assigned_rows_map', return_value={}) as rows_loader, \
+         patch(f'{PATH}.resolve_type_meta', return_value={}):
+        build_subnet_sector_ips(MagicMock(), MagicMock(), SUBNET_OBJECT_ID, '10.0.0.4', read_scope=read_scope)
+
+    assert subnet_loader.call_args.args[3] is read_scope
+    assert rows_loader.call_args.args[3] is read_scope
+
+
 def test_build_subnet_sector_ips_aborts_when_the_subnet_has_no_parsable_range() -> None:
     """
     A SUBNET whose network range is missing or unparsable has no grid to page through

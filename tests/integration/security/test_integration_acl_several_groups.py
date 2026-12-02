@@ -20,7 +20,7 @@ A user holds the union of their groups' ACL entries: a type is granted when the 
 permission - one group may hold READ and another CREATE. The type ACL's own frozen listing reading
 (``build_denied_types_criteria``) runs against seeded types; the access engine - fed the access rules the seeded ACLs
 translate to - must answer alike, both as a listing (``permitted_types_criteria``) and per type
-(``type_document_allows``), for every type
+(``type_document_reachable``), for every type
 """
 from collections.abc import Iterator
 from types import SimpleNamespace
@@ -30,7 +30,7 @@ import pytest
 
 from cmdb.database import MongoDatabaseManager
 from cmdb.models.type_model import CmdbType
-from cmdb.framework.access_engine import permission_operations, permitted_types_criteria, type_document_allows
+from cmdb.framework.access_engine import permission_operations, permitted_types_criteria, type_document_reachable
 from cmdb.framework.access_engine.legacy_type_acl import build_denied_types_criteria
 from cmdb.models.access_model import AccessControlPermission
 from tests.utils.type_access_seed import SeededAccess, remove_type_access, store_translated_type_access
@@ -131,7 +131,7 @@ def test_a_single_type_read_agrees_with_the_listing(
 
     denied_by_single_read: set[int] = {
         document['public_id'] for document in types.find({'public_id': {'$in': ALL_TYPE_IDS}})
-        if not type_document_allows(user, permission_operations(permission), document)
+        if not type_document_reachable(user, permission_operations(permission), document)
     }
 
     assert denied_by_listing == denied_by_single_read

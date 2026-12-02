@@ -111,8 +111,13 @@ UNCONDITIONAL_SCOPE: str = '*'
 ASSIGNMENT_GROUP_INDEX_NAME: str = 'group_id_public_id'
 ASSIGNMENT_ROLE_INDEX_NAME: str = 'role_id_public_id'
 
-# The name of the index storing one group, role and scope once
-ASSIGNMENT_UNIQUE_INDEX_NAME: str = 'group_role_scope'
+# The name of the index storing one group, role and scope once - on the scope's canonical text, not on the scope list
+ASSIGNMENT_UNIQUE_INDEX_NAME: str = 'group_role_scope_key'
+
+# The stored-only key holding an assignment's scope as canonical text (``assignment_scope_key``): the unique index
+# reads it, because an index on the scope list itself is multikey - its uniqueness would hold per condition, so two
+# scopes sharing one condition would clash. Server-owned, never part of an answer
+ASSIGNMENT_SCOPE_KEY: str = 'scope_key'
 
 class FieldRuleKey(BaseStrEnum):
     """

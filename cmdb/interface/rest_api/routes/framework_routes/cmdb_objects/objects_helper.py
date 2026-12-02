@@ -38,8 +38,8 @@ serves. The routes stay thin: they validate the request, resolve managers and de
   logging problem never rolls back a stored object. The trade-off is that a successful write can leave
   no audit entry, with nothing surfaced to the caller; a lost change-log entry is logged under the
   ``OBJECT_LOG_LOST`` marker so an operator can alert on it
-* **Listing search** - ``build_object_list_search_stages`` is the ``?search=`` of the object list and the
-  object reference listing: own values, or a reference row pointing at a readable object whose values match
+* **Listing search** - in ``objects_list_search`` (``build_object_list_search_stages``), the ``?search=`` of the
+  object list and the object reference listing
 * **Re-alignment** - in ``objects_alignment_helper`` (``align_objects_to_type`` and its HTTP wrappers), which
   repairs stored objects after their CmdbType changed
 
@@ -60,7 +60,6 @@ from cmdb.database.json_codec import default, object_hook
 from cmdb.framework.rendering.cmdb_multi_render import CmdbMultiRender
 from cmdb.framework.write_ledger import WriteLedger
 from cmdb.framework.rendering.render_list import RenderList
-from cmdb.framework.search.object_list_search import build_object_search_stages
 from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
 from cmdb.manager.objects_config_item_helper import config_item_criteria
 from cmdb.manager import (
@@ -92,6 +91,7 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_access
     abort_unless_write_allowed,
     apply_object_field_rules,
 )
+from cmdb.framework.access_engine import classes_of_fields, unwritable_fields
 from cmdb.framework.access_engine.field_class_lookup import system_field_names
 from cmdb.models.webhook_model.webhook_event_type_enum import WebhookEventType
 from cmdb.framework.section_templates import (
@@ -113,6 +113,7 @@ from cmdb.framework.object_required_fields import (
 )
 from cmdb.framework.object_field_value_rules import build_field_value_rules, collect_object_value_errors
 from cmdb.framework.object_field_defaults import fill_object_defaults
+from cmdb.framework.object_date_values import store_date_value
 from cmdb.framework.object_section_structure import declared_sections_of, guard_object_structure
 from cmdb.interface.rest_api.routes.port_routes.port_object_hooks import (
     handle_object_deleted as handle_port_object_deleted,
@@ -126,10 +127,10 @@ from cmdb.interface.rest_api.routes.rack_routes.rack_object_hooks import (
     handle_object_deleted as handle_rack_object_deleted,
     handle_rack_object_updated,
 )
-from cmdb.framework.access_engine import scope_match_stages
 from cmdb.interface.rest_api.routes.cmdb_license.license_guard import abort_if_feature_locked
 from cmdb.interface.rest_api.routes.routes_helper import pin_public_id
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_person_selector_helper import (
+    restore_hidden_person_ids,
     validate_person_selector_values,
 )
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_activation_helper import (
@@ -388,34 +389,6 @@ def render_mds_reference(referenced_object: CmdbObject, request_user: CmdbUser) 
         dict[str, Any]: The serialised TypeReference of the object
     """
     return CmdbMultiRender([referenced_object], request_user).get_mds_reference(referenced_object.public_id)
-
-
-def build_object_list_search_stages(
-        search_term: str | None,
-        objects_manager: ObjectsManager,
-        request_user: CmdbUser,
-    ) -> list[dict[str, Any]]:
-    """
-    Builds the ``?search=`` stages of an object listing for the requesting user
-
-    Shared by the object list and the object reference routes, so both follow references the same way:
-    only reference rows, and only objects the caller may READ (``object_list_search``). The ACL stages
-    are resolved only when there is a term, so an unsearched listing runs no extra query
-
-    Args:
-        search_term (str | None): The term as the request carried it; None or blank means no search
-        objects_manager (ObjectsManager): Runs the query collecting the matching referenced objects
-        request_user (CmdbUser): The CmdbUser whose READ access the referenced objects must pass
-
-    Returns:
-        list[dict[str, Any]]: The stages to splice into the listing pipeline, possibly empty
-    """
-    if not (search_term or '').strip():
-        return []
-
-    acl_stages: list[dict[str, Any]] = scope_match_stages(request_user, ScopeOperation.VIEW)
-
-    return build_object_search_stages(search_term, objects_manager, acl_stages)
 
 
 def delete_one_cascade(
@@ -753,6 +726,7 @@ def validate_and_fill_object_fields(
                 abort(400, f"Field '{field_name}' is not defined in type {type_id}!")
 
             field[FieldKey.TYPE.value] = type_field_map[field_name]
+            store_date_value(field)
 
     # Validate normal object fields
     validate_field_list(object_data.get(CmdbObjectKey.FIELDS.value, []))
@@ -839,6 +813,22 @@ def validate_object_field_values(
         abort(400, FIELD_VALUE_ERROR_SEPARATOR.join(errors))
 
 
+def with_decoded_values(object_data: dict[str, Any]) -> dict[str, Any]:
+    """
+    A payload with its extended-JSON values decoded - ``{"$date": ...}`` as the datetime it is stored as
+
+    An update decodes its candidate before anything judges it, as a create does: the write check compares it with the
+    stored object, whose dates come back as datetimes, so an undecoded date would read as changed
+
+    Args:
+        object_data (dict[str, Any]): The object payload
+
+    Returns:
+        dict[str, Any]: A decoded copy
+    """
+    return json.loads(json.dumps(object_data, default=default), object_hook=object_hook)
+
+
 def to_normalized_cmdb_object(object_data: dict[str, Any]) -> CmdbObject:
     """
     Builds a CmdbObject from a payload dict, normalizing BSON types via a JSON round-trip
@@ -853,7 +843,7 @@ def to_normalized_cmdb_object(object_data: dict[str, Any]) -> CmdbObject:
     Returns:
         CmdbObject: The constructed CmdbObject instance
     """
-    return CmdbObject(**json.loads(json.dumps(object_data, default=default), object_hook=object_hook))
+    return CmdbObject(**with_decoded_values(object_data))
 
 
 def build_new_object_data(
@@ -996,7 +986,8 @@ def apply_object_insert(
     validate_object_field_values(new_object_data, object_type)
 
     # A person selector holds existing persons / groups of a selectable kind the writer may read
-    validate_person_selector_values(request_user, objects_manager, types_manager, new_object_data, object_type)
+    validate_person_selector_values(request_user, objects_manager, types_manager, new_object_data, object_type,
+                                    rule_changes=rule_changes)
 
     # Creating an IPAM special-type object (or linking a subnet on an interface) needs an IPAM license
     guard_object_write_license(types_manager, request_user, new_object_data)
@@ -1078,9 +1069,10 @@ def apply_object_insert(
 def _check_new_object(request_user: CmdbUser, new_object_data: dict[str, Any],
                       object_type: CmdbType) -> list[dict[str, Any]]:
     """
-    The part of a create the access engine judges: the empty fields take their Type's defaults, the writer must be
-    allowed to create the object with every field it fills, then the server writes - the defaults of the ``system``
-    fields (no user's to write, not even through a default) and the Field Rules
+    The part of a create the access engine judges: the empty fields the writer may write take their Type's defaults,
+    the writer must be allowed to create the object with every field it fills, then the server writes - the defaults
+    of the fields the writer may not write (``system`` among them: a Type's default is not the writer's write) and
+    the Field Rules
 
     Args:
         request_user (CmdbUser): The writer
@@ -1093,13 +1085,17 @@ def _check_new_object(request_user: CmdbUser, new_object_data: dict[str, Any],
     Returns:
         list[dict[str, Any]]: What the Field Rules changed
     """
-    system_fields: set[str] = system_field_names(object_type.get_fields())
-    fill_object_defaults(new_object_data, object_type, skipped=system_fields)
-
+    fields: list[dict[str, Any]] = object_type.get_fields()
+    system_fields: set[str] = system_field_names(fields)
+    server_written: set[str] = system_fields | set(unwritable_fields(
+        request_user, new_object_data, [field[FieldKey.NAME.value] for field in fields
+                                        if field.get(FieldKey.NAME.value) not in system_fields],
+        ScopeOperation.CREATE, classes_of_fields(fields)))
+    fill_object_defaults(new_object_data, object_type, skipped=server_written)
     abort_unless_write_allowed(request_user, ScopeOperation.CREATE, None, new_object_data, object_type)
 
-    if system_fields:
-        fill_object_defaults(new_object_data, object_type, names=system_fields)
+    if server_written:
+        fill_object_defaults(new_object_data, object_type, names=server_written)
 
     return apply_object_field_rules(request_user, None, new_object_data, object_type)
 
@@ -1193,6 +1189,7 @@ def write_object_update(
     new_data, update_comment, location_name = _build_update_candidate(
         obj_id, target_payload, active_state, target.current_object, context.request_user,
     )
+    new_data = with_decoded_values(new_data)
     guard_active_state_change(obj_id, target.current_object.active, new_data[CmdbObjectKey.ACTIVE.value], context)
     previous_object: dict[str, Any] = CmdbObject.to_json(target.current_object)
     location_change, rule_changes = _validate_update_candidate(
@@ -1324,9 +1321,9 @@ def _validate_update_candidate(
     In order: the field names and multi-data sections keep the structure rule (each row-id counter aligned,
     ``guard_object_structure``), each field has a type (backfilled from the type), the access engine allows the edit
     with every changed field (``abort_unless_write_allowed``), the Field Rules write their values as the server
-    (``apply_object_field_rules``), then on that final state: no required field is empty, no
-    CHANGED value breaks its field's length or pattern, every person selector holds what it may
-    (``validate_person_selector_values``), a changed placement is allowed (``_prepare_location_change``),
+    (``apply_object_field_rules``), then on that final state: every person selector holds what it may and gets back
+    its hidden stored ids (``validate_person_selector_values``, before the required check), no required field is
+    empty, no CHANGED value breaks its length or pattern, a changed placement is allowed (``_prepare_location_change``),
     the IPAM licence covers an IPAM object or interface change, every feature's write invariants hold (which
     also canonicalises values on the candidate), and no unknown select value extends a predefined section
     template's field
@@ -1351,16 +1348,19 @@ def _validate_update_candidate(
         new_data, declared_sections_of(current_type), previous_object.get(CmdbObjectKey.MULTI_DATA_SECTIONS.value),
     )
     validate_and_fill_object_fields(context.objects_manager, new_data, current_type)
-    # The writer may edit objects of the Type and write every field it changes; then the Field Rules write as the
-    # server, and the final state is validated
+    # The person ids withheld from the writer go back first, so an unchanged selector is not a change; the writer may
+    # edit objects of the Type and write every field it changes; then the Field Rules write as the server, and the
+    # final state is validated
+    restore_hidden_person_ids(context.request_user, context.objects_manager, new_data, current_type, previous_object)
     abort_unless_write_allowed(context.request_user, ScopeOperation.EDIT, previous_object, new_data, current_type)
     rule_changes: list[dict[str, Any]] = apply_object_field_rules(context.request_user, previous_object, new_data,
                                                                   current_type)
-    validate_required_object_fields(new_data, current_type, context.request_user)
-    validate_object_field_values(new_data, current_type, previous_object)
     validate_person_selector_values(
         context.request_user, context.objects_manager, context.types_manager, new_data, current_type, previous_object,
+        keep_hidden=False, rule_changes=rule_changes,
     )
+    validate_required_object_fields(new_data, current_type, context.request_user)
+    validate_object_field_values(new_data, current_type, previous_object)
 
     location_change: LocationChange | None = None if placement_unchanged(
         previous_object, new_data, location_name) else _prepare_location_change(

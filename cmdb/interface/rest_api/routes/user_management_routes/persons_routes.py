@@ -142,7 +142,8 @@ def get_cmdb_persons(params: CollectionParameters, request_user: CmdbUser) -> Re
         request_user (CmdbUser): User requesting this data
 
     Raises:
-        HTTPException: 400 when the persons could not be read, 503 when the read ran past its time budget
+        HTTPException: 500 when the persons could not be read (400 for a malformed filter), 503 when the read ran
+            past its time budget
 
     Returns:
         GetMultiResponse: The person records of the page and their total

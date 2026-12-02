@@ -53,6 +53,7 @@ from cmdb.framework.port.assignable_interfaces import (
 from cmdb.framework.port.interface_links import find_interface_row, resolve_link_row
 
 from cmdb.interface.rest_api.routes.port_routes.port_interface_link_constants import (
+    INTERFACE_OBJECT_PROJECTION,
     INTERFACE_ROW_KEY,
     PORT_INTERFACE_LINKS_KEY,
     LINK_ALREADY_EXISTS_MESSAGE,
@@ -478,10 +479,12 @@ def read_interface_objects(
         objects_manager: ObjectsManager,
         links: list[dict[str, Any]]) -> dict[int, dict[str, Any]]:
     """
-    Reads every CmdbObject the given links point at, once each
+    Reads every CmdbObject the given links point at - all of them in one query, each only as much as a row lookup reads
 
-    Backs the dangling-link report, which judges each link against the object holding its row. Objects
-    that no longer exist are simply absent from the mapping, which the report reads as 'gone'
+    Backs the dangling-link report, which judges each link against the object holding its row: one ``$in`` over the
+    indexed ``public_id``, projected to the id, the Type and the multi-data sections (``INTERFACE_OBJECT_PROJECTION``),
+    whatever the number of linked devices. Objects that no longer exist are simply absent from the mapping, which the
+    report reads as 'gone'
 
     Args:
         objects_manager (ObjectsManager): db interface for CmdbObjects
@@ -495,15 +498,16 @@ def read_interface_objects(
         if isinstance(link.get(PortInterfaceLinkKey.INTERFACE_OBJECT_ID.value), int)
     }
 
-    resolved: dict[int, dict[str, Any]] = {}
+    if not object_ids:
+        return {}
 
-    for object_id in object_ids:
-        interface_object: dict[str, Any] | None = objects_manager.get_object(object_id)
+    found: list[dict[str, Any]] = objects_manager.find_objects(
+        {CmdbObjectKey.PUBLIC_ID.value: {'$in': sorted(object_ids)}}, as_dict=True,
+        projection=INTERFACE_OBJECT_PROJECTION,
+    )
 
-        if interface_object:
-            resolved[object_id] = interface_object
-
-    return resolved
+    return {document[CmdbObjectKey.PUBLIC_ID.value]: document for document in found
+            if isinstance(document.get(CmdbObjectKey.PUBLIC_ID.value), int)}
 
 
 def drop_links_of_hidden_objects(

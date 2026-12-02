@@ -22,6 +22,8 @@ right family for it. Deleting a port is what removes its links, so a caller who 
 already do everything a link right would have granted
 """
 from cmdb.utils import BaseStrEnum
+from cmdb.database.database_constants import MONGO_ID_FIELD
+from cmdb.models.object_model.cmdb_object_key_enum import CmdbObjectKey
 # -------------------------------------------------------------------------------------------------------------------- #
 
 # The picker takes no scope argument: an interface is always read from the port's OWN object, so there
@@ -102,3 +104,12 @@ LINK_ALREADY_EXISTS_MESSAGE: str = (
 LINK_FIELD_IMMUTABLE_MESSAGE: str = (
     "The '{field}' of a Port interface link can not be changed - delete it and create the new one!"
 )
+
+# What the dangling-link report reads of each linked object: enough to find a row (its sections) and to judge it (its
+# id and Type) - none of its fields
+INTERFACE_OBJECT_PROJECTION: dict[str, int] = {
+    MONGO_ID_FIELD: 0,
+    CmdbObjectKey.PUBLIC_ID.value: 1,
+    CmdbObjectKey.TYPE_ID.value: 1,
+    CmdbObjectKey.MULTI_DATA_SECTIONS.value: 1,
+}

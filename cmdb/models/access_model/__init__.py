@@ -33,6 +33,7 @@ from .access_constants import (
     ASSIGNMENT_GROUP_INDEX_NAME,
     ASSIGNMENT_ROLE_INDEX_NAME,
     ASSIGNMENT_UNIQUE_INDEX_NAME,
+    ASSIGNMENT_SCOPE_KEY,
     NAME_MAX_LENGTH,
     LABEL_MAX_LENGTH,
     DESCRIPTION_MAX_LENGTH,
@@ -57,7 +58,7 @@ from .migration_report_constants import (
 from .cmdb_field_class import CmdbFieldClass
 from .cmdb_scope_role import CmdbScopeRole
 from .cmdb_scope_filter import CmdbScopeFilter
-from .cmdb_access_assignment import CmdbAccessAssignment
+from .cmdb_access_assignment import CmdbAccessAssignment, assignment_scope_key
 from .cmdb_field_rule import CmdbFieldRule
 from .access_history_constants import (
     AccessHistoryKey,
@@ -95,6 +96,7 @@ __all__: list[str] = [
     'CmdbScopeRole',
     'CmdbScopeFilter',
     'CmdbAccessAssignment',
+    'assignment_scope_key',
     'FieldClassKey',
     'ScopeRoleKey',
     'ScopeFilterKey',
@@ -106,6 +108,7 @@ __all__: list[str] = [
     'ASSIGNMENT_GROUP_INDEX_NAME',
     'ASSIGNMENT_ROLE_INDEX_NAME',
     'ASSIGNMENT_UNIQUE_INDEX_NAME',
+    'ASSIGNMENT_SCOPE_KEY',
     'NAME_MAX_LENGTH',
     'LABEL_MAX_LENGTH',
     'DESCRIPTION_MAX_LENGTH',

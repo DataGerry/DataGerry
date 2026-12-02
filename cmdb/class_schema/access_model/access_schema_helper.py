@@ -110,12 +110,13 @@ def check_role_types(field: str, value: Any, error: Callable[[str, str], None]) 
         ROLE_TYPES_SHAPE_MSG,
         ROLE_TYPES_TOO_MANY_MSG,
     )
+    from cmdb.utils import is_strict_int
 
     if value == ALL_TYPES:
         return
 
     is_id_list: bool = isinstance(value, list) and all(
-        isinstance(item, int) and not isinstance(item, bool) and item >= MIN_PUBLIC_ID for item in value
+        is_strict_int(item) and item >= MIN_PUBLIC_ID for item in value
     )
 
     if not is_id_list:

@@ -26,9 +26,6 @@ from cmdb.manager.generic_manager import GenericManager
 from cmdb.models.cmdb_dao import CmdbDAO
 from cmdb.models.access_model import (
     ALL_TYPES,
-    ACCESS_RIGHTS_MIGRATION_REPORT_ID,
-    MIGRATION_REPORT_COLLECTION,
-    TYPE_ACL_MIGRATION_REPORT_ID,
     CmdbScopeRole,
     ScopeRoleKey,
 )
@@ -45,6 +42,36 @@ LOGGER: Logger = getLogger(__name__)
 
 # The order every read of several roles answers in
 BY_PUBLIC_ID: list[tuple[str, int]] = [(CmdbDAO.PUBLIC_ID_KEY, CmdbDAO.DAO_ASCENDING)]
+
+
+
+def identical_role_criteria(role: dict[str, Any]) -> dict[str, Any]:
+    """
+    The filter of the stored roles granting exactly what a role grants: the same Types (every Type, or the same set),
+    operations and field classes as sets, the same regular-field right (an empty set or a false right also matching a
+    role stored without the key). The name and the description do not count
+
+    Args:
+        role (dict[str, Any]): The role as it would be stored (schema-checked: lists without duplicates)
+
+    Returns:
+        dict[str, Any]: The criteria
+    """
+    def same_set(key: str) -> dict[str, Any]:
+        values: list[Any] = list(role.get(key) or [])
+
+        # An empty set also matches a role stored without the key
+        return {key: {'$size': len(values), '$all': values}} if values else {key: {'$in': [[], None]}}
+
+    types: Any = role.get(ScopeRoleKey.TYPES.value)
+
+    return {
+        **({ScopeRoleKey.TYPES.value: ALL_TYPES} if types == ALL_TYPES else same_set(ScopeRoleKey.TYPES.value)),
+        **same_set(ScopeRoleKey.OPERATIONS.value),
+        **same_set(ScopeRoleKey.FIELD_CLASSES.value),
+        ScopeRoleKey.WRITE_REGULAR_FIELDS.value: True if role.get(ScopeRoleKey.WRITE_REGULAR_FIELDS.value)
+        else {'$in': [False, None]},
+    }
 
 # -------------------------------------------------------------------------------------------------------------------- #
 #                                              ScopeRolesManager - CLASS                                               #
@@ -137,6 +164,25 @@ class ScopeRolesManager(GenericManager):
         return self._find_roles({ScopeRoleKey.FIELD_CLASSES.value: class_name}, 'roles_granting_class')
 
 
+    def find_identical_role(self, role: dict[str, Any]) -> dict[str, Any] | None:
+        """
+        Reads the stored role granting exactly what a role grants (``identical_role_criteria``) - the lowest public_id
+        when there are several
+
+        Args:
+            role (dict[str, Any]): The role as it would be stored
+
+        Raises:
+            ScopeRolesManagerGetError: When the read fails
+
+        Returns:
+            dict[str, Any] | None: The stored role; None when no role grants the same
+        """
+        found: list[dict[str, Any]] = self._find_roles(identical_role_criteria(role), 'find_identical_role')
+
+        return found[0] if found else None
+
+
     def roles_naming_type(self, type_id: int) -> list[dict[str, Any]]:
         """
         Reads the roles listing a Type by its id - the ones a Type delete changes. A role covering every Type
@@ -169,37 +215,6 @@ class ScopeRolesManager(GenericManager):
         """
         return self._find_roles({'$or': [{ScopeRoleKey.TYPES.value: type_id}, {ScopeRoleKey.TYPES.value: ALL_TYPES}]},
                                 'roles_covering_type')
-
-
-    def migration_reports(self) -> dict[str, dict[str, Any]]:
-        """
-        Reads the access migration reports: the type ACL migration's (how the stored type ACLs became these roles and
-        their assignments) and the access rights migration's (which groups were given which access rule right)
-
-        Raises:
-            ScopeRolesManagerGetError: When a read fails
-
-        Returns:
-            dict[str, dict[str, Any]]: Each stored report without its ``_id``, keyed by it
-                (``TYPE_ACL_MIGRATION_REPORT_ID`` / ``ACCESS_RIGHTS_MIGRATION_REPORT_ID``); a report never written is
-                absent
-        """
-        reports: dict[str, dict[str, Any]] = {}
-
-        for report_id in (TYPE_ACL_MIGRATION_REPORT_ID, ACCESS_RIGHTS_MIGRATION_REPORT_ID):
-            try:
-                found: list[dict[str, Any]] = self.get_many_from_other_collection(
-                    MIGRATION_REPORT_COLLECTION, limit=1, projection={MONGO_ID_FIELD: 0},
-                    criteria={MONGO_ID_FIELD: report_id},
-                )
-            except BaseManagerGetError as err:
-                LOGGER.error("[migration_reports] Exception: %s. Type: %s", err, type(err))
-                raise ScopeRolesManagerGetError(err) from err
-
-            if found:
-                reports[report_id] = found[0]
-
-        return reports
 
 # --------------------------------------------------- CRUD - UPDATE -------------------------------------------------- #
 

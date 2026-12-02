@@ -47,11 +47,11 @@ VIEW: ScopeOperation = ScopeOperation.VIEW
 ENGINE_CALLS: dict[str, Callable[[], Any]] = {
     'denied_type_ids': lambda: access_engine.denied_type_ids(USER, VIEW),
     'scope_filter': lambda: access_engine.scope_filter(USER, VIEW),
-    'type_allows': lambda: access_engine.type_allows(USER, VIEW, TYPE_ID),
+    'type_reachable': lambda: access_engine.type_reachable(USER, VIEW, TYPE_ID),
     'can': lambda: access_engine.can(USER, VIEW, DOCUMENT),
 }
 GUARD_CALLS: dict[str, Callable[[], Any]] = {
-    'verify_type_allowed': lambda: access_engine.verify_type_allowed(USER, VIEW, TYPE_ID),
+    'verify_type_reachable': lambda: access_engine.verify_type_reachable(USER, VIEW, TYPE_ID),
     'verify_object_allowed': lambda: access_engine.verify_object_allowed(USER, VIEW, DOCUMENT),
 }
 
@@ -85,8 +85,8 @@ def test_a_guard_answers_the_same_error(name: str) -> None:
 def test_a_failed_read_is_not_kept(assignments_down: Callable[[], None]) -> None:
     """After the outage the same call reads again and answers - no assignment, nothing restricted"""
     with pytest.raises(BaseManagerGetError):
-        access_engine.type_allows(USER, VIEW, TYPE_ID)
+        access_engine.type_reachable(USER, VIEW, TYPE_ID)
 
     assignments_down()
 
-    assert access_engine.type_allows(USER, VIEW, TYPE_ID) is True
+    assert access_engine.type_reachable(USER, VIEW, TYPE_ID) is True

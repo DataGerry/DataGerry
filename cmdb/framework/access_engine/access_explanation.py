@@ -35,7 +35,12 @@ from datetime import datetime
 from typing import Any
 
 from cmdb.models.access_model import SYSTEM_FIELD_CLASS, FieldRuleKey, ScopeOperation
-from cmdb.models.object_model.cmdb_object_key_enum import CmdbObjectFieldKey, CmdbObjectKey
+from cmdb.models.object_model.cmdb_object_key_enum import (
+    CmdbObjectFieldKey,
+    CmdbObjectKey,
+    CmdbObjectMdsKey,
+    CmdbObjectMdsRowKey,
+)
 from cmdb.framework.access_engine.access_decision import AccessDecision, decide
 from cmdb.framework.access_engine.access_engine_constants import (
     EXPLAINED_OPERATIONS,
@@ -96,21 +101,48 @@ def explained_states(operation: ScopeOperation, document: Mapping[str, Any],
 
     Returns:
         tuple[Mapping[str, Any] | None, Mapping[str, Any] | None]: ``before`` and ``after`` - view / delete the stored
-            object, create an object like it without its ``system`` fields (the server fills those, never a creator),
-            edit the stored object unchanged
+            object, create an object like it - without its ``system`` fields, at the top level and in every
+            multi-data row (the server fills those, never a creator), and without its id (a new object has no
+            relation or placement yet) - edit the stored object unchanged
     """
     if operation is ScopeOperation.CREATE:
         system: set[str] = {name for name, field_class in (field_classes or {}).items()
                             if field_class == SYSTEM_FIELD_CLASS}
+        # A new object has no id yet: its scope block names no relation and no placement of the stored one
+        like_it: dict[str, Any] = {key: value for key, value in document.items()
+                                   if key != CmdbObjectKey.PUBLIC_ID.value}
+        like_it[CmdbObjectKey.FIELDS.value] = _without(document.get(CmdbObjectKey.FIELDS.value), system)
 
-        return None, {**document, CmdbObjectKey.FIELDS.value: [
-            entry for entry in document.get(CmdbObjectKey.FIELDS.value) or []
-            if not (isinstance(entry, dict) and entry.get(CmdbObjectFieldKey.NAME.value) in system)]}
+        if isinstance(document.get(CmdbObjectKey.MULTI_DATA_SECTIONS.value), list):
+            like_it[CmdbObjectKey.MULTI_DATA_SECTIONS.value] = [
+                {**section, CmdbObjectMdsKey.VALUES.value: [
+                    {**row, CmdbObjectMdsRowKey.DATA.value: _without(row.get(CmdbObjectMdsRowKey.DATA.value), system)}
+                    if isinstance(row, dict) else row
+                    for row in section.get(CmdbObjectMdsKey.VALUES.value) or []]}
+                if isinstance(section, dict) else section
+                for section in document[CmdbObjectKey.MULTI_DATA_SECTIONS.value]]
+
+        return None, like_it
 
     if operation is ScopeOperation.EDIT:
         return document, document
 
     return document, None
+
+
+def _without(entries: Any, names: set[str]) -> list[Any]:
+    """
+    Field entries without the named ones
+
+    Args:
+        entries (Any): Stored field entries - top-level or a multi-data row's
+        names (set[str]): The fields left out
+
+    Returns:
+        list[Any]: The other entries
+    """
+    return [entry for entry in entries or []
+            if not (isinstance(entry, dict) and entry.get(CmdbObjectFieldKey.NAME.value) in names)]
 
 
 def explain_operation(subject: ExplainSubject, grants: AccessGrants, evaluation: ScopeEvaluation | None,

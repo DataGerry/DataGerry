@@ -399,7 +399,8 @@ class TestErrorMapping:
         monkeypatch.setattr(ControlMeasureAssignmentManager, 'get_item',
                             _raiser(ControlMeasureAssignmentManagerGetError('boom')))
 
-        assert rest_api.post(f'{ROUTE_URL}/', json=_cma_payload(CMA_ID_FOR_GET)).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+        assert rest_api.post(f'{ROUTE_URL}/', json=_cma_payload(CMA_ID_FOR_GET)).status_code \
+            == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_insert_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error on create surfaces as 500."""

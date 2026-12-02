@@ -41,6 +41,7 @@ from cmdb.models.object_model.cmdb_object_key_enum import (
 from cmdb.models.object_relation_model.object_relation_constants import ObjectRelationKey
 from cmdb.models.special_type_model.ipam_constants import InterfaceField, IpamSection
 from cmdb.models.type_model.field_type_enum import FieldType
+from cmdb.utils import is_strict_int
 # -------------------------------------------------------------------------------------------------------------------- #
 
 __all__: list[str] = [
@@ -153,7 +154,7 @@ def _node_id(value: Any) -> int | None:
     Returns:
         int | None: The id; None for anything that is no positive whole number
     """
-    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+    if is_strict_int(value) and value > 0:
         return value
 
     return None

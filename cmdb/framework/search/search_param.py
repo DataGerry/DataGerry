@@ -56,6 +56,7 @@ from cmdb.framework.search.search_constants import (
 )
 
 from cmdb.errors.framework_search import SearchParamError
+from cmdb.utils import is_strict_int
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LOGGER: Logger = getLogger(__name__)
@@ -215,7 +216,7 @@ def is_public_id_list(value: Any) -> bool:
         bool: True for a list whose every entry is an int (a bool is no id)
     """
     return isinstance(value, list) and all(
-        isinstance(entry, int) and not isinstance(entry, bool) for entry in value
+        is_strict_int(entry) for entry in value
     )
 
 

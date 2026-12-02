@@ -32,7 +32,7 @@ from cmdb.models.object_model.cmdb_object_key_enum import (
 from cmdb.models.type_model.field_key_enum import FieldKey
 from cmdb.models.type_model.person_selector_rules import is_multiple, is_person_selector
 from cmdb.framework.rendering.render_constants import RenderedFieldKey
-from cmdb.utils import coerce_whole_number
+from cmdb.utils import coerce_whole_number, is_strict_int
 from cmdb.framework.person_selector.person_selector_constants import (
     PERSON_SELECTOR_CELL_ERROR,
     SELECTOR_CELL_SEPARATOR,
@@ -128,12 +128,12 @@ def ids_of(value: Any) -> list[int]:
     """
     candidates: list[Any] = value if isinstance(value, list) else [value]
 
-    return [item for item in candidates if isinstance(item, int) and not isinstance(item, bool)]
+    return [item for item in candidates if is_strict_int(item)]
 
 
 def _is_id(value: Any) -> bool:
     """A whole number that is no boolean"""
-    return isinstance(value, int) and not isinstance(value, bool)
+    return is_strict_int(value)
 
 
 def canonicalize_and_check_shapes(entries: list[tuple[SelectorPlace, dict[str, Any]]],

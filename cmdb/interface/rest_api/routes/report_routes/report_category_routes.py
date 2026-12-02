@@ -145,7 +145,7 @@ def get_cmdb_report_category(public_id: int, request_user: CmdbUser) -> Response
         request_user (CmdbUser): User requesting this data
 
     Raises:
-        HTTPException: 404 when the CmdbReportCategory does not exist, 400 on a failed retrieval,
+        HTTPException: 404 when the CmdbReportCategory does not exist, 500 on a failed retrieval,
                        403 without the report VIEW right, 500 on an unexpected failure
 
     Returns:

@@ -34,6 +34,7 @@ from cmdb.framework.scope_compiler import (
     is_relative_date,
     scope_shape_problems,
 )
+from cmdb.framework.scope_compiler.scope_compiler_constants import MAX_SCOPE_INTEGER
 # -------------------------------------------------------------------------------------------------------------------- #
 
 BLOCK: dict[str, Any] = {'field': 'status', 'op': 'equals', 'value': 'active'}
@@ -94,6 +95,32 @@ def test_the_scope_itself(scope: Any, expected: list[str]) -> None:
 def test_each_condition_problem(block: Any, expected: str) -> None:
     """Named with its position"""
     assert scope_shape_problems([block]) == [expected]
+
+
+@pytest.mark.parametrize('block, expected', [
+    ({'field': 'f', 'op': 'contains', 'value': 'a\x00b'}, ScopeMessage.TEXT_WITH_NUL.value.format(position=1)),
+    ({'field': 'f', 'op': 'equals', 'value': MAX_SCOPE_INTEGER + 1},
+     ScopeMessage.NUMBER_TOO_LARGE.value.format(position=1, limit=MAX_SCOPE_INTEGER)),
+    ({'field': 'f', 'op': 'in', 'value': [1, -MAX_SCOPE_INTEGER - 1]},
+     ScopeMessage.NUMBER_TOO_LARGE.value.format(position=1, limit=MAX_SCOPE_INTEGER)),
+], ids=['nul-in-text', 'above-int64', 'below-int64-in-a-list'])
+def test_a_value_mongodb_could_not_store_or_query_is_refused(block: Any, expected: str) -> None:
+    """A NUL breaks the $regex a contains compiles to; a number beyond int64 overflows BSON"""
+    assert scope_shape_problems([block]) == [expected]
+
+
+@pytest.mark.parametrize('value', ['tab\tand\nnewline', MAX_SCOPE_INTEGER, -MAX_SCOPE_INTEGER],
+                         ids=['other-control-characters', 'int64-max', 'int64-min-plus-one'])
+def test_the_bounds_themselves_pass(value: Any) -> None:
+    """Only the NUL and the overflow are refused"""
+    assert not scope_shape_problems([{'field': 'f', 'op': 'equals', 'value': value}])
+
+
+@pytest.mark.parametrize('block', [{'within': MAX_SCOPE_INTEGER + 1}, {'related_to': MAX_SCOPE_INTEGER + 1}],
+                         ids=['within', 'related-to'])
+def test_an_object_id_beyond_int64_is_refused(block: dict[str, Any]) -> None:
+    """No object carries it, and BSON cannot hold it"""
+    assert scope_shape_problems([block])
 
 
 def test_every_condition_is_judged_and_named_by_position() -> None:

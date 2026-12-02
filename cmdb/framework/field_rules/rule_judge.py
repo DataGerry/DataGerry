@@ -259,7 +259,7 @@ def _scope_problems(rule: Mapping[str, Any], comparisons: Iterable[ScopeComparis
             for name in rule.get(FieldRuleKey.SET.value) or {} if name in holders]
 
 
-def type_change_rule_problems(type_id: int, rules: Iterable[Mapping[str, Any]], before: dict[str, ScopeField],
+def type_change_rule_problems(type_id: int | None, rules: Iterable[Mapping[str, Any]], before: dict[str, ScopeField],
                               after: dict[str, ScopeField]) -> list[str]:
     """
     Refuses a Type change leaving an active rule covering the Type unable to set one of its fields there: the field
@@ -267,9 +267,9 @@ def type_change_rule_problems(type_id: int, rules: Iterable[Mapping[str, Any]], 
     or no longer offering the rule's option / person kind
 
     Args:
-        type_id (int): The Type
+        type_id (int | None): The Type; None for a Type being created - only a rule on every Type covers it
         rules (Iterable[Mapping[str, Any]]): The stored rules
-        before (dict[str, ScopeField]): The Type's fields as stored (``field_views``)
+        before (dict[str, ScopeField]): The Type's fields as stored (``field_views``); empty for a create
         after (dict[str, ScopeField]): The Type's fields as the change would store them
 
     Returns:

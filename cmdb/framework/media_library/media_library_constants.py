@@ -43,3 +43,9 @@ FILENAME_TOO_LONG_MSG: str = f'must be at most {MEDIA_FILE_NAME_MAX_LENGTH} char
 
 # JSON true/false would pass as the integers 1/0, so an id field refuses a boolean explicitly
 BOOLEAN_IS_NO_ID_MSG: str = 'must be an integer, not a boolean'
+
+# A file attached only to objects the caller may not see, named by the request
+MEDIA_FILE_NOT_READABLE_MSG: str = "The File with ID: {public_id} is attached only to objects you may not see!"
+# A write attaching a file to objects that do not exist, or to one the writer may not see
+MEDIA_FILE_REFERENCE_UNKNOWN_MSG: str = "A File can only be attached to existing objects - not to {ids}!"
+MEDIA_FILE_REFERENCE_HIDDEN_MSG: str = "A File can only be attached to objects you may see!"

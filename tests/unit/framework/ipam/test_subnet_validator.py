@@ -43,6 +43,8 @@ from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
 from cmdb.framework.ipam.cidr import parse_cidr
 from cmdb.framework.ipam.references_constants import (
     EXISTENCE_LIMIT,
+    HIDDEN_SIBLING_OVERLAP_MSG,
+    HIDDEN_SUPERNET_LABEL,
     IPAM_OBJECT_CHECK_PROJECTION,
     SIBLING_RANGE_PROJECTION,
 )
@@ -655,3 +657,125 @@ def test_validate_subnet_passes_for_consistent_ipv6_candidate_in_ipv6_supernet()
     )
 
     assert not errors
+
+
+# -------------------------------------------------------------------------------------------------------------------- #
+#                                      what the writer may not see is not described                                    #
+# -------------------------------------------------------------------------------------------------------------------- #
+OTHER_SIBLING_ID: int = 301
+HIDDEN_SIBLING_RANGE: str = '10.0.0.0/25'
+VISIBLE_SIBLING_RANGE: str = '10.0.0.128/25'
+
+
+def _hiding(*hidden_ids: int) -> MagicMock:
+    """A HiddenObjects stand-in hiding the given objects"""
+    hidden = MagicMock()
+    hidden.hides.side_effect = lambda object_id, _type_id: object_id in hidden_ids
+    hidden.hidden_ids.side_effect = lambda type_ids: frozenset(i for i in type_ids if i in hidden_ids)
+
+    return hidden
+
+
+def _supernet_managers() -> tuple[MagicMock, MagicMock]:
+    """Managers answering the stored supernet and its Type"""
+    objects_manager = MagicMock()
+    objects_manager.find_objects.return_value = [_make_supernet_doc(SUPERNET_OBJECT_ID, VALID_PARENT_RANGE)]
+    types_manager = MagicMock()
+    types_manager.get_one_by.return_value = {CmdbObjectKey.PUBLIC_ID: SUPERNET_TYPE_ID}
+
+    return objects_manager, types_manager
+
+
+def test_a_hidden_supernet_is_not_described_by_its_range() -> None:
+    """Not contained: the refusal names the chosen supernet, not its network"""
+    objects_manager, types_manager = _supernet_managers()
+
+    errors = _check_in_supernet(objects_manager, types_manager, IPv4Network(OUT_OF_RANGE_CANDIDATE),
+                                SUPERNET_OBJECT_ID, _hiding(SUPERNET_OBJECT_ID))
+
+    message: str = _msg(errors[0])
+    assert message == f"Candidate {OUT_OF_RANGE_CANDIDATE} is not contained in {HIDDEN_SUPERNET_LABEL}"
+    assert VALID_PARENT_RANGE not in message
+
+
+def test_a_hidden_supernet_hides_its_family_too() -> None:
+    """Family mismatch: neither the supernet's range nor its family is named"""
+    objects_manager, types_manager = _supernet_managers()
+
+    errors = _check_in_supernet(objects_manager, types_manager, parse_cidr(VALID_CANDIDATE_RANGE_V6),
+                                SUPERNET_OBJECT_ID, _hiding(SUPERNET_OBJECT_ID))
+
+    message: str = _msg(errors[0])
+    assert MSG_FAMILY_MISMATCH in message and HIDDEN_SUPERNET_LABEL in message
+    assert VALID_PARENT_RANGE not in message and IpAddressFamily.IPV4 not in message
+
+
+def test_a_visible_supernet_is_still_named() -> None:
+    """The control: nothing hidden, the range is named as before"""
+    objects_manager, types_manager = _supernet_managers()
+
+    errors = _check_in_supernet(objects_manager, types_manager, IPv4Network(OUT_OF_RANGE_CANDIDATE),
+                                SUPERNET_OBJECT_ID, _hiding())
+
+    assert VALID_PARENT_RANGE in _msg(errors[0])
+
+
+def _sibling_managers(*siblings: dict[str, Any]) -> tuple[MagicMock, MagicMock]:
+    """Managers answering the given siblings and the SUBNET Type"""
+    objects_manager = MagicMock()
+    objects_manager.find_objects.return_value = list(siblings)
+    types_manager = MagicMock()
+    types_manager.get_one_by.return_value = {CmdbObjectKey.PUBLIC_ID: SUBNET_TYPE_ID}
+
+    return objects_manager, types_manager
+
+
+def test_hidden_overlapping_siblings_are_one_unnamed_error() -> None:
+    """Two hidden overlaps: one error, naming neither range nor count"""
+    objects_manager, types_manager = _sibling_managers(
+        _make_subnet_doc(SIBLING_SUBNET_ID, HIDDEN_SIBLING_RANGE),
+        _make_subnet_doc(OTHER_SIBLING_ID, VISIBLE_SIBLING_RANGE),
+    )
+
+    errors = _check_sibling_overlap(objects_manager, types_manager, _candidate_network(), SUPERNET_OBJECT_ID,
+                                    None, _hiding(SIBLING_SUBNET_ID, OTHER_SIBLING_ID))
+
+    assert [_msg(error) for error in errors] == [
+        HIDDEN_SIBLING_OVERLAP_MSG.format(candidate=_candidate_network()),
+    ]
+
+
+def test_a_visible_sibling_is_named_beside_the_hidden_one() -> None:
+    """One visible, one hidden: the visible one by its range, the hidden one folded"""
+    objects_manager, types_manager = _sibling_managers(
+        _make_subnet_doc(SIBLING_SUBNET_ID, HIDDEN_SIBLING_RANGE),
+        _make_subnet_doc(OTHER_SIBLING_ID, VISIBLE_SIBLING_RANGE),
+    )
+
+    errors = _check_sibling_overlap(objects_manager, types_manager, _candidate_network(), SUPERNET_OBJECT_ID,
+                                    None, _hiding(SIBLING_SUBNET_ID))
+    messages: list[str] = [_msg(error) for error in errors]
+
+    assert len(messages) == 2
+    assert VISIBLE_SIBLING_RANGE in messages[0] and HIDDEN_SIBLING_RANGE not in ' '.join(messages)
+    assert messages[1] == HIDDEN_SIBLING_OVERLAP_MSG.format(candidate=_candidate_network())
+
+
+def test_validate_subnet_hands_the_hidden_objects_to_both_checks() -> None:
+    """A hidden supernet and a hidden sibling through the orchestrator"""
+    objects_manager = MagicMock()
+    objects_manager.find_objects.side_effect = [
+        [_make_supernet_doc(SUPERNET_OBJECT_ID, VALID_PARENT_RANGE)],
+        [_make_subnet_doc(SIBLING_SUBNET_ID, HIDDEN_SIBLING_RANGE)],
+    ]
+    types_manager = MagicMock()
+    types_manager.get_one_by.side_effect = _make_special_type_router(
+        {SpecialType.SUPERNET: SUPERNET_TYPE_ID, SpecialType.SUBNET: SUBNET_TYPE_ID})
+
+    errors = validate_subnet(objects_manager, types_manager, VALID_CANDIDATE_RANGE, SUPERNET_OBJECT_ID,
+                             subnet_type=IpAddressFamily.IPV4.value,
+                             hidden_types=_hiding(SUPERNET_OBJECT_ID, SIBLING_SUBNET_ID))
+
+    assert [_msg(error) for error in errors] == [
+        HIDDEN_SIBLING_OVERLAP_MSG.format(candidate=IPv4Network(VALID_CANDIDATE_RANGE)),
+    ]

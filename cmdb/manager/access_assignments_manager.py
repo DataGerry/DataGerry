@@ -15,6 +15,9 @@
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
 This module contains the implementation of the AccessAssignmentsManager
+
+Every insert and update stores the scope's canonical text beside it (``ASSIGNMENT_SCOPE_KEY``), the key the unique
+index reads; the model never carries it, so no answer does
 """
 from logging import Logger, getLogger
 from typing import Any
@@ -24,7 +27,12 @@ from cmdb.database.database_constants import MONGO_ID_FIELD
 from cmdb.manager.generic_manager import GenericManager
 
 from cmdb.models.cmdb_dao import CmdbDAO
-from cmdb.models.access_model import AccessAssignmentKey, CmdbAccessAssignment
+from cmdb.models.access_model import (
+    ASSIGNMENT_SCOPE_KEY,
+    AccessAssignmentKey,
+    CmdbAccessAssignment,
+    assignment_scope_key,
+)
 
 from cmdb.errors.manager import BaseManagerDeleteError, BaseManagerGetError
 from cmdb.errors.manager.access_assignments_manager import (
@@ -58,18 +66,81 @@ class AccessAssignmentsManager(GenericManager):
         """
         super().__init__(dbm, CmdbAccessAssignment, ACCESS_ASSIGNMENTS_MANAGER_ERRORS, database)
 
+# --------------------------------------------------- CRUD - WRITE --------------------------------------------------- #
+
+    def insert_item(self, document: dict[str, Any] | CmdbDAO, id_from_counter: bool = False) -> int:
+        """
+        Inserts an assignment, its scope's canonical text stored beside it
+
+        Args:
+            document (dict[str, Any] | CmdbDAO): The assignment, as a document or a model
+            id_from_counter (bool): Its public_id was reserved from this collection's counter. Defaults to False
+
+        Raises:
+            AccessAssignmentsManagerInsertError: If the model cannot be serialised or the write fails - a unique index
+                refusing it among them
+
+        Returns:
+            int: The public_id of the created assignment
+        """
+        return super().insert_item(self._with_scope_key(document, 'insert'), id_from_counter)
+
+
+    def update_item(self, public_id: int, data: CmdbDAO | dict[str, Any]) -> bool:
+        """
+        Updates an assignment wholesale, its scope's canonical text stored beside it
+
+        Args:
+            public_id (int): The assignment's public_id
+            data (CmdbDAO | dict[str, Any]): The new assignment, as a model or a document
+
+        Raises:
+            AccessAssignmentsManagerUpdateError: If the model cannot be serialised or the write fails - a unique index
+                refusing it among them
+
+        Returns:
+            bool: True when an assignment carried the public_id
+        """
+        return super().update_item(public_id, self._with_scope_key(data, 'update'))
+
+
+    def _with_scope_key(self, document: dict[str, Any] | CmdbDAO, operation: str) -> dict[str, Any]:
+        """
+        The document to store: the model's JSON (or a copy of the document) with ``ASSIGNMENT_SCOPE_KEY`` set
+
+        Args:
+            document (dict[str, Any] | CmdbDAO): The assignment
+            operation (str): The write it is for - 'insert' or 'update' - naming the error raised
+
+        Raises:
+            AccessAssignmentsManagerInsertError | AccessAssignmentsManagerUpdateError: If the model cannot be
+                serialised
+
+        Returns:
+            dict[str, Any]: The document with its scope key
+        """
+        try:
+            stored: dict[str, Any] = self.model.to_json(document) if isinstance(document, self.model) \
+                else dict(document)
+        except self._model_errors() as err:
+            raise self.exceptions[operation](err) from err
+
+        stored[ASSIGNMENT_SCOPE_KEY] = assignment_scope_key(stored.get(AccessAssignmentKey.SCOPE.value))
+
+        return stored
+
 # ---------------------------------------------------- CRUD - READ --------------------------------------------------- #
 
     def _find_assignments(self, criteria: dict[str, Any], caller: str,
                           with_mongo_id: bool = False) -> list[dict[str, Any]]:
         """
-        Reads the stored assignments matching the criteria, whole, ascending by public_id
+        Reads the stored assignments matching the criteria, ascending by public_id
 
         Args:
             criteria (dict[str, Any]): Which assignments
             caller (str): The public method reading, for the log line
-            with_mongo_id (bool): Whether ``_id`` is kept - what a ledger's batch undo identifies them by. Defaults
-                to False
+            with_mongo_id (bool): Whether the documents are read whole, ``_id`` and the stored-only scope key
+                included - what a ledger's batch undo restores them from. Defaults to False
 
         Raises:
             AccessAssignmentsManagerGetError: When the read fails
@@ -78,7 +149,8 @@ class AccessAssignmentsManager(GenericManager):
             list[dict[str, Any]]: The assignments as stored
         """
         try:
-            projection: dict[str, int] | None = None if with_mongo_id else {MONGO_ID_FIELD: 0}
+            projection: dict[str, int] | None = None if with_mongo_id else {MONGO_ID_FIELD: 0,
+                                                                             ASSIGNMENT_SCOPE_KEY: 0}
 
             return self.find(criteria=criteria, projection=projection, sort=BY_PUBLIC_ID)
         except BaseManagerGetError as err:

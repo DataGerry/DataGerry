@@ -44,7 +44,7 @@ from cmdb.models.special_type_model.special_type_enum import SpecialType
 
 from cmdb.framework.results import IterationResult
 from cmdb.manager.access_engine_reach import access_engine
-from cmdb.models.access_model import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
 
 from cmdb.errors.manager import (
     BaseManagerDeleteError,
@@ -243,13 +243,13 @@ class TypesManager(BaseManager):
         self,
         builder_params: BuilderParameters,
         user: CmdbUser | None = None,
-        permission: AccessControlPermission | list[AccessControlPermission] | None = None
+        operations: ScopeOperation | list[ScopeOperation] | None = None
     ) -> IterationResult[CmdbType]:
         """
         Retrieves multiple CmdbTypes
 
-        Pass ``user`` and ``permission`` to restrict the listing to the types that user's groups may
-        access; omit them and every type is returned, which is what the callers that have already
+        Pass ``user`` and ``operations`` to restrict the listing to the types that user may perform them on (on some
+        objects); omit them and every type is returned, which is what the callers that have already
         checked access themselves rely on.
 
         The access-control rule is merged into the **criteria** rather than appended as pipeline
@@ -265,9 +265,8 @@ class TypesManager(BaseManager):
         Args:
             builder_params (BuilderParameters): Filter for which CmdbTypes should be retrieved
             user (CmdbUser | None): CmdbUser the request is made for. Defaults to None
-            permission (AccessControlPermission | list[AccessControlPermission] | None): The
-                permission the user's groups must hold between them on a type for it to appear. Several
-                permissions mean **all** of them. Defaults to None
+            operations (ScopeOperation | list[ScopeOperation] | None): The operation the user must hold on a type for
+                it to appear. Several operations mean **all** of them. Defaults to None
 
         Raises:
             TypesManagerIterationError: When the iteration failed
@@ -275,9 +274,8 @@ class TypesManager(BaseManager):
         Returns:
             IterationResult[CmdbType]: All CmdbTypes matching the filter
         """
-        if user and permission:
-            builder_params.add_criteria(access_engine().permitted_types_criteria(
-                user, access_engine().permission_operations(permission)))
+        if user and operations:
+            builder_params.add_criteria(access_engine().permitted_types_criteria(user, operations))
 
         try:
             aggregation_result, total = self.iterate_query(builder_params)

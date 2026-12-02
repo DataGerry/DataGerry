@@ -24,11 +24,13 @@ from typing import Any
 from flask import current_app
 
 from cmdb.manager import ObjectsManager
+from cmdb.manager.object_scope_blocks import ObjectScopeBlocks
 from cmdb.manager.objects_config_item_helper import config_item_criteria
 from cmdb.manager.types_manager import TypesManager
 from cmdb.manager.section_templates_manager import SectionTemplatesManager
 
-from cmdb.framework.access_engine import can, refusal_message
+from cmdb.framework.access_engine import can, classes_of_fields, refusal_message, unwritable_fields
+from cmdb.framework.object_required_fields import build_missing_required_errors, collect_missing_required_values
 from cmdb.framework.field_rules import RuleApplication, run_field_rules
 from cmdb.framework.access_engine.field_class_lookup import system_field_names
 from cmdb.framework.object_field_defaults import fill_object_defaults
@@ -39,6 +41,7 @@ from cmdb.models.object_model.cmdb_object_key_enum import (
     CmdbObjectFieldKey,
     CmdbObjectMdsKey,
     CmdbObjectMdsRowKey,
+    CmdbObjectScopeKey,
 )
 from cmdb.models.object_model.object_constants import ObjectWriteVerb
 from cmdb.models.type_model.cmdb_type import CmdbType
@@ -341,6 +344,8 @@ class ObjectImporter(BaseImporter):
             ImporterObjectResponse: The success and failure messages for the batch
         """
         run_config = self.get_config()
+        # The required sets of the target type - judged on each row's final state, after the write check and the rules
+        self._type_context = type_context
         selected: list[tuple[dict[str, Any], dict[str, Any]]] = candidates[run_config.start_element:]
 
         if run_config.max_elements > 0:
@@ -438,8 +443,11 @@ class ObjectImporter(BaseImporter):
         # against the existing object's type
         provided_field_names = self._provided_field_names(current_import_object)
 
+        # As the REST write: the required fields are judged on the final state (``_write_refusal``), and the classed and
+        # system fields' defaults are the server's to fill, past the write check
         errors = normalize_and_validate_object(
             current_import_object, special_type, self.request_user.get_public_id(), type_context,
+            check_required=False, deferred_defaults=self._server_defaulted_fields(),
         )
 
         if not errors and (selector_refusal := self._person_selector_refusal(current_import_object, type_context)):
@@ -487,11 +495,11 @@ class ObjectImporter(BaseImporter):
         if object_type is None:
             return None
 
-        system_fields: set[str] = system_field_names(object_type.get_fields())
+        deferred: set[str] = self._server_defaulted_fields()
 
-        # A new object's system fields take their defaults now - as the server, past the check
-        if operation == ScopeOperation.CREATE and system_fields:
-            fill_object_defaults(after, object_type, names=system_fields)
+        # A new object's system and classed fields take their defaults now - as the server, past the check
+        if operation == ScopeOperation.CREATE and deferred:
+            fill_object_defaults(after, object_type, names=deferred)
 
         application: RuleApplication = run_field_rules(self.request_user, before, after, object_type.get_fields() or [],
                                                        object_type.get_all_mds_fields())
@@ -501,7 +509,53 @@ class ObjectImporter(BaseImporter):
 
         self._rule_changes[id(after)] = application.changes
 
-        return None
+        return self._required_refusal(operation, after, object_type)
+
+
+    def _server_defaulted_fields(self) -> set[str]:
+        """
+        The target type's fields whose defaults the server fills past the write check - the ``system`` and the classed
+        ones, which a writer may not write by a default
+
+        Returns:
+            set[str]: Their names; none without a target type
+        """
+        fields: list[dict[str, Any]] = (self.target_type.get_fields() or []) if self.target_type is not None else []
+
+        return system_field_names(fields) | set(classes_of_fields(fields))
+
+
+    def _required_refusal(self, operation: ScopeOperation, after: dict[str, Any], object_type: CmdbType) -> str | None:
+        """
+        Why a written object leaves a required field empty - judged as the REST write judges it: on the final state,
+        after the Field Rules, a classed field the importer may not write not required of it (``system`` never is)
+
+        Args:
+            operation (ScopeOperation): CREATE or EDIT
+            after (dict[str, Any]): The object as it would be stored
+            object_type (CmdbType): Its type
+
+        Raises:
+            BaseManagerGetError: When the importer's grants could not be read
+
+        Returns:
+            str | None: The missing required fields, or None when every one holds a value
+        """
+        context: ImportTypeContext | None = getattr(self, '_type_context', None)
+
+        if context is None:
+            return None
+
+        classes: dict[str, str] = classes_of_fields(object_type.get_fields())
+        required: set[str] = set(context.required_top_level).union(*context.required_mds_by_section.values())
+        classed: list[str] = sorted(name for name in required if name in classes)
+        exempt: set[str] = set(unwritable_fields(self.request_user, after, classed, operation, classes)) \
+            if classed else set()
+        missing = collect_missing_required_values(
+            after, set(context.required_top_level) - exempt,
+            {section: set(names) - exempt for section, names in context.required_mds_by_section.items()})
+
+        return ' '.join(build_missing_required_errors(*missing)) or None
 
 
     def _rule_changes_of(self, candidate: dict[str, Any]) -> list[dict[str, Any]] | None:
@@ -614,6 +668,8 @@ class ObjectImporter(BaseImporter):
                 outcomes[row] = (None, ImportFailedMessage(failed_object=selected[row][0], errors=[str(err)]))
             return
 
+        existing_ids: set[int] = set(stored)
+
         for row in rows:
             provided, current_import_object = selected[row]
 
@@ -622,6 +678,26 @@ class ObjectImporter(BaseImporter):
             except Exception as err:
                 LOGGER.error("[_import] Unexpected error while importing object: %s", err, exc_info=True)
                 outcomes[row] = (None, _unexpected_failure(provided, err))
+
+        self._refresh_networks_naming(
+            [public_id for row, public_id in zip(rows, public_ids)
+             if public_id in existing_ids and outcomes[row][0] is not None])
+
+
+    def _refresh_networks_naming(self, overwritten: list[int]) -> None:
+        """
+        Refreshes the scope blocks of the objects whose networks name an overwritten object - once per import
+
+        An overwrite replaces the object's own block, but it may also detach a subnet from its supernet (the import
+        clears every reference value): the interface owners in that subnet still name the supernet among their
+        networks, and an ``in_network`` condition would keep reaching them. The same refresh ``update_object`` runs
+        per write. Best-effort: the rows are written, so a failure is logged as stale blocks, never raised over them
+
+        Args:
+            overwritten (list[int]): The public_ids of the objects overwritten; empty refreshes nothing
+        """
+        if overwritten:
+            ObjectScopeBlocks(self.objects_manager).try_refresh_naming(overwritten, (CmdbObjectScopeKey.NETWORKS,))
 
 
     def _write_row_with_id(
@@ -734,7 +810,18 @@ class ObjectImporter(BaseImporter):
                 self._known_type(type_id),
             )
 
-        replacement, changes = plan_overwrite(existing, current_import_object, self.request_user)
+        # A field the file leaves out that the importer may not write keeps its stored value - a system field (nobody
+        # writes it) or a classed one the importer's grants do not write; it is not emptied either
+        target_type: CmdbType | None = self._known_type(target_type_id)
+        target_fields: list[dict[str, Any]] = target_type.get_fields() if target_type else []
+        classes: dict[str, str] = classes_of_fields(target_fields)
+        system: set[str] = system_field_names(target_fields)
+        in_file: set[str] = {name for name in provided_field_names if name is not None}
+        judged: list[str] = sorted(set(classes) - system - in_file)
+        unwritable: set[str] = set(unwritable_fields(self.request_user, existing, judged, ScopeOperation.EDIT,
+                                                     classes)) if judged else set()
+        kept: set[str] = (system | unwritable) - in_file
+        replacement, changes = plan_overwrite(existing, current_import_object, self.request_user, kept)
 
         # A synced object keeps what user management alone may change; the importer may edit the stored object into
         # the replacement, every changed field included
