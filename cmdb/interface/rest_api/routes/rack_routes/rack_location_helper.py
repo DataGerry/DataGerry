@@ -57,6 +57,7 @@ from cmdb.models.location_model.location_constants import LocationKey
 from cmdb.framework.object_edit import PlannedEdit
 
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_helper import (
+    abort_unless_move_allowed,
     sync_object_location,
     delete_location_with_reparenting,
     extract_object_location_parent,
@@ -70,6 +71,7 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.placement_ru
     write_placement_rules,
 )
 from cmdb.interface.rest_api.routes.routes_helper import undone_on_failure
+from cmdb.utils import is_strict_int
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LOGGER: Logger = getLogger(__name__)
@@ -90,7 +92,7 @@ def is_object_id(value: Any) -> bool:
     Returns:
         bool: True when the value is a usable CmdbObject public_id
     """
-    return isinstance(value, int) and not isinstance(value, bool)
+    return is_strict_int(value)
 
 
 class MemberPlacementRules(NamedTuple):
@@ -124,7 +126,12 @@ def mounted_member_parent(rack_node: dict[str, Any] | None, moved_from_rack: boo
 def plan_member_placement_rules(request_user: CmdbUser, member_id: Any, parent: int | None,
                                 objects_manager: ObjectsManager) -> MemberPlacementRules | None:
     """
-    Runs the Field Rules on a Rack member as a membership change places it, before the membership is written
+    Judges and plans a Rack member's placement as a membership change writes it, before the membership is written
+
+    A membership change that writes the member's location field is the edit of the member it is - judged as the
+    location moves judge it (``abort_unless_move_allowed``): the caller has to read the member and may edit it into
+    the placed state, its conditions judged on the new placement and the location field's class written by a granting
+    role. Then the Field Rules run on that state
 
     Args:
         request_user (CmdbUser): The user changing the membership
@@ -133,7 +140,8 @@ def plan_member_placement_rules(request_user: CmdbUser, member_id: Any, parent: 
         objects_manager (ObjectsManager): db interface for CmdbObjects
 
     Raises:
-        HTTPException: 400 naming the rule whose value the field would refuse
+        HTTPException: 403 when the caller may not read the member or not change it into the placed state; 400
+            naming the rule whose value the field would refuse
         ObjectsManagerGetError: If the member or its Type cannot be read
 
     Returns:
@@ -151,6 +159,8 @@ def plan_member_placement_rules(request_user: CmdbUser, member_id: Any, parent: 
 
     if member_type is None:
         return None
+
+    abort_unless_move_allowed(CmdbObject.from_data(member), member_type, parent, request_user)
 
     plan: PlannedEdit | None = plan_placement_rules(request_user, member, member_type, parent)
 

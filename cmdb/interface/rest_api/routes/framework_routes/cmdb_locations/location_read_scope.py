@@ -32,9 +32,7 @@ from cmdb.manager import LocationsManager
 from cmdb.models.location_model import TypeVisibility
 from cmdb.models.location_model.location_constants import LocationKey, RootLocationDefault
 from cmdb.models.user_model import CmdbUser
-from cmdb.framework import access_engine
-from cmdb.models.access_model import ScopeOperation
-from cmdb.framework.ipam.reference_disclosure import HiddenObjects, hidden_types_of
+from cmdb.framework.access_engine import RecordReadScope
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_constants import (
     LOCATION_NOT_READABLE_MSG,
 )
@@ -55,7 +53,7 @@ class LocationReadScope(TypeVisibility):
         """
         super().__init__()
         self.user: CmdbUser = user
-        self._hidden_objects: HiddenObjects = hidden_types_of(user)
+        self._scope: RecordReadScope = RecordReadScope(user)
 
     @cached_property
     def excluded_type_ids(self) -> frozenset[int]:
@@ -68,7 +66,7 @@ class LocationReadScope(TypeVisibility):
         Returns:
             frozenset[int]: Their public_ids
         """
-        return frozenset(access_engine.unreachable_type_ids(self.user, ScopeOperation.VIEW))
+        return frozenset(self._scope.unreachable_type_ids)
 
     @cached_property
     def judges_objects(self) -> bool:
@@ -81,7 +79,7 @@ class LocationReadScope(TypeVisibility):
         Returns:
             bool: True when one does
         """
-        return access_engine.object_reach(self.user, ScopeOperation.VIEW).conditional
+        return self._scope.judges_objects
 
     def hidden_nodes(self, nodes: Iterable[dict[str, Any]]) -> frozenset[int]:
         """
@@ -98,7 +96,7 @@ class LocationReadScope(TypeVisibility):
         """
         judged: list[dict[str, Any]] = [node for node in nodes
                                         if node.get(LocationKey.PUBLIC_ID.value) != RootLocationDefault.PUBLIC_ID]
-        hidden_objects: frozenset[Any] = self._hidden_objects.hidden_ids(
+        hidden_objects: frozenset[Any] = self._scope.hidden_ids(
             {node.get(LocationKey.OBJECT_ID.value): node.get(LocationKey.TYPE_ID.value) for node in judged})
 
         return frozenset(node[LocationKey.PUBLIC_ID.value] for node in judged

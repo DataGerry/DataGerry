@@ -240,7 +240,7 @@ def unknown_reference_reasons(
 
 def read_missing_impact_categories(risk_assessment_manager: RiskAssessmentManager, category_ids: set[int]) -> set[int]:
     """
-    The named ImpactCategories that are not stored, a failed read answering its own 400
+    The named ImpactCategories that are not stored, a failed read answering its own 500
 
     The read raises the base ``BaseManagerGetError``, so - like ``abort_on_unknown_control_measures`` - it is
     answered here instead of in a route's error table

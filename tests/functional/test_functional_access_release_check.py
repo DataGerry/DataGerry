@@ -25,8 +25,8 @@ boot, and the REST app - deciding through the access engine only - is asked for 
 CREATE, the object by id (200 / 403). Every answer must be the one before. The report must name the Types and the
 dropped group. Then ``updater_20261127`` and ``updater_20261201`` run, as at boot after it: the stored blocks are
 removed, and the group that could set a type ACL (``base.framework.type.edit``)
-may view the access rules - its member opens the migration report, which names it under ``rights`` - and no other
-group gains a right.
+may view the access rules - the access rights migration's stored report names it - and no other group gains a right.
+The reports are read as the migrations stored them (no route answers them)
 
 Run on the session database: the version stamp is restored and exactly the migration's documents removed afterwards
 """
@@ -43,6 +43,7 @@ from cmdb.database.updater.versions.updater_20261201 import Update20261201
 from cmdb.framework.access_engine import PERMISSION_OPERATIONS, acl_allows
 from cmdb.models.access_model import (
     AccessControlPermission,
+    ACCESS_RIGHTS_MIGRATION_REPORT_ID,
     MIGRATION_REPORT_COLLECTION,
     TYPE_ACL_MIGRATION_REPORT_ID,
     CmdbAccessAssignment,
@@ -65,7 +66,6 @@ GUESTS: int = 97803
 GONE: int = 97809
 # Could set a type ACL before the switch; holds no ACL entry
 EDITORS: int = 97804
-EDITOR_ID: int = 97825
 SHARED_TYPE: int = 97811
 WRITE_TYPE: int = 97812
 LOCKED_TYPE: int = 97813
@@ -136,9 +136,6 @@ def fixture_migrated(database_manager: MongoDatabaseManager, database_name: str)
         {'public_id': group_id, 'name': f'release-check-{group_id}', 'label': 'G', 'rights': RIGHTS}
         for group_id in (OPERATORS, AUDITORS, GUESTS)] + [
         {'public_id': EDITORS, 'name': 'release-check-editors', 'label': 'E', 'rights': RIGHTS + [TYPE_EDIT_RIGHT]}])
-    database[CmdbUser.COLLECTION].insert_one({'public_id': EDITOR_ID, 'user_name': 'release-check-editor',
-                                              'active': True, 'group_ids': [EDITORS],
-                                              'registration_time': datetime.now(timezone.utc)})
     database[CmdbUser.COLLECTION].insert_many([
         {'public_id': user_id, 'user_name': f'release-check-{user_id}', 'active': True, 'group_ids': groups,
          'registration_time': datetime.now(timezone.utc)} for user_id, groups in USERS.items()])
@@ -164,7 +161,7 @@ def fixture_migrated(database_manager: MongoDatabaseManager, database_name: str)
     database[MIGRATION_REPORT_COLLECTION].delete_many({})
     database[CmdbObject.COLLECTION].delete_many({'public_id': {'$in': [t + OBJECT_ID_OFFSET for t in TYPE_IDS]}})
     database[CmdbType.COLLECTION].delete_many({'public_id': {'$in': TYPE_IDS}})
-    database[CmdbUser.COLLECTION].delete_many({'public_id': {'$in': [*USERS, EDITOR_ID]}})
+    database[CmdbUser.COLLECTION].delete_many({'public_id': {'$in': list(USERS)}})
     database[CmdbUserGroup.COLLECTION].delete_many({'public_id': {'$in': [OPERATORS, AUDITORS, GUESTS, EDITORS]}})
     if stamp is None:
         database[SETTINGS].delete_one({'_id': UPDATER_ID})
@@ -197,12 +194,12 @@ def test_each_type_by_id_answers_as_before(rest_api, migrated: dict[str, Any], u
 
 
 @pytest.mark.parametrize('user_id', list(USERS))
-@pytest.mark.parametrize('permission', ['READ', 'CREATE'])
+@pytest.mark.parametrize('permission, operation', [('READ', 'view'), ('CREATE', 'create')])
 def test_the_type_listing_answers_as_before(rest_api, migrated: dict[str, Any], user_id: int,
-                                            permission: str) -> None:
-    """The Types listed under the permission are the ones it was granted on"""
+                                            permission: str, operation: str) -> None:
+    """The Types listed under the operation are the ones the old permission was granted on"""
     response = rest_api.get('/types/', user=_user(user_id), query_string={
-        'filter': f'{{"public_id": {{"$in": {TYPE_IDS}}}}}', 'limit': 0, 'acl': permission})
+        'filter': f'{{"public_id": {{"$in": {TYPE_IDS}}}}}', 'limit': 0, 'operations': operation})
     listed: set[int] = {item['public_id'] for item in response.get_json()['results']}
 
     assert listed == {type_id for type_id in TYPE_IDS
@@ -225,9 +222,16 @@ def test_the_locked_type_stays_locked_for_the_administrator(rest_api, migrated: 
     assert rest_api.get(f'/types/{PLAIN_TYPE}').status_code == HTTPStatus.OK
 
 
-def test_the_report_names_the_types_and_the_dropped_group(rest_api, migrated: dict[str, Any]) -> None:
+def _report(database_manager: MongoDatabaseManager, database_name: str, report_id: str) -> dict[str, Any]:
+    """A migration report as the migration stored it"""
+    return database_manager.connector.client[database_name][MIGRATION_REPORT_COLLECTION].find_one({'_id': report_id})
+
+
+def test_the_report_names_the_types_and_the_dropped_group(migrated: dict[str, Any],
+                                                          database_manager: MongoDatabaseManager,
+                                                          database_name: str) -> None:
     """Complete; the three activated Types; the deleted group dropped where it was named; the others inactive"""
-    report: dict[str, Any] = rest_api.get('/access/migration_report').get_json()['result']
+    report: dict[str, Any] = _report(database_manager, database_name, TYPE_ACL_MIGRATION_REPORT_ID)
     entries: dict[int, dict[str, Any]] = {entry['type_id']: entry for entry in report['types']}
 
     assert report['status'] == 'complete'
@@ -237,20 +241,16 @@ def test_the_report_names_the_types_and_the_dropped_group(rest_api, migrated: di
     assert {OFF_TYPE, PLAIN_TYPE} <= set(report['inactive_type_ids'])
 
 
-def test_the_former_type_acl_editors_may_view_the_access_rules(rest_api, migrated: dict[str, Any],
+def test_the_former_type_acl_editors_may_view_the_access_rules(migrated: dict[str, Any],
                                                                database_manager: MongoDatabaseManager,
                                                                database_name: str) -> None:
-    """The editors' group gained the view right, no other group anything; its member reads the report's rights"""
+    """The editors' group gained the view right, no other group anything; the rights migration's report records it"""
     groups = database_manager.connector.client[database_name][CmdbUserGroup.COLLECTION]
     rights: dict[int, list[str]] = {group['public_id']: group['rights'] for group in groups.find(
         {'public_id': {'$in': [OPERATORS, AUDITORS, GUESTS, EDITORS]}})}
-    editor = CmdbUser(public_id=EDITOR_ID, user_name='release-check-editor', active=True, group_ids=[EDITORS])
-
-    response = rest_api.get('/access/migration_report', user=editor)
 
     assert rights == {OPERATORS: RIGHTS, AUDITORS: RIGHTS, GUESTS: RIGHTS,
                       EDITORS: RIGHTS + [TYPE_EDIT_RIGHT, 'base.access.view']}
-    assert response.status_code == HTTPStatus.OK
-    assert response.get_json()['result']['rights']['groups'] == [{'group_id': EDITORS,
-                                                                  'granted': ['base.access.view']}]
+    assert _report(database_manager, database_name, ACCESS_RIGHTS_MIGRATION_REPORT_ID)['groups'] == [
+        {'group_id': EDITORS, 'granted': ['base.access.view']}]
 

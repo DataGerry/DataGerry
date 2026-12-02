@@ -51,6 +51,7 @@ from cmdb.models.type_model.field_key_enum import FieldKey
 from cmdb.models.type_model.section_key_enum import SectionKey
 from cmdb.models.type_model.section_reference_key_enum import SectionReferenceKey
 from cmdb.security.license.license_constants import LicenseFeature
+from cmdb.utils import is_strict_int
 # -------------------------------------------------------------------------------------------------------------------- #
 
 
@@ -249,7 +250,7 @@ def as_id_list(value: Any) -> list[int]:
     """
     values: list[Any] = value if isinstance(value, list) else [value]
 
-    return [item for item in values if isinstance(item, int) and not isinstance(item, bool)]
+    return [item for item in values if is_strict_int(item)]
 
 
 def text_or_none(value: Any) -> str | None:

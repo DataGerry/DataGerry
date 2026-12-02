@@ -21,13 +21,18 @@ link when the caller may view its interface object (the port's owner), and keeps
 access read is replaced by a stub, so what is asserted is which ids are asked about and what is kept
 """
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 
 from cmdb.models.access_model import ScopeOperation
 from cmdb.models.port_interface_link_model import PortInterfaceLinkKey
 from cmdb.interface.rest_api.routes.port_routes import port_interface_link_helper as link_helper_module
-from cmdb.interface.rest_api.routes.port_routes.port_interface_link_helper import drop_links_of_hidden_objects
+from cmdb.interface.rest_api.routes.port_routes.port_interface_link_helper import (
+    drop_links_of_hidden_objects,
+    read_interface_objects,
+)
+from cmdb.interface.rest_api.routes.port_routes.port_interface_link_constants import INTERFACE_OBJECT_PROJECTION
 # -------------------------------------------------------------------------------------------------------------------- #
 
 VIEWABLE_OBJECT_ID: int = 11
@@ -124,3 +129,34 @@ class TestDropLinksOfHiddenObjects:
     def test_no_link_keeps_nothing(self, admission_calls) -> None:
         """An installation without dangling links answers an empty list"""
         assert not drop_links_of_hidden_objects([], INTERFACE_OBJECTS, REQUEST_USER)
+
+
+class TestReadInterfaceObjects:
+    """read_interface_objects - one projected read for every linked object"""
+
+    def test_one_query_for_every_object_projected(self) -> None:
+        """Each object asked once, in one $in, read only as far as a row lookup goes"""
+        objects_manager = MagicMock()
+        objects_manager.find_objects.return_value = [{'public_id': VIEWABLE_OBJECT_ID}, {'public_id': HIDDEN_OBJECT_ID}]
+        links = [_link(VIEWABLE_LINK_ID, VIEWABLE_OBJECT_ID), _link(SECOND_VIEWABLE_LINK_ID, VIEWABLE_OBJECT_ID),
+                 _link(HIDDEN_LINK_ID, HIDDEN_OBJECT_ID), _link(UNADDRESSED_LINK_ID, None)]
+
+        found = read_interface_objects(objects_manager, links)
+
+        assert set(found) == {VIEWABLE_OBJECT_ID, HIDDEN_OBJECT_ID}
+        objects_manager.find_objects.assert_called_once_with(
+            {'public_id': {'$in': [VIEWABLE_OBJECT_ID, HIDDEN_OBJECT_ID]}}, as_dict=True,
+            projection=INTERFACE_OBJECT_PROJECTION,
+        )
+        objects_manager.get_object.assert_not_called()
+
+    def test_no_link_reads_nothing(self) -> None:
+        """An installation without links"""
+        objects_manager = MagicMock()
+
+        assert not read_interface_objects(objects_manager, [])
+        objects_manager.find_objects.assert_not_called()
+
+    def test_the_projection_reads_no_field(self) -> None:
+        """The id, the Type and the multi-data sections - never the object's fields"""
+        assert set(INTERFACE_OBJECT_PROJECTION) == {'_id', 'public_id', 'type_id', 'multi_data_sections'}

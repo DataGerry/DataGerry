@@ -50,7 +50,7 @@ from cmdb.manager.access_engine_reach import access_engine
 from cmdb.models.access_model import AccessControlPermission
 from cmdb.models.user_model import CmdbUser
 from cmdb.manager.query_builder.query_builder_constants import SortPipeline
-from cmdb.utils import Builder
+from cmdb.utils import Builder, is_strict_int
 # -------------------------------------------------------------------------------------------------------------------- #
 
 # The reference lookup joins each object's CmdbType under this name and matches the referenced id in the field values
@@ -282,7 +282,7 @@ def merge_reference_ids(field_ref_rows: list[dict[str, Any]], mds_rows: list[dic
     for row in [*field_ref_rows, *mds_rows]:
         public_id: Any = row.get(CmdbObjectKey.PUBLIC_ID.value)
 
-        if isinstance(public_id, int) and not isinstance(public_id, bool):
+        if is_strict_int(public_id):
             referenced_ids[public_id] = None
 
     return list(referenced_ids)

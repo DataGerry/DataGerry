@@ -222,7 +222,8 @@ class TestTheDerivedValuesAreTheServers:
         response = _duplicate(rest_api, str(FIRST_TARGET))
 
         assert (response.status_code, response.get_json()['message']) == (
-            HTTPStatus.INTERNAL_SERVER_ERROR, manager_error_message(RISK_ASSESSMENT_LABEL, IsmsManagerErrorMessage.SCALE_READ))
+            HTTPStatus.INTERNAL_SERVER_ERROR,
+            manager_error_message(RISK_ASSESSMENT_LABEL, IsmsManagerErrorMessage.SCALE_READ))
         assert not _duplicates(stored)
 
 
@@ -278,7 +279,8 @@ class TestTheSourceHasToBeStored:
         response = _duplicate(rest_api, str(FIRST_TARGET))
 
         assert (response.status_code, response.get_json()['message']) == (
-            HTTPStatus.INTERNAL_SERVER_ERROR, manager_error_message(RISK_ASSESSMENT_LABEL, IsmsManagerErrorMessage.GET_SOURCE))
+            HTTPStatus.INTERNAL_SERVER_ERROR,
+            manager_error_message(RISK_ASSESSMENT_LABEL, IsmsManagerErrorMessage.GET_SOURCE))
         assert not _duplicates(stored)
 
     def test_the_stored_sources_assignments_are_copied(self, rest_api, database_manager: MongoDatabaseManager,
@@ -292,7 +294,7 @@ class TestTheSourceHasToBeStored:
         assert sorted(copy['risk_assessment_id'] for copy in copies) == sorted(created)
 
 
-class TestAFailedAssignmentStepIsA400:
+class TestAFailedAssignmentStepAnswersItsStatus:
     """Reading the source's assignments, storing their copies - and the create route's assignment insert"""
 
     def test_a_failed_assignment_read_is_its_own_500(self, rest_api, stored: Any, monkeypatch) -> None:

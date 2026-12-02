@@ -148,6 +148,32 @@ ASSIGNMENT_SIMULATE_SCHEMA: dict[str, Any] = {
     SIMULATION_ASSIGNMENT_ID: {**ASSIGNMENT_CREATE_SCHEMA[AccessAssignmentKey.GROUP_ID.value], 'required': False},
 }
 
+# A whole access rule in one write (POST /access/rules, POST /access/rules/check): the assignment's group, scope and
+# description, and the scope role it grants - created, or an identical stored one reused
+RULE_ROLE_KEY: str = 'role'
+RULE_CREATE_SCHEMA: dict[str, Any] = {
+    **{key: ASSIGNMENT_CREATE_SCHEMA[key] for key in (AccessAssignmentKey.GROUP_ID.value,
+                                                      AccessAssignmentKey.SCOPE.value,
+                                                      AccessAssignmentKey.DESCRIPTION.value)},
+    RULE_ROLE_KEY: {'type': 'dict', 'required': True, 'schema': build_write_schema(CmdbScopeRole.SCHEMA)},
+    **HISTORY_COMMENT_RULE,
+}
+# The id the role of a rule is judged under before it is stored - no stored document has it (ids start at 1)
+PENDING_ROLE_ID: int = 0
+
+
+class AccessRuleAnswerKey(BaseStrEnum):
+    """What the rule routes answer"""
+    ROLE_ID = 'role_id'
+    ROLE_REUSED = 'role_reused'
+    REUSED_ROLE_ID = 'reused_role_id'
+    ASSIGNMENT_ID = 'assignment_id'
+    RESULT = 'result'
+    ROLE = 'role'
+    ASSIGNMENT = 'assignment'
+    SIMULATION = 'simulation'
+
+
 # The columns each list's search box looks in
 FIELD_CLASS_SEARCHABLE_FIELDS: tuple[str, ...] = (
     FieldClassKey.PUBLIC_ID.value, FieldClassKey.NAME.value, FieldClassKey.LABEL.value,
@@ -204,9 +230,6 @@ UNRESTRICT_PARAM: str = 'unrestrict'
 # The scope role list's flag answering only the roles the caller may hand out
 WITHIN_REACH_PARAM: str = 'within_reach'
 
-# The key of the migration report answer holding the access rights migration's report
-MIGRATION_RIGHTS_KEY: str = 'rights'
-
 
 # The text a delete of the access rules is confirmed with: ``?confirm=`` carries the field class's or the scope role's
 # name, or - an assignment has none - this word
@@ -230,5 +253,5 @@ class AccessRouteMessage(BaseStrEnum):
     CONFIRM_BY_NAME = "its name"
     CONFIRM_BY_WORD = "the word '{word}'"
     MISSING_RIGHT = "User has not the required right {right}"
-    NO_MIGRATION_REPORT = "No access migration ran on this database - there is no migration report!"
     EXPLAIN_PARAMETERS = "An explanation needs the user_id and the object_id - both whole numbers from 1!"
+    RULE_UNDO_INCOMPLETE = "Storing the access rule failed and could not be undone: {residue}"

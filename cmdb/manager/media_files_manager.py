@@ -66,6 +66,7 @@ from cmdb.manager.gridfs_helper import (
     raise_gridfs_time_limit_failure,
 )
 from cmdb.utils import Builder
+from cmdb.models.object_model import CmdbObject, CmdbObjectKey
 
 from cmdb.framework.results import IterationResult
 from cmdb.framework.media_library.media_file import MediaFile
@@ -100,9 +101,9 @@ LOGGER: Logger = getLogger(__name__)
 # ``gridfs_helper.delete_gridfs_files``, which names the chunk collection itself
 MEDIA_FILES_COLLECTION: str = f'{MediaFile.COLLECTION}{GRIDFS_FILES_SUFFIX}'
 
-# What a subtree walk reads of each entry: its GridFS _id (what the delete removes) and its public_id (what its
-# children name as their parent)
-SUBTREE_PROJECTION: dict[str, int] = {MONGO_ID_FIELD: 1, MediaFileKey.PUBLIC_ID.value: 1}
+# What a subtree walk reads of each entry: its GridFS _id (what the delete removes), its public_id (what its
+# children name as their parent) and its references (a folder holding a file the deleter may not see is not deleted)
+SUBTREE_PROJECTION: dict[str, int] = {MONGO_ID_FIELD: 1, MediaFileKey.PUBLIC_ID.value: 1, MEDIA_FILE_REFERENCE_PATH: 1}
 
 # What a delete reads of the entry: only the GridFS _id it removes
 FILE_ID_PROJECTION: dict[str, int] = {MONGO_ID_FIELD: 1}
@@ -566,6 +567,52 @@ class MediaFilesManager(BaseManager):
             raise gridfs_failure(err, MediaFileManagerGetError) from err
 
         return IterationResult(results, total)
+
+    def hidden_file_ids(self, criteria: dict[str, Any], object_filter: dict[str, Any]) -> list[int]:
+        """
+        The public_ids of the files matching ``criteria`` that are attached only to objects outside ``object_filter``
+
+        A file is hidden when it has references, at least one of them names an existing object, and none of those
+        objects passes the filter (a file is as readable as **any** object it is attached to). One aggregation on the
+        files collection, two joins on the indexed object ``public_id``: the existing referenced objects, and the ones
+        the filter admits (one is enough). Run under ``QUERY_TIME_LIMIT_MS`` like the list it narrows
+
+        Args:
+            criteria (dict[str, Any]): The list's own filter on the file documents
+            object_filter (dict[str, Any]): The CmdbObject filter of what the reader may see
+
+        Raises:
+            MediaFileManagerGetError: If the files could not be read - around a ``DocumentQueryTimeLimitError`` when the
+                read ran past its budget
+
+        Returns:
+            list[int]: The hidden files' public_ids
+        """
+        existing_field: str = '_existing_references'
+        admitted_field: str = '_admitted_references'
+        id_only: dict[str, Any] = Builder.project_({MONGO_ID_FIELD: 0, CmdbObjectKey.PUBLIC_ID.value: 1})
+        pipeline: list[dict[str, Any]] = [
+            Builder.match_({'$and': [criteria, {MEDIA_FILE_REFERENCE_PATH: {'$nin': [None, []]}}]}),
+            Builder.lookup_(CmdbObject.COLLECTION, MEDIA_FILE_REFERENCE_PATH, CmdbObjectKey.PUBLIC_ID.value,
+                            existing_field, [Builder.limit_(1), id_only]),
+            Builder.match_({f'{existing_field}.0': {'$exists': True}}),
+            Builder.lookup_(CmdbObject.COLLECTION, MEDIA_FILE_REFERENCE_PATH, CmdbObjectKey.PUBLIC_ID.value,
+                            admitted_field, [Builder.match_(object_filter), Builder.limit_(1), id_only]),
+            Builder.match_({f'{admitted_field}.0': {'$exists': False}}),
+            Builder.project_({MONGO_ID_FIELD: 0, MediaFileKey.PUBLIC_ID.value: 1}),
+        ]
+
+        try:
+            rows: list[dict[str, Any]] = list(self.dbm.get_collection(MEDIA_FILES_COLLECTION, self.db_name).aggregate(
+                pipeline, maxTimeMS=QUERY_TIME_LIMIT_MS))
+        except ExecutionTimeout as err:
+            LOGGER.warning("[hidden_file_ids] the read ran past %s ms: %s", QUERY_TIME_LIMIT_MS, err)
+            raise_gridfs_time_limit_failure(err, QUERY_TIME_LIMIT_MS, MediaFileManagerGetError)
+        except GRIDFS_DRIVER_ERRORS as err:
+            LOGGER.error("[hidden_file_ids] %s: %s", type(err).__name__, err)
+            raise gridfs_failure(err, MediaFileManagerGetError) from err
+
+        return [row[MediaFileKey.PUBLIC_ID.value] for row in rows if MediaFileKey.PUBLIC_ID.value in row]
 
 # --------------------------------------------------- CRUD - UPDATE -------------------------------------------------- #
 

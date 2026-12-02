@@ -27,6 +27,7 @@ __all__: list[str] = [
     'SimulationFacet',
     'SimulationWarning',
     'SIMULATION_WARNING_MESSAGES',
+    'STALE_PROBLEM_SEPARATOR',
     'TEXT_KINDS',
 ]
 
@@ -86,7 +87,11 @@ class SimulationWarning(BaseStrEnum):
     EVERY_OBJECT = 'every_object'
     UNRESOLVED_TOKEN = 'unresolved_token'
     NEWLY_RESTRICTED = 'newly_restricted'
+    STORED_SCOPE_STALE = 'stored_scope_stale'
 
+
+# Joins the problems a stale stored scope names in its warning
+STALE_PROBLEM_SEPARATOR: str = '; '
 
 SIMULATION_WARNING_MESSAGES: dict[SimulationWarning, str] = {
     SimulationWarning.UNINDEXED_CONTAINS: (
@@ -99,4 +104,7 @@ SIMULATION_WARNING_MESSAGES: dict[SimulationWarning, str] = {
         "The user token resolves to nothing for the member(s) {user_ids} - no linked person or person group"),
     SimulationWarning.NEWLY_RESTRICTED: (
         "The Type(s) {type_ids} become restricted - every other user group loses them unless assigned"),
+    SimulationWarning.STORED_SCOPE_STALE: (
+        "The stored scope no longer fits the role's Types ({problems}) - it grants nothing now, so everything the "
+        "changed assignment reaches counts as gained"),
 }

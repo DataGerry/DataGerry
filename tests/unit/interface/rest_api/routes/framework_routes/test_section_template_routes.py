@@ -396,7 +396,10 @@ def test_count_missing_template_maps_to_404(flask_app: Flask, mgr: MagicMock, pa
 
 
 def test_count_read_failure_maps_to_500(flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any) -> None:
-    """A failed read of the consuming types or their objects is the manager's GetError: a 500 with the route's message, not the generic one"""
+    """
+    A failed read of the consuming types or their objects is the manager's GetError: a 500 with the route's message,
+    not the generic one
+    """
     del patched_manager_provider
     mgr.get_section_template.return_value = MagicMock(is_global=True)
     mgr.get_global_template_usage_count.side_effect = SectionTemplatesManagerGetError('boom')

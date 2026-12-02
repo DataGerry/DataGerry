@@ -24,6 +24,8 @@ racing another is not seen - the accepted race of every in-use guard here
 from collections.abc import Iterable
 from typing import Any, NamedTuple
 
+from flask import abort
+
 from cmdb.manager import AccessAssignmentsManager, ScopeRolesManager, TypesManager
 from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
 from cmdb.models.access_model import AccessAssignmentKey, ScopeRoleKey
@@ -37,7 +39,12 @@ from cmdb.framework.access_rules import (
     type_states,
 )
 from cmdb.interface.rest_api.routes.routes_helper import abort_on_problems, read_boolean_query_param
-from cmdb.interface.rest_api.routes.access_routes.access_route_constants import UNRESTRICT_PARAM
+from cmdb.interface.route_utils import user_has_right
+from cmdb.interface.rest_api.routes.access_routes.access_route_constants import (
+    UNRESTRICT_PARAM,
+    AccessRightName,
+    AccessRouteMessage,
+)
 # -------------------------------------------------------------------------------------------------------------------- #
 
 AccessState = tuple[list[dict[str, Any]], dict[int, dict[str, Any]]]
@@ -57,13 +64,16 @@ class AssignmentRemovalEffect(NamedTuple):
     opened: list[int]
 
 
-def read_access_state(request_user: CmdbUser, extra_role_ids: Iterable[int] = ()) -> AccessState:
+def read_access_state(request_user: CmdbUser, extra_role_ids: Iterable[int] = (),
+                      roles: ScopeRolesManager | None = None) -> AccessState:
     """
     Every assignment and the roles they grant, plus further roles a change names
 
     Args:
         request_user (CmdbUser): The caller
         extra_role_ids (Iterable[int]): Roles to read beside the assigned ones
+        roles (ScopeRolesManager | None): The roles to read through - a reader answering a role not stored yet (a
+            rule's); None reads the stored roles
 
     Raises:
         AccessAssignmentsManagerGetError | ScopeRolesManagerGetError: When a read fails
@@ -73,7 +83,8 @@ def read_access_state(request_user: CmdbUser, extra_role_ids: Iterable[int] = ()
     """
     assignments_manager: AccessAssignmentsManager = ManagerProvider.get_manager(ManagerType.ACCESS_ASSIGNMENTS,
                                                                                 request_user)
-    roles_manager: ScopeRolesManager = ManagerProvider.get_manager(ManagerType.SCOPE_ROLES, request_user)
+    roles_manager: ScopeRolesManager = roles if roles is not None else ManagerProvider.get_manager(
+        ManagerType.SCOPE_ROLES, request_user)
     assignments: list[dict[str, Any]] = assignments_manager.all_assignments()
     role_ids: set[int] = {assignment[AccessAssignmentKey.ROLE_ID.value] for assignment in assignments}
     roles: list[dict[str, Any]] = roles_manager.roles_by_ids(sorted(role_ids | set(extra_role_ids)))
@@ -180,7 +191,7 @@ def without_assignments(state: AccessState, public_ids: Iterable[int]) -> Access
 
 
 def guard_assignment_write(request_user: CmdbUser, stored: dict[str, Any] | None,
-                           written: dict[str, Any] | None) -> None:
+                           written: dict[str, Any] | None, roles: ScopeRolesManager | None = None) -> None:
     """
     Judges an assignment create (no stored), update or delete (nothing written)
 
@@ -188,15 +199,17 @@ def guard_assignment_write(request_user: CmdbUser, stored: dict[str, Any] | None
         request_user (CmdbUser): The caller
         stored (dict[str, Any] | None): The assignment as stored; None for a create
         written (dict[str, Any] | None): The assignment as it would be stored; None for a delete
+        roles (ScopeRolesManager | None): The roles to read through (``read_access_state``). Defaults to the stored
 
     Raises:
         HTTPException: 400 naming the Types locked or opened
     """
-    abort_if_change_refused(request_user, *assignment_change(request_user, stored, written))
+    abort_if_change_refused(request_user, *assignment_change(request_user, stored, written, roles))
 
 
 def assignment_change(request_user: CmdbUser, stored: dict[str, Any] | None,
-                      written: dict[str, Any] | None) -> tuple[AccessState, AccessState, list[int]]:
+                      written: dict[str, Any] | None,
+                      roles: ScopeRolesManager | None = None) -> tuple[AccessState, AccessState, list[int]]:
     """
     The access state before and after an assignment create (no stored), update or delete (nothing written)
 
@@ -204,6 +217,7 @@ def assignment_change(request_user: CmdbUser, stored: dict[str, Any] | None,
         request_user (CmdbUser): The caller
         stored (dict[str, Any] | None): The assignment as stored; None for a create
         written (dict[str, Any] | None): The assignment as it would be stored; None for a delete
+        roles (ScopeRolesManager | None): The roles to read through (``read_access_state``). Defaults to the stored
 
     Raises:
         AccessAssignmentsManagerGetError | ScopeRolesManagerGetError: When a read fails
@@ -212,7 +226,7 @@ def assignment_change(request_user: CmdbUser, stored: dict[str, Any] | None,
         tuple[AccessState, AccessState, list[int]]: Before, after, and the roles involved
     """
     role_ids: list[int] = [document[AccessAssignmentKey.ROLE_ID.value] for document in (stored, written) if document]
-    before: AccessState = read_access_state(request_user, role_ids)
+    before: AccessState = read_access_state(request_user, role_ids, roles)
     after: AccessState = without_assignments(before, [stored[AccessAssignmentKey.PUBLIC_ID.value]] if stored else [])
 
     if written is not None:
@@ -302,16 +316,21 @@ def _removal_effect(request_user: CmdbUser, key: str, value: int) -> AssignmentR
 
 def guard_group_delete(request_user: CmdbUser, group_id: int) -> None:
     """
-    Judges a user group delete, which takes the group's assignments along
+    Judges a user group delete, which takes the group's assignments along - deleting assignments is an assignment
+    write, so a group holding any needs the assignment edit right as well, as the scope role delete's cascade does
 
     Args:
         request_user (CmdbUser): The caller
         group_id (int): The group's public_id
 
     Raises:
-        HTTPException: 400 naming the Types locked or opened
+        HTTPException: 403 naming the assignment edit right; 400 naming the Types locked or opened
     """
     effect: AssignmentRemovalEffect = group_delete_effect(request_user, group_id)
+
+    if effect.assignment_ids and not user_has_right(AccessRightName.ASSIGNMENT_EDIT.value, request_user):
+        abort(403, AccessRouteMessage.MISSING_RIGHT.value.format(right=AccessRightName.ASSIGNMENT_EDIT.value))
+
     abort_if_effect_refused(effect.locked, effect.opened)
 
 

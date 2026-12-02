@@ -36,7 +36,6 @@ from cmdb.framework.ci_explorer.access import (
     collect_hidden_object_ids,
     filter_accessible_objects,
     is_denied,
-    load_unreachable_type_ids,
 )
 from cmdb.framework.ipam.reference_disclosure import NO_HIDDEN_OBJECTS, hidden_types_of
 from cmdb.models.access_model import AccessControlPermission, ScopeOperation
@@ -128,15 +127,3 @@ class TestFilterAccessibleObjects:
         assert filter_accessible_objects(documents, set()) is documents
 
 
-class TestLoadUnreachableTypeIds:
-    """The Types reached on no object, asked of the engine for VIEW."""
-
-    def test_no_user_no_query(self) -> None:
-        """An internal caller"""
-        assert load_unreachable_type_ids(None) == frozenset()
-
-    def test_the_engines_unreached_types(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Locked to another group"""
-        _decided(monkeypatch, {DENIED_TYPE_ID: {OTHER_GROUP_ID: [ScopeOperation.VIEW]}})
-
-        assert load_unreachable_type_ids(_user()) == {DENIED_TYPE_ID}

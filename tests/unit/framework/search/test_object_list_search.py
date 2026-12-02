@@ -30,6 +30,7 @@ import pytest
 from cmdb.framework.search import object_list_search
 from cmdb.framework.search.object_list_search import (
     build_field_values_expression,
+    build_location_rows_condition,
     build_object_search_stages,
     build_own_values_expression,
     build_term_condition,
@@ -42,6 +43,7 @@ from cmdb.framework.search.search_reference_match import build_reference_rows_co
 TERM: str = 'needle'
 ACL_STAGES: list[dict[str, Any]] = [{'$match': {'type_id': {'$nin': [21]}}}]
 REFERENCED_IDS: list[int] = [31, 32]
+LOCATION_IDS: list[int] = [41, 42]
 
 
 class _StubObjectsManager:
@@ -125,6 +127,54 @@ def test_past_the_cap_the_rule_runs_as_the_join(monkeypatch: pytest.MonkeyPatch)
     assert all(stage in join['pipeline'] for stage in ACL_STAGES)
     assert match['$or'][0] == build_term_condition(build_own_values_expression(), TERM)
 
+# ------------------------------------------------- location rows ---------------------------------------------------- #
+
+def test_the_location_rows_condition_matches_kind_and_node_on_one_row() -> None:
+    """One $elemMatch on a location row carrying one of the nodes - a number row holding the id does not match"""
+    assert build_location_rows_condition(LOCATION_IDS) == {
+        'fields': {'$elemMatch': {'type': 'location', 'value': {'$in': LOCATION_IDS}}}
+    }
+
+
+@pytest.mark.parametrize('location_ids', [None, []], ids=repr)
+def test_no_matching_location_adds_no_location_condition(location_ids) -> None:
+    """No node matched the term: the own-values condition stays as it was"""
+    stages = build_object_search_stages(TERM, _StubObjectsManager(), ACL_STAGES, location_ids)
+
+    assert stages == [{'$match': build_term_condition(build_own_values_expression(), TERM)}]
+
+
+def test_a_matching_location_is_found_through_location_rows() -> None:
+    """Own values OR a location row carrying one of the matched nodes"""
+    stages = build_object_search_stages(TERM, _StubObjectsManager(), ACL_STAGES, LOCATION_IDS)
+
+    assert stages == [{'$match': {'$or': [
+        build_term_condition(build_own_values_expression(), TERM),
+        build_location_rows_condition(LOCATION_IDS),
+    ]}}]
+
+
+def test_locations_and_references_are_both_followed() -> None:
+    """The location half joins the candidate's own condition, the reference half stays beside it"""
+    stages = build_object_search_stages(TERM, _StubObjectsManager(REFERENCED_IDS), ACL_STAGES, LOCATION_IDS)
+
+    assert stages == [{'$match': {'$or': [
+        {'$or': [build_term_condition(build_own_values_expression(), TERM),
+                 build_location_rows_condition(LOCATION_IDS)]},
+        build_reference_rows_condition(REFERENCED_IDS),
+    ]}}]
+
+
+def test_past_the_cap_the_join_keeps_the_location_half(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The database-side join's candidate condition carries the location rows too"""
+    monkeypatch.setattr('cmdb.framework.search.search_reference_match.MAX_REFERENCED_MATCH_IDS', 1)
+
+    stages = build_object_search_stages(TERM, _StubObjectsManager(REFERENCED_IDS), ACL_STAGES, LOCATION_IDS)
+    match = next(stage['$match'] for stage in stages if '$match' in stage)
+
+    assert match['$or'][0] == {'$or': [build_term_condition(build_own_values_expression(), TERM),
+                                       build_location_rows_condition(LOCATION_IDS)]}
+
 # ------------------------------------------------- the conditions --------------------------------------------------- #
 
 def test_the_term_is_escaped_case_insensitive_and_trimmed() -> None:
@@ -177,6 +227,6 @@ def test_the_condition_matches_computed_strings_through_expr() -> None:
 def test_the_module_exports_its_builders() -> None:
     """Consumers import from the module path."""
     assert set(object_list_search.__all__) == {
-        'build_field_values_expression', 'build_object_search_stages', 'build_own_values_expression',
-        'build_term_condition',
+        'build_field_values_expression', 'build_location_rows_condition', 'build_object_search_stages',
+        'build_own_values_expression', 'build_term_condition',
     }

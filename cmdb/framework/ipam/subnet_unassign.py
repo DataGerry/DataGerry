@@ -53,6 +53,7 @@ from typing import Any, Callable
 from flask import abort
 
 from cmdb.manager import ObjectsManager, TypesManager
+from cmdb.manager.object_scope_deferral import scope_refresh_deferred
 from cmdb.models.object_model import (
     CmdbObjectKey,
     CmdbObjectFieldKey,
@@ -896,16 +897,19 @@ def apply_unassign_to_owners(
     abort_unless_every_owner_edit_allowed(owner_docs, mutate, subnet_id, target_ips, request_user)
 
     try:
-        for owner in owner_docs:
-            plan, affected = write_owner_unassign(
-                objects_manager, owner, mutate, subnet_id, target_ips, request_user, edit_stamp, type_cache,
-            )
+        # One scope-block refresh for every written owner, ahead of the hand-over; the owners written before a failure
+        # stay written, so their blocks are refreshed then too
+        with scope_refresh_deferred(objects_manager, refresh_on_failure=True):
+            for owner in owner_docs:
+                plan, affected = write_owner_unassign(
+                    objects_manager, owner, mutate, subnet_id, target_ips, request_user, edit_stamp, type_cache,
+                )
 
-            if plan is None:
-                continue
+                if plan is None:
+                    continue
 
-            written[owner[CmdbObjectKey.PUBLIC_ID]] = plan
-            total_affected += len(affected)
+                written[owner[CmdbObjectKey.PUBLIC_ID]] = plan
+                total_affected += len(affected)
     finally:
         hand_over_object_writes(objects_manager, written, on_write)
 

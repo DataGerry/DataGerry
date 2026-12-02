@@ -33,12 +33,10 @@ check would report an overlapping CIDR as valid and the write would then accept 
 no user and get an unscoped read (``UNSCOPED_READ``).
 """
 from logging import Logger, getLogger
-from typing import Any
 
 from cmdb.models.user_model import CmdbUser
-from cmdb.framework.access_engine import scope_filter
-from cmdb.models.access_model import ScopeOperation
-from cmdb.framework.ipam.reference_disclosure import NO_HIDDEN_OBJECTS, HiddenObjects, hidden_types_of
+from cmdb.framework.access_engine import RecordReadScope
+from cmdb.framework.ipam.reference_disclosure import NO_HIDDEN_OBJECTS, HiddenObjects
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LOGGER: Logger = getLogger(__name__)
@@ -50,9 +48,10 @@ __all__: list[str] = [
 ]
 
 
-class IpamReadScope:
+class IpamReadScope(RecordReadScope):
     """
-    What one IPAM request's reader may see - worked out on first use and kept for the request
+    What one IPAM request's reader may see - the access engine's record read scope (``object_filter``, ``narrow``),
+    plus the hidden objects in the shape the IPAM refusals take
     """
 
     def __init__(self, user: CmdbUser | None) -> None:
@@ -60,49 +59,8 @@ class IpamReadScope:
         Args:
             user (CmdbUser | None): The reader; None reads unscoped (an invariant check)
         """
-        self.user: CmdbUser | None = user
-        self._filters: dict[int | None, dict[str, Any]] = {}
+        super().__init__(user)
         self._hidden: HiddenObjects | None = None
-
-    def object_filter(self, type_id: int | None = None) -> dict[str, Any]:
-        """
-        The filter of the objects the reader may see
-
-        Args:
-            type_id (int | None): The one Type the read is narrowed to already, when it is; None for any Type
-
-        Raises:
-            BaseManagerGetError: When the grants or a condition's references could not be read
-
-        Returns:
-            dict[str, Any]: The CmdbObject filter; empty when unscoped or nothing is denied
-        """
-        if self.user is None:
-            return {}
-
-        if type_id not in self._filters:
-            self._filters[type_id] = scope_filter(self.user, ScopeOperation.VIEW, type_id)
-
-        return self._filters[type_id]
-
-    def narrow(self, criteria: dict[str, Any], type_id: int | None = None) -> dict[str, Any]:
-        """
-        A read's criteria narrowed to the objects the reader may see - the caller's criteria left as they are
-
-        Args:
-            criteria (dict[str, Any]): The read's criteria
-            type_id (int | None): The one Type ``criteria`` already narrows to, when it does - only then may the
-                filter be the Type's own; None for a read by id or over several Types
-
-        Raises:
-            BaseManagerGetError: When the grants or a condition's references could not be read
-
-        Returns:
-            dict[str, Any]: The criteria, ANDed with the filter when there is one
-        """
-        visible: dict[str, Any] = self.object_filter(type_id)
-
-        return {'$and': [criteria, visible]} if visible else criteria
 
     @property
     def hidden(self) -> HiddenObjects:
@@ -113,7 +71,7 @@ class IpamReadScope:
             HiddenObjects: Nothing hidden when unscoped
         """
         if self._hidden is None:
-            self._hidden = NO_HIDDEN_OBJECTS if self.user is None else hidden_types_of(self.user)
+            self._hidden = NO_HIDDEN_OBJECTS if self.user is None else HiddenObjects(scope=self)
 
         return self._hidden
 

@@ -209,7 +209,7 @@ def get_isms_risk_treatment_plan_report(params: CollectionParameters, request_us
         request_user (CmdbUser): CmdbUser requesting the Risk Treatment Plan report
 
     Raises:
-        HTTPException: 400 when the aggregation or the object summaries could not be read from
+        HTTPException: 500 when the aggregation or the object summaries could not be read from
             the database, 500 on an unexpected error
 
     Returns:
@@ -396,7 +396,7 @@ def get_isms_soa_report(params: CollectionParameters, request_user: CmdbUser) ->
         request_user (CmdbUser): CmdbUser requesting the SOA report
 
     Raises:
-        HTTPException: 400 when the ControlMeasures or their option labels could not be read
+        HTTPException: 500 when the ControlMeasures or their option labels could not be read
             from the database, 500 on an unexpected error
 
     Returns:
@@ -493,7 +493,7 @@ def get_isms_risk_assessments_report(params: CollectionParameters, request_user:
         request_user (CmdbUser): CmdbUser requesting the RiskAssessment report
 
     Raises:
-        HTTPException: 400 when the aggregation or the object summaries could not be read from
+        HTTPException: 500 when the aggregation or the object summaries could not be read from
             the database, 500 on an unexpected error
 
     Returns:

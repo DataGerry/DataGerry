@@ -39,6 +39,7 @@ from cmdb.framework.access_engine.legacy_type_acl import ACL_FIELD, acl_grants_a
 from cmdb.framework.access_engine.access_engine_constants import PERMISSION_OPERATIONS
 from cmdb.framework.access_engine.access_grants import AccessGrants, build_grants
 from cmdb.framework.access_engine.type_acl_translation import acl_is_activated
+from cmdb.utils import is_strict_int
 # -------------------------------------------------------------------------------------------------------------------- #
 
 
@@ -54,7 +55,7 @@ def type_id_of(type_document: Mapping[str, Any]) -> int | None:
     """
     type_id: Any = type_document.get(TypeSchemaKey.PUBLIC_ID.value)
 
-    return type_id if isinstance(type_id, int) and not isinstance(type_id, bool) else None
+    return type_id if is_strict_int(type_id) else None
 
 
 def acl_allows(type_document: Mapping[str, Any], group_ids: Collection[int], permission: Any) -> bool:

@@ -51,6 +51,16 @@ CALLER_GRANTS: AccessGrants = build_grants(
 )
 
 
+FINANCE_CLASS: str = 'finance'
+# The caller edits servers and writes the 'finance' field class there
+FINANCE_GRANTS: AccessGrants = build_grants(
+    [{'public_id': 41, 'group_id': CALLER_GROUP_ID, 'role_id': 33, 'scope': '*'}],
+    [{'public_id': 33, 'types': [SERVER_TYPE_ID], 'operations': ['view', 'edit'], 'write_regular_fields': False,
+      'field_classes': [FINANCE_CLASS]}],
+    [CALLER_GROUP_ID],
+)
+
+
 def _role(types: Any, operations: list[str], write_regular_fields: bool = False) -> dict[str, Any]:
     """A scope role as it would be stored"""
     return {'public_id': NEW_ROLE_ID, 'name': 'new', 'types': types, 'operations': operations,
@@ -101,6 +111,22 @@ class TestBeyondReach:
     def test_a_role_on_every_type(self) -> None:
         """Routers are restricted and not held"""
         assert beyond_reach(CALLER_GRANTS, _role('*', ['view'])) == ['view on every Type']
+
+    def test_a_field_class_the_caller_does_not_write_is_beyond(self) -> None:
+        """The caller edits servers without any field class: a role writing 'finance' there reaches beyond"""
+        role = {**_role([SERVER_TYPE_ID], ['edit']), 'field_classes': [FINANCE_CLASS]}
+
+        assert beyond_reach(CALLER_GRANTS, role) == [f"writing the field class '{FINANCE_CLASS}' on Types [11]"]
+
+    def test_a_field_class_the_caller_writes_is_within_reach(self) -> None:
+        """Held through the caller's own assignment on the same Type and operation"""
+        role = {**_role([SERVER_TYPE_ID], ['edit']), 'field_classes': [FINANCE_CLASS]}
+
+        assert not beyond_reach(FINANCE_GRANTS, role)
+
+    def test_a_field_class_needs_a_writing_operation(self) -> None:
+        """A view-only role writes no class"""
+        assert not beyond_reach(CALLER_GRANTS, {**_role([SERVER_TYPE_ID], ['view']), 'field_classes': [FINANCE_CLASS]})
 
 
 class TestOwnReachProblem:

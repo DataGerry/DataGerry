@@ -118,14 +118,14 @@ def class_types(grants: AccessGrants, operation: ScopeOperation, field_class: st
                             and field_class in entry.field_classes)
 
 
-def own_reach_problem(grants: AccessGrants, role_id: int, role: Mapping[str, Any], group_ids: Collection[int],
+def own_reach_problem(grants: AccessGrants, role_id: int | str, role: Mapping[str, Any], group_ids: Collection[int],
                       caller_group_ids: Collection[int]) -> str | None:
     """
     Refuses a scope role reaching one of the caller's own groups with more than the caller holds
 
     Args:
         grants (AccessGrants): The caller's grants, as they are before the write
-        role_id (int): The role's public_id
+        role_id (int | str): The role's public_id - a role not stored yet by its quoted name
         role (Mapping[str, Any]): The role as it would be stored
         group_ids (Collection[int]): The groups the role is (to be) assigned to
         caller_group_ids (Collection[int]): The caller's groups

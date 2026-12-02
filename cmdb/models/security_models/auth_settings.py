@@ -45,6 +45,7 @@ from cmdb.models.security_models.auth_settings_constants import (
 )
 
 from cmdb.errors.models.cmdb_auth_settings import AuthSettingsInitError
+from cmdb.utils import is_strict_int
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LOGGER: Logger = getLogger(__name__)
@@ -266,7 +267,7 @@ class CmdbAuthSettings:
             return DEFAULT_TOKEN_LIFETIME
 
         # bool is a subclass of int, and True would silently become a one-minute lifetime
-        if isinstance(value, bool) or not isinstance(value, int):
+        if not is_strict_int(value):
             raise AuthSettingsInitError(f"'{AuthSettingsKey.TOKEN_LIFETIME.value}' must be a whole number of minutes")
 
         if value <= 0:

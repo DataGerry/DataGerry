@@ -66,6 +66,7 @@ from cmdb.framework.object_edit import (
     hand_over_object_writes,
     plan_object_edit,
 )
+from cmdb.utils import is_strict_int
 # -------------------------------------------------------------------------------------------------------------------- #
 
 
@@ -95,7 +96,7 @@ def normalize_subnet_id_list(raw: Any) -> list[int]:
     seen: set[int] = set()
 
     for entry in raw:
-        if isinstance(entry, bool) or not isinstance(entry, int):
+        if not is_strict_int(entry):
             abort(
                 400,
                 f"'{IpamUnassignKey.SUBNET_IDS.value}' contains a non-integer entry: {entry!r}",

@@ -22,6 +22,7 @@ CmdbType's lists and from a stored document); the carriers rule (none, disagreei
 per kind and operator - operators a kind does not take, password / location / ref-section / MDS refused, numeric and
 id texts read, booleans never numbers, dates and relative dates, options, the between order - every problem named
 """
+import json
 from typing import Any
 
 import pytest
@@ -58,6 +59,36 @@ def _cast(field: ScopeField, op: str, value: Any = None, has_value: bool = True)
     block: dict[str, Any] = {'field': 'f', 'op': op, **({'value': value} if has_value else {})}
 
     return cast_scope([block], {'f': field})
+
+
+class TestValuesMongoDbCanStore:
+    """A value cast to its field's kind is one BSON stores and MongoDB compares - or a misfit, never an error"""
+
+    @pytest.mark.parametrize('value', ['nan', '1e999', '-inf', str(2 ** 63), 2 ** 63],
+                             ids=['nan', 'overflowing-text', 'infinite', 'text-above-int64', 'above-int64'])
+    def test_a_number_beyond_what_bson_holds_is_a_misfit(self, value: Any) -> None:
+        """Refused - never stored as NaN / inf, never an OverflowError at the write"""
+        _cast_blocks, problems = _cast(NUMBER, 'equals', value)
+
+        assert problems == [ScopeMessage.VALUE_MISFIT.value.format(value=json.dumps(value), field='f',
+                                                                   expected='a number')]
+
+    @pytest.mark.parametrize('value, expected', [('12', 12), ('1e3', 1000), ('-4', -4), ('2.5', 2.5),
+                                                 (str(2 ** 63 - 1), 2 ** 63 - 1)],
+                             ids=['digits', 'exponent', 'negative', 'fraction', 'int64-max'])
+    def test_a_numeric_text_is_cast(self, value: str, expected: Any) -> None:
+        """Exact where it is whole"""
+        cast, problems = _cast(NUMBER, 'equals', value)
+
+        assert (problems, cast[0]['value']) == ([], expected)
+
+    @pytest.mark.parametrize('value', ['\u00b2', '\u0663', str(2 ** 63)],
+                             ids=['superscript', 'arabic-indic', 'above-int64'])
+    def test_an_id_text_that_is_no_ascii_whole_number_is_a_misfit(self, value: str) -> None:
+        """'²' is a digit to isdigit but no number int reads - a misfit, never the ValueError of before"""
+        problems: list[str] = cast_scope([{'field': 'f', 'op': 'equals', 'value': value}], {'f': ScopeField('ref')})[1]
+
+        assert problems
 
 
 class TestFieldViews:

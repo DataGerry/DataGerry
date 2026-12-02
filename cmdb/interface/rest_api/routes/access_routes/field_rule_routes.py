@@ -114,14 +114,16 @@ def create_field_rule(data: dict[str, Any], request_user: CmdbUser) -> Response:
 
 @field_rules_blueprint.route('/check', methods=['POST'])
 @insert_request_user
-@verify_api_access(required_api_level=ApiLevel.SUPER_ADMIN)
-@field_rules_blueprint.protect(auth=True, right=AccessRightName.FIELD_RULE_EDIT.value)
+@verify_api_access(required_api_level=ApiLevel.ADMIN)
+@field_rules_blueprint.protect(auth=True, right=AccessRightName.VIEW.value)
 @field_rules_blueprint.validate(FIELD_RULE_CHECK_SCHEMA)
 @handle_route_errors("while checking a Field Rule")
 def check_field_rule(data: dict[str, Any], request_user: CmdbUser) -> Response:
     """
     HTTP `POST` route judging a Field Rule like a save, storing nothing, and answering what it reaches. The name is
-    not judged; ``public_id`` names the stored rule an edit is checked as, so it does not overlap itself
+    not judged; ``public_id`` names the stored rule an edit is checked as, so it does not overlap itself. A dry run
+    writes nothing: it asks what the other dry runs ask (``base.access.view``, ADMIN), as the assignment check and
+    the simulation do
 
     Args:
         data (dict[str, Any]): The rule as it would be stored, and the optional ``public_id``

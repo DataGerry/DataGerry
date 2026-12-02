@@ -236,12 +236,13 @@ def fixture_report_id(load_env: LoadEnvironment) -> Iterator[int]:
 
 @pytest.mark.parametrize('viewer', VIEWERS)
 def test_a_report_run(load_env: LoadEnvironment, report_id: int, viewer: str) -> None:
-    """The report over one device Type - refused (403) to a conditional viewer: report gates fail closed"""
-    note: str = 'fail closed' if viewer in CONDITIONAL_VIEWERS or viewer == MULTI_GROUP else ''
+    """The report over one device Type - every viewer reaches that Type on some objects (every probe role names every
+    device Type), so every run answers; a conditional viewer's rows are its readable objects, judged per object"""
+    note: str = 'judged per object' if viewer in CONDITIONAL_VIEWERS or viewer == MULTI_GROUP else ''
     _, response = measure(
         load_env, AREA, f'report run (one Type) - {viewer}',
         lambda: load_env.client.get(f'/reports/run/{report_id}', **_as(load_env, viewer)),
         REPORT_BUDGET, note=note)
     _no_budget_503(load_env, response)
 
-    assert response.status_code in (HTTPStatus.OK, HTTPStatus.FORBIDDEN)
+    assert response.status_code == HTTPStatus.OK, response.get_json()

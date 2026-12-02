@@ -40,10 +40,11 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_bulk_u
     read_bulk_update_targets,
 )
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_constants import MAX_BULK_UPDATE_OBJECTS
-from cmdb.models.object_model import CmdbObject
+from cmdb.models.object_model import CmdbObject, CmdbObjectScopeKey
 # -------------------------------------------------------------------------------------------------------------------- #
 
 HELPER_PATH: str = 'cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_bulk_update_helper'
+DEFERRAL_PATH: str = 'cmdb.manager.object_scope_deferral'
 
 PATH_ID: int = 5
 FIRST_ID: int = 11
@@ -135,13 +136,21 @@ class TestApplyObjectUpdates:
     @pytest.fixture(name='no_scope_refresh')
     def fixture_no_scope_refresh(self, monkeypatch: pytest.MonkeyPatch) -> MagicMock:
         """The selection's scope refresh is recorded, not run - the managers here are mocks"""
-        refresh = MagicMock()
-        monkeypatch.setattr(f'{HELPER_PATH}.refresh_written_blocks', refresh)
-        return refresh
+        blocks = MagicMock()
+        monkeypatch.setattr(f'{DEFERRAL_PATH}.ObjectScopeBlocks', blocks)
+        return blocks
+
+    @staticmethod
+    def _collecting_context() -> MagicMock:
+        """A context whose objects manager is not deferring yet"""
+        context = MagicMock()
+        context.objects_manager.deferred_scope_ids = None
+
+        return context
 
     def test_the_scope_blocks_are_refreshed_once_after_every_write(self, no_scope_refresh: MagicMock) -> None:
         """The manager collects what the writes update; the bulk refreshes it once, then stops collecting"""
-        context = MagicMock()
+        context = self._collecting_context()
 
         def _write(object_id: int, *_args: Any, **_kwargs: Any) -> MagicMock:
             context.objects_manager.deferred_scope_ids.append(object_id)
@@ -150,12 +159,14 @@ class TestApplyObjectUpdates:
         with patch(f'{HELPER_PATH}.write_object_update', _write), patch(f'{HELPER_PATH}.finish_object_update'):
             apply_object_updates([FIRST_ID, SECOND_ID], PAYLOAD, True, context)
 
-        no_scope_refresh.assert_called_once_with(context.objects_manager, [FIRST_ID, SECOND_ID])
+        no_scope_refresh.assert_called_once_with(context.objects_manager)
+        no_scope_refresh.return_value.refresh_naming.assert_called_once_with(
+            [FIRST_ID, SECOND_ID], (CmdbObjectScopeKey.NETWORKS,))
         assert context.objects_manager.deferred_scope_ids is None
 
     def test_a_failed_bulk_stops_collecting_and_refreshes_nothing(self, no_scope_refresh: MagicMock) -> None:
         """The undo restores the stored documents, blocks included"""
-        context = MagicMock()
+        context = self._collecting_context()
 
         with patch(f'{HELPER_PATH}.write_object_update', side_effect=NotFound('gone')), \
                 patch(f'{HELPER_PATH}.finish_object_update'), pytest.raises(NotFound):

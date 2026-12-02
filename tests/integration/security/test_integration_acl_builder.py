@@ -26,7 +26,7 @@ They also pin the stage ORDER of the built query: the ACL filter must run before
 pagination silently drops rows a restricted user is allowed to see.
 
 ``build_denied_types_criteria`` is the type ACL's own frozen reading. The access decisions - the built query's
-filter, ``permitted_types_criteria`` and ``type_document_allows`` - are the access engine's, fed the access
+filter, ``permitted_types_criteria`` and ``type_document_reachable`` - are the access engine's, fed the access
 rules the seeded ACLs translate to; they are pinned against the same matrix and against the frozen reading.
 """
 from typing import Any
@@ -38,7 +38,7 @@ from cmdb.manager.query_builder.base_query_builder import BaseQueryBuilder
 from cmdb.manager.query_builder.builder_parameters import BuilderParameters
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.type_model import CmdbType
-from cmdb.framework.access_engine import permission_operations, permitted_types_criteria, type_document_allows
+from cmdb.framework.access_engine import permission_operations, permitted_types_criteria, type_document_reachable
 from cmdb.framework.access_engine.legacy_type_acl import build_denied_types_criteria
 from cmdb.framework.access_engine.legacy_type_acl import acl_grants_access
 from cmdb.models.access_model import AccessControlPermission, ScopeOperation
@@ -441,7 +441,7 @@ class TestTheQueryAgreesWithTheModel:
     """
     The single-document and the listing decision, asked about the same documents
 
-    The access engine decides for one loaded document (``type_document_allows``, every ``get_object`` path) and
+    The access engine decides for one loaded document (``type_document_reachable``, every single-Type read) and
     for a whole query (``permitted_types_criteria``, every listing). Disagreeing would make
     ``GET /objects/<id>`` and ``GET /objects/`` answer differently for the same type. This is the guard that keeps
     them together - and both with the type ACL's own reading of the stored shape (``acl_grants_access``), a stored
@@ -470,7 +470,7 @@ class TestTheQueryAgreesWithTheModel:
         types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
         document = types.find_one({'public_id': type_id})
 
-        model_grants = type_document_allows(_User(GROUP_ID), permission_operations(permission), document)
+        model_grants = type_document_reachable(_User(GROUP_ID), permission_operations(permission), document)
         query_permits = self._query_permits(types, type_id, permission)
         acl_grants = acl_grants_access(document.get('acl'), [GROUP_ID], permission)
 

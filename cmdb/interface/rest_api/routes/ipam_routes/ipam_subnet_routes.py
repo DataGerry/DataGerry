@@ -75,7 +75,7 @@ from cmdb.framework.ipam.subnet_overview import (
 from cmdb.framework.ipam.subnet_options import build_subnet_options_page
 from cmdb.framework.ipam.subnet_unassign import unassign_ips_from_subnet
 from cmdb.framework.ipam.subnet_export import build_subnet_ips_csv
-from cmdb.framework.ipam.reference_disclosure import hidden_types_of
+from cmdb.framework.ipam.read_scope import IpamReadScope, resolve_read_scope
 from cmdb.framework.person_selector.selector_labeller import person_labeller
 from cmdb.framework.exporter.export_filename_helper import build_ipam_export_filename
 from cmdb.interface.rest_api.routes.ipam_routes.ipam_route_helper import (
@@ -284,7 +284,7 @@ def get_subnet_sector_ips(public_id: int, request_user: CmdbUser) -> Response:
     Raises:
         HTTPException: 400 when 'sector_start' is missing, when the object is not a SUBNET or the
                        subnet is too small to expose a distribution grid; 404 when no object with
-                       this public_id exists
+                       this public_id exists or the caller may not see it
 
     Returns:
         Response: {'sector': {ip_start, ip_end}, 'ips': {page, page_size, total, rows}}
@@ -299,6 +299,7 @@ def get_subnet_sector_ips(public_id: int, request_user: CmdbUser) -> Response:
     page, page_size = read_pagination_params()
 
     objects_manager, types_manager = read_ipam_managers(request_user)
+    read_scope: IpamReadScope = resolve_read_scope(request_user)
 
     result: dict[str, Any] = build_subnet_sector_ips(
         objects_manager,
@@ -307,7 +308,8 @@ def get_subnet_sector_ips(public_id: int, request_user: CmdbUser) -> Response:
         sector_start,
         page=page,
         page_size=page_size,
-        labeller=person_labeller(objects_manager, types_manager, hidden_types_of(request_user)),
+        labeller=person_labeller(objects_manager, types_manager, read_scope.hidden),
+        read_scope=read_scope,
     )
 
     return DefaultResponse(result).make_response()

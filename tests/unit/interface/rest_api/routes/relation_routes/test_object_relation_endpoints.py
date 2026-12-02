@@ -33,7 +33,8 @@ import pytest
 from werkzeug.exceptions import HTTPException
 
 from cmdb.models.relation_model import RelationKey
-from cmdb.interface.rest_api.routes.relation_routes import object_relation_routes, relations_helper
+from cmdb.framework.access_engine import record_read_scope
+from cmdb.interface.rest_api.routes.relation_routes import object_relation_routes
 from cmdb.interface.rest_api.routes.relation_routes.relations_helper import (
     RelationReadScope,
     ENDPOINT_PROJECTION,
@@ -93,7 +94,7 @@ class TestResolveObjectRelationEndpoints:
     def test_the_denied_types_are_not_read_again(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """The route resolves them once and hands them in, so an update reads them once for both of its checks"""
         resolver = MagicMock()
-        monkeypatch.setattr(relations_helper.access_engine, 'unreachable_type_ids', resolver)
+        monkeypatch.setattr(record_read_scope, 'unreachable_type_ids', resolver)
 
         _resolve({PARENT_ID: PARENT_TYPE, CHILD_ID: CHILD_TYPE})
 

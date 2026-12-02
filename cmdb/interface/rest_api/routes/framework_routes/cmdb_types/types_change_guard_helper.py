@@ -467,7 +467,7 @@ def verify_type_deletable(
 
     if referencing_types:
         abort(400, REFERENCED_TYPE_DELETE_MESSAGE.format(
-            dependents=describe_section_dependents(referencing_types),
+            dependents=describe_section_dependents(referencing_types, request_user),
         ))
 
     # Only possible to delete a type that is not the last one on a side of a relation

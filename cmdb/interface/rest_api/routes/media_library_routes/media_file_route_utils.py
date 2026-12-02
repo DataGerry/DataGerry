@@ -34,7 +34,7 @@ from gridfs.grid_file import GridOut
 
 from cmdb.manager import MediaFilesManager
 from cmdb.manager.media_files_manager import ANCESTOR_IDS_FIELD
-from cmdb.utils import Builder, find_cause
+from cmdb.utils import Builder, find_cause, is_strict_int
 from cmdb.framework.media_library import (
     MEDIA_FILE_METADATA_SCHEMA,
     MEDIA_FILE_UPDATE_SCHEMA,
@@ -245,7 +245,7 @@ def is_id(value: Any) -> bool:
     Returns:
         bool: True for an integer that is not a boolean
     """
-    return isinstance(value, int) and not isinstance(value, bool)
+    return is_strict_int(value)
 
 
 def reference_condition(value: Any) -> dict[str, Any]:

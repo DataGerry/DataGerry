@@ -25,7 +25,8 @@ from typing import Any, Sequence
 from cmdb.manager import SettingsManager
 from cmdb.database.database_services.database_services_constants import UpdaterSetting
 from cmdb.framework.configuration_transfer.transfer_component import TransferComponent
-from cmdb.framework.configuration_transfer.transfer_file import build_transfer_file, is_strict_int
+from cmdb.framework.configuration_transfer.transfer_file import build_transfer_file
+from cmdb.utils import is_strict_int
 # -------------------------------------------------------------------------------------------------------------------- #
 
 def read_database_version(settings_manager: SettingsManager) -> int | None:

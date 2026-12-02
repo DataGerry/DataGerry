@@ -57,7 +57,12 @@ from cmdb.framework.person_selector.person_selector_constants import (
 )
 from cmdb.framework.person_selector.selector_picker import PickerQuery, find_person_choices
 from cmdb.framework.person_selector.selector_delete import find_required_selector_blockers, scrub_person_selectors
-from cmdb.framework.person_selector.selector_write_rule import SelectorRefusal, check_person_selector_values
+from cmdb.framework.person_selector.selector_write_rule import (
+    SelectorRefusal,
+    check_person_selector_values,
+    keep_hidden_selector_ids,
+)
+from cmdb.framework.field_rules import RuleChangeKey
 from cmdb.interface.iteration_error_answer import abort_on_manager_error
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -68,11 +73,14 @@ def validate_person_selector_values(request_user: CmdbUser,
                                     types_manager: TypesManager,
                                     candidate: dict[str, Any],
                                     object_type: CmdbType,
-                                    previous_object: dict[str, Any] | None = None) -> None:
+                                    previous_object: dict[str, Any] | None = None,
+                                    keep_hidden: bool = True,
+                                    rule_changes: list[dict[str, Any]] | None = None) -> None:
     """
     Aborts when an object write's person selector values may not be stored (``check_person_selector_values``)
 
-    Canonicalises the values in place, and on an update puts back the stored ids the writer may not read
+    Canonicalises the values in place, and on an update puts back the stored ids the writer may not read - unless
+    ``restore_hidden_person_ids`` already did
 
     Args:
         request_user (CmdbUser): The writer
@@ -81,6 +89,9 @@ def validate_person_selector_values(request_user: CmdbUser,
         candidate (dict[str, Any]): The document about to be stored (changed in place)
         object_type (CmdbType): The candidate's type
         previous_object (dict[str, Any] | None): The stored document on an update; None on a create
+        keep_hidden (bool): Whether the hidden stored ids are put back here. Defaults to True
+        rule_changes (list[dict[str, Any]] | None): What the Field Rules changed - the selectors they wrote are the
+            server's: not judged by the writer's READ. Defaults to none
 
     Raises:
         HTTPException: 400 for a wrong shape, an unknown id or a kind the selector does not select; 403 for an
@@ -88,10 +99,38 @@ def validate_person_selector_values(request_user: CmdbUser,
     """
     refusal: SelectorRefusal | None = check_person_selector_values(
         objects_manager, types_manager, hidden_types_of(request_user), candidate, object_type.fields, previous_object,
+        keep_hidden, {change[RuleChangeKey.FIELD.value] for change in rule_changes or []},
     )
 
     if refusal:
         abort(refusal.status, refusal.message)
+
+
+def restore_hidden_person_ids(request_user: CmdbUser,
+                              objects_manager: ObjectsManager,
+                              candidate: dict[str, Any],
+                              object_type: CmdbType,
+                              previous_object: dict[str, Any]) -> None:
+    """
+    Puts the stored person ids the writer may not read back into an update's candidate - before the write check and
+    the Field Rules judge what it changes (``keep_hidden_selector_ids``)
+
+    Args:
+        request_user (CmdbUser): The writer
+        objects_manager (ObjectsManager): db interface for CmdbObjects
+        candidate (dict[str, Any]): The document about to be stored (changed in place)
+        object_type (CmdbType): The candidate's type
+        previous_object (dict[str, Any]): The stored document
+
+    Raises:
+        HTTPException: 500 when the stored ids or the writer's access could not be read
+    """
+    try:
+        keep_hidden_selector_ids(objects_manager, hidden_types_of(request_user), candidate, object_type.fields,
+                                 previous_object)
+    except BaseManagerGetError as err:
+        LOGGER.error("[restore_hidden_person_ids] BaseManagerGetError: %s", err, exc_info=True)
+        abort_on_manager_error(err, "Failed to read the person selections of the Object!")
 
 
 def selectable_target_ids(types_manager: TypesManager,
@@ -264,7 +303,7 @@ def guard_person_risk_owner_delete(objects_manager: ObjectsManager, target_objec
         target_objects (list[dict[str, Any]]): The CmdbObject documents being deleted
 
     Raises:
-        HTTPException: 400 while one owns an assessment, or when the assessments could not be counted (logged)
+        HTTPException: 400 while one owns an assessment, 500 when the assessments could not be counted (logged)
     """
     targets: dict[PersonReferenceType, list[int]] = marked_targets(target_objects)
 

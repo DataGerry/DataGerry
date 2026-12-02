@@ -409,10 +409,11 @@ def get_cmdb_object_relation_tab_instances(object_id: int, request_user: CmdbUse
         read_tab_object_or_abort(object_id, request_user, objects_manager)
 
         scope: RelationReadScope = resolve_unreadable_type_ids_or_abort(request_user)
+        # The tab's counterparts are judged inside the page's aggregation - no read of the object's other relations
         instances, total = object_relations_manager.get_relation_tab_instances(
             object_id, relation_id, role, limit=limit, skip=skip, sort=sort, order=order,
             denied_type_ids=scope.denied_type_ids,
-            hidden_object_ids=hidden_counterpart_ids(object_relations_manager, object_id, scope),
+            endpoint_filter=scope.object_filter if scope.judges_objects else None,
         )
 
         results = _build_tab_instance_rows(instances, role, request_user, objects_manager)

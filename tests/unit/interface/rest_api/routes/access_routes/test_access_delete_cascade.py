@@ -77,10 +77,11 @@ def fixture_recorded(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     recorder = MagicMock()
     recorder.user_has_right.return_value = True
     recorder.role_delete_effect.return_value = AssignmentRemovalEffect([31, 32], [], [])
-    recorder.concerned_groups.side_effect = lambda _context, document, _after: {document.get('group_id', 0)}
+    recorder.concerned_groups_each.side_effect = lambda _context, changes: [
+        {before.get('group_id', 0)} for before, _after in changes]
 
     for name in ('user_has_right', 'role_delete_effect', 'abort_if_effect_refused', 'record_changes',
-                 'concerned_groups', 'forget_grants', 'fields_carrying_class', 'strip_field_class'):
+                 'concerned_groups_each', 'forget_grants', 'fields_carrying_class', 'strip_field_class'):
         monkeypatch.setattr(access_delete_cascade, name, getattr(recorder, name))
 
     return recorder

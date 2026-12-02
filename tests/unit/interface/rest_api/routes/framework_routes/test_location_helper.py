@@ -23,6 +23,7 @@ only the read, ACL and derivation branching. ``build_location_forest`` is exerci
 path routes delegate to.
 """
 from typing import Any
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -51,6 +52,7 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_hel
     resolve_placed_object_type,
     authorize_object_placement,
     abort_if_not_placeable,
+    placed_document,
     with_location_parent,
     PlacementTarget,
     abort_if_location_cycle,
@@ -76,6 +78,7 @@ from cmdb.models.location_model import EVERY_NODE_VISIBLE, TypeVisibility
 HELPER_PATH: str = 'cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_helper'
 
 # The caller of a validation whose ACL decision is patched out
+OBJECT_TYPE_ID: int = 4242
 REQUEST_USER: MagicMock = MagicMock(name='request_user')
 
 @pytest.fixture(name='no_move_judgement')
@@ -166,27 +169,37 @@ class TestDeriveLocationName:
     """``derive_location_name`` renders the object's summary line, without reference expansion."""
 
     @staticmethod
-    def _derive(rendered: list[dict[str, Any]]) -> tuple[str, MagicMock]:
-        """Derives with RenderList patched to answer `rendered`; answers the name and the constructor mock."""
-        with patch(f'{HELPER_PATH}.RenderList') as render_list_ctor:
-            render_list_ctor.return_value.render_result_list.return_value = rendered
-            return derive_location_name(_real_object(), REQUEST_USER), render_list_ctor
+    def _derive(summary_lines: list[Any], object_type: Any = None) -> tuple[str, MagicMock]:
+        """Derives with CmdbMultiRender patched to answer results with `summary_lines`; answers the name and the
+        constructor mock."""
+        with patch(f'{HELPER_PATH}.CmdbMultiRender') as render_ctor:
+            render_ctor.return_value.result.return_value = [
+                SimpleNamespace(summary_line=line) for line in summary_lines]
+            return derive_location_name(_real_object(), REQUEST_USER, object_type), render_ctor
 
     def test_the_summary_line_is_the_name(self) -> None:
         """The rendered summary line is used as it is."""
-        assert self._derive([{'summary_line': RENDERED_SUMMARY}])[0] == RENDERED_SUMMARY
+        assert self._derive([RENDERED_SUMMARY])[0] == RENDERED_SUMMARY
 
     def test_the_render_resolves_no_references(self) -> None:
         """The summary line reads the object's own values, so nothing it references is loaded."""
-        render_list_ctor = self._derive([{'summary_line': RENDERED_SUMMARY}])[1]
+        render_ctor = self._derive([RENDERED_SUMMARY])[1]
 
-        assert len(render_list_ctor.call_args.args) == 2
-        assert not render_list_ctor.call_args.kwargs
+        assert len(render_ctor.call_args.args) == 2
+        assert set(render_ctor.call_args.kwargs) == {'shared_lookups'}
+
+    def test_the_known_type_is_handed_to_the_render(self) -> None:
+        """The write's Type is the render's - the name is derived whoever writes"""
+        object_type = MagicMock(public_id=OBJECT_TYPE_ID)
+
+        render_ctor = self._derive([RENDERED_SUMMARY], object_type)[1]
+
+        assert render_ctor.call_args.kwargs['shared_lookups'].types == {OBJECT_TYPE_ID: object_type}
 
     @pytest.mark.parametrize('summary_line', ['', None], ids=['empty', 'none'])
     def test_an_empty_summary_line_falls_back_to_the_object_id(self, summary_line: str | None) -> None:
         """When the summary line is empty the ``ObjectID: <id>`` template is used."""
-        assert self._derive([{'summary_line': summary_line}])[0] == FALLBACK_NAME
+        assert self._derive([summary_line])[0] == FALLBACK_NAME
 
     def test_an_object_the_render_skips_falls_back_to_the_object_id(self) -> None:
         """An object whose type cannot be read renders nothing - the fallback name, not an IndexError."""
@@ -254,6 +267,14 @@ class TestWithLocationParent:
         with_location_parent(original, NEW_PARENT_ID)
 
         assert next(field for field in original.fields if field['name'] == LOCATION_FIELD)['value'] == OWN_LOCATION_ID
+
+
+    def test_it_places_exactly_as_the_document_rule_does(self) -> None:
+        """One rule for both: the object's copy carries the fields ``placed_document`` answers"""
+        original = _real_object()
+
+        assert with_location_parent(original, NEW_PARENT_ID).fields == placed_document(
+            CmdbObject.to_json(original), NEW_PARENT_ID)['fields']
 
 
 class TestAbortIfNotPlaceable:
@@ -864,13 +885,15 @@ class TestSyncObjectLocation:
         objects_manager = MagicMock(name='objects_manager')
         request_user = MagicMock(name='request_user')
 
+        object_type = self._object_type()
+
         with patch(f'{HELPER_PATH}.read_linked_object') as read, \
              patch(f'{HELPER_PATH}.derive_location_name', return_value=RESOLVED_NAME) as derive:
-            sync_object_location(OBJECT_ID, NEW_PARENT_ID, None, self._object_type(),
+            sync_object_location(OBJECT_ID, NEW_PARENT_ID, None, object_type,
                                  request_user, objects_manager, manager)
 
         read.assert_called_once_with(OBJECT_ID, objects_manager, None)
-        derive.assert_called_once_with(read.return_value, request_user)
+        derive.assert_called_once_with(read.return_value, request_user, object_type)
 
     def test_a_handed_in_object_is_not_read_again(self) -> None:
         """The caller's object is what the name is derived from"""

@@ -80,8 +80,7 @@ from cmdb.framework.configuration_transfer import (
     db_version_too_new,
     find_transfer_file_problems,
 )
-from cmdb.framework.configuration_transfer.transfer_file import is_strict_int
-from cmdb.utils import duplicate_names
+from cmdb.utils import duplicate_names, is_strict_int
 from cmdb.interface.blueprints.schema_error_format import describe_schema_errors
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_categories.categories_helper import find_repeated_type_ids
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_section_templates.section_template_helper import (

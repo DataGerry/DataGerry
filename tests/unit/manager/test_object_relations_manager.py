@@ -24,6 +24,7 @@ GenericManager suite. Here each method is invoked unbound against a
 specific logic (``update_object_relation`` identity pin, the ``delete_invalidated_object_relations``
 read-then-atomic-delete walk, the ``update_changed_fields`` pipeline) is tested directly.
 """
+from functools import partial
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -62,7 +63,13 @@ OBJECT_RELATION_OBJ_DATA: dict[str, Any] = {
 
 def _mock_manager() -> MagicMock:
     """A MagicMock standing in for an ObjectRelationsManager instance."""
-    return MagicMock(spec=ObjectRelationsManager)
+    manager = MagicMock(spec=ObjectRelationsManager)
+    # The tab page's own steps run as written - only the database reads are stood in
+    manager._tab_page = partial(ObjectRelationsManager._tab_page, manager)  # pylint: disable=protected-access
+    manager._joined_tab_page = partial(ObjectRelationsManager._joined_tab_page,  # pylint: disable=protected-access
+                                       manager)
+
+    return manager
 
 
 # ------------------------------------------------- insert_object_relation ------------------------------------------- #

@@ -45,7 +45,7 @@ from cmdb.models.location_model.location_constants import RootLocationDefault
 from cmdb.models.log_model import CmdbObjectRelationLog
 from cmdb.models.object_relation_model import CmdbObjectRelation
 from cmdb.models.relation_model import CmdbRelation
-from cmdb.interface.rest_api.routes.relation_routes import relations_helper
+from cmdb.framework.access_engine import record_read_scope
 from cmdb.interface.rest_api.routes.relation_routes.relation_constants import (
     OBJECT_RELATION_ACCESS_DENIED_MESSAGE,
     OBJECT_RELATION_ACL_LOOKUP_FAILED_MESSAGE,
@@ -229,7 +229,7 @@ class TestUpdate:
 
     def test_the_denied_types_are_resolved_once(self, rest_api, monkeypatch: pytest.MonkeyPatch) -> None:
         """One read for the stored relation and the new endpoints together"""
-        original = relations_helper.access_engine.unreachable_type_ids
+        original = record_read_scope.unreachable_type_ids
         calls: list[Any] = []
 
         def _counting(*args: Any) -> list[int]:
@@ -237,7 +237,7 @@ class TestUpdate:
 
             return original(*args)
 
-        monkeypatch.setattr(relations_helper.access_engine, 'unreachable_type_ids', _counting)
+        monkeypatch.setattr(record_read_scope, 'unreachable_type_ids', _counting)
 
         response = rest_api.put(SINGLE_URL.format(public_id=READABLE_ID), json=_body(READABLE_ID), **_caller())
 
@@ -383,7 +383,7 @@ class TestBulkDelete:
 def test_a_failed_type_acl_read_is_a_500_and_changes_nothing(rest_api, relations, monkeypatch: pytest.MonkeyPatch,
                                                               call: Any) -> None:
     """Never read as "nothing denied" """
-    monkeypatch.setattr(relations_helper.access_engine, 'unreachable_type_ids', _fail)
+    monkeypatch.setattr(record_read_scope, 'unreachable_type_ids', _fail)
 
     response = call(rest_api)
 

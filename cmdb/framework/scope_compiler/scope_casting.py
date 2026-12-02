@@ -26,6 +26,7 @@ is - resolved per user when evaluated. The one-key blocks (``within``, ``in_netw
 Every problem is reported, none stops the rest
 """
 import json
+import math
 from datetime import datetime
 from typing import Any
 
@@ -34,6 +35,7 @@ from cmdb.models.type_model import FieldType
 from cmdb.framework.scope_compiler.scope_compiler_constants import (
     DATE_FORMAT,
     ID_KINDS,
+    MAX_SCOPE_INTEGER,
     KIND_OPERATORS,
     MULTIPLE_PERSON_KIND,
     LIST_OPERATORS,
@@ -269,13 +271,13 @@ def _date_text(value: Any) -> str:
 
 def _number(value: Any) -> int | float:
     """
-    A number - a numeric text read as one, never a boolean
+    A number - a numeric text read as one, never a boolean; finite, and whole within what BSON stores
 
     Args:
         value (Any): The value
 
     Raises:
-        ValueMisfit: When it is not one
+        ValueMisfit: When it is not one - a text reading as infinite or not a number among them
 
     Returns:
         int | float: The number - whole where it is whole
@@ -284,7 +286,7 @@ def _number(value: Any) -> int | float:
         raise ValueMisfit(Expected.NUMBER)
 
     if isinstance(value, (int, float)):
-        return value
+        return _storable(value)
 
     if isinstance(value, str):
         try:
@@ -292,9 +294,51 @@ def _number(value: Any) -> int | float:
         except ValueError as err:
             raise ValueMisfit(Expected.NUMBER) from err
 
-        return int(number) if number.is_integer() and '.' not in value else number
+        if _is_whole_text(value):
+            return _storable(int(value.strip()))
+
+        return _storable(int(number) if math.isfinite(number) and number.is_integer() and '.' not in value
+                         else number)
 
     raise ValueMisfit(Expected.NUMBER)
+
+
+def _is_whole_text(value: str) -> bool:
+    """
+    Whether a text spells a whole number - ASCII digits, an optional sign; ``'²'`` is a digit to ``isdigit`` but no
+    number ``int`` reads
+
+    Args:
+        value (str): The text
+
+    Returns:
+        bool: True for a whole-number text
+    """
+    digits: str = value.strip().removeprefix('-').removeprefix('+')
+
+    return digits.isascii() and digits.isdigit()
+
+
+def _storable(number: int | float) -> int | float:
+    """
+    A number BSON can store and MongoDB compare - finite, and a whole one within int64
+
+    Args:
+        number (int | float): The number
+
+    Raises:
+        ValueMisfit: When it is not
+
+    Returns:
+        int | float: The number
+    """
+    if isinstance(number, float) and not math.isfinite(number):
+        raise ValueMisfit(Expected.NUMBER)
+
+    if isinstance(number, int) and abs(number) > MAX_SCOPE_INTEGER:
+        raise ValueMisfit(Expected.NUMBER)
+
+    return number
 
 
 def _whole_number(value: Any) -> int:
@@ -313,10 +357,10 @@ def _whole_number(value: Any) -> int:
     if isinstance(value, bool):
         raise ValueMisfit(Expected.WHOLE_NUMBER)
 
-    if isinstance(value, str) and value.strip().isdigit():
-        return int(value)
+    if isinstance(value, str) and value.strip().isascii() and value.strip().isdigit():
+        value = int(value)
 
-    if isinstance(value, int) and value >= 0:
+    if isinstance(value, int) and 0 <= value <= MAX_SCOPE_INTEGER:
         return value
 
     raise ValueMisfit(Expected.WHOLE_NUMBER)

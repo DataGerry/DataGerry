@@ -107,7 +107,8 @@ LOAD_RIGHTS: list[str] = [
     'base.framework.object.*', 'base.framework.type.view', 'base.framework.category.view',
     'base.framework.log.view', 'base.framework.relation.view', 'base.framework.objectRelation.view',
     'base.user-management.user.view', 'base.user-management.group.view', 'base.export.*', 'base.import.*',
-    'base.access.view', 'base.framework.report.*',
+    'base.access.view', 'base.framework.report.*', 'base.framework.location.view', 'base.framework.ciExplorer.view',
+    'base.framework.ipam.view',
 ]
 
 
@@ -121,6 +122,7 @@ class DeviceField(BaseStrEnum):
     LOCATION = 'loc'
     SECRET = 'secret'
     REVIEWED = 'reviewed_at'
+    REVIEWER = 'reviewer'
 
 
 class ProbeKind(BaseStrEnum):
@@ -285,6 +287,8 @@ def device_type_fields() -> list[dict[str, Any]]:
         {'type': 'date', 'name': DeviceField.SEEN.value, 'label': 'Seen'},
         {'type': 'person', 'name': DeviceField.OWNER.value, 'label': 'Owner', 'selectable': [SpecialType.PERSON.value],
          'multiple': False},
+        {'type': 'person', 'name': DeviceField.REVIEWER.value, 'label': 'Reviewer',
+         'selectable': [SpecialType.PERSON.value], 'multiple': False},
         {'type': 'location', 'name': DeviceField.LOCATION.value, 'label': 'Location'},
         {'type': 'text', 'name': DeviceField.SECRET.value, 'label': 'Secret', 'protection': COMPLIANCE_CLASS},
         {'type': 'date', 'name': DeviceField.REVIEWED.value, 'label': 'Reviewed at', 'protection': SYSTEM_CLASS},
@@ -531,6 +535,7 @@ def device_document(layout: LoadLayout, index: int, rng: Random) -> dict[str, An
         _field(DeviceField.LOCATION.value, location_node, 'location'),
         _field(DeviceField.SECRET.value, SECRET_VALUE, 'text'),
         _field(DeviceField.REVIEWED.value, None, 'date'),
+        _field(DeviceField.REVIEWER.value, None, 'person'),
     ], multi_data_sections=[{'section_id': INTERFACE_SECTION, 'highest_id': 1, 'values': [row]}])
 
 

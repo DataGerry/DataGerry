@@ -61,6 +61,7 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_change_gua
     uses_ports_change_blocker,
     guard_uses_ports_change,
 )
+from tests.utils.type_acl_engine_stub import decide_by_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 PATH: str = 'cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_change_guard_helper'
@@ -360,13 +361,14 @@ def test_verify_type_deletable_passes_when_unused() -> None:
         verify_type_deletable(MagicMock(), 1, {TypeSchemaKey.PUBLIC_ID.value: 1})  # must not raise
 
 
-def test_verify_type_deletable_aborts_400_when_a_ref_section_points_at_it() -> None:
+def test_verify_type_deletable_aborts_400_when_a_ref_section_points_at_it(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     A type another type pulls fields from cannot be deleted (400)
 
     Deleting it leaves the dependent's ref-section pointing at a type_id that no longer resolves,
     which is the type-level half of the referenced-section removal guard.
     """
+    decide_by_type_access(monkeypatch, {})
     objects = MagicMock()
     objects.count_documents.return_value = 0
     reports = MagicMock()

@@ -96,8 +96,8 @@ FILE_LEVELS: dict[str, str] = {
     'access_routes/scope_role_routes.py': SUPER_ADMIN,
     'access_routes/scope_filter_routes.py': SUPER_ADMIN,
     'access_routes/assignment_routes.py': SUPER_ADMIN,
+    'access_routes/access_rule_routes.py': SUPER_ADMIN,
     # Its one route reads, like every read of the access rules: ADMIN
-    'access_routes/migration_report_routes.py': ADMIN,
     'access_routes/type_assignment_routes.py': ADMIN,
     'access_routes/scope_catalogue_routes.py': ADMIN,
     'access_routes/field_protection_routes.py': SUPER_ADMIN,
@@ -194,8 +194,11 @@ ROUTE_EXCEPTIONS: dict[str, dict[str, str]] = {
                                            # Judges a scope, writes nothing - a read of the access rules
                                            'check_assignment_scope': ADMIN, 'simulate_assignment_route': ADMIN},
     'access_routes/field_protection_routes.py': {'get_field_protection': ADMIN, 'test_field_pattern': ADMIN},
-    'access_routes/field_rule_routes.py': {'get_field_rules': ADMIN, 'get_field_rule': ADMIN},
+    'access_routes/field_rule_routes.py': {'get_field_rules': ADMIN, 'get_field_rule': ADMIN,
+                                           'check_field_rule': ADMIN},
     'access_routes/history_routes.py': {'update_access_history_settings': SUPER_ADMIN},
+    # The Rule Wizard's dry run writes nothing - a read of the access rules
+    'access_routes/access_rule_routes.py': {'check_access_rule': ADMIN},
 }
 
 # Routes that declare no level at all: (file, function) -> why

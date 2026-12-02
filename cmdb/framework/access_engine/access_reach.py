@@ -25,7 +25,7 @@ and judging every object through ``can()`` costs a scope block per object. So it
 - a Type held **only through conditional assignments**: the record is visible when its object is admitted - the objects
   of those records are read once, through ``scope_filter`` (``admitted_object_ids``)
 
-``ObjectReach`` holds that split (no database read), ``visible_object_ids`` applies it to a batch of records,
+``ObjectReach`` holds that split (no database read), ``RecordReadScope`` applies it to batches of records,
 ``reachable_records_filter`` keeps the unreached Types out of a query on stamped Type ids (``access_filters.
 unreachable_type_ids`` is the same as a list)
 """
@@ -43,6 +43,7 @@ from cmdb.framework.access_engine.access_filters import scope_filter
 from cmdb.framework.access_engine.access_grants import AccessGrants
 from cmdb.framework.access_engine.access_grants_reads import load_grants
 from cmdb.framework.access_engine.engine_read_errors import as_manager_read_error
+from cmdb.utils import is_strict_int
 # -------------------------------------------------------------------------------------------------------------------- #
 
 
@@ -188,7 +189,7 @@ def admitted_object_ids(user: CmdbUser, operations: ScopeOperation | Iterable[Sc
         frozenset[int]: The admitted ids
     """
     candidates: list[int] = sorted({object_id for object_id in object_ids
-                                    if isinstance(object_id, int) and not isinstance(object_id, bool)})
+                                    if is_strict_int(object_id)})
 
     if not candidates:
         return frozenset()
@@ -204,41 +205,3 @@ def admitted_object_ids(user: CmdbUser, operations: ScopeOperation | Iterable[Sc
         CmdbObjectKey.PUBLIC_ID.value,
         {'$and': [{CmdbObjectKey.PUBLIC_ID.value: {'$in': candidates}}, criteria]},
     ))
-
-
-@as_manager_read_error
-def visible_object_ids(user: CmdbUser, operations: ScopeOperation | Iterable[ScopeOperation],
-                       records: Iterable[tuple[Any, Any]]) -> frozenset[int]:
-    """
-    The objects of a batch of records the user may perform the operations on - each record given as (its stamped Type
-    id, its object's public_id)
-
-    A Type held in full admits its records, an unreached one hides them, and the objects of the conditionally held Types
-    are read once for the batch (``admitted_object_ids``)
-
-    Args:
-        user (CmdbUser): The user the request is made for
-        operations (ScopeOperation | Iterable[ScopeOperation]): The operation, or every operation that must be held
-        records (Iterable[tuple[Any, Any]]): (type_id, object_id) per record
-
-    Raises:
-        ValueError: When no operation is given
-        BaseManagerGetError: When the grants, a condition's references or the objects could not be read
-
-    Returns:
-        frozenset[int]: The visible object ids
-    """
-    reach: ObjectReach = object_reach(user, operations)
-    visible: set[int] = set()
-    judged: set[Any] = set()
-
-    for type_id, object_id in records:
-        if not isinstance(object_id, int) or isinstance(object_id, bool):
-            continue
-
-        if reach.admits_type(type_id):
-            visible.add(object_id)
-        elif reach.judges_objects(type_id):
-            judged.add(object_id)
-
-    return frozenset(visible | admitted_object_ids(user, operations, judged))

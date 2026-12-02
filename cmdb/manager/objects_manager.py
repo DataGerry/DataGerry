@@ -163,6 +163,7 @@ class ObjectsManager(BaseManager):
 
         Building the manager touches no database, so nothing it can raise is a database failure. A bulk update collects
         its ids in ``deferred_scope_ids`` (else None) and refreshes their scope blocks once after its writes
+        (``object_scope_deferral.scope_refresh_deferred``)
         """
         super().__init__(CmdbObject.COLLECTION, dbm, database)
         self.deferred_scope_ids: list[int] | None = None

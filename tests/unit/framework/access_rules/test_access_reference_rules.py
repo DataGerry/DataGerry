@@ -40,7 +40,7 @@ class TestDeleteGroupAssignments:
 
     def test_recorded_before_the_delete(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """The ledger gets the documents with their _id, then exactly those ids are deleted, then the request's grants
-        are dropped; the count answered"""
+        are dropped; the documents deleted answered"""
         order = MagicMock()
         assignments, ledger = MagicMock(), MagicMock()
         assignments.assignments_of_group.return_value = HOLDERS
@@ -49,7 +49,7 @@ class TestDeleteGroupAssignments:
         order.attach_mock(assignments.delete_assignments, 'delete')
         monkeypatch.setattr(access_reference_rules, 'forget_grants', order.forget)
 
-        assert delete_group_assignments(ledger, assignments, GROUP_ID) == 2
+        assert delete_group_assignments(ledger, assignments, GROUP_ID) == HOLDERS
         assignments.assignments_of_group.assert_called_once_with(GROUP_ID, with_mongo_id=True)
         assert order.mock_calls == [
             call.record(assignments, HOLDERS, AccessRuleMessage.GROUP_ASSIGNMENTS_DELETED.value.format(
@@ -64,7 +64,7 @@ class TestDeleteGroupAssignments:
         assignments.assignments_of_group.return_value = []
         monkeypatch.setattr(access_reference_rules, 'forget_grants', forget)
 
-        assert delete_group_assignments(ledger, assignments, GROUP_ID) == 0
+        assert delete_group_assignments(ledger, assignments, GROUP_ID) == []
         ledger.deleted_many.assert_not_called()
         assignments.delete_assignments.assert_not_called()
         forget.assert_not_called()

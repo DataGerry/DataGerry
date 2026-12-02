@@ -154,16 +154,16 @@ def assignment_payload(assignments: AccessAssignmentsManager, groups: GroupsMana
             scope, scope_problems = judge_scope(scope, role_type_documents(role, types))
 
     payload: dict[str, Any] = {**assignment, AccessAssignmentKey.SCOPE.value: canonical_scope(scope)}
-    abort_on_problems([
-        *assignment_reference_problems(payload if sent is None else sent, groups, roles),
-        *scope_problems,
-        assignment_taken(assignments, payload, own_id),
-    ])
+    problems: list[str] = [*assignment_reference_problems(payload if sent is None else sent, groups, roles),
+                           *scope_problems]
+    # The clash is counted only for a sound assignment - its query carries the scope, and a value MongoDB cannot hold
+    # would fail the count instead of being refused
+    abort_on_problems(problems or [assignment_taken(assignments, payload, own_id)])
 
     return payload
 
 
-def abort_if_beyond_own_reach(request_user: CmdbUser, role_id: int, role: dict[str, Any],
+def abort_if_beyond_own_reach(request_user: CmdbUser, role_id: int | str, role: dict[str, Any],
                               group_ids: Collection[int]) -> None:
     """
     Refuses a scope role reaching one of the caller's own user groups with more than the caller holds - nobody
@@ -173,7 +173,7 @@ def abort_if_beyond_own_reach(request_user: CmdbUser, role_id: int, role: dict[s
 
     Args:
         request_user (CmdbUser): The caller
-        role_id (int): The role's public_id
+        role_id (int | str): The role's public_id - a role not stored yet by its quoted name
         role (dict[str, Any]): The role as it would be stored
         group_ids (Collection[int]): The groups the role is (to be) assigned to
 

@@ -30,10 +30,11 @@ import pytest
 from flask import Flask
 from werkzeug.exceptions import BadRequest, Forbidden, HTTPException
 
+from cmdb.models.access_model import ScopeOperation
+
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_helper import (
     _location_scope,
     build_count_criteria,
-    build_object_list_search_stages,
     render_or_native,
     render_mds_reference,
     build_field_value_map,
@@ -45,6 +46,8 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_helper
     validate_object_field_values,
     guard_object_write_license,
     to_normalized_cmdb_object,
+    _check_new_object,
+    with_decoded_values,
     build_new_object_data,
     apply_object_update,
     write_object_update,
@@ -91,7 +94,6 @@ from cmdb.models.webhook_model.webhook_event_type_enum import WebhookEventType
 from cmdb.models.log_model.log_action_enum import LogAction
 from cmdb.framework.rendering.render_result import RenderResult
 from cmdb.security.license.license_constants import LicenseFeature
-from cmdb.models.access_model import ScopeOperation
 from tests.utils.ipam_doc_builders import make_type_doc
 from cmdb.errors.manager import BaseManagerGetError, BaseManagerUpdateError
 from cmdb.errors.manager.media_files_manager import MediaFileManagerUpdateError
@@ -124,13 +126,17 @@ def _context(objects_manager: MagicMock) -> ObjectWriteContext:
     return ObjectWriteContext(MagicMock(), objects_manager, MagicMock(), MagicMock())
 
 
+# Millisecond precision, as MongoDB stores a datetime - an update decodes its candidate at that precision
+STORED_CREATION_TIME: datetime = datetime(2026, 11, 30, 12, 0, 0, 123000, tzinfo=timezone.utc)
+
+
 def _make_object(fields: list[dict[str, Any]], special_type: Any = None, public_id: int = 1) -> CmdbObject:
     """Builds a minimal valid CmdbObject for the helper unit tests."""
     return CmdbObject(
         public_id=public_id,
         type_id=1,
         version='1.0.0',
-        creation_time=datetime.now(timezone.utc),
+        creation_time=STORED_CREATION_TIME,
         author_id=1,
         active=True,
         fields=fields,
@@ -590,6 +596,55 @@ class TestGuardObjectWriteLicense:
             guard_object_write_license(MagicMock(), MagicMock(), {}, None)
 
         guard.assert_not_called()
+
+
+# -------------------------------------------------------------------------------------------------------------------- #
+#                                                  _check_new_object                                                   #
+# -------------------------------------------------------------------------------------------------------------------- #
+class TestCheckNewObjectDefaults:
+    """A create's defaults: the writer's before the check, the ones it may not write after it, as the server"""
+
+    def test_unwritable_defaults_are_filled_after_the_check(self) -> None:
+        """regular and open: before; secret (unwritable) and stamp (system): after - in that order"""
+        calls: list[Any] = []
+        object_type = MagicMock()
+        object_type.get_fields.return_value = [{'name': 'open', 'type': 'text'},
+                                               {'name': 'secret', 'type': 'text', 'protection': 'finance'},
+                                               {'name': 'stamp', 'type': 'text', 'protection': 'system'}]
+        user, data = MagicMock(), {'type_id': 1, 'fields': []}
+
+        with patch(f'{HELPER_PATH}.unwritable_fields', return_value=('secret',)) as unwritable, \
+             patch(f'{HELPER_PATH}.fill_object_defaults',
+                   side_effect=lambda _data, _type, **kwargs: calls.append(('fill', kwargs))), \
+             patch(f'{HELPER_PATH}.abort_unless_write_allowed', side_effect=lambda *_args: calls.append('check')), \
+             patch(f'{HELPER_PATH}.apply_object_field_rules', return_value=[]):
+            _check_new_object(user, data, object_type)
+
+        unwritable.assert_called_once_with(user, data, ['open', 'secret'], ScopeOperation.CREATE,
+                                           {'secret': 'finance', 'stamp': 'system'})
+        assert calls == [('fill', {'skipped': {'secret', 'stamp'}}), 'check',
+                         ('fill', {'names': {'secret', 'stamp'}})]
+
+
+# -------------------------------------------------------------------------------------------------------------------- #
+#                                                 with_decoded_values                                                  #
+# -------------------------------------------------------------------------------------------------------------------- #
+class TestWithDecodedValues:
+    """An update candidate decoded before it is judged, as a create's is"""
+
+    def test_an_extended_json_date_becomes_the_datetime_it_is_stored_as(self) -> None:
+        """{"$date": ms} - an aware UTC datetime, the instant the stored naive one is"""
+        sent = {'fields': [{'name': 'seen', 'value': {'$date': 1795996800000}}]}
+
+        assert with_decoded_values(sent)['fields'][0]['value'] == datetime(2026, 11, 30, tzinfo=timezone.utc)
+
+    def test_the_payload_is_not_mutated(self) -> None:
+        """A copy - a bulk PATCH reuses its payload"""
+        sent = {'fields': [{'name': 'seen', 'value': {'$date': 1795996800000}}]}
+
+        with_decoded_values(sent)
+
+        assert sent == {'fields': [{'name': 'seen', 'value': {'$date': 1795996800000}}]}
 
 
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -1189,6 +1244,7 @@ class TestHelperErrorArms:
              patch(f'{HELPER_PATH}.extract_object_location_parent', return_value=(False, None)), \
              patch(f'{HELPER_PATH}.handle_rack_object_updated'), \
              patch(f'{HELPER_PATH}.to_normalized_cmdb_object', return_value=MagicMock()), \
+             patch(f'{HELPER_PATH}.with_decoded_values', side_effect=lambda data: data), \
              patch(f'{HELPER_PATH}.compute_object_version', return_value=('1.0.1', {})):
             with pytest.raises(HTTPException) as exc_info:
                 apply_object_update(5, {'type_id': 1, 'fields': [{'name': 'a', 'value': 2}]}, None,
@@ -1910,38 +1966,6 @@ class TestBuildObjectValueView:
         assert result['fields'] == {'ip': ''}
         assert result['multi_data_sections'] == {'s1': [{'ip': '10.0.0.1'}]}
 
-
-
-# -------------------------------------------------------------------------------------------------------------------- #
-#                                            build_object_list_search_stages                                           #
-# -------------------------------------------------------------------------------------------------------------------- #
-class TestBuildObjectListSearchStages:
-    """The listing ``?search=`` for the requesting user: the READ ACL of the referenced objects, resolved lazily."""
-
-    @pytest.mark.parametrize('term', [None, '', '   '], ids=repr)
-    def test_no_term_resolves_no_acl_and_builds_nothing(self, term) -> None:
-        """An unsearched listing runs no extra query - not even the ACL resolution"""
-        with patch(f'{HELPER_PATH}.scope_match_stages') as acl, \
-             patch(f'{HELPER_PATH}.build_object_search_stages') as stages:
-            assert build_object_list_search_stages(term, MagicMock(name='objects_manager'), MagicMock()) == []
-
-        acl.assert_not_called()
-        stages.assert_not_called()
-
-    def test_a_term_gets_the_callers_read_acl(self) -> None:
-        """The referenced objects must pass the caller's READ stages, handed to the search builder as they are"""
-        objects_manager = MagicMock(name='objects_manager')
-        user = MagicMock(name='request_user')
-        acl_stages: list[dict[str, Any]] = [{'$match': {'type_id': {'$nin': [3]}}}]
-        built: list[dict[str, Any]] = [{'$match': {'built': True}}]
-
-        with patch(f'{HELPER_PATH}.scope_match_stages', return_value=acl_stages) as acl, \
-             patch(f'{HELPER_PATH}.build_object_search_stages', return_value=built) as stages:
-            result = build_object_list_search_stages('needle', objects_manager, user)
-
-        acl.assert_called_once_with(user, ScopeOperation.VIEW)
-        stages.assert_called_once_with('needle', objects_manager, acl_stages)
-        assert result is built
 
 
 # -------------------------------------------------------------------------------------------------------------------- #

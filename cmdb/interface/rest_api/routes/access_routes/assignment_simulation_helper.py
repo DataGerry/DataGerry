@@ -53,12 +53,15 @@ from cmdb.framework.access_rules.assignment_simulation import (
     member_facet,
     role_clause,
     simulation_pipeline,
+    simulation_warning,
 )
 from cmdb.framework.access_rules.assignment_simulation_constants import (
     MAX_LISTED_MEMBERS,
     MAX_SIMULATED_MEMBERS,
+    STALE_PROBLEM_SEPARATOR,
     SimulationFacet,
     SimulationKey,
+    SimulationWarning,
 )
 from cmdb.framework.scope_compiler import (
     ScopeContext,
@@ -153,13 +156,16 @@ class _Simulated:
         return written
 
 
-def simulate_assignment(request_user: CmdbUser, data: dict[str, Any]) -> dict[str, Any]:
+def simulate_assignment(request_user: CmdbUser, data: dict[str, Any],
+                        roles: ScopeRolesManager | None = None) -> dict[str, Any]:
     """
     Simulates an assignment create, or with ``assignment_id`` the change of a stored one
 
     Args:
         request_user (CmdbUser): The caller
         data (dict[str, Any]): ``{group_id, role_id, scope, assignment_id?}``
+        roles (ScopeRolesManager | None): The roles to read through - a reader answering a role not stored yet (a
+            rule's); None reads the stored roles
 
     Raises:
         HTTPException: 400 naming every problem (the group or role missing, the scope's shape, fields, values), 404
@@ -169,7 +175,7 @@ def simulate_assignment(request_user: CmdbUser, data: dict[str, Any]) -> dict[st
     Returns:
         dict[str, Any]: The simulation answer
     """
-    simulated: _Simulated = _judged(request_user, data)
+    simulated: _Simulated = _judged(request_user, data, roles)
     now: datetime = datetime.now(timezone.utc)
     members: list[dict[str, Any]] = _members(request_user, simulated.granted_group)
     fields: dict[str, ScopeField] = _fields(simulated.scope, simulated.type_documents)
@@ -177,8 +183,10 @@ def simulate_assignment(request_user: CmdbUser, data: dict[str, Any]) -> dict[st
     role_clauses: list[dict[str, Any]] = [role_clause(simulated.role)]
     stored_reach: dict[str, Any] | None = None
 
+    stale_problems: list[str] = []
+
     if simulated.stored is not None:
-        stored_role, stored_reach = _stored_reach(request_user, simulated.stored, members, now)
+        stored_role, stored_reach, stale_problems = _stored_reach(request_user, simulated.stored, members, now)
         role_clauses.append(role_clause(stored_role) if stored_role else any_of([]))
 
     objects: ObjectsManager = ManagerProvider.get_manager(ManagerType.OBJECTS, request_user)
@@ -186,18 +194,25 @@ def simulate_assignment(request_user: CmdbUser, data: dict[str, Any]) -> dict[st
         simulation_pipeline(scope_filter(request_user, ScopeOperation.VIEW), role_clauses, reach.union, stored_reach,
                             reach.members), QUERY_TIME_LIMIT_MS)[0]
     restricted: list[int] = newly_restricted(*change_states(
-        request_user, *assignment_change(request_user, simulated.stored, simulated.written())))
+        request_user, *assignment_change(request_user, simulated.stored, simulated.written(), roles)))
 
-    return _answer(request_user, objects, result, simulated, fields, reach, members, restricted)
+    answer: dict[str, Any] = _answer(request_user, objects, result, simulated, fields, reach, members, restricted)
+
+    if stale_problems:
+        answer[SimulationKey.WARNINGS.value].append(simulation_warning(
+            SimulationWarning.STORED_SCOPE_STALE, problems=STALE_PROBLEM_SEPARATOR.join(stale_problems)))
+
+    return answer
 
 
-def _judged(request_user: CmdbUser, data: dict[str, Any]) -> _Simulated:
+def _judged(request_user: CmdbUser, data: dict[str, Any], role_reader: ScopeRolesManager | None = None) -> _Simulated:
     """
     The simulated assignment judged like a save
 
     Args:
         request_user (CmdbUser): The caller
         data (dict[str, Any]): ``{group_id, role_id, scope, assignment_id?}``
+        role_reader (ScopeRolesManager | None): The roles to read through; None reads the stored roles
 
     Raises:
         HTTPException: 400 naming every problem, 404 for a gone ``assignment_id``
@@ -205,7 +220,8 @@ def _judged(request_user: CmdbUser, data: dict[str, Any]) -> _Simulated:
     Returns:
         _Simulated: The judged assignment
     """
-    roles: ScopeRolesManager = ManagerProvider.get_manager(ManagerType.SCOPE_ROLES, request_user)
+    roles: ScopeRolesManager = role_reader if role_reader is not None else ManagerProvider.get_manager(
+        ManagerType.SCOPE_ROLES, request_user)
     types: TypesManager = ManagerProvider.get_manager(ManagerType.TYPES, request_user)
     group_id: int = data[AccessAssignmentKey.GROUP_ID.value]
     role_id: int = data[AccessAssignmentKey.ROLE_ID.value]
@@ -224,9 +240,11 @@ def _judged(request_user: CmdbUser, data: dict[str, Any]) -> _Simulated:
 
 
 def _stored_reach(request_user: CmdbUser, stored: dict[str, Any], members: list[dict[str, Any]],
-                  now: datetime) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+                  now: datetime) -> tuple[dict[str, Any] | None, dict[str, Any], list[str]]:
     """
-    What the stored assignment reaches - nothing when its role is gone
+    What the stored assignment reaches - nothing when its role is gone, and nothing when its scope no longer resolves
+    against the role's Types (a field gone, or carried in kinds that disagree): the engine grants nothing through such
+    an assignment either, so the simulation compares with what really holds
 
     Args:
         request_user (CmdbUser): The caller
@@ -235,19 +253,23 @@ def _stored_reach(request_user: CmdbUser, stored: dict[str, Any], members: list[
         now (datetime): The evaluation instant
 
     Returns:
-        tuple[dict[str, Any] | None, dict[str, Any]]: Its role (None when gone) and its reach
+        tuple[dict[str, Any] | None, dict[str, Any], list[str]]: Its role (None when gone), its reach, and why its
+            scope no longer resolves (empty when it does)
     """
     roles: ScopeRolesManager = ManagerProvider.get_manager(ManagerType.SCOPE_ROLES, request_user)
     types: TypesManager = ManagerProvider.get_manager(ManagerType.TYPES, request_user)
     role: dict[str, Any] | None = roles.get_item(stored[AccessAssignmentKey.ROLE_ID.value], as_dict=True)
 
     if not role:
-        return None, any_of([])
+        return None, any_of([]), []
 
     scope: Any = stored.get(AccessAssignmentKey.SCOPE.value)
+    fields, problems = _resolved_fields(scope, role_type_documents(role, types))
 
-    return role, _reach(request_user, role, scope, _fields(scope, role_type_documents(role, types)), members,
-                        now).union
+    if problems:
+        return role, any_of([]), problems
+
+    return role, _reach(request_user, role, scope, fields, members, now).union, []
 
 
 def _stored_assignment(request_user: CmdbUser, assignment_id: Any) -> dict[str, Any] | None:
@@ -311,7 +333,7 @@ def _members(request_user: CmdbUser, group_id: int) -> list[dict[str, Any]]:
 
 def _fields(scope: Any, type_documents: list[dict[str, Any]]) -> dict[str, ScopeField]:
     """
-    A scope's fields, resolved across its role's Types
+    A judged scope's fields, resolved across its role's Types - it was judged like a save, so every one resolves
 
     Args:
         scope (Any): The cast scope
@@ -320,13 +342,27 @@ def _fields(scope: Any, type_documents: list[dict[str, Any]]) -> dict[str, Scope
     Returns:
         dict[str, ScopeField]: The fields by name; none for ``"*"``
     """
+    return _resolved_fields(scope, type_documents)[0]
+
+
+def _resolved_fields(scope: Any, type_documents: list[dict[str, Any]]) -> tuple[dict[str, ScopeField], list[str]]:
+    """
+    A scope's fields resolved across its role's Types, and why any does not resolve
+
+    Args:
+        scope (Any): The cast scope
+        type_documents (list[dict[str, Any]]): The role's Types
+
+    Returns:
+        tuple[dict[str, ScopeField], list[str]]: The fields by name (none for ``"*"``), and the problems
+    """
     if scope == UNCONDITIONAL_SCOPE:
-        return {}
+        return {}, []
 
-    fields, _problems = resolve_scope_fields(scope_field_names({AccessAssignmentKey.SCOPE.value: scope}),
-                                             [field_views_of_document(document) for document in type_documents])
+    fields, problems = resolve_scope_fields(scope_field_names({AccessAssignmentKey.SCOPE.value: scope}),
+                                            [field_views_of_document(document) for document in type_documents])
 
-    return fields
+    return fields, list(problems)
 
 
 def _reach(request_user: CmdbUser, role: dict[str, Any], scope: Any, fields: dict[str, ScopeField],
@@ -359,11 +395,11 @@ def _reach(request_user: CmdbUser, role: dict[str, Any], scope: Any, fields: dic
         return _Reach(all_of(types_clause, compile_scope(scope, fields, now)), {}, {})
 
     resolver: ScopeResolver = ScopeResolver(ManagerProvider.get_manager(ManagerType.OBJECTS, request_user))
-    contexts: dict[int, ScopeContext] = {
-        member[CmdbUserKey.PUBLIC_ID.value]: resolver.resolve(
-            CmdbUser(public_id=member[CmdbUserKey.PUBLIC_ID.value], user_name=member[CmdbUserKey.USER_NAME.value],
-                     active=True, group_ids=member.get(CmdbUserKey.GROUP_IDS.value) or []), references)
-        for member in members[:MAX_SIMULATED_MEMBERS]}
+    # Every simulated member's tokens in one read per token kind
+    contexts: dict[int, ScopeContext] = resolver.resolve_many([
+        CmdbUser(public_id=member[CmdbUserKey.PUBLIC_ID.value], user_name=member[CmdbUserKey.USER_NAME.value],
+                 active=True, group_ids=member.get(CmdbUserKey.GROUP_IDS.value) or [])
+        for member in members[:MAX_SIMULATED_MEMBERS]], references)
     per_member: dict[int, dict[str, Any]] = {user_id: all_of(types_clause, compile_scope(scope, fields, now, context))
                                              for user_id, context in contexts.items()}
 

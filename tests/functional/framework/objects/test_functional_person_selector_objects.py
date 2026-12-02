@@ -65,12 +65,14 @@ OPS: int = 48413
 EVE: int = 48414
 HOLDER: int = 48421
 CREATED: int = 48422
-OBJECT_IDS: list[int] = [ADA, BOB, OPS, EVE, HOLDER, CREATED]
+HIDDEN_OWNER_HOLDER: int = 48423
+OBJECT_IDS: list[int] = [ADA, BOB, OPS, EVE, HOLDER, CREATED, HIDDEN_OWNER_HOLDER]
 
 EDITOR_GROUP: int = 48431
 EDITOR: int = 48432
 OWNER: str = 'owner'
 MEMBERS: str = 'members'
+PROTECTED_CLASS: str = 'fn-protected'
 ALL_OPERATIONS: list[ScopeOperation] = list(ScopeOperation)
 
 
@@ -209,12 +211,52 @@ class TestRenderAndUpdate:
 
         assert fields[MEMBERS]['value'] == [EVE, BOB]
 
+    def test_a_required_selector_holding_only_a_hidden_person_is_not_empty(self, rest_api, seeded) -> None:
+        """The owner is Eve, whom the editor never sees: its form sends no owner - accepted, and Eve stays the owner"""
+        seeded.insert_one({**_owning(HIDDEN_OWNER_HOLDER, EVE, [BOB]), 'creation_time': datetime.now(timezone.utc)})
+
+        response = rest_api.put(f'{OBJECTS_URL}/{HIDDEN_OWNER_HOLDER}',
+                                json=_owning(HIDDEN_OWNER_HOLDER, None, [BOB, OPS]), **_editor())
+
+        assert response.status_code == HTTPStatus.ACCEPTED, response.get_json()
+        assert _stored(seeded, HIDDEN_OWNER_HOLDER) == {OWNER: EVE, MEMBERS: [BOB, OPS]}
+
     def test_sending_back_what_was_seen_keeps_the_hidden_person(self, rest_api, seeded) -> None:
         """The editor adds Ops; Eve, whom it never saw, stays"""
         response = rest_api.put(f'{OBJECTS_URL}/{HOLDER}', json=_owning(HOLDER, ADA, [BOB, OPS]), **_editor())
 
         assert response.status_code == HTTPStatus.ACCEPTED
         assert _stored(seeded, HOLDER) == {OWNER: ADA, MEMBERS: [BOB, OPS, EVE]}
+
+
+class TestAWithheldPersonIsNoChange:
+    """The members selector carries a field class the editor does not write; the editor edits the regular fields"""
+
+    @pytest.fixture(autouse=True)
+    def _classed_members(self, database_manager: MongoDatabaseManager, database_name: str, seeded) -> Iterator[None]:
+        """The owning type's members protected, the editor holding the owning and the person types without the class"""
+        del seeded
+        database = database_manager.connector.client[database_name]
+        database[CmdbType.COLLECTION].update_one({'public_id': OWNING_TYPE, 'fields.name': MEMBERS},
+                                                 {'$set': {'fields.$.protection': PROTECTED_CLASS}})
+        access: SeededAccess = seed_type_access(database, EDITOR_GROUP, [OWNING_TYPE, PERSON_TYPE, GROUP_TYPE],
+                                                ALL_OPERATIONS)
+        yield
+        remove_type_access(database, access)
+
+    def test_sending_back_what_was_seen_writes_no_classed_field(self, rest_api, seeded) -> None:
+        """Eve is withheld from the render and put back before the write check - the members did not change"""
+        response = rest_api.put(f'{OBJECTS_URL}/{HOLDER}', json=_owning(HOLDER, BOB, [BOB]), **_editor())
+
+        assert response.status_code == HTTPStatus.ACCEPTED, response.get_json()
+        assert _stored(seeded, HOLDER) == {OWNER: BOB, MEMBERS: [EVE, BOB]}
+
+    def test_really_changing_the_members_is_still_refused(self, rest_api, seeded) -> None:
+        """Ops added - a classed field written"""
+        response = rest_api.put(f'{OBJECTS_URL}/{HOLDER}', json=_owning(HOLDER, ADA, [BOB, OPS]), **_editor())
+
+        assert response.status_code == HTTPStatus.FORBIDDEN
+        assert _stored(seeded, HOLDER) == {OWNER: ADA, MEMBERS: [EVE, BOB]}
 
 
 class TestDelete:

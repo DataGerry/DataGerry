@@ -16,14 +16,12 @@
 """
 Unit tests for cmdb.framework.access_engine.access_guards
 
-A Type id that is no int (None, a string, a bool) is refused without asking the engine, and the refusal is logged; an
-int id is asked with the operations as given; a Type document is judged by its ``public_id``. The ``verify_*``
+A Type id that is no int (None, a string, a bool) is refused without asking the engine; an int id is asked with the
+operations as given; a Type document is judged by its ``public_id``. The ``verify_*``
 functions check nothing without a user or without operations, and raise ``AccessDeniedError`` with the shared message
 on a refusal. One object is judged per operation in the state the operation reads: create the object as given, edit
 both states, view and delete the stored object; every operation must be allowed, the first refusal ends the check
 """
-import logging
-from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -49,14 +47,10 @@ EDIT: ScopeOperation = ScopeOperation.EDIT
 @pytest.fixture(name='engine')
 def fixture_engine(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """
-    The engine decisions the guards ask, recorded: ``allowed`` holds the Type ids type_allows / type_reachable grant,
+    The engine decisions the guards ask, recorded: ``reachable`` holds the Type ids type_reachable grants,
     ``refused`` the operations can() refuses
     """
-    state: dict[str, Any] = {'allowed': {TYPE_ID}, 'reachable': {TYPE_ID}, 'refused': set(), 'asked': []}
-
-    def type_allows(user: CmdbUser, operations: Any, type_id: int) -> bool:
-        state['asked'].append(('allows', user, operations, type_id))
-        return type_id in state['allowed']
+    state: dict[str, Any] = {'reachable': {TYPE_ID}, 'refused': set(), 'asked': []}
 
     def type_reachable(user: CmdbUser, operations: Any, type_id: int) -> bool:
         state['asked'].append(('reachable', user, operations, type_id))
@@ -66,7 +60,6 @@ def fixture_engine(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         state['asked'].append(('can', user, operation, before, after))
         return type('Decision', (), {'allowed': operation not in state['refused']})()
 
-    monkeypatch.setattr(access_guards, 'type_allows', type_allows)
     monkeypatch.setattr(access_guards, 'type_reachable', type_reachable)
     monkeypatch.setattr(access_guards, 'can', can)
 
@@ -74,89 +67,55 @@ def fixture_engine(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
 
 class TestTypeChecks:
-    """type_id_allows / type_document_allows and their reachable twins"""
+    """type_id_reachable / type_document_reachable"""
 
-    @pytest.mark.parametrize('check', [access_guards.type_id_allows, access_guards.type_id_reachable],
-                             ids=['allows', 'reachable'])
     @pytest.mark.parametrize('type_id', NOT_IDS, ids=NOT_ID_NAMES)
-    def test_no_id_is_refused_unasked(self, engine: dict[str, Any], check: Callable[..., bool],
-                                      type_id: Any) -> None:
+    def test_no_id_is_refused_unasked(self, engine: dict[str, Any], type_id: Any) -> None:
         """Fail closed: a Type read without its id never passes as an unrestricted one"""
-        assert check(USER, VIEW, type_id) is False
-        assert engine['asked'] == []
-
-    def test_no_id_is_logged(self, engine: dict[str, Any], caplog: pytest.LogCaptureFixture) -> None:
-        """The refusal says which operations were asked"""
-        with caplog.at_level(logging.WARNING):
-            access_guards.type_id_allows(USER, [VIEW, EDIT], None)
-
-        assert 'without a public_id' in caplog.text
-        assert "['view', 'edit']" in caplog.text
+        assert access_guards.type_id_reachable(USER, VIEW, type_id) is False
         assert engine['asked'] == []
 
     def test_an_id_is_asked_as_given(self, engine: dict[str, Any]) -> None:
         """The user, the operations and the id reach the engine unchanged"""
-        assert access_guards.type_id_allows(USER, [VIEW, EDIT], TYPE_ID) is True
-        assert access_guards.type_id_allows(USER, VIEW, OTHER_TYPE_ID) is False
-        assert engine['asked'] == [('allows', USER, [VIEW, EDIT], TYPE_ID), ('allows', USER, VIEW, OTHER_TYPE_ID)]
+        assert access_guards.type_id_reachable(USER, [VIEW, EDIT], TYPE_ID) is True
+        assert access_guards.type_id_reachable(USER, VIEW, OTHER_TYPE_ID) is False
+        assert engine['asked'] == [('reachable', USER, [VIEW, EDIT], TYPE_ID),
+                                   ('reachable', USER, VIEW, OTHER_TYPE_ID)]
 
-    def test_reachable_asks_the_reach(self, engine: dict[str, Any]) -> None:
-        """Not the full grant"""
-        engine['allowed'] = set()
-
-        assert access_guards.type_id_reachable(USER, VIEW, TYPE_ID) is True
+    def test_a_document_is_judged_by_its_public_id(self, engine: dict[str, Any]) -> None:
+        """Its public_id, not its name or anything else; one without is refused"""
+        assert access_guards.type_document_reachable(USER, VIEW, {'public_id': TYPE_ID, 'name': 'server'}) is True
+        assert access_guards.type_document_reachable(USER, VIEW, {'name': 'server'}) is False
         assert engine['asked'] == [('reachable', USER, VIEW, TYPE_ID)]
 
-    @pytest.mark.parametrize(('check', 'kind'), [(access_guards.type_document_allows, 'allows'),
-                                                 (access_guards.type_document_reachable, 'reachable')],
-                             ids=['allows', 'reachable'])
-    def test_a_document_is_judged_by_its_public_id(self, engine: dict[str, Any], check: Callable[..., bool],
-                                                   kind: str) -> None:
-        """Its public_id, not its name or anything else; one without is refused"""
-        assert check(USER, VIEW, {'public_id': TYPE_ID, 'name': 'server'}) is True
-        assert check(USER, VIEW, {'name': 'server'}) is False
-        assert engine['asked'] == [(kind, USER, VIEW, TYPE_ID)]
+    def test_only_the_reach_is_offered(self) -> None:
+        """No full-grant Type guard: a Type held on some objects is judged by its objects"""
+        assert not {'type_id_allows', 'type_document_allows', 'verify_type_allowed'} & set(dir(access_guards))
 
 
 class TestTypeVerifications:
-    """verify_type_allowed / verify_type_reachable"""
+    """verify_type_reachable"""
 
-    @pytest.mark.parametrize('verify', [access_guards.verify_type_allowed, access_guards.verify_type_reachable],
-                             ids=['allowed', 'reachable'])
     @pytest.mark.parametrize(('user', 'operations'), [(None, VIEW), (USER, None), (USER, [])],
                              ids=['no user', 'no operation', 'empty operations'])
-    def test_an_internal_caller_is_not_checked(self, engine: dict[str, Any], verify: Callable[..., None],
-                                               user: Any, operations: Any) -> None:
+    def test_an_internal_caller_is_not_checked(self, engine: dict[str, Any], user: Any, operations: Any) -> None:
         """Nothing asked, nothing raised - even for a Type nobody may access"""
-        verify(user, operations, OTHER_TYPE_ID)
+        access_guards.verify_type_reachable(user, operations, OTHER_TYPE_ID)
 
         assert engine['asked'] == []
 
-    @pytest.mark.parametrize('verify', [access_guards.verify_type_allowed, access_guards.verify_type_reachable],
-                             ids=['allowed', 'reachable'])
-    def test_a_refusal_raises_the_shared_message(self, engine: dict[str, Any], verify: Callable[..., None]) -> None:
+    def test_a_refusal_raises_the_shared_message(self, engine: dict[str, Any]) -> None:
         """AccessDeniedError, the message every access check answers"""
         with pytest.raises(AccessDeniedError) as raised:
-            verify(USER, VIEW, OTHER_TYPE_ID)
+            access_guards.verify_type_reachable(USER, VIEW, OTHER_TYPE_ID)
 
         assert str(raised.value) == ACCESS_DENIED_MESSAGE
         assert len(engine['asked']) == 1
 
-    @pytest.mark.parametrize('verify', [access_guards.verify_type_allowed, access_guards.verify_type_reachable],
-                             ids=['allowed', 'reachable'])
-    def test_an_allowed_type_passes(self, engine: dict[str, Any], verify: Callable[..., None]) -> None:
+    def test_an_allowed_type_passes(self, engine: dict[str, Any]) -> None:
         """Returns None"""
-        assert verify(USER, VIEW, TYPE_ID) is None
+        assert access_guards.verify_type_reachable(USER, VIEW, TYPE_ID) is None
         assert len(engine['asked']) == 1
-
-    def test_reachable_lets_a_conditional_type_through(self, engine: dict[str, Any]) -> None:
-        """A Type held only on some objects passes the reach and fails the full grant"""
-        engine['allowed'] = set()
-
-        access_guards.verify_type_reachable(USER, EDIT, TYPE_ID)
-
-        with pytest.raises(AccessDeniedError):
-            access_guards.verify_type_allowed(USER, EDIT, TYPE_ID)
 
 
 class TestObjectChecks:

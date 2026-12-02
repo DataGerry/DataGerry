@@ -19,20 +19,25 @@ Functional tests: the subnet's 'unassign IPs' edits each owner as the owner's ed
 A subnet and two carriers with an interface row in it. The network team views every carrier and edits only those
 named ``allowed-*``. Pinned through ``POST /ipam/subnet/overview/<id>/unassign``: an owner outside the edit grant is
 refused (403) and keeps its row - the 403 ``PATCH /objects/<id>`` answers too; an owner inside it is unassigned; a
-caller whose groups may edit no carrier at all gets the 403 the route documents, not a 500
+caller whose groups may edit no carrier at all gets the 403 the route documents, not a 500. The scope blocks of every
+unassigned owner are refreshed once for the whole request, and no longer name the subnet
 """
 from datetime import datetime, timezone
 from http import HTTPStatus
 from typing import Any, Iterator
+from unittest.mock import patch
 
 import pytest
 
 from cmdb.database import MongoDatabaseManager
+from cmdb.manager import ObjectsManager
+from cmdb.manager.object_scope_blocks import ObjectScopeBlocks
 from cmdb.manager.license_manager.license_service import LicenseService
 from cmdb.models.access_model import CmdbAccessAssignment, CmdbScopeRole
 from cmdb.models.group_model import ADMIN_GROUP_ID, CmdbUserGroup
 from cmdb.models.log_model.cmdb_meta_log import CmdbMetaLog
-from cmdb.models.object_model import CmdbObject, CmdbObjectMdsKey, CmdbObjectMdsRowKey
+from cmdb.models.object_model import CmdbObject, CmdbObjectMdsKey, CmdbObjectMdsRowKey, CmdbObjectScopeKey
+from cmdb.models.object_model.object_scope_block import scope_path
 from cmdb.models.special_type_model.ipam_constants import (
     InterfaceField,
     IpAddressFamily,
@@ -164,3 +169,23 @@ def test_a_caller_editing_no_carrier_gets_the_documented_403(rest_api: Any, db: 
 
     assert response.status_code == HTTPStatus.FORBIDDEN
     assert _subnet_of_row(db, ALLOWED_ID) == SUBNET_ID
+
+
+def test_every_unassigned_owner_s_block_is_refreshed_once_for_the_request(rest_api: Any, db: Any,
+                                                                          database_manager: MongoDatabaseManager,
+                                                                          database_name: str) -> None:
+    """One refresh for both owners - not one per owner - and the blocks no longer name the subnet"""
+    ObjectScopeBlocks(ObjectsManager(database_manager, database_name)).refresh([ALLOWED_ID, BLOCKED_ID])
+    networks_path: str = scope_path(CmdbObjectScopeKey.NETWORKS)
+    assert db[CmdbObject.COLLECTION].count_documents({'public_id': {'$in': [ALLOWED_ID, BLOCKED_ID]},
+                                                      networks_path: SUBNET_ID}) == 2
+
+    with patch.object(ObjectScopeBlocks, 'refresh_naming', autospec=True,
+                      side_effect=ObjectScopeBlocks.refresh_naming) as refreshes:
+        response = rest_api.post(UNASSIGN_URL, json={'ips': [ALLOWED_IP, BLOCKED_IP]})
+
+    assert response.status_code == HTTPStatus.OK
+    assert refreshes.call_count == 1
+    assert sorted(refreshes.call_args.args[1]) == [ALLOWED_ID, BLOCKED_ID]
+    assert db[CmdbObject.COLLECTION].count_documents({'public_id': {'$in': [ALLOWED_ID, BLOCKED_ID]},
+                                                      networks_path: SUBNET_ID}) == 0

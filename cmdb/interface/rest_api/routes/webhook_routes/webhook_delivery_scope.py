@@ -79,8 +79,10 @@ def owner_may_receive(owner: CmdbUser | None, type_document: dict[str, Any] | No
     if owner is None or not owner.active:
         return False
 
+    # No Type to gate on (an event about no object, or one whose Type is gone): the states it carries are still judged
+    # - a gone Type is decided as the object lists decide it, never waved through
     if type_document is None:
-        return True
+        return all(object_allows(owner, ScopeOperation.VIEW, state) for state in states)
 
     # The Type gate first: a Type document without its public_id, or one the owner reaches no object of, refuses even
     # an event without states

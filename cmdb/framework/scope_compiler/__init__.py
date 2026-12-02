@@ -51,6 +51,8 @@ from .scope_staleness import (
     scope_field_names,
     token_markers,
     type_change_problems,
+    type_write_problems,
+    unresolved_scopes,
 )
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -95,4 +97,6 @@ __all__: list[str] = [
     'role_change_problems',
     'scope_field_names',
     'type_change_problems',
+    'type_write_problems',
+    'unresolved_scopes',
 ]

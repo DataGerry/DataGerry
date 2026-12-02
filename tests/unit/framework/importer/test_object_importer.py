@@ -32,7 +32,7 @@ current by the import's inserts and failed inserts, an overwrite never asked).
 """
 from itertools import count
 from types import SimpleNamespace
-from typing import Callable
+from typing import Any, Callable
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -52,6 +52,8 @@ from cmdb.errors.manager.objects_manager import (
     ObjectsManagerInsertError,
     ObjectsManagerUpdateError,
 )
+from cmdb.models.access_model import ScopeOperation
+from cmdb.models.object_model.cmdb_object_key_enum import CmdbObjectScopeKey
 from cmdb.models.object_model.object_constants import ObjectWriteVerb
 # -------------------------------------------------------------------------------------------------------------------- #
 # The suite drives the class-under-test's protected methods directly on a MagicMock ``self``
@@ -161,13 +163,15 @@ class _Overwriter:
 
     def __init__(self, matched: bool = True, error: Exception | None = None) -> None:
         self.planned: list[tuple[dict, dict]] = []
+        self.kept: list[set[str]] = []
         self.replaced: list[dict] = []
         self.matched = matched
         self.error = error
 
-    def plan(self, stored: dict, imported: dict, _user: CmdbUser) -> tuple[dict, dict]:
-        """Records the pair and answers a marked copy with a fixed diff"""
+    def plan(self, stored: dict, imported: dict, _user: CmdbUser, kept_fields: Any = ()) -> tuple[dict, dict]:
+        """Records the pair (and the kept fields) and answers a marked copy with a fixed diff"""
         self.planned.append((stored, imported))
+        self.kept.append(set(kept_fields))
         return {**imported, 'planned': True}, OVERWRITE_DIFF
 
     def replace(self, _manager: object, document: dict) -> bool:
@@ -185,7 +189,7 @@ def _run(importer: ObjectImporter, candidates: list, writer: _Writer | None = No
 
     with patch(f'{PATH}.current_app') as current_app, \
             patch(f'{PATH}.normalize_and_validate_object',
-                  side_effect=lambda obj, *_args: (errors or (lambda _obj: []))(obj)), \
+                  side_effect=lambda obj, *_args, **_kwargs: (errors or (lambda _obj: []))(obj)), \
             patch(f'{PATH}.insert_new_objects', side_effect=writer or _Writer()), \
             patch(f'{PATH}.plan_overwrite', side_effect=overwriter.plan), \
             patch(f'{PATH}.replace_stored_object', side_effect=overwriter.replace), \
@@ -321,6 +325,38 @@ class TestImportBatch:
 
 class TestRowsWithId:
     """The rows carrying a public_id: one read of what is stored, then one write per row in file order."""
+
+    def test_the_overwritten_objects_networks_are_refreshed_once(self) -> None:
+        """After the rows: one refresh of the blocks naming an overwritten object as their network - not of an
+        object inserted under a free id"""
+        importer = _importer(stored=[_stored(OVERWRITTEN_ID)])
+
+        with patch(f'{PATH}.ObjectScopeBlocks') as blocks:
+            _run(importer, [_id_row(OVERWRITTEN_ID), _id_row(OVERWRITTEN_ID + 1)])
+
+        blocks.assert_called_once_with(importer.objects_manager)
+        blocks.return_value.try_refresh_naming.assert_called_once_with([OVERWRITTEN_ID], (CmdbObjectScopeKey.NETWORKS,))
+
+    def test_the_system_fields_the_file_does_not_carry_are_kept_as_stored(self) -> None:
+        """'stamp' is a system field the row does not provide; 'audited' is one it does - judged as sent"""
+        importer = _importer(stored=[_stored(OVERWRITTEN_ID)])
+        importer.target_type.get_fields.return_value = [
+            {'name': 'name', 'type': 'text'}, {'name': 'stamp', 'type': 'text', 'protection': 'system'},
+            {'name': 'audited', 'type': 'text', 'protection': 'system'}]
+        overwriter = _Overwriter()
+
+        _run(importer, [_id_row(OVERWRITTEN_ID, ['name', 'audited'])], overwriter=overwriter)
+
+        assert overwriter.kept == [{'stamp'}]
+
+    def test_a_refused_overwrite_refreshes_nothing(self) -> None:
+        """Nothing written over the stored object - its namers' blocks are as current as before"""
+        importer = _importer(stored=[_stored(OVERWRITTEN_ID)])
+
+        with patch(f'{PATH}.ObjectScopeBlocks') as blocks:
+            _run(importer, [_id_row(OVERWRITTEN_ID)], overwriter=_Overwriter(error=RuntimeError('refused')))
+
+        blocks.assert_not_called()
 
     def test_the_stored_objects_are_read_with_one_query(self) -> None:
         """Every row's id in one $in read, as documents"""
@@ -992,3 +1028,47 @@ class TestPersonSelectorRefusal:
         hidden.assert_called_once_with(importer.request_user)
         assert check.call_args.args[4] == list(self.SELECTORS.values())
         assert len(check.call_args.args) == 5
+
+
+class TestRequiredOnTheFinalState:
+    """_required_refusal - judged after the write check and the rules, a classed field the importer may not write
+    not required of it, as on the REST write"""
+
+    @staticmethod
+    def _type() -> MagicMock:
+        """host required and regular, iso required and classed"""
+        object_type = MagicMock()
+        object_type.get_fields.return_value = [{'name': 'host', 'type': 'text'},
+                                               {'name': 'iso', 'type': 'text', 'protection': 'compliance'}]
+
+        return object_type
+
+    def test_a_missing_regular_field_is_refused(self) -> None:
+        """host empty - named"""
+        importer = _importer()
+        importer._type_context = SimpleNamespace(required_top_level={'host', 'iso'}, required_mds_by_section={})
+
+        with patch(f'{PATH}.unwritable_fields', return_value=('iso',)):
+            refusal = importer._required_refusal(ScopeOperation.CREATE, {'fields': [{'name': 'host', 'value': ''}]},
+                                                 self._type())
+
+        assert refusal and 'host' in refusal and 'iso' not in refusal
+
+    def test_a_classed_field_the_importer_may_not_write_is_not_required_of_it(self) -> None:
+        """iso empty, host given - passes"""
+        importer = _importer()
+        importer._type_context = SimpleNamespace(required_top_level={'host', 'iso'}, required_mds_by_section={})
+
+        with patch(f'{PATH}.unwritable_fields', return_value=('iso',)) as unwritable:
+            assert importer._required_refusal(ScopeOperation.CREATE, {'fields': [{'name': 'host', 'value': 'h'}]},
+                                              self._type()) is None
+
+        unwritable.assert_called_once_with(importer.request_user, {'fields': [{'name': 'host', 'value': 'h'}]},
+                                           ['iso'], ScopeOperation.CREATE, {'iso': 'compliance'})
+
+    def test_without_a_type_context_nothing_is_judged(self) -> None:
+        """An import without type-driven steps"""
+        importer = _importer()
+        importer._type_context = None
+
+        assert importer._required_refusal(ScopeOperation.CREATE, {'fields': []}, self._type()) is None

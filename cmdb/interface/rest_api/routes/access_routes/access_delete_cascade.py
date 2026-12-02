@@ -50,7 +50,7 @@ from cmdb.interface.rest_api.routes.access_routes.access_change_guard import (
 )
 from cmdb.interface.rest_api.routes.access_routes.access_history_helper import (
     ChangeContext,
-    concerned_groups,
+    concerned_groups_each,
     record_changes,
 )
 from cmdb.interface.rest_api.routes.access_routes.access_routes_helper import as_model_json
@@ -179,8 +179,10 @@ def scope_role_cascade(request_user: CmdbUser, role_id: int, comment: str | None
     def _cascade(ledger: WriteLedger) -> dict[str, Any]:
         ledger.deleted_many(assignments, priors, ROLE_ASSIGNMENTS_DESCRIPTION.format(role_id=role_id))
         assignments.delete_assignments(ids)
+        groups: list[set[int]] = concerned_groups_each(context, [(document, None) for document in documents])
         record_changes(context, [(HistoryAction.DELETE, document[AccessAssignmentKey.PUBLIC_ID.value], document,
-                                  None, concerned_groups(context, document, None)) for document in documents], ledger)
+                                  None, group_ids) for document, group_ids in zip(documents, groups, strict=True)],
+                       ledger)
         forget_grants()
 
         return {AccessCascadeKey.DELETED_ASSIGNMENT_IDS.value: ids}
@@ -222,11 +224,12 @@ def field_class_cascade(request_user: CmdbUser, stored: dict[str, Any], comment:
 
     context: ChangeContext = ChangeContext(request_user, HistoryKind.SCOPE_ROLE, comment,
                                            HistorySource.FIELD_CLASS_DELETE)
+    role_groups: list[set[int]] = concerned_groups_each(context, [(role, None) for role in roles])
     role_changes: list[tuple[Any, ...]] = [
         (HistoryAction.UPDATE, role[ScopeRoleKey.PUBLIC_ID.value], role,
          {**role, ScopeRoleKey.FIELD_CLASSES.value: [granted for granted in role[ScopeRoleKey.FIELD_CLASSES.value]
                                                      if granted != name]},
-         concerned_groups(context, role, None)) for role in roles]
+         group_ids) for role, group_ids in zip(roles, role_groups, strict=True)]
     role_ids: list[int] = [role[ScopeRoleKey.PUBLIC_ID.value] for role in roles]
 
     def _cascade(ledger: WriteLedger) -> dict[str, Any]:

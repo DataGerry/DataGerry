@@ -130,6 +130,22 @@ def _set_host(db: Any, host: str) -> None:
 class TestExplainingAUser:
     """GET /access/explain"""
 
+    def test_a_create_is_explained_without_the_system_fields_of_the_rows(self, rest_api, db) -> None:
+        """The server Type gains a multi-data section holding a system field the object's row fills - a real create
+        never writes it, so the explanation does not judge it either"""
+        db[CmdbType.COLLECTION].update_one({'public_id': SERVER}, {
+            '$push': {'fields': {'type': 'text', 'name': 'stamp', 'label': 'Stamp', 'protection': 'system'},
+                      'render_meta.sections': {'type': 'multi-data-section', 'name': 'rows', 'label': 'Rows',
+                                               'fields': ['stamp']}}})
+        db[CmdbObject.COLLECTION].update_one({'public_id': OBJECT_ID}, {'$set': {'multi_data_sections': [
+            {'section_id': 'rows', 'highest_id': 1,
+             'values': [{'multi_data_id': 1, 'data': [{'name': 'stamp', 'value': 'x', 'type': 'text'}]}]}]}})
+
+        response = _explain(rest_api, OPERATOR)
+
+        assert response.status_code == HTTPStatus.OK, response.get_json()
+        assert _steps(response.get_json()['result'])['create'][0] is True
+
     def test_the_conditional_operator(self, rest_api) -> None:
         """Allowed by the scope where its condition holds; delete not granted; the condition marked met"""
         response = _explain(rest_api, OPERATOR)

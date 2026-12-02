@@ -21,7 +21,7 @@ Pinned: ``scope_filter`` adds one clause per conditional assignment (its Types A
 grants, an ``$and`` for several operations, the clause alone for one Type; nothing conditional is the Type-only filter
 as before; ``record_scope_filter`` never adds a condition (history and other collections, fail closed); the Type list
 (``permitted_types_criteria``), ``type_reachable`` and ``operations_on_types`` count a conditional grant, the
-Type-level ``type_allows`` / ``denied_type_ids`` do not; ``object_operation_values`` judges the object
+Type-level ``denied_types`` / ``denied_type_ids`` do not; ``object_operation_values`` judges the object
 """
 from datetime import datetime, timezone
 from typing import Any
@@ -32,12 +32,12 @@ from cmdb.framework.access_engine import access_filters
 from cmdb.framework.access_engine import access_decision
 from cmdb.framework.access_engine import (
     build_grants,
+    denied_types,
     object_operation_values,
     operations_on_types,
     permitted_types_criteria,
     record_scope_filter,
     scope_filter,
-    type_allows,
     type_reachable,
 )
 from cmdb.framework.access_engine.scope_evaluation import build_scope_evaluation
@@ -112,7 +112,7 @@ class TestTypeAnswers:
 
     def test_the_type_level_gates_stay_closed(self) -> None:
         """Fail closed"""
-        assert not type_allows(USER, VIEW, SERVER)
+        assert denied_types(USER, VIEW).denies(SERVER)
 
 
 @pytest.mark.parametrize('site, expected', [('fulda', ['view', 'edit']), ('kassel', [])],

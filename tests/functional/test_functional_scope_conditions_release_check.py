@@ -38,7 +38,12 @@ from cmdb.database import MongoDatabaseManager
 from cmdb.framework.access_rules.access_rule_constants import AccessRuleMessage
 from cmdb.framework.scope_compiler import ScopeMessage
 from cmdb.interface.rest_api.routes.webhook_routes import webhook_helper
-from cmdb.models.access_model import CmdbAccessAssignment, CmdbScopeRole
+from cmdb.models.access_model import (
+    ASSIGNMENT_SCOPE_KEY,
+    CmdbAccessAssignment,
+    CmdbScopeRole,
+    assignment_scope_key,
+)
 from cmdb.models.group_model import CmdbUserGroup
 from cmdb.models.location_model.cmdb_location import CmdbLocation
 from cmdb.models.location_model.location_constants import RootLocationDefault
@@ -280,6 +285,36 @@ class TestTheAssignmentRoutes:
         assert response.status_code == HTTPStatus.CREATED, response.get_json()
         stored = db[CmdbAccessAssignment.COLLECTION].find_one({'public_id': response.get_json()['result_id']})
         assert stored['scope'] == [{'field': 'size', 'op': 'in', 'value': [4, 16]}]
+
+    def test_the_scope_key_is_stored_and_never_answered(self, rest_api, db: Any) -> None:
+        """The unique index reads it; the create, the single read, the list and the update answer without it"""
+        scope: list[dict[str, Any]] = [{'field': 'size', 'op': 'gte', 'value': 8}]
+        created = rest_api.post('/access/assignments', json={'group_id': GROUP_ID, 'role_id': ROLE_ID,
+                                                             'scope': scope})
+        public_id: int = created.get_json()['result_id']
+        updated = rest_api.put(f'/access/assignments/{public_id}', json={
+            'group_id': GROUP_ID, 'role_id': ROLE_ID, 'scope': [{'field': 'size', 'op': 'gte', 'value': 9}]})
+
+        stored = db[CmdbAccessAssignment.COLLECTION].find_one({'public_id': public_id})
+        assert stored[ASSIGNMENT_SCOPE_KEY] == assignment_scope_key([{'field': 'size', 'op': 'gte', 'value': 9}])
+        answers = [created.get_json(), updated.get_json(), rest_api.get(f'/access/assignments/{public_id}').get_json(),
+                   rest_api.get('/access/assignments').get_json()]
+        assert all(ASSIGNMENT_SCOPE_KEY not in json.dumps(answer) for answer in answers)
+
+    @pytest.mark.parametrize('condition', [
+        {'field': 'host', 'op': 'contains', 'value': 'a\x00b'},
+        {'field': 'size', 'op': 'equals', 'value': '\u00b2'},
+        {'field': 'size', 'op': 'equals', 'value': '1e999'},
+        {'field': 'size', 'op': 'equals', 'value': 2 ** 63},
+    ], ids=['nul-in-a-contains', 'superscript-digit', 'infinite-text', 'above-int64'])
+    def test_a_value_mongodb_could_not_store_or_query_is_a_400(self, rest_api, db: Any,
+                                                              condition: dict[str, Any]) -> None:
+        """Refused at the save - before, a 500 there, or a stored value failing every listing later; nothing written"""
+        response = rest_api.post('/access/assignments', json={'group_id': GROUP_ID, 'role_id': ROLE_ID,
+                                                              'scope': [condition]})
+
+        assert response.status_code == HTTPStatus.BAD_REQUEST, response.get_json()
+        assert db[CmdbAccessAssignment.COLLECTION].count_documents({}) == 2
 
     def test_every_problem_is_one_400(self, rest_api, db: Any) -> None:
         """Nothing written"""

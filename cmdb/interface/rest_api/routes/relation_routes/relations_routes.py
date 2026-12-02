@@ -262,7 +262,7 @@ def get_cmdb_relation(public_id: int, request_user: CmdbUser) -> Response:
         request_user (CmdbUser): User requesting this data
 
     Raises:
-        HTTPException: 404 if no CmdbRelation carries that public_id, 400 if the lookup fails,
+        HTTPException: 404 if no CmdbRelation carries that public_id, 500 if the lookup fails,
                        500 on any other failure
 
     Returns:

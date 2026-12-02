@@ -25,7 +25,7 @@ from typing import Any, Iterator
 import pytest
 
 from cmdb.database import MongoDatabaseManager
-from cmdb.framework.access_engine import denied_type_ids, permitted_types_criteria, scope_filter, type_allows
+from cmdb.framework.access_engine import denied_type_ids, denied_types, permitted_types_criteria, scope_filter
 from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
 from cmdb.models.access_model import CmdbAccessAssignment, CmdbScopeRole, ScopeOperation
 from cmdb.models.object_model import CmdbObject
@@ -109,7 +109,7 @@ class TestObjectFilter:
 
 
 class TestTypeAnswers:
-    """permitted_types_criteria, denied_type_ids, type_allows on the stored Types"""
+    """permitted_types_criteria, denied_type_ids, denied_types per Type on the stored Types"""
 
     def test_the_type_filter(self, database: Any) -> None:
         """The routers are left out of the Types collection"""
@@ -127,11 +127,11 @@ class TestTypeAnswers:
         assert SERVER_TYPE_ID not in denied
         assert denied == sorted(denied)
 
-    def test_type_allows(self) -> None:
+    def test_denied_types_per_type(self) -> None:
         """View on servers and the free Type, not on routers"""
-        assert type_allows(USER, ScopeOperation.VIEW, SERVER_TYPE_ID)
-        assert type_allows(USER, ScopeOperation.VIEW, FREE_TYPE_ID)
-        assert not type_allows(USER, ScopeOperation.VIEW, ROUTER_TYPE_ID)
+        assert not denied_types(USER, ScopeOperation.VIEW).denies(SERVER_TYPE_ID)
+        assert not denied_types(USER, ScopeOperation.VIEW).denies(FREE_TYPE_ID)
+        assert denied_types(USER, ScopeOperation.VIEW).denies(ROUTER_TYPE_ID)
 
 
 def test_every_type_id_ascending() -> None:

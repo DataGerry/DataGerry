@@ -91,7 +91,6 @@ from cmdb.framework.ci_explorer.access import (
     collect_hidden_object_ids,
     filter_accessible_objects,
     is_denied,
-    load_unreachable_type_ids,
 )
 from cmdb.framework.ci_explorer.type_scope import NeighbourTypeScope
 from cmdb.framework.ci_explorer.context import CiExplorerGraphRequest, CiExplorerManagers
@@ -114,9 +113,8 @@ from cmdb.framework.ci_explorer.enrichment import (
     collect_ref_and_location_ids,
     flatten_object_fields,
 )
-from cmdb.framework.ipam.reference_disclosure import HiddenObjects, hidden_types_of, NO_HIDDEN_OBJECTS
-from cmdb.framework.access_engine import scope_filter
-from cmdb.models.access_model import ScopeOperation
+from cmdb.framework.ipam.reference_disclosure import HiddenObjects, NO_HIDDEN_OBJECTS
+from cmdb.framework.access_engine import RecordReadScope
 from cmdb.models.object_model import CmdbObjectKey
 from cmdb.framework.person_selector.selector_labeller import person_labeller
 from cmdb.framework.ci_explorer.ipam import (
@@ -857,13 +855,15 @@ def resolve_type_scope(
             hidden objects
     """
     del managers
-    hidden: HiddenObjects = hidden_types_of(user) if user is not None else NO_HIDDEN_OBJECTS
+    # One read scope answers all four: the focal object, the unreached Types, the object filter, the hidden objects
+    record: RecordReadScope = RecordReadScope(user)
+    hidden: HiddenObjects = HiddenObjects(scope=record) if user is not None else NO_HIDDEN_OBJECTS
     assert_target_readable(request, root_object, hidden.hidden_ids(
         {root_object.get(CmdbObjectKey.PUBLIC_ID.value): root_object.get(CmdbObjectKey.TYPE_ID.value)}))
 
     return NeighbourTypeScope(
-        allowed=request.types_filter, denied=load_unreachable_type_ids(user),
-        object_filter=scope_filter(user, ScopeOperation.VIEW) if user is not None else {}, hidden=hidden)
+        allowed=request.types_filter, denied=frozenset(record.unreachable_type_ids),
+        object_filter=record.object_filter(), hidden=hidden)
 
 
 def build_ci_explorer_graph(
@@ -879,7 +879,7 @@ def build_ci_explorer_graph(
         request (CiExplorerGraphRequest): What the caller asked for
         managers (CiExplorerManagers): The managers to read through
         user (CmdbUser | None): The CmdbUser the graph is built for, whose group's ACL decides which
-            objects may appear. None disables access control, matching ``access_engine.verify_type_allowed``
+            objects may appear. None disables access control, matching ``access_engine.verify_type_reachable``
 
     Raises:
         CiExplorerTargetNotFoundError: If no CmdbObject carries the requested target_id, or if the

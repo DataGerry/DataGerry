@@ -32,7 +32,10 @@ from cmdb.manager.license_manager.license_service import LicenseService
 MALFORMED_FILTER: str = json.dumps({'public_id': {'$in': 5}})
 ROUTES: list[str] = ['/objects/', '/types/', '/categories/', '/users/', '/groups/']
 # The two lists whose errors the shared decorator answers (``route_utils.handle_manager_errors``) - the same rule
-DECORATED_ROUTES: list[tuple[str, dict[str, str]]] = [('/extendable_options/', {}), ('/docapi/template/', {'minimal': 'true'})]
+DECORATED_ROUTES: list[tuple[str, dict[str, str]]] = [
+    ('/extendable_options/', {}),
+    ('/docapi/template/', {'minimal': 'true'}),
+]
 DECORATED_IDS: list[str] = ['extendable-options', 'docapi-minimal']
 
 

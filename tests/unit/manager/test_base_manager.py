@@ -687,7 +687,7 @@ def test_apply_acl_to_builder_params_without_a_user_adds_nothing() -> None:
 
 
 def test_apply_acl_to_builder_params_without_a_permission_adds_nothing() -> None:
-    """Both halves of the pair are required, matching access_engine.verify_type_allowed."""
+    """Both halves of the pair are required, matching access_engine.verify_type_reachable."""
     params = MagicMock()
 
     with patch(f'{ENGINE_PATH}.scope_filter') as scope:

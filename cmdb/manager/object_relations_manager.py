@@ -59,6 +59,9 @@ _DEFINITION_FIELD: str = 'definition'
 OBJECTS_COLLECTION: str = CmdbObject.COLLECTION
 READABLE_PARENT_MARKER: str = '_readable_parent'
 READABLE_CHILD_MARKER: str = '_readable_child'
+# The two facets of a joined relation tab page: its rows and its readable total
+TAB_PAGE_FACET: str = 'page'
+TAB_TOTAL_FACET: str = 'total'
 
 # The keys a counterpart judgement reads of a relation
 ENDPOINT_KEYS_PROJECTION: dict[str, int] = {
@@ -101,25 +104,30 @@ def build_readable_endpoints_condition(denied_type_ids: list[int] | None,
     return condition
 
 
-def readable_endpoint_join_stages(object_filter: dict[str, Any]) -> list[dict[str, Any]]:
+def readable_endpoint_join_stages(object_filter: dict[str, Any],
+                                  endpoint_keys: Collection[str] = (ObjectRelationKey.RELATION_PARENT_ID.value,
+                                                                    ObjectRelationKey.RELATION_CHILD_ID.value)
+                                  ) -> list[dict[str, Any]]:
     """
-    The stages keeping a listing of CmdbObjectRelations to those whose two objects pass the caller's object filter -
-    one join per endpoint, its filter inside, then the two joined markers dropped
+    The stages keeping a listing of CmdbObjectRelations to those whose objects pass the caller's object filter -
+    one join per endpoint, its filter inside, then the joined markers dropped
 
-    For the listing over the whole collection, where no small set of endpoints is known up front; added only when the
-    caller holds a conditional assignment
+    For a listing where no small set of endpoints is known up front (the whole collection, a relation tab's page);
+    added only when the caller holds a conditional assignment
 
     Args:
         object_filter (dict[str, Any]): The access engine's filter of the objects the caller may read
+        endpoint_keys (Collection[str]): The endpoints to judge - both by default; a tab judges only the counterpart
+            (its own object is judged by the route)
 
     Returns:
         list[dict[str, Any]]: The stages
     """
     stages: list[dict[str, Any]] = []
-    markers: dict[str, str] = {
-        READABLE_PARENT_MARKER: ObjectRelationKey.RELATION_PARENT_ID.value,
-        READABLE_CHILD_MARKER: ObjectRelationKey.RELATION_CHILD_ID.value,
-    }
+    markers: dict[str, str] = {marker: key for marker, key in (
+        (READABLE_PARENT_MARKER, ObjectRelationKey.RELATION_PARENT_ID.value),
+        (READABLE_CHILD_MARKER, ObjectRelationKey.RELATION_CHILD_ID.value),
+    ) if key in endpoint_keys}
 
     for marker, endpoint_key in markers.items():
         stages.append(Builder.lookup_(from_collection=OBJECTS_COLLECTION, local_field=endpoint_key,
@@ -366,6 +374,7 @@ class ObjectRelationsManager(GenericManager):
         *,
         denied_type_ids: list[int] | None = None,
         hidden_object_ids: Collection[int] = (),
+        endpoint_filter: dict[str, Any] | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
         """
         Retrieves one page of a relation tab's instances plus the group's total
@@ -395,6 +404,9 @@ class ObjectRelationsManager(GenericManager):
             denied_type_ids (list[int] | None): The Types the caller reaches no object of, or None to read every
                 relation. Defaults to None
             hidden_object_ids (Collection[int]): The counterpart objects judged hidden. Defaults to none
+            endpoint_filter (dict[str, Any] | None): The caller's object filter, when the counterparts are judged by
+                their objects (a conditional assignment): the page and the total are then one aggregation joining
+                each counterpart through the filter - only the tab's relations are read. Defaults to None
 
         Raises:
             ObjectRelationsManagerIterationError: When the role is not a valid ObjectRelationRole, or
@@ -417,15 +429,78 @@ class ObjectRelationsManager(GenericManager):
             **build_readable_endpoints_condition(denied_type_ids, hidden_object_ids),
         }
 
+        page: tuple[int, int, dict[str, Any]] = (limit, skip, Builder.sort_(sort, order))
+
+        if endpoint_filter:
+            counterpart: str = (ObjectRelationKey.RELATION_CHILD_ID.value if side_field
+                                == ObjectRelationKey.RELATION_PARENT_ID.value
+                                else ObjectRelationKey.RELATION_PARENT_ID.value)
+
+            return self._joined_tab_page(criteria, readable_endpoint_join_stages(endpoint_filter, (counterpart,)),
+                                         page)
+
+        return self._tab_page(criteria, limit, skip, (sort, order))
+
+
+    def _tab_page(self, criteria: dict[str, Any], limit: int, skip: int,
+                  sort: tuple[str, int]) -> tuple[list[dict[str, Any]], int]:
+        """
+        One page of a relation tab and its total, as two reads - nothing judged by the objects
+
+        Args:
+            criteria (dict[str, Any]): The tab's relations (relation, side, stamped Types, hidden ids)
+            limit (int): Page size (0 = no limit)
+            skip (int): Documents to skip
+            sort (tuple[str, int]): The sort field and its direction
+
+        Raises:
+            ObjectRelationsManagerIterationError: When a read fails
+
+        Returns:
+            tuple[list[dict[str, Any]], int]: (the page's object-relation documents, the group's total)
+        """
         try:
             total: int = self.count_documents(criteria)
-            instances: list[dict[str, Any]] = self.find(
-                criteria=criteria, limit=limit, skip=skip, sort=[(sort, order)],
-            )
+            instances: list[dict[str, Any]] = self.find(criteria=criteria, limit=limit, skip=skip, sort=[sort])
         except BaseManagerGetError as err:
             raise ObjectRelationsManagerIterationError(err) from err
 
         return instances, total
+
+
+    def _joined_tab_page(self, criteria: dict[str, Any], join_stages: list[dict[str, Any]],
+                         page: tuple[int, int, dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
+        """
+        One page of a relation tab and its total in one aggregation, each counterpart joined through the caller's
+        object filter
+
+        Args:
+            criteria (dict[str, Any]): The tab's relations (relation, side, stamped Types)
+            join_stages (list[dict[str, Any]]): The counterpart join (``readable_endpoint_join_stages``)
+            page (tuple[int, int, dict[str, Any]]): The page size (0 = no limit), the documents to skip and the
+                ``$sort`` stage
+
+        Raises:
+            ObjectRelationsManagerIterationError: When the aggregation fails
+
+        Returns:
+            tuple[list[dict[str, Any]], int]: (the page's object-relation documents, the readable total)
+        """
+        limit, skip, sort_stage = page
+        page_stages: list[dict[str, Any]] = [sort_stage, *([Builder.skip_(skip)] if skip else []),
+                                             *([Builder.limit_(limit)] if limit else [])]
+        pipeline: list[dict[str, Any]] = [Builder.match_(criteria), *join_stages, Builder.facet_({
+            TAB_PAGE_FACET: page_stages, TAB_TOTAL_FACET: [Builder.count_(TAB_TOTAL_FACET)]})]
+
+        try:
+            answer: list[dict[str, Any]] = self.aggregate_all(pipeline)
+        except BaseManagerIterationError as err:
+            raise ObjectRelationsManagerIterationError(err) from err
+
+        facets: dict[str, Any] = answer[0] if answer else {}
+        totals: list[dict[str, Any]] = facets.get(TAB_TOTAL_FACET) or []
+
+        return facets.get(TAB_PAGE_FACET) or [], totals[0][TAB_TOTAL_FACET] if totals else 0
 
 # --------------------------------------------------- CRUD - UPDATE -------------------------------------------------- #
 

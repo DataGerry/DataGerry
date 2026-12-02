@@ -43,7 +43,9 @@ from cmdb.framework.scope_compiler.scope_compiler_constants import (
     MAX_FIELD_NAME_LENGTH,
     MAX_LIST_VALUES,
     MAX_SCOPE_BLOCKS,
+    MAX_SCOPE_INTEGER,
     MAX_TEXT_LENGTH,
+    NUL_CHARACTER,
     NO_VALUE_OPERATORS,
     PAIR_OPERATORS,
     RELATION_FILTER_KEY,
@@ -56,6 +58,7 @@ from cmdb.framework.scope_compiler.scope_compiler_constants import (
     UserToken,
     UserTokenKey,
 )
+from cmdb.utils import is_strict_int
 # -------------------------------------------------------------------------------------------------------------------- #
 
 __all__: list[str] = [
@@ -270,17 +273,22 @@ def _scalar_problem(position: int, value: Any) -> str | None:
         if set(value) != {RelativeDateKey.DAYS_AGO.value}:
             return ScopeMessage.NOT_A_SCALAR.value.format(position=position, value=json.dumps(value, default=str))
 
-        if isinstance(days, bool) or not isinstance(days, int) or not 0 <= days <= MAX_DAYS_AGO:
+        if not is_strict_int(days) or not 0 <= days <= MAX_DAYS_AGO:
             return ScopeMessage.BAD_RELATIVE_DATE.value.format(position=position, limit=MAX_DAYS_AGO)
 
         return None
 
     if isinstance(value, str):
-        return ScopeMessage.TEXT_TOO_LONG.value.format(position=position, limit=MAX_TEXT_LENGTH) \
-            if len(value) > MAX_TEXT_LENGTH else None
+        if len(value) > MAX_TEXT_LENGTH:
+            return ScopeMessage.TEXT_TOO_LONG.value.format(position=position, limit=MAX_TEXT_LENGTH)
+
+        return ScopeMessage.TEXT_WITH_NUL.value.format(position=position) if NUL_CHARACTER in value else None
 
     if isinstance(value, float) and not math.isfinite(value):
         return ScopeMessage.NOT_A_SCALAR.value.format(position=position, value=value)
+
+    if is_strict_int(value) and abs(value) > MAX_SCOPE_INTEGER:
+        return ScopeMessage.NUMBER_TOO_LARGE.value.format(position=position, limit=MAX_SCOPE_INTEGER)
 
     if isinstance(value, (bool, int, float)):
         return None
@@ -327,7 +335,7 @@ def network_value(value: Any) -> int | str | None:
 
 def _is_id(value: Any) -> bool:
     """
-    Whether a value is an object id - a whole number from 1, never a boolean
+    Whether a value is an object id - a whole number from 1 within what BSON stores, never a boolean
 
     Args:
         value (Any): The value
@@ -335,7 +343,7 @@ def _is_id(value: Any) -> bool:
     Returns:
         bool: True for an id
     """
-    return isinstance(value, int) and not isinstance(value, bool) and value >= 1
+    return is_strict_int(value) and 1 <= value <= MAX_SCOPE_INTEGER
 
 
 def is_relative_date(value: Any) -> bool:

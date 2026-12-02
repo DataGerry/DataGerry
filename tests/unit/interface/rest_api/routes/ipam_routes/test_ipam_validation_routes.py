@@ -35,6 +35,7 @@ from flask import Flask
 from werkzeug.exceptions import HTTPException, NotFound
 
 from cmdb.utils import coerce_whole_number
+from cmdb.framework.ipam.reference_disclosure import HiddenObjects
 from cmdb.models.special_type_model.ipam_constants import IpamValidationLimits
 from cmdb.interface.rest_api.routes.ipam_routes.ipam_route_constants import VALIDATION_TOO_MANY_ROWS_MESSAGE
 from cmdb.interface.rest_api.routes.ipam_routes.ipam_route_helper import (
@@ -225,22 +226,26 @@ def test_validate_supernet_route_reports_invalid_when_validator_returns_errors(f
 #                                               validate_subnet_route                                                  #
 # -------------------------------------------------------------------------------------------------------------------- #
 def test_validate_subnet_route_forwards_all_body_fields(flask_app: Flask) -> None:
-    """The route forwards network_range / parent_supernet_id / exclude_subnet_id / subnet_type"""
+    """The route forwards network_range / parent_supernet_id / exclude_subnet_id / subnet_type and the caller's
+    hidden objects - a hidden supernet or sibling is never described"""
     bare = _unwrap(validate_subnet_route)
+    request_user = MagicMock()
 
     with patch(f'{ROUTE_PATH}.validate_subnet', return_value=[]) as mock_validate, \
          patch(f'{ROUTE_PATH}.read_ipam_managers', return_value=(MagicMock(), MagicMock())), \
+         patch(f'{ROUTE_PATH}.hidden_types_of') as hidden_types_of, \
          flask_app.test_request_context('/subnet', method='POST', json={
              'network_range': '10.0.0.0/24', 'parent_supernet_id': '100',
              'exclude_subnet_id': '200', 'subnet_type': 'ipv4',
          }):
-        bare(request_user=MagicMock())
+        bare(request_user=request_user)
 
     _, kwargs = mock_validate.call_args
     assert kwargs == {
         'network_range': '10.0.0.0/24', 'parent_supernet_id': 100,
-        'exclude_subnet_id': 200, 'subnet_type': 'ipv4',
+        'exclude_subnet_id': 200, 'subnet_type': 'ipv4', 'hidden_types': hidden_types_of.return_value,
     }
+    hidden_types_of.assert_called_once_with(request_user)
 
 
 def test_validate_subnet_route_aborts_400_for_missing_range(flask_app: Flask) -> None:
@@ -306,7 +311,7 @@ def test_validate_interface_route_forwards_parsed_rows_and_exclude(flask_app: Fl
     assert args[2] == [(0, 200, '2001:db8::5', None)]
     assert kwargs['exclude_object_id'] == 300
     assert set(kwargs) == {'exclude_object_id', 'hidden_types'}
-    assert callable(kwargs['hidden_types'])
+    assert isinstance(kwargs['hidden_types'], HiddenObjects)
 
 
 def test_validate_interface_route_aborts_400_when_rows_not_a_list(flask_app: Flask) -> None:

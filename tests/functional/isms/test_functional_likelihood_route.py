@@ -425,7 +425,8 @@ class TestErrorMapping:
         """A ManagerGetError during the delete existence check surfaces as 500."""
         monkeypatch.setattr(LikelihoodManager, 'get_item', _raiser(LikelihoodManagerGetError('boom')))
 
-        assert rest_api.delete(f'{ROUTE_URL}/{LIKELIHOOD_ID_FOR_DELETE}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+        assert rest_api.delete(f'{ROUTE_URL}/{LIKELIHOOD_ID_FOR_DELETE}').status_code \
+            == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_delete_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error while deleting surfaces as 500."""

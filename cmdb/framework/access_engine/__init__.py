@@ -86,13 +86,12 @@ from .access_filters import (
     record_scope_filter,
     type_reachable,
     permitted_types_criteria,
-    type_allows,
     operations_on_types,
     allowed_operation_values,
     object_operation_values,
 )
 from .object_field_changes import TOP_LEVEL, field_values, changed_field_names, same_value
-from .scope_evaluation import ConditionalGrant, ScopeEvaluation, load_scope_evaluation
+from .scope_evaluation import ConditionalGrant, ScopeEvaluation, load_scope_evaluation, warm_scope_blocks
 from .access_decision import (
     AccessDecision,
     judged_states,
@@ -105,9 +104,6 @@ from .access_decision import (
 )
 from .field_class_lookup import classes_of_fields, type_field_classes
 from .access_guards import (
-    type_id_allows,
-    type_document_allows,
-    verify_type_allowed,
     type_id_reachable,
     type_document_reachable,
     verify_type_reachable,
@@ -120,8 +116,8 @@ from .access_reach import (
     object_reach,
     reach_of,
     reachable_records_filter,
-    visible_object_ids,
 )
+from .record_read_scope import RecordReadScope
 from .type_acl_translation import (
     VALUE_OPERATIONS,
     TranslatedRole,
@@ -208,8 +204,8 @@ __all__: list[str] = [
     'ScopeEvaluation',
     'ConditionalGrant',
     'load_scope_evaluation',
+    'warm_scope_blocks',
     'permitted_types_criteria',
-    'type_allows',
     'operations_on_types',
     'allowed_operation_values',
     'object_operation_values',
@@ -232,21 +228,18 @@ __all__: list[str] = [
     'FieldAccess',
     'classes_of_fields',
     'type_field_classes',
-    'type_id_allows',
-    'type_document_allows',
-    'verify_type_allowed',
     'type_id_reachable',
     'type_document_reachable',
     'verify_type_reachable',
     'object_allows',
     'verify_object_allowed',
     'ObjectReach',
+    'RecordReadScope',
     'admitted_object_ids',
     'object_reach',
     'reach_of',
     'reachable_records_filter',
     'unreachable_type_ids',
-    'visible_object_ids',
     'refusal_message',
     'ACCESS_DENIED_MESSAGE',
     'OPERATION_REFUSED_MESSAGE',

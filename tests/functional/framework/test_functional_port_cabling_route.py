@@ -535,10 +535,10 @@ def _raiser(error: Exception):
     return _raise
 
 
-class TestAFailedReadIsA400:
+class TestAFailedReadIsA500:
     """
     The cabling routes read ports, connections and interface links - a failed read of any of them is the route's
-    400, a bug its 500
+    500 with its own message, a bug the generic 500
     """
 
     @pytest.mark.parametrize('manager', [PortsManager, PortConnectionsManager, PortInterfaceLinksManager],
@@ -547,7 +547,7 @@ class TestAFailedReadIsA400:
         """The database layer's real error, under whichever manager"""
         monkeypatch.setattr(manager, 'find', _raiser(BaseManagerGetError('boom')))
 
-        assert _cabling(rest_api, OBJ_WEB).status_code == HTTPStatus.BAD_REQUEST
+        assert _cabling(rest_api, OBJ_WEB).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     @pytest.mark.parametrize('manager', [PortsManager, PortConnectionsManager],
                              ids=['ports', 'connections'])
@@ -555,7 +555,7 @@ class TestAFailedReadIsA400:
         """Following one port reads the far port and the cable through the same managers"""
         monkeypatch.setattr(manager, 'find', _raiser(BaseManagerGetError('boom')))
 
-        assert _follow(rest_api, PORT_NAS).status_code == HTTPStatus.BAD_REQUEST
+        assert _follow(rest_api, PORT_NAS).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_a_bug_is_a_500(self, rest_api, monkeypatch) -> None:
         """Not reported as a failed read"""

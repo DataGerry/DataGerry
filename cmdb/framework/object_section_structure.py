@@ -44,7 +44,7 @@ from cmdb.models.object_model.cmdb_object_key_enum import (
     CmdbObjectMdsRowKey,
 )
 from cmdb.models.type_model.cmdb_type import CmdbType
-from cmdb.utils import duplicate_names
+from cmdb.utils import duplicate_names, is_strict_int
 from cmdb.framework.object_required_fields import mds_section_field_names
 from cmdb.framework.object_section_structure_constants import (
     ENTRY_INVALID,
@@ -100,7 +100,7 @@ def is_row_id(value: Any) -> bool:
     Returns:
         bool: True for a row id
     """
-    return isinstance(value, int) and not isinstance(value, bool) and value >= MIN_ROW_ID
+    return is_strict_int(value) and value >= MIN_ROW_ID
 
 
 def field_name_reasons(fields: Any) -> list[str]:

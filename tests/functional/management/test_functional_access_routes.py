@@ -32,11 +32,10 @@ import pytest
 from cmdb.database import MongoDatabaseManager
 from cmdb.manager import GroupsManager
 from cmdb.framework.access_rules import AccessRuleMessage
+from cmdb.interface.rest_api.routes.user_management_routes.cmdb_groups.groups_constants import GROUP_DELETE_RIGHT
 from cmdb.models.access_model import (
-    ACCESS_RIGHTS_MIGRATION_REPORT_ID,
     MIGRATION_REPORT_COLLECTION,
     SCOPE_SHAPE_MSG,
-    TYPE_ACL_MIGRATION_REPORT_ID,
     UNCONDITIONAL_SCOPE,
     CmdbAccessAssignment,
     CmdbFieldClass,
@@ -46,7 +45,6 @@ from cmdb.models.group_model import CmdbUserGroup
 from cmdb.interface.rest_api.routes.access_routes.access_route_constants import (
     ASSIGNMENT_CONFIRM_WORD,
     CONFIRM_PARAM,
-    AccessRouteMessage,
 )
 from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
@@ -55,7 +53,6 @@ from cmdb.models.user_model import CmdbUser
 CLASSES_URL: str = '/access/field_classes'
 ROLES_URL: str = '/access/scope_roles'
 ASSIGNMENTS_URL: str = '/access/assignments'
-MIGRATION_REPORT_URL: str = '/access/migration_report'
 TYPE_ID: int = 9501
 MISSING_ID: int = 9599
 NO_RIGHTS_GROUP_ID: int = 9511
@@ -266,10 +263,15 @@ class TestAssignments:
         assert SCOPE_SHAPE_MSG.format(unconditional=UNCONDITIONAL_SCOPE) in _message(response)
 
 
+def test_the_migration_report_is_not_answered(rest_api) -> None:
+    """The migrations keep their reports for themselves - no route reads them"""
+    assert rest_api.get('/access/migration_report').status_code == HTTPStatus.NOT_FOUND
+
+
 class TestRights:
     """Reads ask base.access.view, writes their kind's edit right."""
 
-    @pytest.mark.parametrize('url', [CLASSES_URL, ROLES_URL, ASSIGNMENTS_URL, MIGRATION_REPORT_URL])
+    @pytest.mark.parametrize('url', [CLASSES_URL, ROLES_URL, ASSIGNMENTS_URL])
     def test_without_the_view_right_nothing_is_read(self, rest_api, url: str) -> None:
         """403 naming the right"""
         response = rest_api.get(url, user=_user(NO_RIGHTS_USER_ID, 'fn-access-none', NO_RIGHTS_GROUP_ID))
@@ -290,56 +292,6 @@ class TestRights:
         assert rest_api.get(url, user=viewer).status_code == HTTPStatus.OK
         refused = rest_api.post(url, json=body, user=viewer)
         assert (refused.status_code, right in _message(refused)) == (HTTPStatus.FORBIDDEN, True)
-
-
-class TestMigrationReport:
-    """GET /access/migration_report"""
-
-    def test_no_migration_ran_is_a_404(self, rest_api) -> None:
-        """Neither migration wrote a report here"""
-        response = rest_api.get(MIGRATION_REPORT_URL)
-
-        assert response.status_code == HTTPStatus.NOT_FOUND
-        assert _message(response) == AccessRouteMessage.NO_MIGRATION_REPORT.value
-
-    def test_the_stored_report_without_its_id(self, rest_api, db: Any) -> None:
-        """As stored - the viewer reads it"""
-        report: dict[str, Any] = {'status': 'complete', 'existing_group_ids': [1], 'types': [
-            {'type_id': TYPE_ID, 'acl': {'activated': True}, 'role_ids': [5], 'assignment_ids': [6],
-             'dropped_group_ids': [9]}], 'inactive_type_ids': [], 'roles': [], 'assignments': []}
-        db[MIGRATION_REPORT_COLLECTION].insert_one({'_id': TYPE_ACL_MIGRATION_REPORT_ID, **report,
-                                                    'started_at': datetime.now(timezone.utc)})
-
-        response = rest_api.get(MIGRATION_REPORT_URL, user=_user(VIEW_USER_ID, 'fn-access-view', VIEW_GROUP_ID))
-        result: dict[str, Any] = response.get_json()['result']
-
-        assert response.status_code == HTTPStatus.OK
-        assert {key: value for key, value in result.items() if key not in ('started_at', 'rights')} == report
-        assert result['rights'] is None
-        assert '_id' not in result
-        assert result['started_at']
-
-    def test_the_rights_report_alone_is_answered_under_rights(self, rest_api, db: Any) -> None:
-        """No type ACL translated, groups given rights: no 404, only the rights key"""
-        rights: dict[str, Any] = {'groups': [{'group_id': VIEW_GROUP_ID, 'granted': ['base.access.view']}]}
-        db[MIGRATION_REPORT_COLLECTION].insert_one({'_id': ACCESS_RIGHTS_MIGRATION_REPORT_ID, **rights})
-
-        response = rest_api.get(MIGRATION_REPORT_URL)
-
-        assert response.status_code == HTTPStatus.OK
-        assert response.get_json()['result'] == {'rights': rights}
-
-    def test_both_reports_in_one_answer(self, rest_api, db: Any) -> None:
-        """The type ACL report's keys beside rights"""
-        rights: dict[str, Any] = {'groups': [{'group_id': VIEW_GROUP_ID, 'granted': ['base.access.view']}]}
-        db[MIGRATION_REPORT_COLLECTION].insert_many([
-            {'_id': TYPE_ACL_MIGRATION_REPORT_ID, 'status': 'complete', 'types': []},
-            {'_id': ACCESS_RIGHTS_MIGRATION_REPORT_ID, **rights},
-        ])
-
-        response = rest_api.get(MIGRATION_REPORT_URL)
-
-        assert response.get_json()['result'] == {'status': 'complete', 'types': [], 'rights': rights}
 
 
 class TestReferenceRules:
@@ -387,6 +339,32 @@ class TestReferenceRules:
 
         assert (response.status_code, response.get_json()['assignments_deleted']) == (HTTPStatus.ACCEPTED, 1)
         assert [item['public_id'] for item in db[CmdbAccessAssignment.COLLECTION].find()] == [kept]
+
+    def test_deleting_a_group_holding_assignments_needs_the_assignment_edit_right(self, rest_api, db: Any) -> None:
+        """The deleter may delete groups but not edit assignments: 403 naming the right, the group and its assignment
+        stay - deleting assignments is an assignment write, as the scope role delete's cascade judges it"""
+        db[CmdbUserGroup.COLLECTION].update_one({'public_id': VIEW_GROUP_ID},
+                                                {'$push': {'rights': GROUP_DELETE_RIGHT}})
+        role_id: int = _created(rest_api, ROLES_URL, ROLE)['public_id']
+        _created(rest_api, ASSIGNMENTS_URL, {'group_id': EMPTY_GROUP_ID, 'role_id': role_id, 'scope': '*'})
+
+        response = rest_api.delete(f'/groups/{EMPTY_GROUP_ID}', query_string=UNRESTRICT,
+                                   user=_user(VIEW_USER_ID, 'fn-access-view', VIEW_GROUP_ID))
+
+        assert response.status_code == HTTPStatus.FORBIDDEN, response.get_json()
+        assert 'base.access.assignment.edit' in response.get_json()['message']
+        assert db[CmdbUserGroup.COLLECTION].count_documents({'public_id': EMPTY_GROUP_ID}) == 1
+        assert db[CmdbAccessAssignment.COLLECTION].count_documents({'group_id': EMPTY_GROUP_ID}) == 1
+
+    def test_a_group_without_assignments_needs_no_assignment_right(self, rest_api, db: Any) -> None:
+        """Nothing of the access rules is written"""
+        db[CmdbUserGroup.COLLECTION].update_one({'public_id': VIEW_GROUP_ID},
+                                                {'$push': {'rights': GROUP_DELETE_RIGHT}})
+
+        response = rest_api.delete(f'/groups/{EMPTY_GROUP_ID}',
+                                   user=_user(VIEW_USER_ID, 'fn-access-view', VIEW_GROUP_ID))
+
+        assert response.status_code == HTTPStatus.ACCEPTED, response.get_json()
 
     def test_a_group_without_assignments_answers_none_deleted(self, rest_api) -> None:
         """The count is there and 0"""

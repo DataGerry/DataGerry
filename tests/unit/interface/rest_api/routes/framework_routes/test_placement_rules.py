@@ -35,8 +35,8 @@ from cmdb.models.object_model import CmdbObjectFieldKey, CmdbObjectKey
 from cmdb.models.object_model.cmdb_object import CmdbObject
 from cmdb.framework.field_rules import rule_reads
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_helper import PlacementTarget
+from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_helper import placed_document
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.placement_rules import (
-    placed_document,
     plan_placement_rules,
     plan_target_placement_rules,
     write_placement_rules,

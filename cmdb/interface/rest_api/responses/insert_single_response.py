@@ -23,6 +23,7 @@ from werkzeug.wrappers import Response
 from cmdb.interface.rest_api.responses.base_api_response import BaseAPIResponse
 from cmdb.interface.rest_api.responses.helpers.operation_type_enum import OperationType
 from cmdb.interface.rest_api.responses.response_constants import ResponseKey
+from cmdb.utils import is_strict_int
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LOGGER: Logger = getLogger(__name__)
@@ -47,7 +48,7 @@ class InsertSingleResponse(BaseAPIResponse):
         Raises:
             TypeError: When ``result_id`` is not an int (a bool is refused too - ``True`` is an int to Python)
         """
-        if not isinstance(result_id, int) or isinstance(result_id, bool):
+        if not is_strict_int(result_id):
             raise TypeError(f"InsertSingleResponse needs the new public_id as an int, got {type(result_id).__name__}!")
 
         self.raw: dict[str, Any] = raw

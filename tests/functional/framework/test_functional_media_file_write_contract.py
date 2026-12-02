@@ -37,6 +37,7 @@ from typing import Any
 import pytest
 
 from cmdb.database import MongoDatabaseManager
+from cmdb.models.object_model import CmdbObject
 from cmdb.framework.media_library import MediaFile, MediaFileMetadataKey
 from cmdb.interface.rest_api.routes.media_library_routes.media_file_constants import (
     FOLDER_FLAG_IMMUTABLE_MSG,
@@ -51,6 +52,8 @@ NAME_PREFIX: str = 'dg-wc-'
 MISSING_ID: int = 987654
 COPY_PREFIX: str = 'copy_(1)_'
 STORED_MIME_TYPE: str = 'text/plain'
+# Objects the attachments point at - a file can only be attached to existing objects
+ATTACHED_IDS: list[int] = [47911, 47912, 47913, 47914]
 
 
 @pytest.fixture(name='files')
@@ -59,12 +62,17 @@ def fixture_files(database_manager: MongoDatabaseManager, database_name: str):
     files = database_manager.get_collection(FILES_COLLECTION, database_name)
     chunks = database_manager.get_collection(CHUNKS_COLLECTION, database_name)
 
+    objects = database_manager.get_collection(CmdbObject.COLLECTION, database_name)
+
     def _purge() -> None:
         for doc in list(files.find({'filename': {'$regex': f'^({re.escape(COPY_PREFIX)})?{NAME_PREFIX}'}})):
             chunks.delete_many({'files_id': doc['_id']})
             files.delete_one({'_id': doc['_id']})
+        objects.delete_many({'public_id': {'$in': ATTACHED_IDS}})
 
     _purge()
+    objects.insert_many([{'public_id': object_id, 'type_id': 47900, 'active': True, 'author_id': 1,
+                          'version': '1.0.0', 'fields': []} for object_id in ATTACHED_IDS])
     yield files
     _purge()
 
@@ -140,9 +148,9 @@ class TestUploadContract:
 
     def test_an_attachment_upload_passes(self, rest_api, files) -> None:
         """The attachment dialog sends one reference and its type"""
-        file_id = _upload_id(rest_api, 'attached.txt', {'reference': 12, 'reference_type': 'object'})
+        file_id = _upload_id(rest_api, 'attached.txt', {'reference': ATTACHED_IDS[0], 'reference_type': 'object'})
 
-        assert _stored(files, file_id)['metadata']['reference'] == 12
+        assert _stored(files, file_id)['metadata']['reference'] == ATTACHED_IDS[0]
 
 
 class TestUpdateContract:
@@ -178,7 +186,7 @@ class TestUpdateContract:
 
     def test_the_metadata_is_stored_whole_and_the_mime_type_kept(self, rest_api, files) -> None:
         """A partial sub-document used to be stored as sent, the client's mime type with it"""
-        file_id = _upload_id(rest_api, 'whole.txt', {'reference': 3, 'reference_type': 'object'})
+        file_id = _upload_id(rest_api, 'whole.txt', {'reference': ATTACHED_IDS[1], 'reference_type': 'object'})
         body = {**_element(files, file_id), 'metadata': {'folder': False, 'mime_type': 'evil/x'}}
 
         assert _put(rest_api, body).status_code == HTTPStatus.OK
@@ -202,10 +210,11 @@ class TestUpdateContract:
         """The attachment dialogs send the reference list with attachment={"reference": true}"""
         file_id = _upload_id(rest_api, 'refs.txt')
 
-        response = _put(rest_api, _element(files, file_id, reference=[4, 5], reference_type='object'), True)
+        references: list[int] = ATTACHED_IDS[2:]
+        response = _put(rest_api, _element(files, file_id, reference=references, reference_type='object'), True)
 
         assert response.status_code == HTTPStatus.OK
-        assert _stored(files, file_id)['metadata']['reference'] == [4, 5]
+        assert _stored(files, file_id)['metadata']['reference'] == references
 
 
 class TestUpdateKeepsItsName:
