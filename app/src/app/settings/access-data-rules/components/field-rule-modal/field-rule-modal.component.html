@@ -57,7 +57,7 @@
           <p class="rule-hint mb-3">Every Type, also Types created later. The rule can only fill fields all of them have.</p>
         } @else {
           <app-form-select label="Types" formControlName="types" [items]="selectableTypes" bindLabel="label"
-            bindValue="public_id" [multiple]="true" placeholder="Select Types..."
+            bindValue="public_id" [multiple]="true" [enableSelectAll]="true" placeholder="Select Types..."
             hint="The rule can only use fields every selected Type has.">
           </app-form-select>
         }
@@ -221,7 +221,7 @@
   @switch (trigger.controls.mode.value) {
     @case ('fields') {
       <app-form-select label="Fields" [formControl]="trigger.controls.fields" [items]="fieldOptions()"
-        bindLabel="label" bindValue="name" [multiple]="true" placeholder="Select fields..."
+        bindLabel="label" bindValue="name" [multiple]="true" [enableSelectAll]="true" placeholder="Select fields..."
         hint="A change to any one of them counts.">
       </app-form-select>
     }
