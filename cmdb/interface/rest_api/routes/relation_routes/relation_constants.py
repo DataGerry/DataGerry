@@ -30,6 +30,7 @@ from cmdb.models.object_relation_model import ObjectRelationKey
 # -------------------------------------------------------------------------------------------------------------------- #
 
 __all__: list[str] = [
+    'RELATION_FIELD_VALUE_ERROR_SEPARATOR',
     'DEFAULT_TAB_PAGE_SIZE',
     'MAX_TAB_PAGE_SIZE',
     'SORT_DIRECTIONS',
@@ -135,6 +136,8 @@ OBJECT_RELATION_FIELD_UNKNOWN_MESSAGE: str = (
     "The Relation with ID:{relation_id} declares no field(s) named: {names}!"
 )
 OBJECT_RELATION_FIELD_DUPLICATE_MESSAGE: str = "A field value is given more than once for: {names}!"
+# Joins the messages of the link values (or link defaults) a relation write is refused for
+RELATION_FIELD_VALUE_ERROR_SEPARATOR: str = ' | '
 
 # The 400 of an update that names another CmdbRelation than the instance belongs to. An instance's field values are
 # judged by its relation's declared fields, and its tab is its relation's, so it is never moved to another one

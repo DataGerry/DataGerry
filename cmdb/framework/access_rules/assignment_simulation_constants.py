@@ -38,7 +38,7 @@ MAX_SIMULATED_MEMBERS: int = 20
 # The members named, for a caller who may view users
 MAX_LISTED_MEMBERS: int = 10
 # The field kinds a 'contains' searches as a substring - no index serves it
-TEXT_KINDS: frozenset[str] = frozenset({'text', 'textarea'})
+TEXT_KINDS: frozenset[str] = frozenset({'text', 'textarea', 'link'})
 
 
 class SimulationKey(BaseStrEnum):

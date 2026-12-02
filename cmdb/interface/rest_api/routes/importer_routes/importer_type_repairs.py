@@ -50,6 +50,7 @@ from cmdb.framework.section_templates.global_template_reconcile import (
     resolve_global_templates,
 )
 from cmdb.framework.object_field_value_rules import find_default_value_errors
+from cmdb.framework.object_icon_values import store_icon_defaults
 from cmdb.models.type_model.type_structure_rules import TypeStructure, read_type_structure
 from cmdb.interface.rest_api.routes.importer_routes.importer_type_constants import (
     DEFAULT_TYPE_ICON,
@@ -172,6 +173,7 @@ def clear_invalid_field_defaults(type_entry: Any) -> list[str]:
         return []
 
     readable: list[dict[str, Any]] = [field for field in fields if isinstance(field, dict)]
+    store_icon_defaults(readable)
     errors: dict[str, list[str]] = find_default_value_errors(readable)
     cleared: list[str] = []
 

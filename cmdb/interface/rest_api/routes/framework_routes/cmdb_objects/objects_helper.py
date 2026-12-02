@@ -113,7 +113,7 @@ from cmdb.framework.object_required_fields import (
 )
 from cmdb.framework.object_field_value_rules import build_field_value_rules, collect_object_value_errors
 from cmdb.framework.object_field_defaults import fill_object_defaults
-from cmdb.framework.object_date_values import store_date_value
+from cmdb.framework.object_stored_values import store_entry_value
 from cmdb.framework.object_section_structure import declared_sections_of, guard_object_structure
 from cmdb.interface.rest_api.routes.port_routes.port_object_hooks import (
     handle_object_deleted as handle_port_object_deleted,
@@ -687,7 +687,7 @@ def validate_and_fill_object_fields(
     Ensures every field carried by the object (in 'fields' and in every multi-data-section row)
     is declared by the object's type. **An entry's 'type' is the server's**: it is set from the type
     schema on every write, whatever the payload sent or left out - so a client cannot store a type the
-    field does not have, and an entry a type change left behind is corrected by the next save
+    field does not have, and an entry a type change left behind is corrected by the next save (its value stored)
 
     Args:
         objects_manager (ObjectsManager): Manager used to resolve the CmdbType schema
@@ -726,7 +726,7 @@ def validate_and_fill_object_fields(
                 abort(400, f"Field '{field_name}' is not defined in type {type_id}!")
 
             field[FieldKey.TYPE.value] = type_field_map[field_name]
-            store_date_value(field)
+            store_entry_value(field)
 
     # Validate normal object fields
     validate_field_list(object_data.get(CmdbObjectKey.FIELDS.value, []))

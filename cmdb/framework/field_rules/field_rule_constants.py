@@ -79,6 +79,7 @@ class FieldRuleMessage(BaseStrEnum):
     )
     FIELD_IN_SECTION = "The field '{field}' sits in a multi-data section - a rule sets only top-level fields!"
     FORBIDDEN_FIELD = "The field '{field}' decides where an object is (location / network) - no rule may set it!"
+    UPLOADED_FIELD = "The field '{field}' holds an uploaded icon - no rule may set it!"
     SCOPE_FIELD = (
         "The field '{field}' is compared by the scope of the assignments {assignment_ids} - no rule may set it!"
     )

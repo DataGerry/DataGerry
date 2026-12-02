@@ -61,6 +61,7 @@ import requests
 from cmdb.database.json_codec import default
 from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
 from cmdb.manager import TypesManager, UsersManager, WebhooksManager, WebhooksEventManager
+from cmdb.framework.object_icon_values import without_icon_data
 from cmdb.interface.rest_api.routes.webhook_routes.webhook_destination import (
     configured_allowed_hosts,
     refused_destination_reason,
@@ -309,6 +310,8 @@ def build_webhook_payload(
     """
     Builds the event payload sent to webhook endpoints and stored as a CmdbWebhookEvent.
 
+    An icon's image is sent as ``[icon]`` (``object_icon_values.without_icon_data``) - before, after and in the changes
+
     Args:
         operation (WebhookEventType): The operation that triggered the event
         object_before (dict[str, Any] | None): Object state before the change
@@ -321,9 +324,9 @@ def build_webhook_payload(
     return {
         'event_time': datetime.now(timezone.utc),
         'operation': operation,
-        'object_before': object_before,
-        'object_after': object_after,
-        'changes': changes,
+        'object_before': without_icon_data(object_before),
+        'object_after': without_icon_data(object_after),
+        'changes': without_icon_data(changes),
     }
 
 

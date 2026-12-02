@@ -25,10 +25,12 @@ method under test does not need the managers.
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from typing import Any
 import pytest
 
 from markupsafe import Markup
 
+from cmdb.framework.object_icon_constants import ICON_TEXT_PLACEHOLDER
 from cmdb.models.docapi_model import docapi_cache_helper
 from cmdb.models.access_model import AccessControlPermission
 from cmdb.models.docapi_model.default_template_data import DefaultTemplateData
@@ -204,6 +206,14 @@ class TestObjectExtraction:
         obj = _report_object(public_id=7, fields=[{"name": "h", "value": "srv"}])
 
         assert DefaultTemplateData._object_base_fields(obj) == {"public_id": 7, "h": "srv"}
+
+    def test_an_icon_is_a_placeholder_in_a_report_cell(self) -> None:
+        """A report cell is text; the image is not printed as base64"""
+        icon: dict[str, Any] = {"name": "logo", "type": "icon", "value": "data:image/png;base64,AAAA"}
+        obj = _report_object(public_id=7, fields=[icon], mds=[{"values": [{"data": [icon]}]}])
+
+        assert DefaultTemplateData._object_base_fields(obj) == {"public_id": 7, "logo": ICON_TEXT_PLACEHOLDER}
+        assert DefaultTemplateData._object_mds_sections(obj) == [[{"logo": ICON_TEXT_PLACEHOLDER}]]
 
     def test_mds_sections(self) -> None:
         """MDS sections are extracted as per-section lists of row dicts."""

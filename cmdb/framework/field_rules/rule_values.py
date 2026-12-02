@@ -17,10 +17,10 @@
 The values a Field Rule sets - pure
 
 On save each value is cast to its field's kind (``cast_rule_value``): a literal the way a scope value is cast (a select
-/ radio value among the options, a date as ``YYYY-MM-DD``), ``null``, ``${now}`` on a date or text field, and
-``${user.person}`` on a person selector selecting persons. On a write each stored value becomes what is written
-(``resolve_rule_value``): a date as a real date (midnight UTC), ``${now}`` the write's day (date) or instant (text,
-ISO),
+/ radio value among the options, a date as ``YYYY-MM-DD``, a link a safe web address), ``null``, ``${now}`` on a
+date or text field, and ``${user.person}`` on a person selector selecting persons. On a write each stored value
+becomes what is written (``resolve_rule_value``): a date as a real date (midnight UTC), ``${now}`` the write's day
+(date) or instant (text, ISO),
 ``${user.person}`` the person linked to the writing user - none when there is none
 """
 from collections.abc import Mapping
@@ -29,6 +29,7 @@ from typing import Any
 
 from cmdb.models.type_model.field_key_enum import FieldKey
 from cmdb.models.type_model.field_type_enum import FieldType
+from cmdb.utils import UrlProblem, url_problem
 from cmdb.framework.scope_compiler import MULTIPLE_PERSON_KIND, ScopeField, cast_value
 from cmdb.framework.scope_compiler.scope_casting import ValueMisfit
 from cmdb.framework.field_rules.field_rule_constants import FieldRuleMessage, RuleToken
@@ -106,9 +107,17 @@ def cast_rule_value(name: str, field: ScopeField, value: Any) -> Any:
 
             return [cast_value(ScopeField(FieldType.PERSON.value), item) for item in value]
 
-        return cast_value(field, value)
+        cast: Any = cast_value(field, value)
     except (ValueMisfit, TypeError) as err:
         raise ValueError(FieldRuleMessage.BAD_VALUE.value.format(field=name, problem=str(err))) from err
+
+    if field.kind == FieldType.LINK.value:
+        problem: UrlProblem | None = url_problem(cast)
+
+        if problem is not None:
+            raise ValueError(FieldRuleMessage.BAD_VALUE.value.format(field=name, problem=problem.value))
+
+    return cast
 
 
 def resolve_rule_value(value: Any, kind: Any, now: datetime, person_id: int | None) -> Any:

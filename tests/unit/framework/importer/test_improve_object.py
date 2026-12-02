@@ -110,6 +110,24 @@ class TestImproveEntry:
 
         assert result['col_num'] == '123'
 
+    def test_link_field_non_string_is_stringified(self) -> None:
+        """A 'link' field is stored as text too - the value rules then judge the text it reads"""
+        entry = {'col_num': 123}
+        fields = [MapEntry('homepage', 'col_num')]
+        possible = [{'name': 'homepage', 'type': 'link'}]
+
+        result = ImproveObject(entry, fields, possible).improve_entry()
+
+        assert result['col_num'] == '123'
+
+    def test_an_absent_link_stays_absent(self) -> None:
+        """None does not become the text 'None'"""
+        entry = {'col_url': None}
+        fields = [MapEntry('homepage', 'col_url')]
+        possible = [{'name': 'homepage', 'type': 'link'}]
+
+        assert ImproveObject(entry, fields, possible).improve_entry()['col_url'] is None
+
     def test_text_field_already_string_is_untouched(self) -> None:
         """A 'text' field already holding a string is left as-is."""
         entry = {'col_name': 'alice'}

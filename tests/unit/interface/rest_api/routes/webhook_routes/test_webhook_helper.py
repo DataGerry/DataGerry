@@ -60,6 +60,7 @@ from cmdb.interface.rest_api.routes.webhook_routes.webhook_helper import (
     send_webhook_event,
 )
 from cmdb.models.access_model import ScopeOperation
+from cmdb.framework.object_icon_constants import ICON_TEXT_PLACEHOLDER
 from cmdb.models.webhook_model.cmdb_webhook_model import CmdbWebhook
 from cmdb.models.webhook_model.webhook_event_type_enum import WebhookEventType
 from tests.utils.type_acl_engine_stub import decide_by_type_access
@@ -122,6 +123,17 @@ class TestBuildWebhookPayload:
         assert payload['object_before'] == {'a': 1}
         assert payload['object_after'] == {'a': 2}
         assert payload['changes'] == {'a': [1, 2]}
+
+    def test_an_icons_image_is_sent_as_a_placeholder(self) -> None:
+        """Before, after and in the changes - the image never leaves the installation"""
+        icon: dict[str, Any] = {'name': 'logo', 'type': 'icon', 'value': 'data:image/png;base64,AAAA'}
+        payload = build_webhook_payload(WebhookEventType.UPDATE, {'fields': [icon]}, {'fields': [icon]},
+                                        {'old': [icon], 'new': [icon]})
+
+        assert payload['object_before']['fields'][0]['value'] == ICON_TEXT_PLACEHOLDER
+        assert payload['object_after']['fields'][0]['value'] == ICON_TEXT_PLACEHOLDER
+        assert payload['changes']['new'][0]['value'] == ICON_TEXT_PLACEHOLDER
+        assert icon['value'].startswith('data:')
         assert 'event_time' in payload
 
 

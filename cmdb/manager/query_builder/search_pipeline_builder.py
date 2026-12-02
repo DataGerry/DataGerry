@@ -55,9 +55,9 @@ from cmdb.manager.query_builder.pipeline_builder import PipelineBuilder
 from cmdb.models.user_model import CmdbUser
 from cmdb.models.object_model.cmdb_object_key_enum import CmdbObjectKey
 from cmdb.framework.search.search_param import SearchParam
+from cmdb.framework.search.searchable_values import searchable_value_condition
 from cmdb.framework.search.search_constants import (
     SEARCH_REGEX_FLAGS,
-    SEARCH_VALUE_FIELD,
     SearchFormType,
     SearchSettingKey,
 )
@@ -213,7 +213,7 @@ class SearchPipelineBuilder(PipelineBuilder):
             if param.search_form == SearchFormType.TEXT:
                 pattern = as_executable_pattern(pattern)
 
-            value_condition: dict[str, Any] = self.regex_(SEARCH_VALUE_FIELD, pattern, SEARCH_REGEX_FLAGS)
+            value_condition: dict[str, Any] = searchable_value_condition(pattern, SEARCH_REGEX_FLAGS)
 
             self.pipeline = [
                 *self.pipeline, *build_text_term_stages(objects_manager, value_condition, acl_stages),

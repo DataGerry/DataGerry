@@ -22,7 +22,8 @@ Pure tests: the objects manager is a stub and the caller's denied types are hand
     query, and refuses a missing, unreadable or wrong-typed endpoint per side - the parent judged by
     ``parent_type_ids``, the child by ``child_type_ids``, as the definition-update cascade judges them
   - an unreadable endpoint gets the same answer as a missing one
-  - ``object_relation_field_values_blocker`` holds the values to the relation's declared fields, once each
+  - ``object_relation_field_values_blocker`` holds the values to the relation's declared fields, once each, and to
+    their value rules (cap, link shape, pattern) - a value the stored instance already holds is not judged again
   - ``stamp_object_relation_references`` overwrites whatever type ids the body sent
 """
 from http import HTTPStatus
@@ -32,7 +33,11 @@ from unittest.mock import MagicMock
 import pytest
 from werkzeug.exceptions import HTTPException
 
+from cmdb.framework.object_field_value_constants import FieldValueError
 from cmdb.models.relation_model import RelationKey
+from cmdb.interface.rest_api.routes.relation_routes.relation_constants import RELATION_FIELD_VALUE_ERROR_SEPARATOR
+from cmdb.utils import UrlProblem
+from cmdb.models.type_model import LINK_VALUE_MAX_LENGTH, TEXT_VALUE_MAX_LENGTH
 from cmdb.framework.access_engine import record_read_scope
 from cmdb.interface.rest_api.routes.relation_routes import object_relation_routes
 from cmdb.interface.rest_api.routes.relation_routes.relations_helper import (
@@ -202,6 +207,116 @@ class TestFieldValues:
             guard_object_relation_field_values(RELATION, [{'name': 'colour'}])
 
         assert caught.value.code == HTTPStatus.BAD_REQUEST
+
+
+
+LINK_RELATION: dict[str, Any] = {**RELATION, RelationKey.FIELDS.value: [
+    {'name': 'cable', 'type': 'text'}, {'name': 'docs', 'type': 'link'}, {'name': 'wiki', 'type': 'link'}]}
+
+
+class TestLinkValues:
+    """A link field's value is a safe web address within the link cap; every other kind is stored as sent"""
+
+    @pytest.mark.parametrize('value', ['https://docs.test/cable', None, ''], ids=['address', 'none', 'empty'])
+    def test_a_web_address_or_no_value_passes(self, value: Any) -> None:
+        """Whether one is needed is not this rule's question"""
+        assert object_relation_field_values_blocker(LINK_RELATION, [{'name': 'docs', 'value': value}]) is None
+
+    def test_a_text_field_holding_a_url_is_free_text(self) -> None:
+        """Only a link is held to the link shape"""
+        assert object_relation_field_values_blocker(LINK_RELATION, [{'name': 'cable', 'value': 'javascript:x'}]) is None
+
+    def test_every_refused_link_is_named(self) -> None:
+        """Both fields, each with why"""
+        blocker = object_relation_field_values_blocker(LINK_RELATION, [
+            {'name': 'docs', 'value': 'javascript:alert(1)'}, {'name': 'wiki', 'value': 'wiki.test'}])
+
+        assert blocker == RELATION_FIELD_VALUE_ERROR_SEPARATOR.join([
+            FieldValueError.NOT_A_LINK.format(field='docs', problem=UrlProblem.SCHEME.value),
+            FieldValueError.NOT_A_LINK.format(field='wiki', problem=UrlProblem.SCHEME.value)])
+
+    def test_the_link_cap_holds(self) -> None:
+        """One character over the cap"""
+        value: str = 'https://docs.test/' + 'a' * LINK_VALUE_MAX_LENGTH
+
+        assert object_relation_field_values_blocker(LINK_RELATION, [{'name': 'docs', 'value': value}]) == \
+            FieldValueError.TOO_LONG.format(field='docs', length=len(value), max_length=LINK_VALUE_MAX_LENGTH)
+
+    def test_the_guard_answers_400(self) -> None:
+        """The route-facing form"""
+        with pytest.raises(HTTPException) as caught:
+            guard_object_relation_field_values(LINK_RELATION, [{'name': 'docs', 'value': 'data:text/html,x'}])
+
+        assert caught.value.code == HTTPStatus.BAD_REQUEST
+
+
+
+CODE_REGEX: str = r'[A-Z]{2}-\d+'
+LENGTH_REGEX: str = r'\d+'
+RULED_RELATION: dict[str, Any] = {**RELATION, RelationKey.FIELDS.value: [
+    {'name': 'cable', 'type': 'text'}, {'name': 'code', 'type': 'text', 'regex': CODE_REGEX},
+    {'name': 'note', 'type': 'textarea'}, {'name': 'length', 'type': 'number', 'regex': LENGTH_REGEX}]}
+TOO_LONG_TEXT: str = 'x' * (TEXT_VALUE_MAX_LENGTH + 1)
+
+
+class TestEveryFieldsValueRules:
+    """Every declared field's value meets its rules - cap, pattern - as an object's does"""
+
+    def test_valid_values_pass(self) -> None:
+        """At the cap, matching the pattern, a number matching its pattern"""
+        assert object_relation_field_values_blocker(RULED_RELATION, [
+            {'name': 'cable', 'value': 'x' * TEXT_VALUE_MAX_LENGTH}, {'name': 'code', 'value': 'AB-1'},
+            {'name': 'length', 'value': 12}]) is None
+
+    def test_every_broken_rule_is_named(self) -> None:
+        """The cap and the pattern, in the order of the values"""
+        blocker = object_relation_field_values_blocker(RULED_RELATION, [
+            {'name': 'cable', 'value': TOO_LONG_TEXT}, {'name': 'code', 'value': 'ab-1'},
+            {'name': 'length', 'value': 'ten'}])
+
+        assert blocker == RELATION_FIELD_VALUE_ERROR_SEPARATOR.join([
+            FieldValueError.TOO_LONG.format(field='cable', length=len(TOO_LONG_TEXT),
+                                            max_length=TEXT_VALUE_MAX_LENGTH),
+            FieldValueError.PATTERN_MISMATCH.format(field='code', regex=CODE_REGEX),
+            FieldValueError.PATTERN_MISMATCH.format(field='length', regex=LENGTH_REGEX)])
+
+    @pytest.mark.parametrize('value', [None, ''], ids=['none', 'empty'])
+    def test_no_value_is_not_judged(self, value: Any) -> None:
+        """Whether one is needed is not this rule's question"""
+        assert object_relation_field_values_blocker(RULED_RELATION, [{'name': 'code', 'value': value}]) is None
+
+    def test_an_unchanged_stored_value_is_not_judged_again(self) -> None:
+        """An instance stored before the rules stays editable; a changed value is judged"""
+        stored: list[dict[str, Any]] = [{'name': 'cable', 'value': TOO_LONG_TEXT}, {'name': 'code', 'value': 'ab-1'}]
+
+        assert object_relation_field_values_blocker(RULED_RELATION, [
+            {'name': 'cable', 'value': TOO_LONG_TEXT}, {'name': 'code', 'value': 'ab-1'},
+            {'name': 'note', 'value': 'new'}], stored) is None
+        assert object_relation_field_values_blocker(RULED_RELATION, [
+            {'name': 'cable', 'value': TOO_LONG_TEXT}, {'name': 'code', 'value': 'cd-2'}], stored) == \
+            FieldValueError.PATTERN_MISMATCH.format(field='code', regex=CODE_REGEX)
+
+    def test_a_stored_value_under_another_field_does_not_excuse_it(self) -> None:
+        """Unchanged means the same field holds the same value"""
+        stored: list[dict[str, Any]] = [{'name': 'cable', 'value': 'ab-1'}]
+
+        assert object_relation_field_values_blocker(RULED_RELATION, [{'name': 'code', 'value': 'ab-1'}], stored) == \
+            FieldValueError.PATTERN_MISMATCH.format(field='code', regex=CODE_REGEX)
+
+    def test_a_relation_without_rules_judges_nothing(self) -> None:
+        """No cap, no pattern: a number field"""
+        relation: dict[str, Any] = {**RELATION, RelationKey.FIELDS.value: [{'name': 'cable', 'type': 'number'}]}
+
+        assert object_relation_field_values_blocker(relation, [{'name': 'cable', 'value': 'anything'}]) is None
+
+    def test_the_guard_hands_the_stored_values_on(self) -> None:
+        """An update keeping a stored value passes the route-facing form"""
+        stored: list[dict[str, Any]] = [{'name': 'cable', 'value': TOO_LONG_TEXT}]
+
+        guard_object_relation_field_values(RULED_RELATION, stored, stored)
+
+        with pytest.raises(HTTPException):
+            guard_object_relation_field_values(RULED_RELATION, stored)
 
 
 def test_the_route_stamps_the_real_types_over_the_body(monkeypatch: pytest.MonkeyPatch) -> None:

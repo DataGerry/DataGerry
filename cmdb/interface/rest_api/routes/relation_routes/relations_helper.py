@@ -77,6 +77,12 @@ from cmdb.models.type_model.field_key_enum import FieldKey
 from cmdb.models.relation_model import CmdbRelation, RelationKey, RelationDiffKey
 from cmdb.framework.rendering.cmdb_multi_render import CmdbMultiRender
 from cmdb.framework.access_engine import RecordReadScope
+from cmdb.framework.object_field_value_rules import (
+    FieldValueRule,
+    PatternBudget,
+    build_field_value_rules,
+    find_value_errors,
+)
 from cmdb.models.access_model import AccessControlPermission
 from cmdb.utils import Builder, find_cause
 from cmdb.interface.rest_api.routes.routes_helper import (
@@ -103,6 +109,7 @@ from cmdb.interface.rest_api.routes.relation_routes.relation_constants import (
     OBJECT_RELATION_TABS_ACCESS_DENIED_MESSAGE,
     OBJECT_RELATION_TABS_OBJECT_NOT_FOUND_MESSAGE,
     OBJECT_RELATION_TABS_OBJECT_LOOKUP_FAILED_MESSAGE,
+    RELATION_FIELD_VALUE_ERROR_SEPARATOR,
     RELATION_FIELD_IDENTIFIER_IMMUTABLE_MESSAGE,
     RELATION_INSTANCE_LOOKUP_FAILED_MESSAGE,
 )
@@ -799,18 +806,21 @@ def resolve_object_relation_endpoints(
     return type_by_object[parent_id], type_by_object[child_id]
 
 
-def object_relation_field_values_blocker(relation: dict[str, Any], field_values: list[Any] | None) -> str | None:
+def object_relation_field_values_blocker(relation: dict[str, Any], field_values: list[Any] | None,
+                                          stored_field_values: list[Any] | None = None) -> str | None:
     """
     Reports why a CmdbObjectRelation's field values do not fit its CmdbRelation, if they do not
 
     Every value has to name a field the relation DECLARES (its flat ``fields`` list), and each name may appear
     once. A value under any other name would be shown in the relation tab and never reached by the relation's
-    field cascade, which only knows the declared names. The entry SHAPE (a dict with a non-blank ``name``) is
-    the schema's job
+    field cascade, which only knows the declared names. Every value then meets its field's value rules
+    (``object_relation_value_blocker``). The entry SHAPE (a dict with a non-blank ``name``) is the schema's job
 
     Args:
         relation (dict[str, Any]): The referenced CmdbRelation, as stored
         field_values (list[Any] | None): The ``field_values`` of the write; nothing to judge when absent
+        stored_field_values (list[Any] | None): The stored instance's ``field_values`` on an update - a value it
+            already holds for the same field is not judged again; None on a create
 
     Returns:
         str | None: The reason the values are refused, or None when they fit
@@ -836,21 +846,73 @@ def object_relation_field_values_blocker(relation: dict[str, Any], field_values:
     if repeated:
         return OBJECT_RELATION_FIELD_DUPLICATE_MESSAGE.format(names=', '.join(repeated))
 
-    return None
+    return object_relation_value_blocker(relation, field_values, stored_field_values)
 
 
-def guard_object_relation_field_values(relation: dict[str, Any], field_values: list[Any] | None) -> None:
+def object_relation_value_blocker(relation: dict[str, Any], field_values: list[Any] | None,
+                                  stored_field_values: list[Any] | None = None) -> str | None:
+    """
+    Reports the values of a CmdbObjectRelation write that their field's value rules refuse
+
+    The rules of a CmdbObject value (``object_field_value_rules``): the length cap of a text, textarea or link, a link's
+    shape and the field's pattern, all patterns of the write sharing one time budget. A value the stored instance
+    already holds for the same field is not judged - an update only answers for what it changes, so an instance stored
+    before the rules stays editable
+
+    Args:
+        relation (dict[str, Any]): The referenced CmdbRelation, as stored
+        field_values (list[Any] | None): The ``field_values`` of the write
+        stored_field_values (list[Any] | None): The stored instance's ``field_values`` on an update; None on a create
+
+    Returns:
+        str | None: Every refused value's message, joined; None when every value passes
+    """
+    rules: dict[str, FieldValueRule] = build_field_value_rules(
+        [field for field in relation.get(RelationKey.FIELDS.value) or [] if isinstance(field, dict)])
+
+    if not rules:
+        return None
+
+    stored: list[tuple[Any, Any]] = _value_pairs(stored_field_values)
+    budget: PatternBudget = PatternBudget()
+    errors: list[str] = []
+
+    for name, value in _value_pairs(field_values):
+        if name in rules and (name, value) not in stored:
+            errors += find_value_errors(name, value, rules[name], budget)
+
+    return RELATION_FIELD_VALUE_ERROR_SEPARATOR.join(errors) if errors else None
+
+
+def _value_pairs(field_values: list[Any] | None) -> list[tuple[Any, Any]]:
+    """
+    The ``(name, value)`` pairs of an instance's field values - an entry that is no dictionary is dropped
+
+    Args:
+        field_values (list[Any] | None): The ``field_values`` list
+
+    Returns:
+        list[tuple[Any, Any]]: The pairs, in their order
+    """
+    return [(entry.get(ObjectRelationFieldValueKey.NAME.value), entry.get(ObjectRelationFieldValueKey.VALUE.value))
+            for entry in field_values or [] if isinstance(entry, dict)]
+
+
+def guard_object_relation_field_values(relation: dict[str, Any], field_values: list[Any] | None,
+                                       stored_field_values: list[Any] | None = None) -> None:
     """
     Refuses a CmdbObjectRelation write whose field values do not fit its CmdbRelation
 
     Args:
         relation (dict[str, Any]): The referenced CmdbRelation, as stored
         field_values (list[Any] | None): The ``field_values`` of the write
+        stored_field_values (list[Any] | None): The stored instance's ``field_values`` on an update; None on a create
 
     Raises:
-        werkzeug.exceptions.BadRequest: Aborts with 400 naming the undeclared or repeated names
+        werkzeug.exceptions.BadRequest: Aborts with 400 naming the undeclared or repeated names, or every value its
+            field's value rules refuse
     """
-    blocker: str | None = object_relation_field_values_blocker(relation, field_values)
+    blocker: str | None = object_relation_field_values_blocker(relation, field_values, stored_field_values)
 
     if blocker:
         abort(HTTPStatus.BAD_REQUEST, blocker)

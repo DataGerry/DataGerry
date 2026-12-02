@@ -24,11 +24,14 @@ rendered object. Two properties carry the weight here:
     href and served every following object the first one's URL. `test_filling_leaves_the_template_alone`
     is the model-level half of that guard; the renderer half lives in test_cmdb_multi_render.py
   - **a placeholder-less href is a legitimate link**, not a broken one - it simply needs no fields
+  - **the href is a safe web address**: its fixed part is judged when the type is written (each placeholder a plain
+    word; one starting with a placeholder is judged filled), and the filled href when an object is rendered
 """
 import pytest
 
-from cmdb.models.type_model.type_external_link import TypeExternalLink
+from cmdb.models.type_model.type_external_link import TypeExternalLink, external_href_problem
 from cmdb.errors.models.cmdb_type import CmdbTypeExternalFillError, CmdbTypeInitFromDataError
+from cmdb.utils import UrlProblem
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LINK_NAME: str = 'ticket'
@@ -175,3 +178,53 @@ class TestFilling:
         """`{ticket}` is a valid placeholder to the regex but not one positional values can fill"""
         with pytest.raises(CmdbTypeExternalFillError):
             _link(href='https://tickets.test/{ticket}/').filled_href(['4711'])
+
+
+# -------------------------------------------------------------------------------------------------------------------- #
+class TestTheFilledHrefIsSafe:
+    """A filled href that is no safe web address is refused - the renderer leaves the link out"""
+
+    @pytest.mark.parametrize('value', ['javascript:alert(1)', 'data:text/html,x', 'www.tickets.test'])
+    def test_a_value_choosing_the_scheme_is_refused(self, value: str) -> None:
+        """An href starting with a placeholder takes its scheme from the object"""
+        with pytest.raises(CmdbTypeExternalFillError) as raised:
+            _link(href='{}').filled_href([value])
+
+        assert value not in str(raised.value)
+
+    def test_a_stored_unsafe_href_is_refused(self) -> None:
+        """One written before the rule"""
+        with pytest.raises(CmdbTypeExternalFillError):
+            _link(href='javascript:alert(1)').filled_href([])
+
+    def test_a_value_with_a_space_still_fills(self) -> None:
+        """A field value may hold one"""
+        assert _link().filled_href(['two words']) == 'https://tickets.test/two words/'
+
+    def test_a_value_with_a_line_break_is_refused(self) -> None:
+        """A browser would drop it and read what follows"""
+        with pytest.raises(CmdbTypeExternalFillError):
+            _link().filled_href(['a\nb'])
+
+
+class TestExternalHrefProblem:
+    """The fixed part of an href, judged when the type is written"""
+
+    @pytest.mark.parametrize('href', [DYNAMIC_HREF, STATIC_HREF, 'https://{}.tickets.test/', '{}',
+                                      '{0}/path', 'https://tickets.test/?q={} {}'])
+    def test_an_href_that_can_be_a_web_address_passes(self, href: str) -> None:
+        """A placeholder in the host, a leading one, a space between placeholders"""
+        assert external_href_problem(href) is None
+
+    @pytest.mark.parametrize(('href', 'problem'), [
+        ('javascript:alert({})', UrlProblem.SCHEME),
+        ('http{}://tickets.test', UrlProblem.SCHEME),
+        ('mailto:{}', UrlProblem.SCHEME),
+        ('tickets.test/{}', UrlProblem.SCHEME),
+        ('https://', UrlProblem.NO_HOST),
+        (' https://tickets.test', UrlProblem.PADDED),
+        (None, UrlProblem.NOT_TEXT),
+    ], ids=['javascript', 'placeholder-in-scheme', 'mailto', 'no-scheme', 'no-host', 'padded', 'none'])
+    def test_an_href_that_never_is_one_is_named(self, href: str, problem: UrlProblem) -> None:
+        """Why it can never be a safe web address"""
+        assert external_href_problem(href) == problem

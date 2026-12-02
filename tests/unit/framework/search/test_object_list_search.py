@@ -27,6 +27,7 @@ from typing import Any
 
 import pytest
 
+from cmdb.framework.search.searchable_values import searchable_field_entries
 from cmdb.framework.search import object_list_search
 from cmdb.framework.search.object_list_search import (
     build_field_values_expression,
@@ -207,10 +208,11 @@ def test_a_referenced_object_is_searched_by_its_field_values_only() -> None:
 
 
 def test_every_field_value_is_converted_to_a_string_and_null_safe() -> None:
-    """A number or date value matches as text; an object without fields is an empty list, not null."""
+    """A number or date value matches as text; an object without fields is an empty list, not null; no icon."""
     expression: dict[str, Any] = build_field_values_expression()
 
-    assert expression['$map']['input'] == {'$ifNull': ['$fields', []]}
+    assert expression['$map']['input'] == searchable_field_entries()
+    assert expression['$map']['input']['$filter']['input'] == {'$ifNull': ['$fields', []]}
     assert expression['$map']['in']['$convert']['to'] == 'string'
 
 

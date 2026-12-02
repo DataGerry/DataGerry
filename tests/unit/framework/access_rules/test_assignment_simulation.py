@@ -42,7 +42,8 @@ NOTHING: dict[str, Any] = {'type_id': {'$in': []}}
 A: dict[str, Any] = {'a': 1}
 B: dict[str, Any] = {'b': 2}
 FIELDS: dict[str, ScopeField] = {'host': ScopeField('text'), 'note': ScopeField('textarea'),
-                                 'size': ScopeField('number'), 'owner': ScopeField('person')}
+                                 'size': ScopeField('number'), 'owner': ScopeField('person'),
+                                 'wiki': ScopeField('link')}
 
 
 def test_all_of() -> None:
@@ -95,15 +96,16 @@ def test_reading_the_facets() -> None:
 
 
 def test_the_condition_warnings() -> None:
-    """contains on a text kind; negations and emptiness; contains on a person is indexed"""
+    """contains on a text kind (a link too); negations and emptiness; contains on a person is indexed"""
     scope = [{'field': 'host', 'op': 'contains', 'value': 'x'}, {'field': 'note', 'op': 'contains', 'value': 'y'},
+             {'field': 'wiki', 'op': 'contains', 'value': 'intranet'},
              {'field': 'owner', 'op': 'contains', 'value': 3}, {'field': 'size', 'op': 'not_in', 'value': [1]},
              {'field': 'host', 'op': 'is_empty'}, {'within': 4}]
 
     warnings = condition_warnings(scope, FIELDS)
 
     assert [warning['code'] for warning in warnings] == ['unindexed_contains', 'poorly_indexed']
-    assert "['host', 'note']" in warnings[0]['message'] and "['host', 'size']" in warnings[1]['message']
+    assert "['host', 'note', 'wiki']" in warnings[0]['message'] and "['host', 'size']" in warnings[1]['message']
     assert not condition_warnings('*', FIELDS)
 
 

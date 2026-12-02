@@ -43,6 +43,7 @@ from cmdb.models.section_template_model.section_template_constants import (
     SectionTemplateKey,
 )
 from cmdb.framework.object_field_value_rules import find_default_value_errors
+from cmdb.framework.object_icon_values import store_icon_defaults
 from cmdb.framework.field_pattern_rule import find_field_pattern_errors
 from cmdb.framework.object_field_value_constants import FIELD_DEFAULT_ERROR_SEPARATOR
 from cmdb.models.type_model.field_key_enum import FieldKey
@@ -184,6 +185,7 @@ def guard_template_fields(fields: list[dict[str, Any]], stored_fields: list[dict
 
     # A template field's default is inlined into every consuming type and written into their objects, so
     # it has to pass the field's own rules like any object value
+    store_icon_defaults(fields)
     default_errors: dict[str, list[str]] = find_default_value_errors(fields)
 
     if default_errors:

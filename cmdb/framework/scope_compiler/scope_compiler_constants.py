@@ -127,6 +127,7 @@ MULTIPLE_PERSON_KIND: str = 'person-multiple'
 KIND_OPERATORS: dict[str, frozenset[ScopeOperator]] = {
     FieldType.TEXT.value: _PRESENCE | _EQUALITY | {ScopeOperator.CONTAINS, ScopeOperator.STARTS_WITH},
     FieldType.TEXTAREA.value: _PRESENCE | _EQUALITY | {ScopeOperator.CONTAINS, ScopeOperator.STARTS_WITH},
+    FieldType.LINK.value: _PRESENCE | _EQUALITY | {ScopeOperator.CONTAINS, ScopeOperator.STARTS_WITH},
     FieldType.SELECT.value: _PRESENCE | _EQUALITY,
     FieldType.RADIO.value: _PRESENCE | _EQUALITY,
     FieldType.NUMBER.value: _PRESENCE | _EQUALITY | _ORDER,
@@ -140,8 +141,8 @@ KIND_OPERATORS: dict[str, frozenset[ScopeOperator]] = {
 # The kinds whose values are ids (whole numbers)
 ID_KINDS: frozenset[str] = frozenset({FieldType.REFERENCE.value, FieldType.PERSON.value, MULTIPLE_PERSON_KIND})
 # The kinds whose values are texts
-TEXT_KINDS: frozenset[str] = frozenset({FieldType.TEXT.value, FieldType.TEXTAREA.value, FieldType.SELECT.value,
-                                        FieldType.RADIO.value})
+TEXT_KINDS: frozenset[str] = frozenset({FieldType.TEXT.value, FieldType.TEXTAREA.value, FieldType.LINK.value,
+                                        FieldType.SELECT.value, FieldType.RADIO.value})
 # The kinds whose values are among the field's options
 OPTION_KINDS: frozenset[str] = frozenset({FieldType.SELECT.value, FieldType.RADIO.value})
 
@@ -150,6 +151,7 @@ OPTION_KINDS: frozenset[str] = frozenset({FieldType.SELECT.value, FieldType.RADI
 KIND_BSON_TYPES: dict[str, str] = {
     FieldType.TEXT.value: 'string',
     FieldType.TEXTAREA.value: 'string',
+    FieldType.LINK.value: 'string',
     FieldType.SELECT.value: 'string',
     FieldType.RADIO.value: 'string',
     FieldType.NUMBER.value: 'number',

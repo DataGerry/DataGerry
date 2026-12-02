@@ -18,10 +18,10 @@ Implementation of QuickSearchPipelineBuilder
 
 The count the search bar shows while the user types: how many objects a term finds, split into active
 and inactive. It must agree with what `GET|POST /search/` then lists for the same term, which is why a
-term is matched by the same rules rather than by a copy of them: the same field and flags
-(`SEARCH_VALUE_FIELD`, `SEARCH_REGEX_FLAGS`), the same fallback for a term that is not a usable pattern
-(`as_executable_pattern`, the TEXT form's rule) and the same `build_text_term_stages` - the object's own
-values, or those of a readable object it references
+term is matched by the same rules rather than by a copy of them: the same values and flags
+(`searchable_value_condition` - no icon - and `SEARCH_REGEX_FLAGS`), the same fallback for a term that is not a
+usable pattern (`as_executable_pattern`, the TEXT form's rule) and the same `build_text_term_stages` - the object's
+own values, or those of a readable object it references
 """
 from logging import Logger, getLogger
 from typing import TYPE_CHECKING, Any
@@ -30,7 +30,8 @@ from cmdb.manager.query_builder.pipeline_builder import PipelineBuilder
 
 from cmdb.models.user_model import CmdbUser
 from cmdb.models.object_model.cmdb_object_key_enum import CmdbObjectKey
-from cmdb.framework.search.search_constants import SEARCH_REGEX_FLAGS, SEARCH_VALUE_FIELD, QuickSearchCountKey
+from cmdb.framework.search.search_constants import SEARCH_REGEX_FLAGS, QuickSearchCountKey
+from cmdb.framework.search.searchable_values import searchable_value_condition
 from cmdb.framework.search.search_pattern import as_executable_pattern
 from cmdb.framework.search.search_reference_match import build_text_term_stages
 from cmdb.models.access_model import AccessControlPermission
@@ -100,9 +101,8 @@ class QuickSearchPipelineBuilder(PipelineBuilder):
 
         objects_manager: ObjectsManager = ManagerProvider.get_manager(ManagerType.OBJECTS, user)
 
-        value_condition: dict[str, Any] = self.regex_(
-            SEARCH_VALUE_FIELD, as_executable_pattern(search_term), SEARCH_REGEX_FLAGS,
-        )
+        value_condition: dict[str, Any] = searchable_value_condition(as_executable_pattern(search_term),
+                                                                     SEARCH_REGEX_FLAGS)
 
         # Resolved once: the term's referenced objects are restricted by it as well as the hits
         acl_stages: list[dict[str, Any]] = access_engine().scope_match_stages(

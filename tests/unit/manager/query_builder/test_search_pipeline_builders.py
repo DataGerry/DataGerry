@@ -38,9 +38,9 @@ from cmdb.manager.query_builder import (
     SearchPipelineBuilder,
 )
 from cmdb.framework.search.search_param import SearchParam
+from cmdb.framework.search.searchable_values import searchable_value_condition
 from cmdb.framework.search.search_constants import (
     SEARCH_REGEX_FLAGS,
-    SEARCH_VALUE_FIELD,
     QuickSearchCountKey,
     SearchFormType,
 )
@@ -231,10 +231,10 @@ class TestQuickSearchPipelineBuilder:
         assert set(pipeline[-1]['$project']) == {'_id', *(key.value for key in QuickSearchCountKey)}
 
     def test_the_term_matches_the_search_field_with_the_search_flags(self) -> None:
-        """The same field and flags as /search/, so both find the same objects"""
+        """The same values and flags as /search/, so both find the same objects - an icon's value never"""
         pipeline = QuickSearchPipelineBuilder().build(search_term='needle')
 
-        assert {'$regex': 'needle', '$options': SEARCH_REGEX_FLAGS} in list(_deep_find(pipeline, SEARCH_VALUE_FIELD))
+        assert searchable_value_condition('needle', SEARCH_REGEX_FLAGS) in list(_deep_find(pipeline, '$match'))
 
     @pytest.mark.parametrize('term, executed', [('*', r'\*'), ('[unclosed', r'\[unclosed'), ('a.c', 'a.c')],
                              ids=['star', 'unclosed', 'valid-pattern'])

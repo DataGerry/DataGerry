@@ -473,6 +473,27 @@ class TestExternals:
 
         assert render._set_externals(obj, _main_type()) == []
 
+    def test_an_external_whose_value_sets_the_scheme_is_left_out(self, managers) -> None:
+        """An href starting with a placeholder filled with a javascript: value is no safe web address"""
+        type_instance = _main_type()
+        type_instance.get_externals()[0].href = '{}'
+        obj = _obj(MAIN_OBJ_ID, MAIN_TYPE_ID, [{'type': FieldType.TEXT, 'name': NAME_FIELD,
+                                                'value': 'javascript:alert(1)'}])
+        render = _render(managers, [], types_cache={MAIN_TYPE_ID: type_instance})
+
+        assert render._set_externals(obj, type_instance) == []
+        assert render._set_externals(_main_obj(), type_instance) == []
+
+    def test_an_external_filled_with_a_web_address_is_kept(self, managers) -> None:
+        """The same template filled with an https value"""
+        type_instance = _main_type()
+        type_instance.get_externals()[0].href = '{}'
+        obj = _obj(MAIN_OBJ_ID, MAIN_TYPE_ID, [{'type': FieldType.TEXT, 'name': NAME_FIELD,
+                                                'value': 'https://wiki.test/page'}])
+        render = _render(managers, [], types_cache={MAIN_TYPE_ID: type_instance})
+
+        assert [link['href'] for link in render._set_externals(obj, type_instance)] == ['https://wiki.test/page']
+
 
 class TestCollectFieldValues:
     """_collect_field_values validates and extracts the values an external link needs."""

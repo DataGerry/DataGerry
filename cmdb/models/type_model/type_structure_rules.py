@@ -32,10 +32,12 @@ from cmdb.models.type_model.type_constants import (
     DG_LOCATION_FIELD_NAME,
     EXTERNAL_LINK_OBJECT_ID,
     LEGACY_EXTERNALS_KEY,
+    ExternalLinkKey,
     STRUCTURE_ERROR_SEPARATOR,
     TypeStructureError,
 )
 from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
+from cmdb.models.type_model.type_external_link import external_href_problem
 from cmdb.models.special_type_model.special_type_enum import SpecialType
 from cmdb.models.special_type_model.person_type_constants import LOCKED_BASE_FIELDS, LOCKED_BASE_FIELD_SETTINGS
 from cmdb.models.type_model.person_selector_rules import is_person_selector, person_selector_problems
@@ -366,17 +368,8 @@ def _external_fields_error(structure: TypeStructure) -> str | None:
     Returns:
         str | None: The error message, or None when every external link only names defined fields
     """
-    externals = (
-        structure.render_meta.get(TypeSchemaKey.EXTERNALS.value)
-        or structure.render_meta.get(LEGACY_EXTERNALS_KEY)
-        or []
-    )
-
-    if not isinstance(externals, list):
-        return None
-
     referenced = _referenced_field_names([
-        external.get(TypeSchemaKey.FIELDS.value) for external in externals if isinstance(external, dict)
+        external.get(TypeSchemaKey.FIELDS.value) for external in _external_links(structure)
     ])
     # The object's own public_id is offered next to the declared fields - it is no field, and always there
     undefined = sorted({str(name) for name in referenced} - structure.known_fields - {EXTERNAL_LINK_OBJECT_ID})
@@ -385,6 +378,84 @@ def _external_fields_error(structure: TypeStructure) -> str | None:
         return None
 
     return TypeStructureError.EXTERNAL_FIELD_NOT_DEFINED.format(names=undefined)
+
+
+def _icon_field_as_text_error(structure: TypeStructure) -> str | None:
+    """
+    Reports icon fields the summary line or an external link names - both write the value as text, and an icon's is
+    image data
+
+    Args:
+        structure (TypeStructure): The resolved structure of the uploaded type
+
+    Returns:
+        str | None: The error message naming each icon field once, or None when none is named there
+    """
+    icon_names: set[str] = {str(field.get(FieldKey.NAME.value)) for _, field in structure.fields
+                            if field.get(FieldKey.TYPE.value) == FieldType.ICON.value}
+
+    if not icon_names:
+        return None
+
+    summary: Any = structure.render_meta.get(TypeSchemaKey.SUMMARY.value)
+    named: list[Any] = _referenced_field_names(
+        [summary.get(TypeSchemaKey.FIELDS.value) if isinstance(summary, dict) else None]
+        + [external.get(TypeSchemaKey.FIELDS.value) for external in _external_links(structure)])
+    as_text: list[str] = sorted({str(name) for name in named} & icon_names)
+
+    if not as_text:
+        return None
+
+    return TypeStructureError.ICON_FIELD_AS_TEXT.format(names=as_text)
+
+
+def _external_links(structure: TypeStructure) -> list[dict[str, Any]]:
+    """
+    The type's external links - under the current key or the legacy one; an entry that is no dictionary is dropped
+
+    Args:
+        structure (TypeStructure): The resolved structure of the uploaded type
+
+    Returns:
+        list[dict[str, Any]]: The external links, in their order
+    """
+    externals: Any = (
+        structure.render_meta.get(TypeSchemaKey.EXTERNALS.value)
+        or structure.render_meta.get(LEGACY_EXTERNALS_KEY)
+        or []
+    )
+
+    if not isinstance(externals, list):
+        return []
+
+    return [external for external in externals if isinstance(external, dict)]
+
+
+def _external_href_error(structure: TypeStructure) -> str | None:
+    """
+    Reports external links whose href can never be a safe web address - the client opens it with a click
+
+    An href starting with a placeholder takes its scheme from the object's values: it passes here and is judged
+    filled, when an object is rendered
+
+    Args:
+        structure (TypeStructure): The resolved structure of the uploaded type
+
+    Returns:
+        str | None: The error message naming each link and why, or None when every href can be a safe web address
+    """
+    unsafe: list[str] = []
+
+    for external in _external_links(structure):
+        problem: Any = external_href_problem(external.get(ExternalLinkKey.HREF.value))
+
+        if problem is not None:
+            unsafe.append(f"'{external.get(ExternalLinkKey.NAME.value)}' ({problem.value})")
+
+    if not unsafe:
+        return None
+
+    return TypeStructureError.EXTERNAL_HREF_UNSAFE.format(links=', '.join(unsafe))
 
 
 def _missing_field_labels_error(structure: TypeStructure) -> str | None:
@@ -601,6 +672,8 @@ STRUCTURE_RULES: tuple[Callable[[TypeStructure], str | None], ...] = (
     _summary_fields_error,
     _repeated_summary_fields_error,
     _external_fields_error,
+    _external_href_error,
+    _icon_field_as_text_error,
 )
 
 
@@ -626,6 +699,9 @@ def validate_type_structure(type_entry: Any) -> str | None:
     9. no field is shown by more than one section
     10. `render_meta.summary` only references defined fields, each once
     11. the external links only reference defined fields or the object's own `object_id`
+    12. every external link's href can be a safe web address - http or https and a host, judged with each placeholder
+        as a plain word; an href starting with a placeholder is judged filled, when an object is rendered
+    13. no icon field is named by the summary line or an external link - both write the value as text
 
     Allowed on purpose: a field no section shows (it renders nowhere, which breaks nothing), a section that shows
     no field (an empty box) and a select / radio offering no option yet (it holds no value until options are added;
