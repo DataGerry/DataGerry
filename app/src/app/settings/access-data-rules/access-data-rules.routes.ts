@@ -81,12 +81,6 @@ export const ACCESS_DATA_RULES_ROUTES: Routes = [
                 data: { breadcrumb: 'Change History', right: ACCESS_VIEW_RIGHT },
                 loadComponent: () => import('./components/access-history/access-history.component')
                     .then(m => m.AccessHistoryComponent)
-            },
-            {
-                path: 'migration',
-                data: { breadcrumb: 'Migration', right: ACCESS_VIEW_RIGHT },
-                loadComponent: () => import('./components/migration-report/migration-report.component')
-                    .then(m => m.MigrationReportComponent)
             }
         ]
     }

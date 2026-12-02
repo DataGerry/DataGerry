@@ -18,14 +18,13 @@
 import { TestBed } from '@angular/core/testing';
 import { NavigationEnd, Router } from '@angular/router';
 import { NgbOffcanvas, NgbOffcanvasRef } from '@ng-bootstrap/ng-bootstrap';
-import { EMPTY, Subject, of } from 'rxjs';
+import { EMPTY, Subject } from 'rxjs';
 
 import { LoaderService } from 'src/app/core/services/loader.service';
 import { PERSON_SYNC_EDIT_RIGHT } from 'src/app/management/models/person-sync';
 import { PermissionService } from 'src/app/modules/auth/services/permission.service';
 import { AccessDataRulesShellComponent } from './access-data-rules-shell.component';
 import { AccessInfoMenuComponent } from './components/access-info-menu/access-info-menu.component';
-import { AccessReportService } from './services/access-report.service';
 import { ScopeCatalogueService } from './services/scope-catalogue.service';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
@@ -52,9 +51,6 @@ describe('AccessDataRulesShellComponent', () => {
         const permissions = jasmine.createSpyObj<PermissionService>('PermissionService', ['hasRight', 'hasExtendedRight']);
         permissions.hasRight.and.returnValue(true);
 
-        const reports = jasmine.createSpyObj<AccessReportService>('AccessReportService', ['hasMigrationReport']);
-        reports.hasMigrationReport.and.returnValue(of(false));
-
         const catalogue = jasmine.createSpyObj<ScopeCatalogueService>('ScopeCatalogueService', ['getCatalogue']);
         catalogue.getCatalogue.and.returnValue(EMPTY);
 
@@ -64,7 +60,6 @@ describe('AccessDataRulesShellComponent', () => {
                 { provide: Router, useValue: router },
                 { provide: NgbOffcanvas, useValue: offcanvas },
                 { provide: PermissionService, useValue: permissions },
-                { provide: AccessReportService, useValue: reports },
                 { provide: ScopeCatalogueService, useValue: catalogue },
                 { provide: LoaderService, useValue: jasmine.createSpyObj('LoaderService', ['show', 'hide']) }
             ]

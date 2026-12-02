@@ -20,15 +20,13 @@ import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signa
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { NgbOffcanvas, NgbOffcanvasRef } from '@ng-bootstrap/ng-bootstrap';
-import { EMPTY, Observable, catchError, filter, finalize, map, of } from 'rxjs';
+import { EMPTY, catchError, filter, finalize, map } from 'rxjs';
 
 import { ButtonSize } from 'src/app/core/components/base/button/app-button.types';
 import { CoreModule } from 'src/app/core/core.module';
 import { LoaderService } from 'src/app/core/services/loader.service';
 import { AccessInfoMenuComponent } from './components/access-info-menu/access-info-menu.component';
-import { AccessDataRulesTab, MIGRATION_TAB } from './models/access-data-rules-tab.model';
 import { AccessDataRulesTabsService } from './services/access-data-rules-tabs.service';
-import { AccessReportService } from './services/access-report.service';
 import { ScopeCatalogueService } from './services/scope-catalogue.service';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
@@ -42,7 +40,6 @@ import { ScopeCatalogueService } from './services/scope-catalogue.service';
 export class AccessDataRulesShellComponent {
     private readonly router = inject(Router);
     private readonly loaderService = inject(LoaderService);
-    private readonly accessReportService = inject(AccessReportService);
     private readonly catalogueService = inject(ScopeCatalogueService);
     private readonly offcanvasService = inject(NgbOffcanvas);
     private readonly allowedTabs = inject(AccessDataRulesTabsService).allowedTabs();
@@ -55,12 +52,6 @@ export class AccessDataRulesShellComponent {
     /** Touch screens get the 44px button size. */
     public readonly menuButtonSize: ButtonSize =
         inject(DOCUMENT).defaultView?.matchMedia('(pointer: coarse)').matches ? 'lg' : 'sm';
-
-    /** The tab page in the outlet holds the loading popup. */
-    public readonly migrationTab = toSignal(
-        this.ruleTabs.length ? this.probeMigrationTab() : of(null),
-        { initialValue: null }
-    );
 
     private readonly url = toSignal(
         this.router.events.pipe(
@@ -116,15 +107,5 @@ export class AccessDataRulesShellComponent {
             finalize(() => this.loaderService.hide()),
             takeUntilDestroyed()
         ).subscribe();
-    }
-
-
-    private probeMigrationTab(): Observable<AccessDataRulesTab | null> {
-        this.loaderService.show();
-
-        return this.accessReportService.hasMigrationReport().pipe(
-            map(hasReport => (hasReport ? MIGRATION_TAB : null)),
-            finalize(() => this.loaderService.hide())
-        );
     }
 }
