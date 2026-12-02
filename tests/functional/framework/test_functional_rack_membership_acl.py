@@ -37,14 +37,19 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_con
 )
 from cmdb.interface.rest_api.routes.rack_routes.rack_route_constants import RackAccessError
 from cmdb.manager.license_manager.license_service import LicenseService
+from cmdb.models.access_model import CmdbScopeRole, ScopeOperation
 from cmdb.models.location_model.cmdb_location import CmdbLocation
+from cmdb.models.object_model import CmdbObject
+from cmdb.models.special_type_model.rack_constants import RackField
 from cmdb.security.license.license_constants import LicenseFeature
 from tests.utils import rack_acl_seed as seed
+from tests.utils.type_access_seed import SeededAccess, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 RACKS_URL: str = '/racks'
 UNASSIGNED: str = 'UNASSIGNED'
 FRONT: str = 'FRONT'
+RACK_NODE_ID: int = 98751
 
 
 @pytest.fixture(autouse=True)
@@ -123,6 +128,54 @@ class TestMounting:
         """The ACL grants the administrators everything here"""
         for object_id in (seed.HIDDEN_ID, seed.READ_ONLY_ID):
             assert _mount(rest_api, seed.HIDDEN_RACK_ID, object_id).status_code == HTTPStatus.CREATED
+
+
+class TestAMountIsTheMembersEdit:
+    """A mount into a Rack with a node writes the member's location field - judged as the location moves judge it"""
+
+    @pytest.fixture(autouse=True)
+    def _rack_node(self, database_manager: MongoDatabaseManager, database_name: str) -> None:
+        """The Rack placed in the tree and the member holding its (empty) location row, so a mount writes the
+        member's location field; purged with the seed"""
+        database_manager.get_collection(CmdbLocation.COLLECTION, database_name).insert_one({
+            'public_id': RACK_NODE_ID, 'name': 'rack-node', 'parent': 1, 'object_id': seed.RACK_ID,
+            'type_id': seed.RACK_TYPE_ID, 'type_label': 'Rack', 'type_icon': 'fa-cube', 'type_selectable': True})
+        database_manager.get_collection(CmdbObject.COLLECTION, database_name).update_one(
+            {'public_id': seed.OPEN_ID},
+            {'$push': {'fields': {'type': 'location', 'name': RackField.LOCATION.value, 'value': None}}})
+
+    @staticmethod
+    def _editor_holds_the_member_type(database_manager: MongoDatabaseManager, database_name: str,
+                                      writes_fields: bool) -> None:
+        """The editor may view and edit the open members - writing their regular fields or not"""
+        database = database_manager.connector.client[database_name]
+        access: SeededAccess = seed_type_access(database, seed.EDITOR_GROUP_ID, [seed.OPEN_TYPE_ID],
+                                                [ScopeOperation.VIEW, ScopeOperation.EDIT])
+        database[CmdbScopeRole.COLLECTION].update_many({'public_id': {'$in': access.role_ids}},
+                                                      {'$set': {'write_regular_fields': writes_fields}})
+
+    def test_an_editor_who_may_not_write_the_location_field_is_403(
+            self, rest_api, database_manager: MongoDatabaseManager, database_name: str) -> None:
+        """The location move refuses the same edit - no mount row, no node written"""
+        self._editor_holds_the_member_type(database_manager, database_name, writes_fields=False)
+
+        response = _mount(rest_api, seed.RACK_ID, seed.OPEN_ID, **_editor())
+
+        assert response.status_code == HTTPStatus.FORBIDDEN
+        assert _message(response) == LINKED_OBJECT_UPDATE_DENIED_MSG.format(object_id=seed.OPEN_ID)
+        assert seed.mount_of(database_manager, database_name, seed.OPEN_ID) is None
+        assert database_manager.get_collection(CmdbLocation.COLLECTION, database_name).find_one(
+            {'object_id': seed.OPEN_ID}) is None
+
+    def test_an_editor_who_may_write_it_mounts(
+            self, rest_api, database_manager: MongoDatabaseManager, database_name: str) -> None:
+        """The same grant writing the regular fields: 201, the member placed under the Rack's node"""
+        self._editor_holds_the_member_type(database_manager, database_name, writes_fields=True)
+
+        assert _mount(rest_api, seed.RACK_ID, seed.OPEN_ID, **_editor()).status_code == HTTPStatus.CREATED
+        member = database_manager.get_collection(CmdbObject.COLLECTION, database_name).find_one(
+            {'public_id': seed.OPEN_ID})
+        assert {'type': 'location', 'name': RackField.LOCATION.value, 'value': RACK_NODE_ID} in member['fields']
 
 
 class TestACrossRackMove:

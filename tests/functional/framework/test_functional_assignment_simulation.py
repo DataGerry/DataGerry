@@ -194,6 +194,20 @@ def test_a_change_answers_gained_and_lost(rest_api) -> None:
     assert answer['lost'] == {'count': 0, 'samples': []}
 
 
+def test_a_stored_scope_that_no_longer_resolves_reaches_nothing_and_warns(rest_api, db: Any) -> None:
+    """The stored scope names a field the role's Types lost - as the engine, it grants nothing: no 500, all gained"""
+    db[CmdbAccessAssignment.COLLECTION].update_one({'public_id': STORED_ID},
+                                                   {'$set': {'scope': [{'field': 'gone', 'op': 'exists'}]}})
+
+    response = _simulate(rest_api, BIG, assignment_id=STORED_ID)
+
+    assert response.status_code == HTTPStatus.OK, response.get_json()
+    answer: dict[str, Any] = response.get_json()['result']
+    assert 'stored_scope_stale' in _codes(answer)
+    assert answer['gained']['count'] == len(_big_ids())
+    assert answer['lost'] == {'count': 0, 'samples': []}
+
+
 def test_a_token_scope_is_counted_per_member(rest_api) -> None:
     """The member with a linked person reaches its server; the other is warned"""
     answer: dict[str, Any] = _simulate(rest_api, [{'field': 'owner', 'op': 'equals', 'value': {'user': 'person'}}])

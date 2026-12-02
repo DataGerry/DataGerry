@@ -769,8 +769,9 @@ class TestErrorMapping:
             ObjectRelationsManager, 'get_object_relation', _raise(ObjectRelationsManagerGetError('boom')),
         )
 
-        assert rest_api.put(f'{ROUTE_URL}/{MISSING_OR_ID}',
-                            json=_object_relation_payload(MISSING_OR_ID)).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+        response = rest_api.put(f'{ROUTE_URL}/{MISSING_OR_ID}', json=_object_relation_payload(MISSING_OR_ID))
+
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_update_error_returns_400(self, rest_api, monkeypatch,
                                       database_manager: MongoDatabaseManager, database_name: str) -> None:

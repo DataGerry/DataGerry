@@ -121,7 +121,8 @@ class TestErrorMapping:
         """An ObjectsManagerGetError while resolving the referenced object maps to 500."""
         monkeypatch.setattr(ObjectsManager, 'get_object', _raiser(ObjectsManagerGetError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/references/{MISSING_OBJECT_ID}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+        assert rest_api.get(f'{ROUTE_URL}/references/{MISSING_OBJECT_ID}').status_code \
+            == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_mds_reference_access_denied_returns_403(self, rest_api, monkeypatch) -> None:
         """An AccessDeniedError from get_object maps the single MDS-reference route to 403."""

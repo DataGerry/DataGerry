@@ -155,6 +155,7 @@ def validate_subnet_route(request_user: CmdbUser) -> Response:
             payload, IpamValidationRequestKey.EXCLUDE_SUBNET_ID.value,
         ),
         subnet_type=subnet_type if isinstance(subnet_type, str) else None,
+        hidden_types=hidden_types_of(request_user),
     )
 
     return DefaultResponse(_build_validation_response(errors)).make_response()

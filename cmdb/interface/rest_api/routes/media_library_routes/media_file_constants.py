@@ -77,7 +77,7 @@ METADATA_FILTER_UNREADABLE_MSG: str = 'The metadata filter must be a JSON object
 METADATA_FILTER_VALUE_MSG: str = "The metadata filter's '{key}' must be a plain value, not an object!"
 METADATA_FILTER_REFERENCE_MSG: str = "The metadata filter's reference must be one id or a list of ids!"
 
-# The list route's 400 when the files could not be read
+# The list route's 500 when the files could not be read (400 for a malformed filter)
 FILE_LIST_READ_FAILED_MSG: str = 'Failed to retrieve the FilesList from the database!'
 
 # Refusals of a write the database answers: a name another entry of the folder took first, and the two

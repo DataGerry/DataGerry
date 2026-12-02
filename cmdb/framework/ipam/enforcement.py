@@ -248,6 +248,7 @@ def _enforce_subnet_object(
     types_manager: TypesManager,
     candidate_object: dict[str, Any],
     previous_object: dict[str, Any] | None,
+    hidden_types: HiddenObjects = NO_HIDDEN_OBJECTS,
 ) -> list[dict[str, Any]]:
     """
     Runs the SUBNET-object validators against the candidate
@@ -261,6 +262,9 @@ def _enforce_subnet_object(
         types_manager (TypesManager): db interface for CmdbTypes
         candidate_object (dict[str, Any]): The about-to-be-saved CmdbObject document
         previous_object (dict[str, Any] | None): The pre-edit document on update, else None
+
+        hidden_types (HiddenObjects): The objects the writer may not see - a hidden parent supernet or sibling is
+            never described by its range. Defaults to none hidden
 
     Returns:
         list[dict[str, Any]]: Accumulated structured errors; empty when valid
@@ -277,6 +281,7 @@ def _enforce_subnet_object(
         parent_supernet_id=parent_supernet_id,
         exclude_subnet_id=candidate_id if previous_object is not None else None,
         subnet_type=subnet_type if isinstance(subnet_type, str) else None,
+        hidden_types=hidden_types,
     )
 
 
@@ -447,7 +452,8 @@ def enforce_object_invariants(
         previous_object (dict[str, Any] | None): The pre-edit document for updates; None on insert
         object_type (CmdbType | None): The candidate's type when the caller holds it already - then it is not read
         hidden_types (HiddenObjects): The objects the writer may not see (``hidden_types_of``) - an interface IP
-            collision with a hidden object names no id. Defaults to none hidden
+            collision with a hidden object names no id, a subnet's hidden parent supernet or sibling no range.
+            Defaults to none hidden
 
     Returns:
         list[dict[str, Any]]: Accumulated structured errors; empty when the candidate is valid
@@ -466,7 +472,9 @@ def enforce_object_invariants(
     if special_type == SpecialType.SUPERNET:
         errors.extend(_enforce_supernet_object(candidate_object))
     elif special_type == SpecialType.SUBNET:
-        errors.extend(_enforce_subnet_object(objects_manager, types_manager, candidate_object, previous_object))
+        errors.extend(_enforce_subnet_object(
+            objects_manager, types_manager, candidate_object, previous_object, hidden_types,
+        ))
     elif special_type == SpecialType.VLAN:
         errors.extend(_enforce_vlan_object(objects_manager, types_manager, candidate_object))
 

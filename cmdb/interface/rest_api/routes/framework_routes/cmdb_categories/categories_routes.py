@@ -28,8 +28,8 @@ Blueprint ``categories_blueprint`` is mounted at ``/rest/categories`` (see
 
 All routes require authentication (JWT or ``x-api-key`` in cloud mode), ApiLevel.ADMIN,
 and the per-route ``base.framework.category.*`` right. Manager-layer errors are translated
-to HTTP 400 (business-rule / lookup failures) or HTTP 500 (unexpected) following the
-codebase convention - 409 is not used here.
+to HTTP 400 (business rules, failed writes, a malformed client query) or HTTP 500 (a failed read, unexpected)
+following the codebase convention - 409 is not used here.
 """
 from logging import Logger, getLogger
 from typing import Any

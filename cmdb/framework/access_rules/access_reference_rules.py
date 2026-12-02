@@ -39,11 +39,13 @@ def _public_ids(documents: list[dict[str, Any]]) -> list[int]:
     return [document[CmdbDAO.PUBLIC_ID_KEY] for document in documents]
 
 
-def delete_group_assignments(ledger: WriteLedger, assignments: AccessAssignmentsManager, group_id: int) -> int:
+def delete_group_assignments(ledger: WriteLedger, assignments: AccessAssignmentsManager,
+                             group_id: int) -> list[dict[str, Any]]:
     """
     Deletes a user group's assignments inside the group delete's ledger: recorded first, so a failure of this write
     or a later one puts back every assignment that went. One read, one write - the delete names the ids read, so an
-    assignment written in between is not deleted without its record (it is left, as any write racing a delete)
+    assignment written in between is not deleted without its record (it is left, as any write racing a delete). The
+    assignments read are answered, so the caller's history names exactly the ones deleted
 
     Args:
         ledger (WriteLedger): The group delete's ledger
@@ -55,17 +57,17 @@ def delete_group_assignments(ledger: WriteLedger, assignments: AccessAssignments
         AccessAssignmentsManagerDeleteError: When the delete fails
 
     Returns:
-        int: How many assignments were deleted
+        list[dict[str, Any]]: The assignments deleted, as stored
     """
     priors: list[dict[str, Any]] = assignments.assignments_of_group(group_id, with_mongo_id=True)
 
     if not priors:
-        return 0
+        return []
 
     ledger.deleted_many(assignments, priors, AccessRuleMessage.GROUP_ASSIGNMENTS_DELETED.value.format(
         group_id=group_id))
-    deleted: int = assignments.delete_assignments(_public_ids(priors))
+    assignments.delete_assignments(_public_ids(priors))
     # The request's access grants are stale now
     forget_grants()
 
-    return deleted
+    return priors

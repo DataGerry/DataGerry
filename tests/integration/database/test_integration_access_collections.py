@@ -19,7 +19,8 @@ Integration tests: a boot builds the collections of the permission data model wi
 On a scratch database (the session database never runs the collection validator): the user-management pass creates
 the field class, scope role, assignment and scope filter collections, each index the models declare exists, the
 unique ones refuse
-a second document, and a second boot changes nothing
+a second document, and a second boot changes nothing. The assignment index reads the scope's canonical text: two scopes
+sharing one condition are two assignments, the same scope spelled twice is one
 """
 from typing import Any, Iterator
 
@@ -29,6 +30,7 @@ from pymongo.errors import DuplicateKeyError
 from cmdb.database import MongoDatabaseManager
 from cmdb.database.database_services.collection_validator import CollectionValidator
 from cmdb.models.access_model import (
+    ASSIGNMENT_SCOPE_KEY,
     ASSIGNMENT_UNIQUE_INDEX_NAME,
     AccessAssignmentKey,
     CmdbAccessAssignment,
@@ -38,6 +40,7 @@ from cmdb.models.access_model import (
     FieldClassKey,
     ScopeFilterKey,
     ScopeRoleKey,
+    assignment_scope_key,
 )
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -47,7 +50,9 @@ MODEL_IDS: list[str] = ['field-class', 'scope-role', 'assignment', 'scope-filter
 CLASS: dict[str, Any] = {FieldClassKey.PUBLIC_ID.value: 1, FieldClassKey.NAME.value: 'compliance'}
 ROLE: dict[str, Any] = {ScopeRoleKey.PUBLIC_ID.value: 1, ScopeRoleKey.NAME.value: 'Operator'}
 ASSIGNMENT: dict[str, Any] = {AccessAssignmentKey.PUBLIC_ID.value: 1, AccessAssignmentKey.GROUP_ID.value: 4,
-                              AccessAssignmentKey.ROLE_ID.value: 9, AccessAssignmentKey.SCOPE.value: '*'}
+                              AccessAssignmentKey.ROLE_ID.value: 9, AccessAssignmentKey.SCOPE.value: '*',
+                              ASSIGNMENT_SCOPE_KEY: assignment_scope_key('*')}
+WITHIN: dict[str, Any] = {'within': 5}
 SCOPE_FILTER: dict[str, Any] = {ScopeFilterKey.PUBLIC_ID.value: 1, ScopeFilterKey.NAME.value: 'Fulda servers',
                                 ScopeFilterKey.SCOPE.value: [{'field': 'host', 'op': 'exists'}]}
 SECOND_ID: int = 2
@@ -113,3 +118,39 @@ def test_another_scope_role_for_the_group_is_stored(database_manager: MongoDatab
     group: dict[str, Any] = {AccessAssignmentKey.GROUP_ID.value: ASSIGNMENT[AccessAssignmentKey.GROUP_ID.value]}
 
     assert collection.count_documents(group) == 2
+
+
+def _conditional(public_id: int, scope: list[dict[str, Any]]) -> dict[str, Any]:
+    """The assignment of the same group and role with a conditional scope, stored as the manager stores it"""
+    return {**ASSIGNMENT, AccessAssignmentKey.PUBLIC_ID.value: public_id, AccessAssignmentKey.SCOPE.value: scope,
+            ASSIGNMENT_SCOPE_KEY: assignment_scope_key(scope)}
+
+
+def test_two_scopes_sharing_a_condition_are_two_assignments(database_manager: MongoDatabaseManager,
+                                                            scratch: str) -> None:
+    """The alternatives the scope grammar puts into separate assignments - an index on the list held per condition"""
+    collection = database_manager.get_collection(CmdbAccessAssignment.COLLECTION, scratch)
+    collection.insert_one(_conditional(1, [WITHIN, {'field': 'status', 'op': 'equals', 'value': 'active'}]))
+    collection.insert_one(_conditional(SECOND_ID, [WITHIN, {'field': 'status', 'op': 'equals', 'value': 'planned'}]))
+
+    assert collection.count_documents({}) == 2
+
+
+def test_the_same_scope_spelled_otherwise_is_refused(database_manager: MongoDatabaseManager, scratch: str) -> None:
+    """The canonical text sorts the keys of each condition"""
+    collection = database_manager.get_collection(CmdbAccessAssignment.COLLECTION, scratch)
+    collection.insert_one(_conditional(1, [{'field': 'status', 'op': 'equals', 'value': 'active'}]))
+
+    with pytest.raises(DuplicateKeyError):
+        collection.insert_one(_conditional(SECOND_ID, [{'value': 'active', 'op': 'equals', 'field': 'status'}]))
+
+
+def test_a_document_without_the_key_is_outside_the_index(database_manager: MongoDatabaseManager,
+                                                          scratch: str) -> None:
+    """Partial: an assignment written before the key existed is judged once the update stamps it, not before"""
+    collection = database_manager.get_collection(CmdbAccessAssignment.COLLECTION, scratch)
+    bare: dict[str, Any] = {key: value for key, value in ASSIGNMENT.items() if key != ASSIGNMENT_SCOPE_KEY}
+    collection.insert_one(dict(bare))
+    collection.insert_one({**bare, 'public_id': SECOND_ID})
+
+    assert collection.count_documents({}) == 2

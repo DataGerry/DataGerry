@@ -100,6 +100,7 @@ class HistorySource(BaseStrEnum):
     CONFIGURATION_RESET = 'configuration_reset'
     SCOPE_ROLE_DELETE = 'scope_role_delete'
     FIELD_CLASS_DELETE = 'field_class_delete'
+    RULE_WIZARD = 'rule_wizard'
 
 
 class HistorySettingsKey(BaseStrEnum):

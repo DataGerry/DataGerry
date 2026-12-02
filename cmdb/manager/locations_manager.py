@@ -44,7 +44,7 @@ from pymongo.results import UpdateResult
 
 from cmdb.database import MongoDatabaseManager
 from cmdb.database.database_constants import QUERY_TIME_LIMIT_MS
-from cmdb.utils import Builder
+from cmdb.utils import Builder, is_strict_int
 from cmdb.manager.base_manager import BaseManager
 from cmdb.manager.locations_manager_constants import (
     CASE_INSENSITIVE_REGEX_OPTIONS,
@@ -179,8 +179,7 @@ def usable_object_ids(documents: list[dict[str, Any]]) -> list[int]:
     """
     return [
         document[LocationKey.OBJECT_ID.value] for document in documents
-        if isinstance(document.get(LocationKey.OBJECT_ID.value), int)
-        and not isinstance(document.get(LocationKey.OBJECT_ID.value), bool)
+        if is_strict_int(document.get(LocationKey.OBJECT_ID.value))
     ]
 
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -658,12 +657,35 @@ class LocationsManager(BaseManager):
             list[dict[str, Any]]: The node first, then its ancestors (the synthetic root included); empty when the
                 node does not exist
         """
+        return self.get_location_chains([public_id]).get(public_id, [])
+
+
+    def get_location_chains(self, public_ids: list[int]) -> dict[int, list[dict[str, Any]]]:
+        """
+        Retrieves several CmdbLocations with every ancestor of each, each node as its public_id, object_id and type_id
+
+        The batch form of ``get_location_chain``: one ``$match`` over the ids and one ``$graphLookup`` over the
+        ancestors, projected to the three keys - what a reader's view of a batch of nodes is judged on
+
+        Args:
+            public_ids (list[int]): public_ids of the CmdbLocations; an empty list reads nothing
+
+        Raises:
+            LocationsManagerGetError: If the chains could not be read
+
+        Returns:
+            dict[int, list[dict[str, Any]]]: Per existing node: the node first, then its ancestors (the synthetic root
+                included); a node that does not exist is absent
+        """
+        if not public_ids:
+            return {}
+
         ancestors_field: str = LocationLookupField.ANCESTORS.value
         identity: dict[str, int] = {LocationKey.PUBLIC_ID.value: 1, LocationKey.OBJECT_ID.value: 1,
                                     LocationKey.TYPE_ID.value: 1}
 
         pipeline: list[dict[str, Any]] = [
-            Builder.match_({LocationKey.PUBLIC_ID.value: public_id}),
+            Builder.match_({LocationKey.PUBLIC_ID.value: {'$in': list(public_ids)}}),
             ancestors_lookup_stage(),
             Builder.project_({
                 MONGO_ID_KEY: 0,
@@ -675,15 +697,16 @@ class LocationsManager(BaseManager):
         try:
             matches: list[dict[str, Any]] = self.aggregate_all(pipeline)
         except BaseManagerIterationError as err:
-            LOGGER.error("[get_location_chain] BaseManagerIterationError: %s", err)
+            LOGGER.error("[get_location_chains] BaseManagerIterationError: %s", err)
             raise LocationsManagerGetError(err) from err
 
-        if not matches:
-            return []
+        chains: dict[int, list[dict[str, Any]]] = {}
 
-        ancestors: list[dict[str, Any]] = matches[0].pop(ancestors_field, [])
+        for match in matches:
+            ancestors: list[dict[str, Any]] = match.pop(ancestors_field, [])
+            chains[match[LocationKey.PUBLIC_ID.value]] = [match, *ancestors]
 
-        return [matches[0], *ancestors]
+        return chains
 
 
 # --------------------------------------------------- CRUD - UPDATE -------------------------------------------------- #
@@ -789,7 +812,7 @@ class LocationsManager(BaseManager):
 
         # bool is a subclass of int, so it has to be ruled out explicitly - a 'parent': True would
         # otherwise be written onto every child exactly like a None would
-        if not isinstance(grandparent_id, int) or isinstance(grandparent_id, bool):
+        if not is_strict_int(grandparent_id):
             has_children: bool = (
                 bool(children) if children is not None else public_id in self.get_parents_with_children([public_id])
             )

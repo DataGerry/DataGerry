@@ -27,7 +27,7 @@ key enum, and the join aliases and response keys through the enums in `isms_repo
 import re
 from typing import Any
 
-from cmdb.utils import Builder
+from cmdb.utils import Builder, is_strict_int
 from cmdb.database.database_constants import LONG_QUERY_TIME_LIMIT_MS, MONGO_ID_FIELD
 from cmdb.manager.base_manager import BaseManager
 from cmdb.manager.objects_summary_helper import PersonLabeller
@@ -642,7 +642,7 @@ def hidden_object_ids(unresolved_ids: set[int], objects_manager: Any, hidden: Hi
     Returns:
         set[int]: The ids to blank rather than call unknown
     """
-    if not unresolved_ids or not hidden():
+    if not unresolved_ids or not hidden.hides_anything():
         return set()
 
     existing: list[dict[str, Any]] = objects_manager.find_objects(
@@ -665,7 +665,7 @@ def _is_object_id(value: Any) -> bool:
     Returns:
         bool: True for an integer that is not a bool
     """
-    return isinstance(value, int) and not isinstance(value, bool)
+    return is_strict_int(value)
 
 
 def risk_matrix_class_lookup_stages(calculation_field: str, cell_field: str, class_field: str) -> list[dict[str, Any]]:

@@ -32,6 +32,8 @@ from cmdb.framework.scope_compiler import (
     role_change_problems,
     scope_field_names,
     type_change_problems,
+    type_write_problems,
+    unresolved_scopes,
 )
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -96,3 +98,47 @@ class TestRoleChangeProblems:
         """The assignment and why"""
         assert role_change_problems(ROLE_ID, [HOST_EQUALS], types) == [ScopeMessage.STALE_ON_ROLE.value.format(
             role_id=ROLE_ID, assignment_id=11, problems=part)]
+
+
+class TestTypeWriteProblems:
+    """A Type write may not make the carriers of a compared field disagree - an assignment broken before is not named"""
+
+    @staticmethod
+    def _assignment(public_id: int, field: str) -> dict[str, Any]:
+        """A conditional assignment comparing one field"""
+        return {'public_id': public_id, 'role_id': 31, 'scope': [{'field': field, 'op': 'exists'}]}
+
+    def test_a_field_brought_in_another_kind_breaks_the_condition(self) -> None:
+        """badge is text on the other Type; the write brings it as a number"""
+        other = {'badge': ScopeField('text')}
+
+        problems = type_write_problems('Type 7', {31: [self._assignment(1, 'badge')]},
+                                       {31: [other, {}]}, {31: [other, {'badge': ScopeField('number')}]})
+
+        assert problems == [ScopeMessage.STALE_ON_TYPE_WRITE.value.format(
+            type='Type 7', assignment_id=1,
+            problems=ScopeMessage.KINDS_DISAGREE.value.format(field='badge', kinds=['number', 'text']))]
+
+    def test_an_assignment_broken_before_is_not_the_writes_doing(self) -> None:
+        """Its field already disagreed"""
+        before = [{'host': ScopeField('text')}, {'host': ScopeField('number')}]
+
+        assert not type_write_problems('Type 7', {31: [self._assignment(1, 'host')]}, {31: before},
+                                       {31: [*before, {'host': ScopeField('date')}]})
+
+    def test_the_same_kind_is_no_problem(self) -> None:
+        """A second carrier agreeing"""
+        other = {'badge': ScopeField('text')}
+
+        assert not type_write_problems('The new Type', {31: [self._assignment(1, 'badge')]}, {31: [other]},
+                                       {31: [other, {'badge': ScopeField('text')}]})
+
+
+def test_unresolved_scopes_names_only_conditional_assignments_that_fail() -> None:
+    """'*' never, a resolving one never"""
+    types = [{'size': ScopeField('number')}]
+    assignments = [{'public_id': 1, 'role_id': 3, 'scope': '*'},
+                   {'public_id': 2, 'role_id': 3, 'scope': [{'field': 'size', 'op': 'gt', 'value': 3}]},
+                   {'public_id': 3, 'role_id': 3, 'scope': [{'field': 'gone', 'op': 'exists'}]}]
+
+    assert list(unresolved_scopes(assignments, types)) == [3]

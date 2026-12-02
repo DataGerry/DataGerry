@@ -19,7 +19,7 @@ The pieces of ``POST /isms/risk_assessments/duplicate/<mode>/<ids>`` that decide
 * ``parse_duplicate_target_ids`` reads the comma-separated target ids: each a distinct whole number from 1 to the
   largest integer MongoDB stores, every violation named in one 400 before anything is read or written
 * ``abort_if_duplicate_source_missing`` answers 404 when the body's ``public_id`` names no stored RiskAssessment
-* ``read_source_assignments`` reads the source's ControlMeasureAssignments once, a failed read answering its 400
+* ``read_source_assignments`` reads the source's ControlMeasureAssignments once, a failed read answering its 500
 * ``copied_assignments`` turns them into the documents one duplicate stores
 """
 from http import HTTPStatus

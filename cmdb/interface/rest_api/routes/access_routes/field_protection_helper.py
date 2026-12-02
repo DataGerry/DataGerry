@@ -37,13 +37,14 @@ from cmdb.manager import (
     TypesManager,
 )
 from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
-from cmdb.models.access_model import SYSTEM_FIELD_CLASS, HistoryAction, HistoryKind, HistorySource
+from cmdb.models.access_model import SYSTEM_FIELD_CLASS, HistoryAction, HistoryKind, HistorySource, ScopeOperation
+from cmdb.models.group_model import in_administrator_group
 from cmdb.models.section_template_model.section_template_constants import SectionTemplateKey
 from cmdb.models.type_model.field_key_enum import FieldKey
 from cmdb.models.type_model.field_type_enum import FieldType
 from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
 from cmdb.models.user_model import CmdbUser
-from cmdb.framework.access_engine import AccessGrants
+from cmdb.framework.access_engine import AccessGrants, load_grants, refused_fields
 from cmdb.framework.access_engine.access_grants_reads import read_grants
 from cmdb.framework.access_rules.field_protection_rules import PROTECTION_KEYS, template_owned_field_names
 from cmdb.framework.access_rules.field_protection_view import (
@@ -93,6 +94,12 @@ TEMPLATE_OWNED_MESSAGE: str = (
 UNKNOWN_CLASS_MESSAGE: str = "There is no field class '{field_class}'!"
 UNKNOWN_GROUP_MESSAGE: str = "User group {group_id} does not exist!"
 UNDO_INCOMPLETE_MESSAGE: str = "The field protection update failed and could not be undone completely"
+# The array filter identifier naming the one field a protection write changes
+FIELD_ELEMENT: str = 'field'
+CLASS_BEYOND_REACH_MESSAGE: str = (
+    "You may not move the field '{field}' from {old} to {new}: you may not write it under both on Type(s) {type_ids}!"
+)
+REGULAR_FIELD_LABEL: str = 'no field class'
 SAMPLE_FIELD_NAME: str = 'sample'
 _TYPE_PROJECTION: dict[str, int] = {'_id': 0, TypeSchemaKey.PUBLIC_ID.value: 1, TypeSchemaKey.NAME.value: 1,
                                     TypeSchemaKey.FIELDS.value: 1, TypeSchemaKey.GLOBAL_TEMPLATE_IDS.value: 1,
@@ -198,14 +205,14 @@ def update_field_protection(request_user: CmdbUser, data: dict[str, Any]) -> dic
     fields: list[dict[str, Any]] = document.get(TypeSchemaKey.FIELDS.value) or []
     stored: dict[str, Any] = next(field for field in fields if field.get(FieldKey.NAME.value) == name)
     changed: dict[str, Any] = _changed_field(request_user, stored, data)
-    group_ids: set[int] = _concerned_groups(request_user, templates, document, (source, source_id, name),
-                                            [stored.get(FieldKey.PROTECTION.value),
-                                             changed.get(FieldKey.PROTECTION.value)])
+    classes: list[str | None] = [stored.get(FieldKey.PROTECTION.value), changed.get(FieldKey.PROTECTION.value)]
+    reach: list[int] = _reached_type_ids(templates, source, source_id, document)
+    abort_unless_class_change_within_reach(request_user, reach, name, classes[0], classes[1])
+    group_ids: set[int] = field_concerned_groups(request_user, name, classes, reach)
 
     with undone_on_failure(UNDO_INCOMPLETE_MESSAGE) as ledger:
         ledger.updated(manager, source_id, document)
-        manager.update({TypeSchemaKey.PUBLIC_ID.value: source_id},
-                       {TypeSchemaKey.FIELDS.value: _replaced(fields, changed)})
+        _set_field(manager, source_id, changed)
 
         if source == FieldSource.TEMPLATE.value:
             _write_template_copies(types, ledger, document[SectionTemplateKey.NAME.value], changed)
@@ -219,30 +226,64 @@ def update_field_protection(request_user: CmdbUser, data: dict[str, Any]) -> dic
                     row[FieldProtectionKey.NAME.value]) == (source, source_id, name))
 
 
-def _concerned_groups(request_user: CmdbUser, templates: SectionTemplatesManager, document: dict[str, Any],
-                      field: tuple[str, int, str], field_classes: list[str | None]) -> set[int]:
+def _reached_type_ids(templates: SectionTemplatesManager, source: str, source_id: int,
+                      document: dict[str, Any]) -> list[int]:
     """
-    The user groups a field's protection change concerns - those writing it, under its class before or after, on a
-    Type carrying it
+    The Types a field's protection reaches - its own Type, or every Type using its global template
+
+    Args:
+        templates (SectionTemplatesManager): Reads the Types using a template
+        source (str): ``type`` or ``template``
+        source_id (int): The source's public_id
+        document (dict[str, Any]): The source, as stored
+
+    Raises:
+        BaseManagerGetError: When the Types using the template could not be read
+
+    Returns:
+        list[int]: Their public_ids
+    """
+    if source == FieldSource.TYPE.value:
+        return [source_id]
+
+    return [a_type.public_id for a_type in templates.get_types_using_template(document[SectionTemplateKey.NAME.value])]
+
+
+def abort_unless_class_change_within_reach(request_user: CmdbUser, type_ids: list[int], name: str,
+                                           old_class: str | None, new_class: str | None) -> None:
+    """
+    Refuses a change of a field's class the caller could not make on its own objects - nobody changes who writes a
+    field beyond what they write themselves
+
+    A changed class decides who writes the field from then on: freeing a class field to regular makes it writable to
+    every role writing regular fields, a class names its holders. So the caller has to write the field - an edit,
+    through its unconditional assignments - under the class it had and the class it gets, on every Type it reaches.
+    ``system`` is written by nobody, so only an administrator moves a field into or out of it. An unchanged class is not
+    judged; an administrator (a member of the administrator group) is exempt, as everywhere the own reach is judged
 
     Args:
         request_user (CmdbUser): The caller
-        templates (SectionTemplatesManager): Reads the Types using a template
-        document (dict[str, Any]): The field's source, as stored
-        field (tuple[str, int, str]): The source kind, its id and the field's name
-        field_classes (list[str | None]): The field's class before and after
+        type_ids (list[int]): The Types the field reaches
+        name (str): The field's name
+        old_class (str | None): Its class as stored; None for a regular field
+        new_class (str | None): Its class as it would be stored
 
     Raises:
-        BaseManagerGetError: When a read fails
-
-    Returns:
-        set[int]: The group ids
+        HTTPException: 403 naming the field, both classes and the Types refused
+        AccessAssignmentsManagerGetError | ScopeRolesManagerGetError: When the caller's grants could not be read
     """
-    source, source_id, name = field
-    reach: list[int] = [source_id] if source == FieldSource.TYPE.value else [
-        a_type.public_id for a_type in templates.get_types_using_template(document[SectionTemplateKey.NAME.value])]
+    if old_class == new_class or in_administrator_group(request_user.group_ids):
+        return
 
-    return field_concerned_groups(request_user, name, field_classes, reach)
+    grants: AccessGrants = load_grants(request_user)
+    beyond: list[int] = sorted(
+        type_id for type_id in type_ids
+        if any(refused_fields(grants, ScopeOperation.EDIT, type_id, [name], (), {name: field_class} if field_class
+                              else {}) for field_class in (old_class, new_class)))
+
+    if beyond:
+        abort(403, CLASS_BEYOND_REACH_MESSAGE.format(field=name, old=old_class or REGULAR_FIELD_LABEL,
+                                                     new=new_class or REGULAR_FIELD_LABEL, type_ids=beyond))
 
 
 def _abort_unless_editable(source: str, document: dict[str, Any], name: str) -> None:
@@ -309,19 +350,33 @@ def _changed_field(request_user: CmdbUser, stored: dict[str, Any], data: dict[st
     return changed
 
 
-def _replaced(fields: list[dict[str, Any]], changed: dict[str, Any]) -> list[dict[str, Any]]:
+def _set_field(manager: Any, source_id: int, changed: dict[str, Any]) -> None:
     """
-    A field list with one field replaced by its name
+    Writes one field's new definition into its source - only that field, by name: a field list written back whole
+    would drop a field a concurrent Type write added, or bring back one it removed
 
     Args:
-        fields (list[dict[str, Any]]): The stored fields
-        changed (dict[str, Any]): The new definition
-
-    Returns:
-        list[dict[str, Any]]: The new list
+        manager (Any): The Types' or the section templates' manager
+        source_id (int): The source's public_id
+        changed (dict[str, Any]): The field's new definition
     """
-    return [changed if isinstance(field, dict) and field.get(FieldKey.NAME.value) == changed[FieldKey.NAME.value]
-            else field for field in fields]
+    manager.update({TypeSchemaKey.PUBLIC_ID.value: source_id},
+                   {'$set': {f'{TypeSchemaKey.FIELDS.value}.$[{FIELD_ELEMENT}]': changed}},
+                   array_filters=[{f'{FIELD_ELEMENT}.{FieldKey.NAME.value}': changed[FieldKey.NAME.value]}])
+
+
+def _unset_class(manager: Any, source_id: int, names: list[str]) -> None:
+    """
+    Takes the class off the named fields of a source - only theirs, by name
+
+    Args:
+        manager (Any): The Types' or the section templates' manager
+        source_id (int): The source's public_id
+        names (list[str]): The fields
+    """
+    manager.update({TypeSchemaKey.PUBLIC_ID.value: source_id},
+                   {'$unset': {f'{TypeSchemaKey.FIELDS.value}.$[{FIELD_ELEMENT}].{FieldKey.PROTECTION.value}': ''}},
+                   array_filters=[{f'{FIELD_ELEMENT}.{FieldKey.NAME.value}': {'$in': list(names)}}])
 
 
 def _write_template_copies(types: TypesManager, ledger: Any, template_name: str, changed: dict[str, Any]) -> None:
@@ -334,24 +389,23 @@ def _write_template_copies(types: TypesManager, ledger: Any, template_name: str,
         template_name (str): The template's name
         changed (dict[str, Any]): The field's new definition
     """
-    _rewrite_template_copies(types, ledger, template_name, lambda fields: _replaced(fields, changed))
+    _write_template_copies_with(types, ledger, template_name, lambda type_id: _set_field(types, type_id, changed))
 
 
-def _rewrite_template_copies(types: TypesManager, ledger: Any, template_name: str,
-                             rewrite: Callable[[list[dict[str, Any]]], list[dict[str, Any]]]) -> None:
+def _write_template_copies_with(types: TypesManager, ledger: Any, template_name: str,
+                                write: Callable[[int], None]) -> None:
     """
-    Rewrites the field list of every Type carrying a template - each recorded first
+    Writes into every Type carrying a template - each recorded first
 
     Args:
         types (TypesManager): The Types of the request's database
         ledger (Any): The write ledger of the change
         template_name (str): The template's name
-        rewrite (Callable[[list[dict[str, Any]]], list[dict[str, Any]]]): The new field list from the stored one
+        write (Callable[[int], None]): The write, given a Type's public_id
     """
     for document in types.find(criteria={TypeSchemaKey.GLOBAL_TEMPLATE_IDS.value: template_name}):
         ledger.updated(types, document[TypeSchemaKey.PUBLIC_ID.value], document)
-        types.update({TypeSchemaKey.PUBLIC_ID.value: document[TypeSchemaKey.PUBLIC_ID.value]},
-                     {TypeSchemaKey.FIELDS.value: rewrite(document.get(TypeSchemaKey.FIELDS.value) or [])})
+        write(document[TypeSchemaKey.PUBLIC_ID.value])
 
 
 def strip_field_class(request_user: CmdbUser, ledger: WriteLedger, class_name: str, rows: list[dict[str, Any]],
@@ -415,21 +469,18 @@ def _strip_source(request_user: CmdbUser, ledger: WriteLedger, managers: tuple[T
     manager: Any = types if source == FieldSource.TYPE.value else templates
     document: dict[str, Any] = manager.find(criteria={TypeSchemaKey.PUBLIC_ID.value: source_id})[0]
     fields: list[dict[str, Any]] = document.get(TypeSchemaKey.FIELDS.value) or []
+    reach: list[int] = _reached_type_ids(templates, source, source_id, document)
     changes: list[tuple[Any, ...]] = [
         (HistoryAction.UPDATE, FIELD_DOCUMENT_ID.format(source=source, source_id=source_id, name=name), stored,
-         _unclassed(stored), _concerned_groups(request_user, templates, document, (source, source_id, name),
-                                               [class_name, None]))
+         _unclassed(stored), field_concerned_groups(request_user, name, [class_name, None], reach))
         for name in names for stored in fields if isinstance(stored, dict) and stored.get(FieldKey.NAME.value) == name]
 
-    def _rewrite(stored_fields: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        return [_unclassed(field) if isinstance(field, dict) and field.get(FieldKey.NAME.value) in names else field
-                for field in stored_fields]
-
     ledger.updated(manager, source_id, document)
-    manager.update({TypeSchemaKey.PUBLIC_ID.value: source_id}, {TypeSchemaKey.FIELDS.value: _rewrite(fields)})
+    _unset_class(manager, source_id, names)
 
     if source == FieldSource.TEMPLATE.value:
-        _rewrite_template_copies(types, ledger, document[SectionTemplateKey.NAME.value], _rewrite)
+        _write_template_copies_with(types, ledger, document[SectionTemplateKey.NAME.value],
+                                    lambda type_id: _unset_class(types, type_id, names))
 
     return changes
 

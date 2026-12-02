@@ -69,6 +69,7 @@ from cmdb.framework.port.connection_cable_view import attach_cable_views
 from cmdb.models.port_connection_model.port_connection_constants import ConnectionType
 
 from cmdb.interface.blueprints import APIBlueprint
+from cmdb.interface.iteration_error_answer import abort_on_manager_error
 from cmdb.interface.route_utils import abort_if_too_large, handle_route_errors, insert_request_user, verify_api_access
 from cmdb.interface.rest_api.api_level_enum import ApiLevel
 from cmdb.interface.rest_api.responses import (
@@ -278,7 +279,7 @@ def get_cmdb_port(public_id: int, request_user: CmdbUser) -> Response:
         abort(403, str(err))
     except PORT_READ_ERRORS as err:
         LOGGER.error("[get_cmdb_port] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, f'Failed to retrieve the Port with ID: {public_id} from the database!')
+        abort_on_manager_error(err, f'Failed to retrieve the Port with ID: {public_id} from the database!')
 
 
 @port_blueprint.route('/object/<int:object_id>', methods=['GET', 'HEAD'])
@@ -337,7 +338,7 @@ def get_cmdb_ports_of_object(object_id: int, request_user: CmdbUser) -> Response
         abort(403, str(err))
     except PORT_READ_ERRORS as err:
         LOGGER.error("[get_cmdb_ports_of_object] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, f'Failed to retrieve the Ports of CmdbObject ID: {object_id} from the database!')
+        abort_on_manager_error(err, f'Failed to retrieve the Ports of CmdbObject ID: {object_id} from the database!')
 
 @port_blueprint.route('/object/<int:object_id>/overview', methods=['GET', 'HEAD'])
 @insert_request_user
@@ -377,7 +378,7 @@ def get_cmdb_ports_overview(object_id: int, request_user: CmdbUser) -> Response:
 
     Raises:
         HTTPException: 403 when the object's ACL denies it; 404 when the object does not exist;
-                       400 when the ports could not be read; 500 on an unexpected error
+                       500 when the ports could not be read or on an unexpected error
 
     Returns:
         DefaultResponse: The overview: its `device_kind`, its `rows` and their `total`
@@ -432,7 +433,7 @@ def get_cmdb_ports_overview(object_id: int, request_user: CmdbUser) -> Response:
         abort(403, str(err))
     except PORT_READ_ERRORS as err:
         LOGGER.error("[get_cmdb_ports_overview] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, f'Failed to retrieve the Ports of CmdbObject ID: {object_id} from the database!')
+        abort_on_manager_error(err, f'Failed to retrieve the Ports of CmdbObject ID: {object_id} from the database!')
 
 
 @port_blueprint.route('/object/<int:object_id>/cabling', methods=['GET', 'HEAD'])
@@ -466,7 +467,7 @@ def get_cmdb_object_cabling(object_id: int, request_user: CmdbUser) -> Response:
 
     Raises:
         HTTPException: 403 when the object's ACL denies it; 404 when the object does not exist;
-                       400 when the ports could not be read; 500 on an unexpected error
+                       500 when the ports could not be read or on an unexpected error
 
     Returns:
         DefaultResponse: `{focal_object_id, nodes, edges}`
@@ -495,7 +496,7 @@ def get_cmdb_object_cabling(object_id: int, request_user: CmdbUser) -> Response:
         abort(403, str(err))
     except PORT_READ_ERRORS as err:
         LOGGER.error("[get_cmdb_object_cabling] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, f'Failed to retrieve the Ports of CmdbObject ID: {object_id} from the database!')
+        abort_on_manager_error(err, f'Failed to retrieve the Ports of CmdbObject ID: {object_id} from the database!')
 
 
 @port_blueprint.route('/<int:public_id>/cabling', methods=['GET', 'HEAD'])
@@ -532,7 +533,7 @@ def get_cmdb_port_cabling(public_id: int, request_user: CmdbUser) -> Response:
 
     Raises:
         HTTPException: 403 when the port's owner ACL denies it; 404 when the port or its owner does
-                       not exist; 400 when the cabling could not be read; 500 on an unexpected error
+                       not exist; 500 when the cabling could not be read or on an unexpected error
 
     Returns:
         DefaultResponse: `{focal_object_id, nodes, edges}`, with one node and one edge or with neither
@@ -585,7 +586,7 @@ def get_cmdb_port_cabling(public_id: int, request_user: CmdbUser) -> Response:
         abort(403, str(err))
     except PORT_READ_ERRORS as err:
         LOGGER.error("[get_cmdb_port_cabling] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, f'Failed to follow the cabling of the Port with ID: {public_id}!')
+        abort_on_manager_error(err, f'Failed to follow the cabling of the Port with ID: {public_id}!')
 
 
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -729,4 +730,4 @@ def delete_cmdb_port(public_id: int, request_user: CmdbUser) -> Response:
         abort(403, str(err))
     except PORT_DELETE_ERRORS as err:
         LOGGER.error("[delete_cmdb_port] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, f'Failed to delete the Port with ID: {public_id}!')
+        abort_on_manager_error(err, f'Failed to delete the Port with ID: {public_id}!')

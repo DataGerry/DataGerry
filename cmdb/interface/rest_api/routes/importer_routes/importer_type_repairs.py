@@ -40,7 +40,7 @@ from cmdb.models.type_model import (
     SectionKey,
     SectionReferenceKey,
 )
-from cmdb.utils import coerce_whole_number, random_hex_color, is_non_blank_string
+from cmdb.utils import coerce_whole_number, is_non_blank_string, is_strict_int, random_hex_color
 from cmdb.framework.ci_explorer.label_field import label_field_error
 from cmdb.framework.section_templates.global_template_reconcile import (
     GlobalTemplateReconcile,
@@ -272,12 +272,12 @@ def _referenced_type_ids(structure: TypeStructure) -> set[int]:
         if isinstance(reference, dict):
             type_id = reference.get(SectionReferenceKey.TYPE_ID.value)
 
-            if isinstance(type_id, int) and not isinstance(type_id, bool):
+            if is_strict_int(type_id):
                 referenced.add(type_id)
 
     for _, field in structure.fields:
         for type_id in field.get(FieldKey.REF_TYPES.value) or []:
-            if isinstance(type_id, int) and not isinstance(type_id, bool):
+            if is_strict_int(type_id):
                 referenced.add(type_id)
 
     return referenced

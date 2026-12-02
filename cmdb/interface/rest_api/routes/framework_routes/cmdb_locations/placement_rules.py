@@ -32,9 +32,8 @@ from logging import Logger, getLogger
 from typing import Any
 
 from cmdb.manager import ObjectsManager
-from cmdb.models.object_model import CmdbObject, CmdbObjectFieldKey, CmdbObjectKey
+from cmdb.models.object_model import CmdbObject, CmdbObjectKey
 from cmdb.models.type_model.cmdb_type import CmdbType
-from cmdb.models.type_model.field_type_enum import FieldType
 from cmdb.models.user_model import CmdbUser
 from cmdb.models.access_model import AccessControlPermission
 from cmdb.framework.field_rules import apply_field_rules_or_refuse
@@ -42,36 +41,15 @@ from cmdb.framework.object_edit import PlannedEdit, build_edit_stamp, hand_over_
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_side_effects_helper import (
     build_object_write_emitter,
 )
-from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_helper import PlacementTarget
+from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_helper import (
+    PlacementTarget,
+    placed_document,
+)
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LOGGER: Logger = getLogger(__name__)
 
 # -------------------------------------------------------------------------------------------------------------------- #
-
-def placed_document(object_doc: dict[str, Any], parent: int | None) -> dict[str, Any]:
-    """
-    A copy of an object document as a placement leaves it - every location-kind field holding ``parent``
-
-    The document twin of ``with_location_parent``; the field entries are copied, so the stored document is left as it
-    was whatever is later written into the copy
-
-    Args:
-        object_doc (dict[str, Any]): The stored object document
-        parent (int | None): The parent CmdbLocation id the placement stores; None clears it
-
-    Returns:
-        dict[str, Any]: The placed copy
-    """
-    fields: list[Any] = [
-        {**entry, CmdbObjectFieldKey.VALUE.value: parent}
-        if isinstance(entry, dict) and entry.get(CmdbObjectFieldKey.TYPE.value) == FieldType.LOCATION
-        else dict(entry) if isinstance(entry, dict) else entry
-        for entry in object_doc.get(CmdbObjectKey.FIELDS.value) or []
-    ]
-
-    return {**object_doc, CmdbObjectKey.FIELDS.value: fields}
-
 
 def plan_placement_rules(request_user: CmdbUser, object_doc: dict[str, Any], object_type: CmdbType,
                          parent: int | None) -> PlannedEdit | None:

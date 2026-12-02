@@ -76,6 +76,7 @@ from cmdb.interface.rest_api.routes.isms_routes.isms_routes_constants import (
     UNKNOWN_OPTIONS_MSG,
     UNKNOWN_RISKS_MSG,
 )
+from cmdb.utils import is_strict_int
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LOGGER: Logger = getLogger(__name__)
@@ -196,7 +197,7 @@ def abort_if_isms_cap_reached(manager: GenericManager, cap: int, entity_label: s
     stays readable. Reaching the cap is a business rule, not an authorisation decision - the caller holds
     the right, the collection is simply full - so the refusal is a 400
 
-    A failed count is a failed database call, so it is a 400 as well - answered here, with its own message,
+    A failed count is a failed read, so it is a 500 as well - answered here, with its own message,
     because the count raises the base ``BaseManagerGetError``: mapping that class in a create route's error table
     would also catch any other step of the route that raises it, and give that step the count's message
 
@@ -229,7 +230,7 @@ def _is_item_public_id(value: Any) -> bool:
     Returns:
         bool: True for an integer that is not a bool
     """
-    return isinstance(value, int) and not isinstance(value, bool)
+    return is_strict_int(value)
 
 
 def update_multiple_items(
@@ -603,7 +604,7 @@ def read_assessment_assignments(
         risk_assessment_id: int,
         failure_message: str) -> list[dict[str, Any]]:
     """
-    Reads the stored ControlMeasureAssignments of one RiskAssessment, a failed read answering the caller's 400
+    Reads the stored ControlMeasureAssignments of one RiskAssessment, a failed read answering the caller's 500
 
     The read raises the base ``BaseManagerGetError``, so - like ``abort_on_unknown_control_measures`` - it is
     answered here, with the message the caller names for its own step, instead of in a route's error table

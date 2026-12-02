@@ -36,7 +36,6 @@ from cmdb.framework.access_engine import (
     permitted_types_criteria,
     scope_filter,
     scope_match_stages,
-    type_allows,
 )
 from cmdb.manager.manager_provider_model import ManagerType
 from cmdb.models.access_model import ScopeOperation
@@ -131,18 +130,18 @@ class TestScopeFilter:
 
 @pytest.mark.usefixtures('engine')
 class TestTypeAnswers:
-    """permitted_types_criteria, type_allows, operations_on_types"""
+    """permitted_types_criteria, denied_types per Type, operations_on_types"""
 
     def test_permitted_types_criteria(self) -> None:
         """The Types collection's own key"""
         assert permitted_types_criteria(USER, VIEW) == {'public_id': {'$nin': [ROUTER_TYPE_ID]}}
 
-    def test_type_allows(self) -> None:
+    def test_denied_types_per_type(self) -> None:
         """Servers yes, routers no, the free switch yes; several operations all held"""
-        assert type_allows(USER, VIEW, SERVER_TYPE_ID)
-        assert not type_allows(USER, VIEW, ROUTER_TYPE_ID)
-        assert type_allows(USER, [VIEW, EDIT], SWITCH_TYPE_ID)
-        assert not type_allows(USER, [VIEW, EDIT], SERVER_TYPE_ID)
+        assert not denied_types(USER, VIEW).denies(SERVER_TYPE_ID)
+        assert denied_types(USER, VIEW).denies(ROUTER_TYPE_ID)
+        assert not denied_types(USER, [VIEW, EDIT]).denies(SWITCH_TYPE_ID)
+        assert denied_types(USER, [VIEW, EDIT]).denies(SERVER_TYPE_ID)
 
     def test_operations_on_types(self) -> None:
         """Per Type, in enum order"""

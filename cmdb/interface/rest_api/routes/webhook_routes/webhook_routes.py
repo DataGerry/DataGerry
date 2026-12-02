@@ -153,7 +153,7 @@ def get_webhook(public_id: int, request_user: CmdbUser) -> Response:
 
     Raises:
         HTTPException: 403 when the user lacks the right; 404 when no CmdbWebhook carries the
-            public_id; 400 when the retrieval fails; 500 on an unexpected error
+            public_id; 500 when the retrieval fails or on an unexpected error
     """
     webhooks_manager: WebhooksManager = ManagerProvider.get_manager(ManagerType.WEBHOOKS, request_user)
 

@@ -36,7 +36,7 @@ from collections.abc import Collection, Iterable
 from typing import Any
 
 from cmdb.manager import ObjectsManager, TypesManager
-from cmdb.utils import Builder
+from cmdb.utils import Builder, is_strict_int
 from cmdb.models.object_model import (
     CmdbObjectKey,
     CmdbObjectFieldKey,
@@ -130,7 +130,7 @@ def _has_int_public_id(document: dict[str, Any]) -> bool:
     """Whether a document carries an integer public_id (a bool is not one)"""
     public_id: Any = document.get(CmdbObjectKey.PUBLIC_ID.value)
 
-    return isinstance(public_id, int) and not isinstance(public_id, bool)
+    return is_strict_int(public_id)
 
 
 def resolve_special_type_document(

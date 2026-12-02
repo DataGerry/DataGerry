@@ -123,8 +123,9 @@ class TestAbortOnIterationError:
 class TestIsReadError:
     """A get or iteration error - its own class or one it derives from"""
 
-    @pytest.mark.parametrize('err', [BaseManagerGetError('x'), BaseManagerIterationError('x'), TypesManagerGetError('x')],
-                             ids=['base get', 'base iteration', 'manager get'])
+    @pytest.mark.parametrize('err', [
+        BaseManagerGetError('x'), BaseManagerIterationError('x'), TypesManagerGetError('x'),
+    ], ids=['base get', 'base iteration', 'manager get'])
     def test_a_get_or_iteration_error_is_a_read(self, err: BaseException) -> None:
         """Every manager names its two read errors this way"""
         assert is_read_error(err) is True

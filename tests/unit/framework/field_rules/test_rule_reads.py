@@ -19,13 +19,15 @@ Unit tests for the write-side entry of the Field Rules: ``apply_field_rules_or_r
 DB-free: the active rules are given in memory (``load_active_rules`` replaced), the Type is a stand-in answering its
 field definitions. Pinned: the rule value lands in the state and is answered as a change; an untriggered rule changes
 nothing; an invalid value is a 400 naming the rule and nothing is answered; and - what the IPAM and placement writes
-need, whose state shares the stored entries - the stored document is never changed through the state
+need, whose state shares the stored entries - the stored document is never changed through the state. The writer's
+person (``user_person_id``) is read once per request and user
 """
 from http import HTTPStatus
 from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+from flask import Flask
 from werkzeug.exceptions import HTTPException
 
 from cmdb.models.object_model import CmdbObjectFieldKey, CmdbObjectKey
@@ -196,3 +198,41 @@ class TestApplyFieldRulesOrRefuse:
 
         assert [change['field'] for change in apply_field_rules_or_refuse(MagicMock(), None, state, _type())] == [
             TARGET]
+
+
+class TestUserPersonId:
+    """``${user.person}``: the writer's linked person, read once per request and user"""
+
+    WRITER: Any = MagicMock(public_id=41)
+
+    @pytest.fixture(name='resolver')
+    def fixture_resolver(self, monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+        """The resolver stood in; the tenant and the managers answer without a database"""
+        resolver = MagicMock()
+        resolver.return_value.resolve.return_value = MagicMock(person_ids=(50,))
+        monkeypatch.setattr(rule_reads, 'ScopeResolver', resolver)
+        monkeypatch.setattr(rule_reads.ManagerProvider, 'tenant_database', lambda _user: 'tenant')
+        monkeypatch.setattr(rule_reads.ManagerProvider, 'get_manager', lambda *_args: MagicMock())
+
+        return resolver
+
+    def test_read_once_per_request_and_user(self, resolver: MagicMock) -> None:
+        """A bulk write or an import asks per object; the person is read once"""
+        with Flask(__name__).test_request_context('/'):
+            assert [rule_reads.user_person_id(self.WRITER) for _ in range(3)] == [50, 50, 50]
+
+        assert resolver.return_value.resolve.call_count == 1
+
+    def test_another_user_is_read_on_its_own(self, resolver: MagicMock) -> None:
+        """Keyed by the user"""
+        with Flask(__name__).test_request_context('/'):
+            rule_reads.user_person_id(self.WRITER)
+            rule_reads.user_person_id(MagicMock(public_id=42))
+
+        assert resolver.return_value.resolve.call_count == 2
+
+    def test_no_linked_person_is_none(self, resolver: MagicMock) -> None:
+        """Without a request nothing is kept; no person linked answers None"""
+        resolver.return_value.resolve.return_value = MagicMock(person_ids=())
+
+        assert rule_reads.user_person_id(self.WRITER) is None

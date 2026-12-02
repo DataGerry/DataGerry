@@ -18,8 +18,8 @@ Project-wide, domain-unspecific Python helpers and definitions
 
 Domain helpers (CmdbObject-document helpers, IPAM CIDR helpers, etc.) live next to their
 domain. This package is the explicit home for cross-feature, language-level utilities such
-as the shared BaseStrEnum, the MongoDB stage/operator vocabulary (`Builder`), cast helpers, reading a
-wrapped error's cause chain (`find_cause`), the `Content-Disposition` of a download
+as the shared BaseStrEnum, the MongoDB stage/operator vocabulary (`Builder`), cast helpers, the int-but-not-bool
+check (`is_strict_int`), reading a wrapped error's cause chain (`find_cause`), the `Content-Disposition` of a download
 (`attachment_disposition`), the shape a typed-to-reach name must have (`name_shape_problem`), reading an uploaded
 JSON text with its decoding failures and nesting depth bounded (`load_json_upload`), completing an update from the
 stored document (`keep_omitted_keys`), a cache living as long as the request (`request_cache`) and logging
@@ -53,6 +53,7 @@ from .helpers import (
     duplicate_names,
     is_hex_color,
     is_non_blank_string,
+    is_strict_int,
     load_class,
     parse_import_bool,
     process_bar,
@@ -97,6 +98,7 @@ __all__: list[str] = [
     'find_cause',
     'is_hex_color',
     'is_non_blank_string',
+    'is_strict_int',
     'keep_omitted_keys',
     'request_cache',
     'load_class',

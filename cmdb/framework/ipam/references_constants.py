@@ -96,3 +96,8 @@ HIDDEN_REFERENCES_PART: str = "{hidden} object(s) you cannot see"
 IP_ALREADY_USED_MSG: str = "IP {ip_address} is already used in subnet {subnet_id} by {owner}"
 IP_OWNER_READABLE_LABEL: str = "object {object_id} (interface row {row_key})"
 IP_OWNER_HIDDEN_LABEL: str = "an object you cannot see"
+
+# The subnet validator's words for what the writer may not see: a hidden parent supernet is not described by its range,
+# every hidden overlapping sibling is folded into one error that names neither its range nor how many there are
+HIDDEN_SUPERNET_LABEL: str = "the chosen supernet"
+HIDDEN_SIBLING_OVERLAP_MSG: str = "Candidate {candidate} overlaps with a subnet you cannot see"

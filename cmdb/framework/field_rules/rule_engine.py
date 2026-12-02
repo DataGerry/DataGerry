@@ -22,7 +22,7 @@ change - never on what another rule set (no chaining). It writes its values as t
 but every value is held to its field's rules (pattern, caps, a required field never emptied) - a value they refuse
 leaves the write refused, naming the rule. What a rule changed is recorded for the object log
 """
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -38,7 +38,7 @@ from cmdb.framework.object_field_value_rules import (
     find_value_errors,
     has_no_value,
 )
-from cmdb.framework.field_rules.field_rule_constants import FieldRuleMessage, RuleChangeKey
+from cmdb.framework.field_rules.field_rule_constants import FieldRuleMessage, RuleChangeKey, RuleToken
 from cmdb.framework.field_rules.rule_triggers import rule_runs
 from cmdb.framework.field_rules.rule_values import field_kind, resolve_rule_value
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -81,7 +81,7 @@ def rules_on_type(rules: Iterable[Mapping[str, Any]], type_id: Any) -> list[Mapp
 
 def apply_rules(rules: Iterable[Mapping[str, Any]], before: Mapping[str, Any] | None, after: dict[str, Any],
                 type_fields: list[dict[str, Any]], mds_names: Collection[str], now: datetime,
-                person_id: int | None) -> RuleApplication:
+                person_of: Callable[[], int | None]) -> RuleApplication:
     """
     Runs the rules covering the object's Type on one write - the state written changed in place
 
@@ -92,7 +92,11 @@ def apply_rules(rules: Iterable[Mapping[str, Any]], before: Mapping[str, Any] | 
         type_fields (list[dict[str, Any]]): The object's Type's field definitions
         mds_names (Collection[str]): The fields that sit in a multi-data section - no rule writes them
         now (datetime): The moment of the write (UTC)
-        person_id (int | None): The person linked to the writing user, or None
+        person_of (Callable[[], int | None]): Answers the person linked to the writing user, or None - asked only
+            when a rule that fires writes ``${user.person}``
+
+    Raises:
+        ScopeResolutionError: When ``person_of`` could not read the person
 
     Returns:
         RuleApplication: What the rules changed, and the problems when a value would be invalid
@@ -111,7 +115,7 @@ def apply_rules(rules: Iterable[Mapping[str, Any]], before: Mapping[str, Any] | 
 
     for rule in covering:
         if rule_runs(rule, changed, type_fields):
-            _apply_rule(rule, _resolved_values(rule, definitions, mds_names, now, person_id), after, application,
+            _apply_rule(rule, _resolved_values(rule, definitions, mds_names, now, person_of), after, application,
                         value_rules, budget)
 
     return application
@@ -144,7 +148,7 @@ def _apply_rule(rule: Mapping[str, Any], resolved: list[tuple[dict[str, Any], An
 
 
 def _resolved_values(rule: Mapping[str, Any], definitions: Mapping[str, dict[str, Any]], mds_names: Collection[str],
-                     now: datetime, person_id: int | None) -> list[tuple[dict[str, Any], Any]]:
+                     now: datetime, person_of: Callable[[], int | None]) -> list[tuple[dict[str, Any], Any]]:
     """
     The values a rule writes on this Type, as written - a field the Type lacks or holds in a section is skipped
 
@@ -153,12 +157,14 @@ def _resolved_values(rule: Mapping[str, Any], definitions: Mapping[str, dict[str
         definitions (Mapping[str, dict[str, Any]]): The Type's field definitions by name
         mds_names (Collection[str]): Its fields in multi-data sections
         now (datetime): The moment of the write (UTC)
-        person_id (int | None): The person linked to the writing user, or None
+        person_of (Callable[[], int | None]): Answers the person linked to the writing user - asked only for a value
+            that is ``${user.person}``
 
     Returns:
         list[tuple[dict[str, Any], Any]]: Each field's definition and the value to write, in the rule's order
     """
-    return [(definitions[name], resolve_rule_value(stored, field_kind(definitions[name]), now, person_id))
+    return [(definitions[name], resolve_rule_value(stored, field_kind(definitions[name]), now,
+                                                   person_of() if stored == RuleToken.USER_PERSON.value else None))
             for name, stored in (rule.get(FieldRuleKey.SET.value) or {}).items()
             if name in definitions and name not in mds_names]
 

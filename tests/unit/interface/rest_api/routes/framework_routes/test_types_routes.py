@@ -36,7 +36,7 @@ from werkzeug.exceptions import HTTPException, BadRequest, Forbidden, NotFound
 from cmdb.errors.manager import BaseManagerGetError
 from cmdb.errors.manager.objects_manager import ObjectsManagerGetError
 from cmdb.models.object_model import CmdbObjectKey
-from cmdb.models.access_model import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
 from cmdb.errors.manager.types_manager import (
     TypesManagerGetError,
     TypesManagerInsertError,
@@ -289,10 +289,10 @@ class TestGetCmdbTypesOverview:
     """``get_cmdb_types_overview`` composes {type_data, user_data} items from types + user lookup."""
 
     @staticmethod
-    def _params(acl: Any = None) -> MagicMock:
-        """Overview parameters whose ``acl`` is the default READ unless a test says otherwise."""
+    def _params(operations: Any = None) -> MagicMock:
+        """Overview parameters whose ``operations`` is the default view unless a test says otherwise."""
         params = MagicMock()
-        params.acl = acl if acl is not None else [AccessControlPermission.READ]
+        params.operations = operations if operations is not None else [ScopeOperation.VIEW]
 
         return params
 
@@ -304,26 +304,26 @@ class TestGetCmdbTypesOverview:
                 request_user=MagicMock(),
             )
 
-    def test_a_non_read_acl_parameter_is_refused(self, flask_app: Flask, patched_manager_provider: Any) -> None:
-        """The overview always asks for READ, so it refuses the parameter instead of ignoring it."""
+    def test_a_non_view_operations_parameter_is_refused(self, flask_app: Flask, patched_manager_provider: Any) -> None:
+        """The overview always asks for view, so it refuses the parameter instead of ignoring it."""
         del patched_manager_provider
 
         with pytest.raises(HTTPException) as exc_info:
-            self._call(flask_app, self._params([AccessControlPermission.CREATE]))
+            self._call(flask_app, self._params([ScopeOperation.CREATE]))
 
         assert exc_info.value.code == HTTP_BAD_REQUEST
 
-    def test_an_explicit_read_acl_parameter_is_accepted(
+    def test_an_explicit_view_operations_parameter_is_accepted(
         self, flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any,
     ) -> None:
-        """``?acl=READ`` asks for exactly what the route already does."""
+        """``?operations=view`` asks for exactly what the route already does."""
         del patched_manager_provider
         mgr.iterate.return_value = SimpleNamespace(results=[], total=0)
 
         with patch(f'{ROUTE_PATH}.prepare_builder_parameters'), \
              patch(f'{ROUTE_PATH}.build_types_overview_items', return_value=[]), \
              patch(f'{ROUTE_PATH}.GetMultiResponse'):
-            self._call(flask_app, self._params([AccessControlPermission.READ]))
+            self._call(flask_app, self._params([ScopeOperation.VIEW]))
 
         mgr.iterate.assert_called_once()
 

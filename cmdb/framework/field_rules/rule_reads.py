@@ -17,8 +17,8 @@
 The reads behind applying the Field Rules to an object write
 
 The active rules are read once per request and tenant (the bulk writes and the import share them); the writing user's
-person only when a rule covering the object's Type sets ``${user.person}``. Nothing is read for a Type no rule covers
-beyond the one rule read
+person only when a rule that fires sets ``${user.person}``, and then once per request and user. Nothing is read for a
+Type no rule covers beyond the one rule read
 """
 from collections.abc import Collection
 from datetime import datetime, timezone
@@ -29,13 +29,11 @@ from flask import abort
 
 from cmdb.manager import FieldRulesManager, ObjectsManager
 from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
-from cmdb.models.access_model import FieldRuleKey
 from cmdb.models.type_model import CmdbType
 from cmdb.models.object_model import CmdbObjectKey
 from cmdb.models.user_model import CmdbUser
 from cmdb.utils.request_scoped_cache import request_cache
 from cmdb.framework.scope_compiler import ScopeReferences, ScopeResolver
-from cmdb.framework.field_rules.field_rule_constants import RuleToken
 from cmdb.framework.field_rules.rule_engine import RuleApplication, apply_rules, rules_on_type
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -44,10 +42,13 @@ __all__: list[str] = [
     'detach_field_entries',
     'load_active_rules',
     'run_field_rules',
+    'user_person_id',
 ]
 
 # The request attribute the active rules are kept under, per tenant database
 RULES_CACHE_KEY: str = 'field_rules_cache'
+# The request attribute the writing users' persons are kept under, per tenant database and user
+USER_PERSON_CACHE_KEY: str = 'field_rules_user_person_cache'
 
 
 def load_active_rules(user: CmdbUser) -> list[dict[str, Any]]:
@@ -101,15 +102,37 @@ def run_field_rules(user: CmdbUser, before: dict[str, Any] | None, after: dict[s
     if not covering:
         return RuleApplication()
 
-    person_id: int | None = None
+    return apply_rules(covering, before, after, type_fields, mds_names, datetime.now(timezone.utc),
+                       lambda: user_person_id(user))
 
-    if any(value == RuleToken.USER_PERSON.value for rule in covering
-           for value in (rule.get(FieldRuleKey.SET.value) or {}).values()):
-        objects: ObjectsManager = ManagerProvider.get_manager(ManagerType.OBJECTS, user)
-        person_ids: tuple[int, ...] = ScopeResolver(objects).resolve(user, ScopeReferences(True, False)).person_ids
-        person_id = person_ids[0] if person_ids else None
 
-    return apply_rules(covering, before, after, type_fields, mds_names, datetime.now(timezone.utc), person_id)
+def user_person_id(user: CmdbUser) -> int | None:
+    """
+    The person the user sync links to the writing user - ``${user.person}`` - read once per request and user
+
+    Args:
+        user (CmdbUser): The writing user
+
+    Raises:
+        ScopeResolutionError: When the read fails (a failed read is not kept)
+
+    Returns:
+        int | None: The person's public_id; None when no person is linked
+    """
+    cache: dict[Any, Any] | None = request_cache(USER_PERSON_CACHE_KEY)
+    key: tuple[str | None, int] = (ManagerProvider.tenant_database(user), user.public_id)
+
+    if cache is not None and key in cache:
+        return cache[key]
+
+    objects: ObjectsManager = ManagerProvider.get_manager(ManagerType.OBJECTS, user)
+    person_ids: tuple[int, ...] = ScopeResolver(objects).resolve(user, ScopeReferences(True, False)).person_ids
+    person_id: int | None = person_ids[0] if person_ids else None
+
+    if cache is not None:
+        cache[key] = person_id
+
+    return person_id
 
 
 def detach_field_entries(state: dict[str, Any]) -> None:

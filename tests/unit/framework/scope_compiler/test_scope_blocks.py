@@ -196,6 +196,11 @@ def _resolver(objects: list[Any]) -> tuple[ScopeResolver, MagicMock]:
     return ScopeResolver(objects_manager), objects_manager
 
 
+def _linked(public_id: int, record_id: int) -> dict[str, Any]:
+    """A linked object as the resolver reads it: its id and the record the sync links it to"""
+    return {'public_id': public_id, 'system_ref': {'id': record_id}}
+
+
 class TestResolver:
     """The reads, stood in"""
 
@@ -203,7 +208,7 @@ class TestResolver:
 
     def test_tokens_read_the_sync_links(self) -> None:
         """The user's person, the person groups of the user's groups"""
-        resolver, objects = _resolver([[{'public_id': 50}], [{'public_id': 61}, {'public_id': 60}]])
+        resolver, objects = _resolver([[_linked(50, 12)], [_linked(61, 3), _linked(60, 2)]])
 
         context = resolver.resolve(self.USER, ScopeReferences(person=True, groups=True))
 
@@ -215,7 +220,7 @@ class TestResolver:
 
     def test_a_user_without_groups_reads_no_group_link(self) -> None:
         """Only the person is looked up"""
-        resolver, objects = _resolver([[{'public_id': 50}]])
+        resolver, objects = _resolver([[_linked(50, 12)]])
 
         context = resolver.resolve(MagicMock(public_id=12, group_ids=[]), ScopeReferences(person=True, groups=True))
 
@@ -238,6 +243,21 @@ class TestResolver:
             resolver.resolve(self.USER, ScopeReferences(person=True))
 
         assert raised.value.args[0] is cause
+
+
+    def test_several_users_are_resolved_with_one_read_per_kind(self) -> None:
+        """Each user gets its own person and its own groups' person groups; a user nothing links gets none"""
+        first: Any = MagicMock(public_id=12, group_ids=[2])
+        second: Any = MagicMock(public_id=13, group_ids=[2, 3])
+        alone: Any = MagicMock(public_id=14, group_ids=[])
+        resolver, objects = _resolver([[_linked(50, 12), _linked(51, 13)], [_linked(60, 2), _linked(61, 3)]])
+
+        contexts = resolver.resolve_many([first, second, alone], ScopeReferences(person=True, groups=True))
+
+        assert contexts == {12: ScopeContext((50,), (60,)), 13: ScopeContext((51,), (60, 61)), 14: ScopeContext()}
+        assert objects.find.call_count == 2
+        assert objects.find.call_args_list[0].kwargs['criteria']['system_ref.id'] == {'$in': [12, 13, 14]}
+        assert objects.find.call_args_list[1].kwargs['criteria']['system_ref.id'] == {'$in': [2, 3]}
 
 
 def test_a_selector_dropping_a_tokens_kind_is_stale() -> None:

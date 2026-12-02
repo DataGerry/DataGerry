@@ -66,7 +66,6 @@ from cmdb.framework.configuration_transfer.transfer_file import (
     find_key_problems,
     find_section_problems,
     format_version_problem,
-    is_strict_int,
 )
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -148,15 +147,6 @@ def test_a_built_file_passes_its_own_envelope_check() -> None:
 # -------------------------------------------------------------------------------------------------------------------- #
 #                                                      value rules                                                     #
 # -------------------------------------------------------------------------------------------------------------------- #
-
-@pytest.mark.parametrize('value,expected', [
-    (0, True), (FILE_DB_VERSION, True), (-1, True),
-    (True, False), (False, False), (1.0, False), ('1', False), (None, False),
-])
-def test_is_strict_int(value: Any, expected: bool) -> None:
-    """Only an int that is not a bool counts"""
-    assert is_strict_int(value) is expected
-
 
 def test_format_version_problem_passes_the_current_version_only() -> None:
     """The version this code writes passes; any other value, a bool or a string names the expected version"""

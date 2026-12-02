@@ -89,10 +89,12 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_bulk_u
     complete_put_payload,
     read_bulk_update_targets,
 )
+from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_list_search import (
+    build_object_list_search_stages,
+)
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_helper import (
     render_or_native,
     render_mds_reference,
-    build_object_list_search_stages,
     build_object_value_view,
     apply_object_update,
     apply_object_insert,
@@ -158,6 +160,7 @@ from cmdb.errors.manager.objects_manager import (
 )
 from cmdb.errors.manager import BaseManagerGetError
 from cmdb.errors.manager.types_manager import TypesManagerGetError
+from cmdb.errors.manager.locations_manager import LocationsManagerIterationError
 from cmdb.errors.database import APP_HANDLED_DATABASE_ERRORS
 from cmdb.errors.security import AccessDeniedError
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -251,7 +254,7 @@ def get_selectable_persons(request_user: CmdbUser) -> Response:
         request_user (CmdbUser): The CmdbUser making the request
 
     Raises:
-        HTTPException: 400 for an unusable parameter or a failed read; 500 on an unexpected error
+        HTTPException: 400 for an unusable parameter; 500 for a failed read or on an unexpected error
 
     Returns:
         DefaultResponse: { results: [{object_id, type_id, type_label, kind, label}], total, page, limit }
@@ -359,9 +362,10 @@ def get_cmdb_objects(params: CollectionParameters, request_user: CmdbUser) -> Re
     HTTP `GET`/`HEAD` route for getting multiple CmdbObjects
 
     ``?search=<text>`` narrows the listing to the objects whose public_id, timestamps or own field
-    values contain the text, or one of whose **reference rows** points at an object the caller may
-    read whose own field values contain it. Every value is compared as a string, and the term is
-    matched as a literal, not as a pattern (`framework.search.object_list_search`). An absent or
+    values contain the text, one of whose **reference rows** points at an object the caller may
+    read whose own field values contain it, or one of whose **location rows** points at a location
+    node the caller may see whose name contains it. Every value is compared as a string, and the term
+    is matched as a literal, not as a pattern (`framework.search.object_list_search`). An absent or
     blank one adds no stages and runs no query.
 
     Args:
@@ -403,9 +407,10 @@ def get_cmdb_objects(params: CollectionParameters, request_user: CmdbUser) -> Re
                                         body=request_wants_body())
 
         return api_response.make_response()
-    except ObjectsManagerIterationError as err:
+    except (ObjectsManagerIterationError, LocationsManagerIterationError) as err:
+        # The location half of ?search= reads the location tree
         abort_if_query_too_slow(err)
-        LOGGER.error("[get_cmdb_objects] ObjectsManagerIterationError: %s", err, exc_info=True)
+        LOGGER.error("[get_cmdb_objects] %s: %s", type(err).__name__, err, exc_info=True)
         abort_on_iteration_error(err, "Failed to retrieve Objects from the database!")
 
 
@@ -461,7 +466,7 @@ def get_cmdb_object_for_type_count(type_id: int, request_user: CmdbUser) -> Resp
         request_user (CmdbUser): The CmdbUser making the request
 
     Raises:
-        HTTPException: 403 when the caller's groups may not READ the Type; 400 when the Type cannot be read or the
+        HTTPException: 403 when the caller's groups may not READ the Type; 500 when the Type cannot be read or the
             count fails; 500 on an unexpected error
 
     Returns:
@@ -547,7 +552,8 @@ def group_cmdb_objects_by_type_id(value: str, request_user: CmdbUser) -> Respons
         request_user (CmdbUser): The CmdbUser making the request
 
     Raises:
-        HTTPException: 400 when ``value`` is not a groupable field, the count fails or the types cannot be read;
+        HTTPException: 400 when ``value`` is not a groupable field; 500 when the count fails or the types cannot be
+            read;
             503 when the count runs out of time; 500 on an unexpected error
 
     Returns:
@@ -634,7 +640,8 @@ def get_cmdb_object_references(public_id: int, params: CollectionParameters, req
     Retrieves references for a given CmdbObject based on specified criteria
 
     Takes the same ``?search=<text>`` as the object listing, with the same meaning and the same
-    literal matching: own values, or a reference row pointing at a readable object whose values match
+    literal matching: own values, a reference row pointing at a readable object whose values match, or a
+    location row pointing at a visible location node whose name matches
 
     Both kinds of referrer - a ``ref`` field or ref-section, and a ref field in a multi-data-section row - are
     listed only when the caller's groups may READ their Type, and the client's ``?filter=`` / search and the
@@ -695,9 +702,10 @@ def get_cmdb_object_references(public_id: int, params: CollectionParameters, req
     except ObjectsManagerGetError as err:
         LOGGER.error("[get_cmdb_object_references] ObjectsManagerGetError: %s", err, exc_info=True)
         abort_on_manager_error(err, "Failed to retrieve an Object from the database!")
-    except ObjectsManagerIterationError as err:
+    except (ObjectsManagerIterationError, LocationsManagerIterationError) as err:
+        # The location half of ?search= reads the location tree
         abort_if_query_too_slow(err)
-        LOGGER.error("[get_cmdb_object_references] ObjectsManagerIterationError: %s", err, exc_info=True)
+        LOGGER.error("[get_cmdb_object_references] %s: %s", type(err).__name__, err, exc_info=True)
         abort_on_iteration_error(err, "Failed to retrieve Objects from the database!")
     except AccessDeniedError as err:
         LOGGER.error("[get_cmdb_object_references] AccessDeniedError: %s", err, exc_info=True)
@@ -718,7 +726,7 @@ def get_cmdb_object_state(public_id: int, request_user: CmdbUser) -> Response:
         request_user (CmdbUser): The CmdbUser making the request
 
     Raises:
-        HTTPException: 400 on a failed read, 403 when the ACL denies it, 404 when the CmdbObject does not exist, 500
+        HTTPException: 500 on a failed read, 403 when the ACL denies it, 404 when the CmdbObject does not exist, 500
             on an unexpected error. A database outage is answered by the app's handlers (503 / 423)
 
     Returns:

@@ -52,6 +52,7 @@ from cmdb.framework.port.bulk_action_constants import (
     BulkActionRequestKey,
     BulkDeletePreviewKey,
 )
+from cmdb.utils import is_strict_int
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LOGGER: Logger = getLogger(__name__)
@@ -81,7 +82,7 @@ def coerce_id_selection(raw_selection: Any) -> list[int] | None:
 
     for entry in raw_selection:
         # bool is an int subclass in Python, so True would otherwise pass as the id 1
-        if isinstance(entry, bool) or not isinstance(entry, int):
+        if not is_strict_int(entry):
             return None
 
         if entry not in selection:

@@ -25,6 +25,11 @@ from cmdb.utils import BaseStrEnum
 MAX_SCOPE_BLOCKS: int = 50
 MAX_LIST_VALUES: int = 1000
 MAX_TEXT_LENGTH: int = 1000
+# The largest whole number a value may be: what a BSON int64 holds - a larger one could neither be stored nor queried
+MAX_SCOPE_INTEGER: int = 2 ** 63 - 1
+# The character no text value may carry: MongoDB refuses a regular expression holding it, so a 'contains' on it would
+# fail every listing of the group's members
+NUL_CHARACTER: str = '\x00'
 MAX_FIELD_NAME_LENGTH: int = 255
 # How far back a relative date may reach: about a hundred years
 MAX_DAYS_AGO: int = 36500
@@ -176,6 +181,8 @@ class ScopeMessage(BaseStrEnum):
     NOT_A_LIST_VALUE = "Condition {position}: '{op}' takes a list of 1 to {limit} values!"
     NOT_A_PAIR = "Condition {position}: 'between' takes a list of two values, the lower first!"
     TEXT_TOO_LONG = "Condition {position}: a text value has at most {limit} characters!"
+    TEXT_WITH_NUL = "Condition {position}: a text value may not hold the NUL character!"
+    NUMBER_TOO_LARGE = "Condition {position}: a number lies within -{limit} and {limit}!"
     BAD_RELATIVE_DATE = "Condition {position}: days_ago is a whole number from 0 to {limit}!"
     NO_CARRIER = "No Type of the scope role carries the field '{field}'!"
     KINDS_DISAGREE = "The Types of the scope role disagree on the kind of the field '{field}': {kinds}!"
@@ -190,6 +197,7 @@ class ScopeMessage(BaseStrEnum):
         "it cannot be removed or change its kind while they do!"
     )
     STALE_ON_ROLE = "Scope role {role_id} would leave the scope of assignment {assignment_id} invalid: {problems}"
+    STALE_ON_TYPE_WRITE = "{type} would leave the scope of assignment {assignment_id} invalid: {problems}"
     BAD_LOCATION = "Condition {position}: 'within' names a location by its object id - a whole number from 1!"
     BAD_RELATED_TO = (
         "Condition {position}: 'related_to' names an object by its id, the optional 'relation' a relation by its id - "

@@ -142,7 +142,8 @@ def get_cmdb_person_groups(params: CollectionParameters, request_user: CmdbUser)
         request_user (CmdbUser): User requesting this data
 
     Raises:
-        HTTPException: 400 when the person groups could not be read, 503 when the read ran past its time budget
+        HTTPException: 500 when the person groups could not be read (400 for a malformed filter), 503 when the read
+            ran past its time budget
 
     Returns:
         GetMultiResponse: The person group records of the page and their total

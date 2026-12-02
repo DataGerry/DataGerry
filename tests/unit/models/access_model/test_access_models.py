@@ -26,6 +26,7 @@ from typing import Any
 import pytest
 
 from cmdb.models.access_model import (
+    ASSIGNMENT_SCOPE_KEY,
     ASSIGNMENT_UNIQUE_INDEX_NAME,
     UNCONDITIONAL_SCOPE,
     AccessAssignmentKey,
@@ -36,6 +37,7 @@ from cmdb.models.access_model import (
     FieldClassKey,
     ScopeFilterKey,
     ScopeRoleKey,
+    assignment_scope_key,
 )
 from cmdb.errors.models.cmdb_access_assignment import (
     CmdbAccessAssignmentInitFromDataError,
@@ -171,6 +173,36 @@ class TestErrors:
         """None cannot be read as a list of operations"""
         with pytest.raises(CmdbScopeRoleInitError):
             CmdbScopeRole(public_id=1, name='r', types='*', operations=None)
+
+
+def test_the_assignment_index_reads_the_scope_key_and_is_partial() -> None:
+    """The scope list would make it multikey - its uniqueness held per condition"""
+    index = next(index.document for index in CmdbAccessAssignment.get_index_keys()
+                 if index.document['name'] == ASSIGNMENT_UNIQUE_INDEX_NAME)
+
+    assert list(index['key']) == ['group_id', 'role_id', ASSIGNMENT_SCOPE_KEY]
+    assert index['partialFilterExpression'] == {ASSIGNMENT_SCOPE_KEY: {'$exists': True}}
+
+
+class TestAssignmentScopeKey:
+    """The scope as one canonical text"""
+
+    def test_the_unconditional_scope_is_itself(self) -> None:
+        """'*'"""
+        assert assignment_scope_key('*') == '*'
+
+    def test_condition_keys_are_sorted_and_the_order_of_conditions_kept(self) -> None:
+        """Two spellings of one condition are one text; the conditions are stored canonical already"""
+        one = [{'field': 'a', 'op': 'equals', 'value': 1}, {'within': 5}]
+
+        assert assignment_scope_key(one) == assignment_scope_key([{'value': 1, 'op': 'equals', 'field': 'a'},
+                                                                  {'within': 5}])
+        assert assignment_scope_key(one) != assignment_scope_key(list(reversed(one)))
+
+    def test_two_scopes_sharing_a_condition_differ(self) -> None:
+        """What the index on the list could not tell apart"""
+        assert assignment_scope_key([{'within': 5}, {'field': 'a', 'op': 'exists'}]) != \
+            assignment_scope_key([{'within': 5}, {'field': 'b', 'op': 'exists'}])
 
 
 @pytest.mark.parametrize('model, expected', [

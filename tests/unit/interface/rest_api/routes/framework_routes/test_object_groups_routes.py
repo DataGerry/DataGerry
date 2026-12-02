@@ -132,7 +132,8 @@ class TestInsert:
 
         assert caught.value.code == HTTP_BAD_REQUEST
 
-    def test_a_failing_read_back_is_a_500(self, flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any) -> None:
+    def test_a_failing_read_back_is_a_500(self, flask_app: Flask, mgr: MagicMock,
+                                          patched_manager_provider: Any) -> None:
         """The read back has its own error arm, separate from the write's."""
         del patched_manager_provider
         mgr.insert_item.return_value = NEW_ID
@@ -157,7 +158,8 @@ class TestInsert:
 class TestRead:
     """The two read routes."""
 
-    def test_a_failing_list_read_is_a_500(self, flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any) -> None:
+    def test_a_failing_list_read_is_a_500(self, flask_app: Flask, mgr: MagicMock,
+                                          patched_manager_provider: Any) -> None:
         """The iteration error the collection route maps."""
         del patched_manager_provider
         mgr.iterate_items.side_effect = ObjectGroupsManagerIterationError('nope')
@@ -187,7 +189,8 @@ class TestRead:
 
         assert caught.value.code == HTTP_NOT_FOUND
 
-    def test_a_failing_single_read_is_a_500(self, flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any) -> None:
+    def test_a_failing_single_read_is_a_500(self, flask_app: Flask, mgr: MagicMock,
+                                            patched_manager_provider: Any) -> None:
         """A get error names the id it could not read."""
         del patched_manager_provider
         mgr.get_item.side_effect = ObjectGroupsManagerGetError('nope')

@@ -761,7 +761,8 @@ class TestErrorMapping:
         """A GroupsManagerGetError while loading the group to delete surfaces as 500."""
         _patch_get_group(monkeypatch, GROUP_ID_FOR_DELETE_NONE, raises=GroupsManagerGetError('boom'))
 
-        assert rest_api.delete(f'{ROUTE_URL}/{GROUP_ID_FOR_DELETE_NONE}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+        assert rest_api.delete(f'{ROUTE_URL}/{GROUP_ID_FOR_DELETE_NONE}').status_code \
+            == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_delete_error_returns_500(self, rest_api, monkeypatch) -> None:
         """A GroupsManagerDeleteError is the server failing its own write: 500, after the undo."""

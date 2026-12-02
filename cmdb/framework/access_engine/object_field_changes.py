@@ -18,10 +18,13 @@ Which fields a write changes: the field names whose value differs between the st
 be stored - pure, no reads
 
 Only changed fields count, so a form that sends every other field unchanged writes only what it changed. Two empty
-values (None, '' or []) are the same value. A field of a multi-data-section is changed when any row's value differs -
-also through a row added or removed with a value in it
+values (None, '' or []) are the same value. Two datetimes are the same value when they are the same instant: the
+stored one comes back from MongoDB naive (UTC), the same value sent in a body as ``{"$date": ...}`` arrives aware. A
+field of a multi-data-section is changed when any row's value differs - also through a row added or removed with a value
+in it
 """
 from collections.abc import Mapping
+from datetime import datetime, timezone
 from typing import Any
 
 from cmdb.models.object_model.cmdb_object_key_enum import (
@@ -90,9 +93,25 @@ def same_value(old: Any, new: Any) -> bool:
         new (Any): The other value
 
     Returns:
-        bool: True when equal or both empty
+        bool: True when equal - two datetimes as instants - or both empty
     """
-    return old == new or (is_value_missing(old) and is_value_missing(new))
+    return _instant(old) == _instant(new) or (is_value_missing(old) and is_value_missing(new))
+
+
+def _instant(value: Any) -> Any:
+    """
+    A datetime as a UTC instant - a naive one read as UTC, as MongoDB answers it; any other value as it is
+
+    Args:
+        value (Any): A field value
+
+    Returns:
+        Any: The comparable value
+    """
+    if not isinstance(value, datetime):
+        return value
+
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
 
 
 def _same_values(old: dict[tuple[Any, Any], Any], new: dict[tuple[Any, Any], Any]) -> bool:

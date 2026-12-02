@@ -20,16 +20,20 @@ Only changed fields count: equal values and two empty ones (None, '', []) are no
 field added or removed with a value is changed, with an empty value it is not; a multi-data-section field changes with
 any row's value - a row added or removed with a value too; unreadable entries are passed over
 """
+import json
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import pytest
 
+from cmdb.database.json_codec import default, object_hook
 from cmdb.framework.access_engine import TOP_LEVEL, changed_field_names, field_values, same_value
 # -------------------------------------------------------------------------------------------------------------------- #
 
 SECTION: str = 'ports'
 ROW: int = 1
 OTHER_ROW: int = 2
+STORED_AT: datetime = datetime(2026, 11, 30, 12, 0)
 
 
 def _field(name: str, value: Any) -> dict[str, Any]:
@@ -87,6 +91,36 @@ class TestSameValue:
     def test_different(self, old: Any, new: Any) -> None:
         """0 and False are values"""
         assert not same_value(old, new)
+
+
+class TestDatetimesAreInstants:
+    """A stored datetime comes back naive (UTC); the same value sent as ``{"$date": ...}`` arrives aware"""
+
+    @pytest.mark.parametrize('sent', [STORED_AT.replace(tzinfo=timezone.utc),
+                                      datetime(2026, 11, 30, 13, 0, tzinfo=timezone(timedelta(hours=1))),
+                                      STORED_AT],
+                             ids=['aware-utc', 'other-offset', 'naive'])
+    def test_the_same_instant_is_the_same_value(self, sent: datetime) -> None:
+        """However it is spelled"""
+        assert same_value(STORED_AT, sent)
+
+    @pytest.mark.parametrize('sent', [STORED_AT + timedelta(seconds=1), '2026-11-30', STORED_AT.date()],
+                             ids=['another-instant', 'a-date-string', 'a-date'])
+    def test_anything_else_differs(self, sent: Any) -> None:
+        """A string or a date would replace the stored datetime - a change"""
+        assert not same_value(STORED_AT, sent)
+
+    def test_a_round_tripped_date_field_is_unchanged(self) -> None:
+        """A GET -> PUT of the object changes no field: the case that refused every save of a classed date field"""
+        sent = json.loads(json.dumps(_object([_field('seen', STORED_AT)]), default=default), object_hook=object_hook)
+
+        assert not changed_field_names(_object([_field('seen', STORED_AT)]), sent)
+
+    def test_a_date_inside_a_multi_data_row_too(self) -> None:
+        """Every place is compared the same way"""
+        sent = _object(rows={ROW: [_field('seen', STORED_AT.replace(tzinfo=timezone.utc))]})
+
+        assert not changed_field_names(_object(rows={ROW: [_field('seen', STORED_AT)]}), sent)
 
 
 class TestChangedFieldNames:

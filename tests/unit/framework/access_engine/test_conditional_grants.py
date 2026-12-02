@@ -20,8 +20,9 @@ documents, the evaluation built by ``build_scope_evaluation``
 Pinned: a conditional assignment restricts its Types, never counts in ``granted`` (Type-level answers stay fail
 closed), but counts in ``reachable`` / ``may``; a malformed scope grants nothing; ``decide`` allows a Type held only
 conditionally on a state the condition matches - judging every state (an edit may neither leave nor enter the scope),
-field writing per matching assignment, the trace naming it; an entry whose fields no longer resolve grants nothing; a
-location or network condition judges each state by the scope block computed for it, never by one it carries
+field writing per matching assignment (beside a full grant too - they add up), the trace naming it; an entry whose
+fields no longer resolve grants nothing; a location or network condition judges each state by the scope block computed
+for it, never by one it carries
 """
 from datetime import datetime, timezone
 from typing import Any
@@ -36,12 +37,18 @@ from cmdb.framework.access_engine import (
     build_grants,
     decide,
 )
+from cmdb.framework.access_engine import access_decision
 from cmdb.framework.access_engine.access_denial import denied_for
-from cmdb.framework.access_engine.scope_evaluation import build_scope_evaluation, reads_scope_block
+from cmdb.framework.access_engine import scope_evaluation
+from cmdb.framework.access_engine.scope_evaluation import (
+    build_scope_evaluation,
+    reads_scope_block,
+    warm_scope_blocks,
+)
 from cmdb.framework.scope_compiler import ScopeContext
 from cmdb.models.access_model import ScopeOperation
 
-from cmdb.errors.manager import BaseManagerIterationError
+from cmdb.errors.manager import BaseManagerGetError, BaseManagerIterationError
 from cmdb.errors.scope_compiler import ScopeResolutionError
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -207,3 +214,111 @@ def test_an_entry_whose_fields_no_longer_resolve_grants_nothing() -> None:
 
     assert not evaluation.grants
     assert not decide(grants, VIEW, _object('fulda'), evaluation=evaluation).allowed
+
+
+class TestAFullAndAConditionalGrantAddUp:
+    """A full grant on the Type that writes no field, a conditional one on it that writes the regular fields"""
+
+    @staticmethod
+    def _grants() -> AccessGrants:
+        """Full view / edit on servers without field rights; conditional view / edit where the site is fulda, with"""
+        return build_grants([_assignment(1, 31, SCOPE), _assignment(3, 33, '*')],
+                            [_role(31, [SERVER], ['view', 'edit'], writes=True),
+                             _role(33, [SERVER], ['view', 'edit'], writes=False)],
+                            [GROUP])
+
+    @staticmethod
+    def _edit(site: str) -> tuple[dict[str, Any], dict[str, Any]]:
+        """An edit of a server in the site that changes field x"""
+        return _object(site), _object(site, more=[{'name': 'x', 'value': 1}])
+
+    def test_the_matching_conditional_grant_writes_the_field(self) -> None:
+        """The full grant does not hide it - assignments add up, never deny"""
+        grants = self._grants()
+
+        assert decide(grants, EDIT, *self._edit('fulda'), evaluation=_evaluation(grants)).allowed
+
+    def test_where_the_condition_is_not_met_only_the_full_grant_counts(self) -> None:
+        """Another site: the full grant allows the edit but writes no field"""
+        grants = self._grants()
+        decision = decide(grants, EDIT, *self._edit('berlin'), evaluation=_evaluation(grants))
+
+        assert (decision.allowed, decision.step, decision.refused_fields) == (
+            False, AccessDecisionStep.FIELD_CLASS, ('x',))
+
+    def test_a_trace_names_both_assignments(self) -> None:
+        """The matching conditional one beside the full one"""
+        grants = self._grants()
+
+        assert decide(grants, VIEW, _object('fulda'), trace=True,
+                      evaluation=_evaluation(grants)).assignment_ids == (1, 3)
+
+    def test_a_view_without_a_trace_evaluates_no_condition(self) -> None:
+        """Nothing to collect them for - the full grant decides alone"""
+        evaluation = MagicMock()
+
+        assert decide(self._grants(), VIEW, _object('fulda'), evaluation=evaluation).allowed
+        evaluation.matching.assert_not_called()
+
+    @pytest.mark.parametrize('site, unwritable', [('fulda', ()), ('berlin', ('x',))])
+    def test_unwritable_fields_counts_the_matching_grant_too(self, monkeypatch: pytest.MonkeyPatch, site: str,
+                                                             unwritable: tuple[str, ...]) -> None:
+        """The form and the required rule ask the same question as the write"""
+        grants = self._grants()
+        monkeypatch.setattr(access_decision, 'load_grants', lambda _user: grants)
+        monkeypatch.setattr(access_decision, 'load_scope_evaluation', lambda _user, _grants: _evaluation(grants))
+
+        assert access_decision.unwritable_fields(MagicMock(), _object(site), ['x'], EDIT, {}) == unwritable
+
+
+class TestWarmScopeBlocks:
+    """warm_scope_blocks: a page's blocks computed at once into the request's evaluation"""
+
+    USER: Any = MagicMock(public_id=61)
+
+    @staticmethod
+    def _stub(monkeypatch: pytest.MonkeyPatch, grants: AccessGrants, blocks: Any) -> MagicMock:
+        """The grants and the evaluation stood in; answers the evaluation loader"""
+        loader = MagicMock(return_value=ScopeEvaluation(blocks=blocks))
+        monkeypatch.setattr(scope_evaluation, 'load_grants', lambda _user: grants)
+        monkeypatch.setattr(scope_evaluation, 'load_scope_evaluation', loader)
+
+        return loader
+
+    def test_the_page_is_computed_with_one_call(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Every document handed over together"""
+        blocks = MagicMock()
+        self._stub(monkeypatch, _grants(), blocks)
+        documents: list[dict[str, Any]] = [_object('fulda'), _object('kassel')]
+
+        warm_scope_blocks(self.USER, documents)
+
+        blocks.blocks_of.assert_called_once_with(documents)
+
+    @pytest.mark.parametrize('documents, scope', [([], None), ([_object('fulda')], '*')],
+                             ids=['no documents', 'no conditional assignment'])
+    def test_nothing_is_read_without_a_page_or_a_condition(self, monkeypatch: pytest.MonkeyPatch,
+                                                           documents: list[dict[str, Any]], scope: Any) -> None:
+        """No evaluation loaded"""
+        loader = self._stub(monkeypatch, _grants(scope), MagicMock())
+
+        warm_scope_blocks(self.USER, documents)
+
+        loader.assert_not_called()
+
+    def test_conditions_reading_no_block_compute_none(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A field comparison needs no block"""
+        loader = self._stub(monkeypatch, _grants(), None)
+
+        warm_scope_blocks(self.USER, [_object('fulda')])
+
+        loader.assert_called_once()
+
+    def test_a_failed_block_read_is_the_engine_read_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Like every engine read"""
+        blocks = MagicMock()
+        blocks.blocks_of.side_effect = BaseManagerIterationError('down')
+        self._stub(monkeypatch, _grants(), blocks)
+
+        with pytest.raises(BaseManagerGetError):
+            warm_scope_blocks(self.USER, [_object('fulda')])

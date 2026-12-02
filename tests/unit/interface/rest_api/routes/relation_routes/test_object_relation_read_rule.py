@@ -34,7 +34,8 @@ from unittest.mock import MagicMock
 import pytest
 from werkzeug.exceptions import HTTPException
 
-from cmdb.interface.rest_api.routes.relation_routes import object_relation_routes, relations_helper
+from cmdb.framework.access_engine import record_read_scope
+from cmdb.interface.rest_api.routes.relation_routes import object_relation_routes
 from cmdb.interface.rest_api.routes.relation_routes.relation_constants import (
     OBJECT_RELATION_ACL_LOOKUP_FAILED_MESSAGE,
     OBJECT_RELATION_TABS_ACCESS_DENIED_MESSAGE,
@@ -160,8 +161,8 @@ class TestResolveUnreadableTypeIds:
         reader = _reader()
         resolver = MagicMock(return_value=[DENIED_TYPE_ID])
         reach = MagicMock(return_value=MagicMock(conditional=conditional))
-        monkeypatch.setattr(relations_helper.access_engine, 'unreachable_type_ids', resolver)
-        monkeypatch.setattr(relations_helper.access_engine, 'object_reach', reach)
+        monkeypatch.setattr(record_read_scope, 'unreachable_type_ids', resolver)
+        monkeypatch.setattr(record_read_scope, 'object_reach', reach)
 
         scope = resolve_unreadable_type_ids_or_abort(reader)
 
@@ -175,7 +176,7 @@ class TestResolveUnreadableTypeIds:
     ], ids=['read', 'init'])
     def test_a_failed_read_is_named(self, monkeypatch: pytest.MonkeyPatch, error: Exception, status: int) -> None:
         """Named - a failed read the server's 500, a manager not built the 400 - and never read as 'nothing denied'"""
-        monkeypatch.setattr(relations_helper.access_engine, 'unreachable_type_ids', MagicMock(side_effect=error))
+        monkeypatch.setattr(record_read_scope, 'unreachable_type_ids', MagicMock(side_effect=error))
 
         with pytest.raises(HTTPException) as exc_info:
             resolve_unreadable_type_ids_or_abort(_reader())

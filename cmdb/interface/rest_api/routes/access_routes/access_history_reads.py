@@ -34,7 +34,7 @@ from cmdb.models.access_model import (
     HistorySettingsKey,
 )
 from cmdb.models.user_model import CmdbUser
-from cmdb.utils import BaseStrEnum, Builder
+from cmdb.utils import BaseStrEnum, Builder, is_strict_int
 from cmdb.framework.access_rules.access_history import csv_lines
 from cmdb.interface.route_utils import abort_if_query_too_slow
 from cmdb.interface.rest_api.routes.routes_helper import read_id_query_param, undone_on_failure
@@ -167,7 +167,7 @@ def retention_days(request_user: CmdbUser) -> int:
     settings: SettingsManager = ManagerProvider.get_manager(ManagerType.SETTINGS, request_user)
     days: Any = settings.get_value(HistorySettingsKey.RETENTION_DAYS.value, HISTORY_SETTINGS_SECTION)
 
-    return days if isinstance(days, int) and not isinstance(days, bool) and days > 0 else 0
+    return days if is_strict_int(days) and days > 0 else 0
 
 
 def set_retention(request_user: CmdbUser, days: int, comment: str | None) -> int:

@@ -27,6 +27,7 @@ from unittest.mock import MagicMock, patch
 from cmdb.database.database_constants import LONG_QUERY_TIME_LIMIT_MS
 from cmdb.framework.exporter.format.base_exporter_format import BaseExporterFormat
 from cmdb.framework.exporter.writer.base_export_writer import BaseExportWriter
+from cmdb.errors.manager import BaseManagerGetError
 from cmdb.errors.manager.locations_manager import LocationsManagerGetError
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -234,6 +235,31 @@ class TestHumanReadableLocationResolution:
             assert writer._resolve_location_names() == {}
 
         locations_manager_cls.assert_not_called()
+
+    def test_resolve_location_names_reads_only_what_the_exporter_may_see(self) -> None:
+        """The names come from readable_location_names, for the exporting user - a hidden node gives no name"""
+        writer = BaseExportWriter(_FakeFormat(), SimpleNamespace(options={}))
+        writer._dbm = MagicMock()
+        writer._db_name = None
+        writer._user = MagicMock()
+        writer.data = [SimpleNamespace(fields=[{'type': 'location', 'value': 42}])]
+
+        with patch(f'{MODULE_PATH}.LocationsManager') as locations_manager_cls, \
+             patch(f'{MODULE_PATH}.readable_location_names', return_value={}) as names:
+            assert writer._resolve_location_names() == {}
+
+        names.assert_called_once_with(locations_manager_cls.return_value, [42], writer._user)
+
+    def test_resolve_location_names_access_read_error_degrades_to_empty(self) -> None:
+        """A failed read of the access rules is closed too: no name, the export goes on"""
+        writer = BaseExportWriter(_FakeFormat(), SimpleNamespace(options={}))
+        writer._dbm = MagicMock()
+        writer._db_name = None
+        writer.data = [SimpleNamespace(fields=[{'type': 'location', 'value': 42}])]
+
+        with patch(f'{MODULE_PATH}.LocationsManager'), \
+             patch(f'{MODULE_PATH}.readable_location_names', side_effect=BaseManagerGetError('rules')):
+            assert writer._resolve_location_names() == {}
 
     def test_resolve_location_names_lookup_error_degrades_to_empty(self) -> None:
         """A LocationsManagerGetError is logged and degrades to an empty map (never fails the export)."""

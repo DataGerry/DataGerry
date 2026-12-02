@@ -40,6 +40,7 @@ from typing import Any
 
 from cmdb.models.extendable_option_model.extendable_option_constants import ExtendableOptionKey
 from cmdb.models.extendable_option_model.option_type_enum import OptionType
+from cmdb.utils import is_strict_int
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LOGGER: Logger = getLogger(__name__)
@@ -70,7 +71,7 @@ def coerce_public_id(public_id: Any) -> int:
     Returns:
         int: The option's public_id
     """
-    if isinstance(public_id, bool) or not isinstance(public_id, int) or public_id < 1:
+    if not is_strict_int(public_id) or public_id < 1:
         raise ValueError(f"Not a usable public_id: {public_id!r}!")
 
     return public_id

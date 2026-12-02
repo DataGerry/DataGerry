@@ -20,7 +20,8 @@ The full-search and quick-search pipelines are built by their real builders and 
 ObjectsManager over documents written straight into the collection, so what is pinned is the MATCH,
 not the pipeline's shape: an object is found by its own values or through a REFERENCE row pointing at
 an object whose own values match - never through a number that happens to equal an object's id, never
-through an object the caller may not read - and a hit comes back exactly as stored. The database-side
+through a location row (it stores a location node's id, not an object's), never through an object the caller
+may not read - and a hit comes back exactly as stored. The database-side
 join a very broad term falls back to must find exactly the same objects - an unset reference row and an
 object without fields among the candidates - and be served by the unique ``public_id`` index: one index
 read per candidate, never a collection scan per candidate
@@ -55,7 +56,7 @@ HIDDEN_TYPE_ID: int = 88902
 TARGET_ID: int = 88911          # 'Router-X' - what the other objects point at
 NUMBER_ID: int = 88912          # a number field whose value equals TARGET_ID, and no reference
 REFERRER_ID: int = 88913        # a reference row to TARGET_ID
-LOCATION_REFERRER_ID: int = 88914
+LOCATION_REFERRER_ID: int = 88914  # a location row whose node id equals TARGET_ID
 SECTION_REFERRER_ID: int = 88915
 UNTYPED_REFERRER_ID: int = 88916  # a legacy row carrying TARGET_ID without a 'type'
 EDITED_ID: int = 88917          # edited, with a multi-data section: must come back whole
@@ -166,10 +167,13 @@ class TestWhatATermFinds:
         """An object pointing at a match is found through it"""
         assert REFERRER_ID in _ids(_search([TARGET_TERM]))
 
-    @pytest.mark.parametrize('referrer', [LOCATION_REFERRER_ID, SECTION_REFERRER_ID], ids=['location', 'ref-section'])
-    def test_every_reference_kind_finds_its_referrer(self, referrer: int) -> None:
-        """A location and a reference section's field point at an object as much as a plain reference"""
-        assert referrer in _ids(_search([TARGET_TERM]))
+    def test_a_reference_section_row_finds_its_referrer(self) -> None:
+        """A reference section's field points at an object as much as a plain reference"""
+        assert SECTION_REFERRER_ID in _ids(_search([TARGET_TERM]))
+
+    def test_a_location_row_finds_nothing_through_an_object(self) -> None:
+        """A location row holds a location node's id - the object carrying the same id is not what it points at"""
+        assert LOCATION_REFERRER_ID not in _ids(_search([TARGET_TERM]))
 
     def test_a_number_equal_to_an_id_finds_nothing(self) -> None:
         """A number field whose value equals the match's id is a number, not a reference"""

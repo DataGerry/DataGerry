@@ -91,7 +91,7 @@ def insert_cmdb_object_group(data: dict[str, Any], request_user: CmdbUser) -> Re
         request_user (CmdbUser): User requesting this data
 
     Raises:
-        HTTPException: 400 if the CmdbObjectGroup could not be written, 404 if it could not be read
+        HTTPException: 400 if the CmdbObjectGroup could not be written, 500 if it could not be read back
                        back, 500 on any unexpected error
 
     Returns:
@@ -136,7 +136,8 @@ def get_cmdb_object_groups(params: CollectionParameters, request_user: CmdbUser)
         request_user (CmdbUser): User requesting this data
 
     Raises:
-        HTTPException: 400 if the CmdbObjectGroups could not be read, 500 on any unexpected error. A database
+        HTTPException: 500 if the CmdbObjectGroups could not be read (400 for a malformed filter) or on any
+            unexpected error. A database
             outage is answered by the app's handlers (503 / 423)
 
     Returns:
@@ -186,7 +187,7 @@ def get_cmdb_object_group(public_id: int, request_user: CmdbUser) -> Response:
         request_user (CmdbUser): User requesting this data
 
     Raises:
-        HTTPException: 404 if no CmdbObjectGroup carries the public_id, 400 if it could not be read,
+        HTTPException: 404 if no CmdbObjectGroup carries the public_id, 500 if it could not be read,
                        500 on any unexpected error
 
     Returns:

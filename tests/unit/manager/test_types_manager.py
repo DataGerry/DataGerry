@@ -117,7 +117,7 @@ def test_iterate_without_a_permission_adds_no_access_control_criteria() -> None:
     builder_params.add_criteria.assert_not_called()
 
 
-def test_iterate_with_a_user_and_permission_restricts_to_the_permitted_types() -> None:
+def test_iterate_with_a_user_and_an_operation_restricts_to_the_permitted_types() -> None:
     """The user's permitted-types criteria is merged in before the query runs - asked for the user itself."""
     mgr = _manager()
     mgr.iterate_query.return_value = ([], 0)
@@ -126,18 +126,18 @@ def test_iterate_with_a_user_and_permission_restricts_to_the_permitted_types() -
 
     with patch(f'{MGR_PATH}.IterationResult'), \
          patch(f'{ENGINE_PATH}.permitted_types_criteria', return_value={'acl': 'criteria'}) as criteria:
-        TypesManager.iterate(mgr, builder_params, user, AccessControlPermission.READ)
+        TypesManager.iterate(mgr, builder_params, user, ScopeOperation.VIEW)
 
-    criteria.assert_called_once_with(user, [ScopeOperation.VIEW])
+    criteria.assert_called_once_with(user, ScopeOperation.VIEW)
     builder_params.add_criteria.assert_called_once_with({'acl': 'criteria'})
 
 
-def test_iterate_passes_several_permissions_through_to_the_criteria() -> None:
-    """A caller can ask for more than READ; the manager hands every permission on as its operation."""
+def test_iterate_passes_several_operations_through_to_the_criteria() -> None:
+    """A caller can ask for more than view; the manager hands every operation on as it is."""
     mgr = _manager()
     mgr.iterate_query.return_value = ([], 0)
     builder_params = MagicMock()
-    asked = [AccessControlPermission.READ, AccessControlPermission.CREATE]
+    asked = [ScopeOperation.VIEW, ScopeOperation.CREATE]
     user = SimpleNamespace(group_ids=[3])
 
     with patch(f'{MGR_PATH}.IterationResult'), \
@@ -162,7 +162,7 @@ def test_iterate_applies_the_access_control_to_the_criteria_not_the_pipeline(mon
     decide_by_type_access(monkeypatch, {LOCKED_TYPE_ID: {}})
 
     with patch(f'{MGR_PATH}.IterationResult'):
-        TypesManager.iterate(mgr, builder_params, SimpleNamespace(group_ids=[3]), AccessControlPermission.READ)
+        TypesManager.iterate(mgr, builder_params, SimpleNamespace(group_ids=[3]), ScopeOperation.VIEW)
 
     builder_params.add_criteria.assert_called_once_with({TypeSchemaKey.PUBLIC_ID.value: {'$nin': [LOCKED_TYPE_ID]}})
     assert mgr.iterate_query.call_args.args == (builder_params,)

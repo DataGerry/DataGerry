@@ -59,10 +59,13 @@ from cmdb.framework.person_selector.person_selector_constants import PersonRende
 from tests.utils.ipam_doc_builders import make_type_doc
 # The render's steps are private methods, and these tests drive them one at a time
 # pylint: disable=protected-access
+from tests.utils.type_acl_engine_stub import decide_by_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 MAIN_TYPE_ID: int = 700
 REF_TYPE_ID: int = 701
+# The render user's group in the tests that restrict a Type - it holds nothing on it
+READER_GROUP_ID: int = 77
 REFSEC_TYPE_ID: int = 702
 MAIN_OBJ_ID: int = 710
 SYNCED_USER_ID: int = 77
@@ -651,6 +654,32 @@ class TestLinkedLookups:
         linked = render.get_all_linked_types()
 
         assert REF_TYPE_ID in linked
+
+    def test_a_hidden_ref_section_target_is_not_loaded(self, managers, monkeypatch) -> None:
+        """A Type the render user reaches no object of brings no definition - the section renders without it"""
+        decide_by_type_access(monkeypatch, {REF_TYPE_ID: {}})
+        managers.types.get_types_lookup.return_value = {REF_TYPE_ID: _ref_type()}
+        render = CmdbMultiRender([], Mock(name='render_user', group_ids=[READER_GROUP_ID]), False)
+        render.types_cache = {REFSEC_TYPE_ID: _refsec_type()}
+
+        assert REF_TYPE_ID not in render.get_all_linked_types()
+
+    def test_a_forged_type_of_a_rendered_object_is_not_loaded(self, managers, monkeypatch) -> None:
+        """An object claiming a hidden Type (a client stage rewrote its type_id) gets no definition to render with"""
+        decide_by_type_access(monkeypatch, {MAIN_TYPE_ID: {}})
+        managers.types.get_types_lookup.return_value = {MAIN_TYPE_ID: _main_type()}
+        render = CmdbMultiRender([_main_obj()], Mock(name='render_user', group_ids=[READER_GROUP_ID]), False)
+
+        assert MAIN_TYPE_ID not in render.types_cache
+        assert render.result() == []
+
+    def test_a_render_without_a_user_keeps_every_type(self, managers) -> None:
+        """An internal render judges nothing"""
+        render = _render(managers, [])
+        render.render_user = None
+        types = {MAIN_TYPE_ID: _main_type()}
+
+        assert render._readable_types(types) is types
 
     def test_linked_objects_empty_without_ref_render(self, managers) -> None:
         """With ref_render off no referenced objects are collected."""

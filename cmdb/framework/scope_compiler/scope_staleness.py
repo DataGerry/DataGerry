@@ -25,6 +25,7 @@ Types no longer carry - or carry with another kind - is refused, naming the assi
 
 Pure: the callers read the stored assignments covering the Type / of the role, and the Types
 """
+from collections.abc import Mapping
 from typing import Any, Iterable
 
 from cmdb.models.access_model import UNCONDITIONAL_SCOPE, AccessAssignmentKey
@@ -40,6 +41,8 @@ __all__: list[str] = [
     'token_markers',
     'type_change_problems',
     'role_change_problems',
+    'type_write_problems',
+    'unresolved_scopes',
 ]
 
 
@@ -166,7 +169,22 @@ def role_change_problems(role_id: int, assignments: Iterable[dict[str, Any]],
     Returns:
         list[str]: One problem per conditional assignment whose conditions no longer resolve or cast
     """
-    problems: list[str] = []
+    return [ScopeMessage.STALE_ON_ROLE.value.format(role_id=role_id, assignment_id=assignment_id, problems=problems)
+            for assignment_id, problems in unresolved_scopes(assignments, types).items()]
+
+
+def unresolved_scopes(assignments: Iterable[dict[str, Any]], types: list[dict[str, ScopeField]]) -> dict[int, str]:
+    """
+    The conditional assignments whose conditions do not resolve or cast across the given Types
+
+    Args:
+        assignments (Iterable[dict[str, Any]]): Stored assignments
+        types (list[dict[str, ScopeField]]): Their role's Types, as ``field_views``
+
+    Returns:
+        dict[int, str]: Why, by assignment id; an unconditional assignment never among them
+    """
+    unresolved: dict[int, str] = {}
 
     for assignment in assignments:
         if not is_conditional(assignment):
@@ -177,8 +195,37 @@ def role_change_problems(role_id: int, assignments: Iterable[dict[str, Any]],
         _cast, casting = cast_scope(scope, fields)
 
         if resolution or casting:
-            problems.append(ScopeMessage.STALE_ON_ROLE.value.format(
-                role_id=role_id, assignment_id=assignment[AccessAssignmentKey.PUBLIC_ID.value],
-                problems=' '.join(resolution + casting)))
+            unresolved[assignment[AccessAssignmentKey.PUBLIC_ID.value]] = ' '.join(resolution + casting)
+
+    return unresolved
+
+
+def type_write_problems(type_label: str, assignments_by_role: Mapping[int, list[dict[str, Any]]],
+                        before: Mapping[int, list[dict[str, ScopeField]]],
+                        after: Mapping[int, list[dict[str, ScopeField]]]) -> list[str]:
+    """
+    Why a Type write would leave conditions that resolve today unresolvable - a field added in a kind the role's other
+    Types carry it in differently, so its carriers disagree and the assignment would grant nothing
+
+    An assignment already unresolvable before the write is not the write's doing and is not named
+
+    Args:
+        type_label (str): How a problem names the Type - ``Type 12``, or the new Type of a create
+        assignments_by_role (Mapping[int, list[dict[str, Any]]]): The conditional assignments covering the Type, by
+            role
+        before (Mapping[int, list[dict[str, ScopeField]]]): Each role's Types as stored
+        after (Mapping[int, list[dict[str, ScopeField]]]): Each role's Types as the write would store them
+
+    Returns:
+        list[str]: A problem per assignment the write breaks
+    """
+    problems: list[str] = []
+
+    for role_id, assignments in sorted(assignments_by_role.items()):
+        already: dict[int, str] = unresolved_scopes(assignments, list(before.get(role_id, [])))
+        broken: dict[int, str] = unresolved_scopes(assignments, list(after.get(role_id, [])))
+        problems += [ScopeMessage.STALE_ON_TYPE_WRITE.value.format(type=type_label, assignment_id=assignment_id,
+                                                                   problems=text)
+                     for assignment_id, text in sorted(broken.items()) if assignment_id not in already]
 
     return problems

@@ -1065,3 +1065,34 @@ class TestPersonSelectorCells:
         type_instance.get_sections.return_value = []
 
         assert build_import_type_context(type_instance).person_selectors == self.SELECTORS
+
+
+class TestTheImportersSwitches:
+    """check_required and deferred_defaults - the importer judges required fields and fills classed defaults later"""
+
+    def test_without_the_required_check_a_missing_value_is_no_error(self) -> None:
+        """The importer judges it on the final state, after the write check and the Field Rules"""
+        context = _ctx(type_map={'host': 'text'}, required_top={'host'})
+
+        assert normalize_and_validate_object({'fields': []}, None, IMPORTER_ID, context, check_required=False) == []
+        assert normalize_and_validate_object({'fields': []}, None, IMPORTER_ID, context)
+
+    def test_a_deferred_default_is_not_filled(self) -> None:
+        """The entry is there, empty - the server fills it past the check; the other default is filled"""
+        obj: dict = {'fields': []}
+        context = _ctx(type_map={'host': 'text', 'iso': 'text'}, top_defaults={'host': 'h', 'iso': 'yes'})
+
+        normalize_and_validate_object(obj, None, IMPORTER_ID, context, deferred_defaults={'iso'})
+
+        assert {entry['name']: entry['value'] for entry in obj['fields']} == {'host': 'h', 'iso': None}
+
+    def test_a_deferred_default_in_a_multi_data_row_is_not_filled_either(self) -> None:
+        """Rows are completed the same way"""
+        obj: dict = {'fields': [], 'multi_data_sections': [{'section_id': 's1', 'values': [
+            {'multi_data_id': 1, 'data': []}]}]}
+        context = _ctx(type_map={'nic': 'text', 'iso': 'text'}, mds_defaults={'s1': {'nic': 'n', 'iso': 'yes'}})
+
+        normalize_and_validate_object(obj, None, IMPORTER_ID, context, deferred_defaults={'iso'})
+
+        row = obj['multi_data_sections'][0]['values'][0]['data']
+        assert {entry['name']: entry['value'] for entry in row} == {'nic': 'n', 'iso': None}

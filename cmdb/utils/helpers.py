@@ -46,7 +46,7 @@ import random
 import importlib
 from datetime import datetime, timezone
 from logging import Logger, getLogger
-from typing import Any, Iterable
+from typing import Any, Iterable, TypeGuard
 
 from dateutil.parser import parse
 
@@ -342,7 +342,7 @@ def coerce_calendar_date(value: Any) -> datetime | None:
 
     parts: list[Any] = [value[part] for part in CALENDAR_DATE_PARTS]
 
-    if not all(isinstance(part, int) and not isinstance(part, bool) for part in parts):
+    if not all(is_strict_int(part) for part in parts):
         return None
 
     try:
@@ -426,6 +426,22 @@ def coerce_document_dates(document: dict[str, Any], keys: Iterable[str]) -> list
         document[key] = coerced
 
     return unusable
+
+
+def is_strict_int(value: Any) -> TypeGuard[int]:
+    """
+    Reports whether a value is an int that is not a bool
+
+    ``bool`` subclasses ``int``, so ``isinstance(True, int)`` holds - a JSON ``true`` sent where an id, a count or a
+    date part belongs would pass as 1. Every id and number check reads through this one
+
+    Args:
+        value (Any): The value to test
+
+    Returns:
+        TypeGuard[int]: True for an int, False for a bool and anything else
+    """
+    return isinstance(value, int) and not isinstance(value, bool)
 
 
 def is_non_blank_string(value: Any) -> bool:

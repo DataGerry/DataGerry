@@ -18,7 +18,11 @@ Implementation of CmdbAccessAssignment in DataGerry
 
 An assignment grants a user group a scope role within a scope. The scope is the unconditional ``UNCONDITIONAL_SCOPE``
 until the scope compiler brings the conditions; one group, role and scope are stored once
+
+The unique index reads the scope's canonical text (``assignment_scope_key``, stored under ``ASSIGNMENT_SCOPE_KEY``
+by the manager): an index on the scope list itself would hold per condition
 """
+import json
 from typing import Any
 from logging import Logger, getLogger
 
@@ -28,6 +32,7 @@ from cmdb.class_schema.access_model.cmdb_access_assignment_schema import get_cmd
 from cmdb.models.access_model.access_constants import (
     ASSIGNMENT_GROUP_INDEX_NAME,
     ASSIGNMENT_ROLE_INDEX_NAME,
+    ASSIGNMENT_SCOPE_KEY,
     ASSIGNMENT_UNIQUE_INDEX_NAME,
     UNCONDITIONAL_SCOPE,
     AccessAssignmentKey,
@@ -41,6 +46,25 @@ from cmdb.errors.models.cmdb_access_assignment import (
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LOGGER: Logger = getLogger(__name__)
+
+
+def assignment_scope_key(scope: Any) -> str:
+    """
+    An assignment's scope as one canonical text - what the unique index compares
+
+    ``UNCONDITIONAL_SCOPE`` is itself; a condition list is its JSON with the keys sorted, so two spellings of one
+    condition are one text. The conditions keep their order: a scope is stored canonical (``canonical_scope``)
+
+    Args:
+        scope (Any): The stored scope
+
+    Returns:
+        str: The canonical text
+    """
+    if scope == UNCONDITIONAL_SCOPE:
+        return UNCONDITIONAL_SCOPE
+
+    return json.dumps(scope, sort_keys=True, separators=(',', ':'), default=str)
 
 # -------------------------------------------------------------------------------------------------------------------- #
 #                                             CmdbAccessAssignment - CLASS                                             #
@@ -69,15 +93,17 @@ class CmdbAccessAssignment(CmdbDAO):
                      (CmdbDAO.PUBLIC_ID_KEY, CmdbDAO.DAO_ASCENDING)],
             'name': ASSIGNMENT_ROLE_INDEX_NAME,
         },
-        # One group, role and scope are stored once
+        # One group, role and scope are stored once - the scope as one canonical text. Partial: a document written
+        # before the key existed is outside it until the update stamps it
         {
             'keys': [
                 (AccessAssignmentKey.GROUP_ID.value, CmdbDAO.DAO_ASCENDING),
                 (AccessAssignmentKey.ROLE_ID.value, CmdbDAO.DAO_ASCENDING),
-                (AccessAssignmentKey.SCOPE.value, CmdbDAO.DAO_ASCENDING),
+                (ASSIGNMENT_SCOPE_KEY, CmdbDAO.DAO_ASCENDING),
             ],
             'name': ASSIGNMENT_UNIQUE_INDEX_NAME,
             'unique': True,
+            'partialFilterExpression': {ASSIGNMENT_SCOPE_KEY: {'$exists': True}},
         },
     ]
 

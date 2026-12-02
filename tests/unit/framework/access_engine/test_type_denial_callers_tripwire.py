@@ -16,11 +16,12 @@
 """
 Tripwire: an object read is judged by the object, not by its Type
 
-The Type-level answers of the access engine (``denied_type_ids``, ``denied_types``, ``type_id_allows`` and their kin)
-count a Type held only through a conditional assignment as denied: a user who may see some of its objects sees none of
-them. That is right for what carries no object to judge - the history records and the access-rule writes listed below -
-and wrong for a read of objects, which narrows with ``scope_filter`` / ``object_reach`` / ``HiddenObjects`` or judges
-one object with ``object_allows`` / ``verify_object_allowed``.
+The Type-level answers of the access engine (``denied_type_ids``, ``denied_types``, ``type_id_allows``, the record
+filter ``record_scope_filter``, the pre-read ``hidden_types_from`` and their kin) count a Type held only through a
+conditional assignment as denied: a user who may see some of its objects sees none of them. That is right for what
+carries no object to judge - the history records and the access-rule writes listed below - and wrong for a read of
+objects, which narrows with ``scope_filter`` / ``object_reach`` / ``HiddenObjects`` or judges one object with
+``object_allows`` / ``verify_object_allowed``.
 
 So every call of a Type-level answer outside the engine is listed here with its reason; a new one fails until it is
 either rewritten to judge the objects or added with a reason. A listed call that is gone fails too, so the list stays
@@ -36,9 +37,12 @@ ENGINE_PACKAGE: str = 'framework/access_engine'
 # The smallest tree the scan must still cover, so a moved package cannot make it pass vacuously
 MIN_SCANNED_MODULES: int = 1000
 
-# The access engine's Type-level answers, and the manager's wrapper of one
+# The access engine's Type-level answers, the manager's wrapper of one, and the hidden objects built from a pre-read
+# Type list
 TYPE_LEVEL_CALLS: frozenset[str] = frozenset({
     'denied_type_ids',
+    'record_scope_filter',
+    'hidden_types_from',
     'denied_types',
     'denied_types_of',
     'denied_for',
@@ -51,8 +55,10 @@ TYPE_LEVEL_CALLS: frozenset[str] = frozenset({
 
 # (module relative to cmdb/, call) -> why the Type decides there
 ALLOWED_CALLERS: dict[tuple[str, str], str] = {
-    ('framework/ipam/reference_disclosure.py', 'denied_type_ids'):
-        "HiddenObjects' Type-level set: the fail-closed fallback, and the cheap 'is anything hidden' probe",
+    ('manager/base_manager.py', 'record_scope_filter'):
+        'a record of another collection (logs, ...) carries no object state to judge a condition on',
+    ('interface/rest_api/routes/relation_routes/relations_helper.py', 'hidden_types_from'):
+        'only when no conditional assignment grants VIEW - the stamped Types then decide exactly',
     ('interface/rest_api/routes/framework_routes/cmdb_logs/logs_helper.py', 'denied_types'):
         'object logs are history: judged by the stamped Type',
     ('interface/rest_api/routes/relation_routes/relation_log_access.py', 'denied_types'):
@@ -129,6 +135,7 @@ def test_every_listed_caller_still_calls() -> None:
 
 def test_a_bare_name_and_an_attribute_are_both_caught() -> None:
     """``denied_type_ids(...)`` and ``access_engine.type_id_allows(...)``; a mere mention is not a call"""
-    source: str = 'denied_type_ids(u, o)\naccess_engine.type_id_allows(u, o, 1)\nname = "denied_types"\nx = scope_filter'
+    source: str = ('denied_type_ids(u, o)\naccess_engine.type_id_allows(u, o, 1)\nname = "denied_types"\n'
+                   'x = scope_filter')
 
     assert type_level_calls(source) == {'denied_type_ids', 'type_id_allows'}

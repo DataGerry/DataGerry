@@ -21,7 +21,8 @@ The managers are stubs over a small in-memory set of objects and types. Pinned:
   - a type without selectors reads nothing; a wrong shape is a 400 before any read
   - only the ids a write introduces are judged: unknown (400), then unreadable (403), then of a kind the selector does
     not select (400) - an id already stored passes, whatever it names now
-  - an update keeps the stored ids the writer may not read: appended to a list, kept for a single selector sent empty
+  - an update keeps the stored ids the writer may not read: appended to a list, kept for a single selector sent empty;
+    ``keep_hidden_selector_ids`` does it alone, ahead of the write check, and the check then leaves the value as it is
   - nothing is read when nothing is introduced and the writer is denied nothing
 """
 from http import HTTPStatus
@@ -32,7 +33,11 @@ from unittest.mock import MagicMock
 import pytest
 
 from cmdb.framework.person_selector.person_selector_constants import PersonSelectorWriteError
-from cmdb.framework.person_selector.selector_write_rule import SelectorRefusal, check_person_selector_values
+from cmdb.framework.person_selector.selector_write_rule import (
+    SelectorRefusal,
+    check_person_selector_values,
+    keep_hidden_selector_ids,
+)
 from cmdb.framework.ipam.reference_disclosure import hidden_types_from
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -179,9 +184,97 @@ def test_an_update_keeps_the_stored_ids_the_writer_may_not_read() -> None:
     assert candidate['fields'][1]['value'] == [GROUP, HIDDEN_PERSON]
 
 
+class TestKeepingHiddenIdsAhead:
+    """keep_hidden_selector_ids - the restore alone, before anything judges what an update changes"""
+
+    def test_the_hidden_ids_go_back_and_the_values_are_canonical(self) -> None:
+        """As the full check restores them - so the write check reads the selector unchanged"""
+        stored = _object(HIDDEN_PERSON, [PERSON, HIDDEN_PERSON])
+        candidate = _object(None, [PERSON])
+        objects, _ = _managers()
+
+        keep_hidden_selector_ids(objects, hidden_types_from(frozenset({HIDDEN_PERSON_TYPE})), candidate,
+                                 _type().fields, stored)
+
+        assert candidate['fields'] == [{'name': ONE, 'value': HIDDEN_PERSON},
+                                       {'name': SEVERAL, 'value': [PERSON, HIDDEN_PERSON]}]
+
+    def test_the_visible_ids_sent_back_as_shown_restore_the_stored_list_as_it_was(self) -> None:
+        """Stored [hidden, visible], sent [visible]: the stored order, not the hidden id appended - no change"""
+        candidate = _object(None, [PERSON])
+        objects, _ = _managers()
+
+        keep_hidden_selector_ids(objects, hidden_types_from(frozenset({HIDDEN_PERSON_TYPE})), candidate,
+                                 _type().fields, _object(None, [HIDDEN_PERSON, PERSON]))
+
+        assert candidate['fields'][1]['value'] == [HIDDEN_PERSON, PERSON]
+
+    def test_a_wrong_shape_is_left_for_the_check_to_refuse(self) -> None:
+        """Nothing read, nothing changed"""
+        candidate = _object('junk', None)
+        objects, _ = _managers()
+
+        keep_hidden_selector_ids(objects, hidden_types_from(frozenset({HIDDEN_PERSON_TYPE})), candidate,
+                                 _type().fields, _object(HIDDEN_PERSON))
+
+        assert candidate['fields'][0]['value'] == 'junk'
+        objects.find.assert_not_called()
+
+    def test_the_check_after_it_leaves_a_cleared_selector_cleared(self) -> None:
+        """A Field Rule cleared the single selector as the server - the stored hidden id is not put back again"""
+        candidate = _object(None, [])
+        objects, types = _managers()
+
+        refusal = check_person_selector_values(objects, types, hidden_types_from(frozenset({HIDDEN_PERSON_TYPE})),
+                                               candidate, _type().fields, _object(HIDDEN_PERSON, [HIDDEN_PERSON]),
+                                               keep_hidden=False)
+
+        assert refusal is None
+        assert candidate['fields'] == [{'name': ONE, 'value': None}, {'name': SEVERAL, 'value': []}]
+
+
 def test_a_readable_stored_id_left_out_is_removed() -> None:
     """Only what the writer cannot see is kept"""
     candidate = _object(None, [])
 
     assert _check(candidate, previous=_object(PERSON, [PERSON]), hidden=frozenset({HIDDEN_PERSON_TYPE}))[0] is None
     assert candidate['fields'] == [{'name': ONE, 'value': None}, {'name': SEVERAL, 'value': []}]
+
+
+class TestSelectorsTheServerWrote:
+    """server_set - a selector a Field Rule wrote is the server's: no READ, no deactivated refusal; shape, existence and
+    kind still judged"""
+
+    @staticmethod
+    def _check(candidate: dict[str, Any], server_set: set[str]) -> SelectorRefusal | None:
+        """The writer may not read the hidden persons"""
+        objects, types = _managers()
+
+        return check_person_selector_values(objects, types, hidden_types_from(frozenset({HIDDEN_PERSON_TYPE})),
+                                            candidate, _type().fields, None, server_set=server_set)
+
+    def test_a_hidden_person_the_rule_wrote_passes(self) -> None:
+        """The writer's READ is not asked"""
+        assert self._check(_object(HIDDEN_PERSON), {ONE}) is None
+
+    def test_a_deactivated_person_the_rule_wrote_passes(self) -> None:
+        """The server chose it"""
+        assert self._check(_object(HIDDEN_INACTIVE_PERSON), {ONE}) is None
+
+    def test_the_writers_own_selection_is_still_judged(self) -> None:
+        """The other selector: a hidden person the writer chose is the 403"""
+        refusal = self._check(_object(PERSON, [HIDDEN_PERSON]), {ONE})
+
+        assert refusal is not None and refusal.status == HTTPStatus.FORBIDDEN
+
+    def test_an_unknown_id_is_refused_even_from_a_rule(self) -> None:
+        """Existence is judged for every value"""
+        refusal = self._check(_object(99999), {ONE})
+
+        assert refusal is not None and refusal.status == HTTPStatus.BAD_REQUEST
+
+    def test_a_kind_the_selector_does_not_select_is_refused_even_from_a_rule(self) -> None:
+        """A group in a persons-only selector"""
+        refusal = self._check(_object(GROUP), {ONE})
+
+        assert refusal is not None and refusal.status == HTTPStatus.BAD_REQUEST

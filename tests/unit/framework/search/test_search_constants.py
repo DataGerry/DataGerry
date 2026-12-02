@@ -51,11 +51,10 @@ def test_every_reference_kind_is_a_field_type() -> None:
     assert set(REFERENCE_FIELD_KINDS) <= {field_type.value for field_type in FieldType}
 
 
-def test_the_reference_kinds_are_exactly_the_three_that_point_at_an_object() -> None:
-    """A plain reference, a reference section's field and a location - and no number or text kind"""
-    assert set(REFERENCE_FIELD_KINDS) == {
-        FieldType.REFERENCE.value, FieldType.REF_SECTION.value, FieldType.LOCATION.value,
-    }
+def test_the_reference_kinds_are_exactly_the_two_that_point_at_an_object() -> None:
+    """A plain reference and a reference section's field - no number or text kind, and no location, whose row
+    stores a location node's id rather than an object's"""
+    assert set(REFERENCE_FIELD_KINDS) == {FieldType.REFERENCE.value, FieldType.REF_SECTION.value}
 
 
 def test_the_id_list_cap_is_positive() -> None:

@@ -34,7 +34,7 @@ from typing import Any
 
 from pymongo import UpdateOne
 
-from cmdb.utils import Builder
+from cmdb.utils import Builder, is_strict_int
 from cmdb.manager.base_manager import BaseManager
 from cmdb.manager.locations_manager import ancestors_lookup_stage, usable_object_ids
 from cmdb.manager.locations_manager_constants import LocationLookupField
@@ -91,6 +91,8 @@ SCOPE_BLOCK_READ_PROJECTION: dict[str, int] = {
 }
 # Objects read back per refresh round
 REFRESH_BATCH_SIZE: int = 1000
+# How often a refresh recomputes the blocks another writer changed under it before it gives them up to that writer
+REFRESH_ATTEMPTS: int = 3
 
 _MONGO_ID: str = '_id'
 _ANCESTORS: str = LocationLookupField.ANCESTORS.value
@@ -176,6 +178,10 @@ class ObjectScopeBlocks:
         """
         Recomputes the stored blocks of objects and writes the ones that differ
 
+        Each write is a compare-and-swap on the block the refresh read: a block another request stored in between (it
+        read the object, its placement or its networks later) is not overwritten with one computed from older reads.
+        The objects whose write missed are read and computed again, up to ``REFRESH_ATTEMPTS`` times
+
         Args:
             object_ids (Iterable[int]): The objects; one that is gone is passed over
 
@@ -190,21 +196,72 @@ class ObjectScopeBlocks:
         written: int = 0
 
         for start in range(0, len(ids), REFRESH_BATCH_SIZE):
-            documents: list[dict[str, Any]] = self.manager.aggregate_all([
-                Builder.match_({CmdbObjectKey.PUBLIC_ID.value: {'$in': ids[start:start + REFRESH_BATCH_SIZE]}}),
-                Builder.project_(SCOPE_BLOCK_READ_PROJECTION),
-            ])
-            operations: list[UpdateOne] = [
-                UpdateOne({CmdbObjectKey.PUBLIC_ID.value: document[CmdbObjectKey.PUBLIC_ID.value]},
-                          {'$set': {CmdbObjectScopeKey.BLOCK.value: block}})
-                for document, block in zip(documents, self.blocks_of(documents), strict=True)
-                if document.get(CmdbObjectScopeKey.BLOCK.value) != block
-            ]
+            pending: list[int] = ids[start:start + REFRESH_BATCH_SIZE]
 
-            if operations:
-                written += self.manager.bulk_write(operations)
+            for attempt in range(REFRESH_ATTEMPTS):
+                if attempt:
+                    # Another writer moved on - what this instance read may be what it moved on from
+                    self._forget_reads()
+
+                batch_written, pending = self._refresh_batch(pending)
+                written += batch_written
+
+                if not pending:
+                    break
+            else:
+                LOGGER.warning("[refresh] The scope blocks of %s kept changing under the refresh - left to their "
+                               "last writer", pending)
 
         return written
+
+
+    def _forget_reads(self) -> None:
+        """
+        Drops what this instance read of the location tree, the subnets, the placements and the relations
+        """
+        self._chains.clear()
+        self._supernets.clear()
+        self._placements.clear()
+        self._related.clear()
+
+
+    def _refresh_batch(self, object_ids: list[int]) -> tuple[int, list[int]]:
+        """
+        One pass of ``refresh`` over a batch: read, compute, compare-and-swap
+
+        Args:
+            object_ids (list[int]): The objects
+
+        Raises:
+            BaseManagerIterationError: If an object, the location tree or a subnet could not be read
+            BaseManagerUpdateError: If a block could not be written
+
+        Returns:
+            tuple[int, list[int]]: How many blocks were written, and the objects to compute again - every one this
+                pass meant to write when some write missed (none otherwise)
+        """
+        documents: list[dict[str, Any]] = self.manager.aggregate_all([
+            Builder.match_({CmdbObjectKey.PUBLIC_ID.value: {'$in': object_ids}}),
+            Builder.project_(SCOPE_BLOCK_READ_PROJECTION),
+        ])
+        operations: list[UpdateOne] = []
+        targets: list[int] = []
+
+        for document, block in zip(documents, self.blocks_of(documents), strict=True):
+            stored: Any = document.get(CmdbObjectScopeKey.BLOCK.value)
+
+            if stored != block:
+                operations.append(UpdateOne({CmdbObjectKey.PUBLIC_ID.value: document[CmdbObjectKey.PUBLIC_ID.value],
+                                             CmdbObjectScopeKey.BLOCK.value: stored},
+                                            {'$set': {CmdbObjectScopeKey.BLOCK.value: block}}))
+                targets.append(document[CmdbObjectKey.PUBLIC_ID.value])
+
+        if not operations:
+            return 0, []
+
+        written: int = self.manager.bulk_write(operations)
+
+        return written, ([] if written == len(operations) else targets)
 
 
     def refresh_naming(self, object_ids: Collection[int],
@@ -342,8 +399,8 @@ class ObjectScopeBlocks:
         Args:
             object_ids (list[Any]): The objects' ids; anything that is no id and anything read already is passed over
         """
-        missing: list[int] = sorted({object_id for object_id in object_ids if isinstance(object_id, int)
-                                     and not isinstance(object_id, bool) and object_id not in self._placements})
+        missing: list[int] = sorted({object_id for object_id in object_ids
+                                     if is_strict_int(object_id) and object_id not in self._placements})
 
         if not missing:
             return
@@ -388,8 +445,8 @@ class ObjectScopeBlocks:
         Args:
             object_ids (list[Any]): The objects' ids; anything that is no id and anything read already is passed over
         """
-        missing: list[int] = sorted({object_id for object_id in object_ids if isinstance(object_id, int)
-                                     and not isinstance(object_id, bool) and object_id not in self._related})
+        missing: list[int] = sorted({object_id for object_id in object_ids
+                                     if is_strict_int(object_id) and object_id not in self._related})
 
         if not missing:
             return
@@ -423,7 +480,7 @@ class ObjectScopeBlocks:
         for subnet in subnets:
             supernet: Any = extract_field_value(subnet, SubnetField.PARENT_SUPERNET.value)
 
-            if isinstance(supernet, int) and not isinstance(supernet, bool) and supernet > 0:
+            if is_strict_int(supernet) and supernet > 0:
                 self._supernets[subnet[CmdbObjectKey.PUBLIC_ID.value]] = supernet
 
 
@@ -440,4 +497,4 @@ def relation_endpoints(relations: Iterable[Mapping[str, Any]]) -> list[int]:
     return sorted({end for relation in relations
                    for end in (relation.get(ObjectRelationKey.RELATION_PARENT_ID.value),
                                relation.get(ObjectRelationKey.RELATION_CHILD_ID.value))
-                   if isinstance(end, int) and not isinstance(end, bool)})
+                   if is_strict_int(end)})

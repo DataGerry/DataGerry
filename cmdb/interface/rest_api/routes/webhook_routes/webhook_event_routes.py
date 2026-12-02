@@ -125,7 +125,7 @@ def get_webhook_event(public_id: int, request_user: CmdbUser) -> Response:
 
     Raises:
         HTTPException: 403 when the user lacks the right; 404 when no CmdbWebhookEvent carries the
-            public_id; 400 when the retrieval or the read of the caller's denied types fails; 500 on an
+            public_id; 500 when the retrieval or the read of the caller's denied types fails, or on an
             unexpected error
     """
     try:

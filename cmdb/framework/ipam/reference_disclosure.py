@@ -22,26 +22,19 @@ unscoped, deliberately. The **answer** is not: a refusal names an object only wh
 counts the rest ("…, plus 3 object(s) you cannot see"), the rule the reports, the reference listing and the cable views
 follow (a hidden object is never named).
 
-``hidden_types_of`` hands the refusals the caller's hidden objects lazily (``HiddenObjects``): the grants are read once,
-and only when a refusal actually has an object to describe - an allowed write or delete reads nothing more. An object is
-hidden when its Type is held on no object at all, or when the Type is held only through conditional assignments and the
-object does not match one (its object read once, through ``scope_filter``). ``NO_HIDDEN_OBJECTS`` is the answer for a
-caller nothing is hidden from (an internal check, a test), and every parameter's default; ``hidden_types_from`` the one
-for a caller whose denied Types were read already (every object of them hidden)
+``hidden_types_of`` hands the refusals the caller's hidden objects lazily (``HiddenObjects``, the access engine's
+``RecordReadScope`` for a reader): the grants are read once, and only when a refusal actually has an object to describe
+- an allowed write or delete reads nothing more. An object is hidden when its Type is held on no object at all, or when
+the Type is held only through conditional assignments and the object does not match one (its object read once, through
+``scope_filter``). ``NO_HIDDEN_OBJECTS`` is the answer for a caller nothing is hidden from (an internal check, a test),
+and every parameter's default; ``hidden_types_from`` the one for a caller whose denied Types were read already (every
+object of them hidden)
 """
 from collections.abc import Iterable, Mapping
-from functools import cached_property
 from typing import Any
 
 from cmdb.models.user_model import CmdbUser
-from cmdb.framework.access_engine import (
-    ObjectReach,
-    admitted_object_ids,
-    denied_type_ids,
-    object_reach,
-    scope_filter,
-)
-from cmdb.models.access_model import ScopeOperation
+from cmdb.framework.access_engine import RecordReadScope
 from cmdb.models.object_model.cmdb_object_key_enum import CmdbObjectKey
 from cmdb.framework.ipam.references_constants import (
     HIDDEN_REFERENCES_JOIN,
@@ -61,44 +54,41 @@ class HiddenObjects:
     The objects a reader may not see, answered lazily - per object, or as a filter for a query
 
     Three kinds: for a user (the engine's VIEW reach, a conditionally held Type judged per object), for a pre-read list
-    of denied Types (every object of them hidden), and for nobody (nothing hidden). Calling it answers the Types not
-    held in full - the Type-level list every caller used before objects were judged, still fail closed
+    of denied Types (every object of them hidden), and for nobody (nothing hidden). ``hides_anything`` is the cheap
+    probe ahead of a judgement, read from the grants alone
     """
 
-    def __init__(self, user: CmdbUser | None = None, type_ids: Iterable[int] | None = None) -> None:
+    def __init__(self, user: CmdbUser | None = None, type_ids: Iterable[int] | None = None,
+                 scope: RecordReadScope | None = None) -> None:
         """
         Args:
             user (CmdbUser | None): The reader, whose VIEW decides; None for a pre-read list or nobody
             type_ids (Iterable[int] | None): The pre-read denied Types, when there is no user; None hides nothing
+            scope (RecordReadScope | None): The reader's VIEW scope when the caller holds one already - its reads
+                shared; takes the place of ``user``
         """
-        self._user: CmdbUser | None = user
+        self._scope: RecordReadScope | None = scope if scope is not None else (
+            RecordReadScope(user) if user is not None else None)
         self._listed: frozenset[int] = frozenset(type_ids or ())
-        self._admitted: dict[int, bool] = {}
 
-    @cached_property
-    def _reach(self) -> ObjectReach | None:
-        """The reader's reach, read on first use; None without a reader"""
-        return object_reach(self._user, ScopeOperation.VIEW) if self._user is not None else None
-
-    @cached_property
-    def _denied(self) -> frozenset[int]:
-        """The Types not held in full, read on first use"""
-        if self._user is None:
-            return self._listed
-
-        return frozenset(denied_type_ids(self._user, ScopeOperation.VIEW))
-
-    def __call__(self) -> frozenset[int]:
+    def hides_anything(self) -> bool:
         """
-        The Types not held in full - every object of them treated as hidden (the Type-level answer)
+        Whether anything can be hidden from the reader - a Type not held in full (a conditionally held one among them,
+        or every Type but some when every Type is restricted). Answered from the grants alone: no Type or object is read
+
+        The probe ahead of a judgement: False lets a caller skip its reads, True sends it to ``hidden_ids`` /
+        ``hides`` / ``object_criteria``, which judge the objects themselves
 
         Raises:
-            BaseManagerGetError: When the grants or the Types could not be read
+            BaseManagerGetError: When the grants could not be read
 
         Returns:
-            frozenset[int]: Their public_ids
+            bool: True when some object may be hidden
         """
-        return self._denied
+        if self._scope is None:
+            return bool(self._listed)
+
+        return self._scope.hides_anything()
 
     def hides_type(self, type_id: Any) -> bool:
         """
@@ -113,10 +103,10 @@ class HiddenObjects:
         Returns:
             bool: True when nothing of it is reached
         """
-        if self._reach is None:
+        if self._scope is None:
             return type_id in self._listed
 
-        return self._reach.hides_type(type_id)
+        return self._scope.hides_type(type_id)
 
     def hidden_ids(self, type_ids: Mapping[Any, Any]) -> frozenset[Any]:
         """
@@ -131,19 +121,10 @@ class HiddenObjects:
         Returns:
             frozenset[Any]: The hidden public_ids
         """
-        if self._reach is None:
+        if self._scope is None:
             return frozenset(object_id for object_id, type_id in type_ids.items() if type_id in self._listed)
 
-        reach: ObjectReach = self._reach
-        hidden: set[Any] = {object_id for object_id, type_id in type_ids.items() if reach.hides_type(type_id)}
-        judged: list[Any] = [object_id for object_id, type_id in type_ids.items() if reach.judges_objects(type_id)]
-        pending: list[Any] = [object_id for object_id in judged if object_id not in self._admitted]
-
-        if pending:
-            admitted: frozenset[int] = admitted_object_ids(self._user, ScopeOperation.VIEW, pending)
-            self._admitted.update({object_id: object_id in admitted for object_id in pending})
-
-        return frozenset(hidden | {object_id for object_id in judged if not self._admitted.get(object_id, False)})
+        return self._scope.hidden_ids(type_ids)
 
     def hides(self, object_id: Any, type_id: Any) -> bool:
         """
@@ -171,8 +152,8 @@ class HiddenObjects:
         Returns:
             dict[str, Any]: The filter; empty when nothing is hidden
         """
-        if self._user is not None:
-            return scope_filter(self._user, ScopeOperation.VIEW)
+        if self._scope is not None:
+            return self._scope.object_filter()
 
         return {CmdbObjectKey.TYPE_ID.value: {'$nin': sorted(self._listed)}} if self._listed else {}
 

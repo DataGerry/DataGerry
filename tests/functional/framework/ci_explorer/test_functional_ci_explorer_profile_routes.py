@@ -455,7 +455,8 @@ class TestErrorMapping:
         monkeypatch.setattr(CiExplorerProfileManager, 'get_item',
                             _raiser(CiExplorerProfileManagerGetError('boom')))
 
-        assert rest_api.delete(f'{ROUTE_URL}/profile/{PROFILE_FOR_DELETE}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+        assert rest_api.delete(f'{ROUTE_URL}/profile/{PROFILE_FOR_DELETE}').status_code \
+            == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_delete_error_returns_400(self, rest_api, monkeypatch) -> None:
         """A CiExplorerProfileManagerDeleteError on delete surfaces as 400."""

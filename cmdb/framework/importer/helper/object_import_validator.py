@@ -30,6 +30,7 @@ predefined section template owns: those definitions are immutable, so the value 
 The lenient boolean parser both imports apply to an uploaded flag lives in `cmdb.utils.helpers`
 (`parse_import_bool`) - the type import defaults its own flags with it.
 """
+from collections.abc import Collection
 from typing import Any
 from collections import namedtuple
 from datetime import datetime, timezone
@@ -118,7 +119,9 @@ def normalize_and_validate_object(
         working_object: dict[str, Any],
         special_type: SpecialType | None,
         author_id: int,
-        type_context: ImportTypeContext | None = None) -> list[str]:
+        type_context: ImportTypeContext | None = None,
+        check_required: bool = True,
+        deferred_defaults: Collection[str] = ()) -> list[str]:
     """
     Normalizes an imported object's schema fields in place and validates the ones with rules
 
@@ -146,6 +149,11 @@ def normalize_and_validate_object(
         type_context (ImportTypeContext | None): The target type's derived inputs (see
                                                  ``build_import_type_context``); None skips the
                                                  type-driven stamping / required / clearing steps
+        check_required (bool): Whether the required fields are checked here; False when the caller checks them
+            on the final state, after the write check and the Field Rules (the object importer). Defaults to True
+        deferred_defaults (Collection[str]): Fields whose defaults are not filled here - the server fills them after
+            the write check (the ``system`` and the classed fields: a Type's default is not the writer's write).
+            Defaults to none
 
     Returns:
         list[str]: The validation errors; an empty list means the object is valid
@@ -182,7 +190,7 @@ def normalize_and_validate_object(
 
     if type_context is not None:
         # Complete the object with the type's non-provided fields (defaults) before the type-driven checks
-        _backfill_from_type(working_object, type_context)
+        _backfill_from_type(working_object, type_context, set(deferred_defaults))
 
         # Stamp each field's type from the target type (and reject any field the type does not define)
         if type_context.field_type_map:
@@ -192,7 +200,8 @@ def normalize_and_validate_object(
         _validate_and_coerce_field_values(working_object, type_context, errors)
 
         # A required field must carry a value (cleared reference/location fields are exempt)
-        _validate_required_fields(working_object, type_context, errors)
+        if check_required:
+            _validate_required_fields(working_object, type_context, errors)
 
         # No value longer than its field kind allows, none breaking its field's pattern
         errors.extend(collect_object_value_errors(working_object, type_context.field_value_rules))
@@ -467,7 +476,8 @@ def apply_new_select_options(type_instance: CmdbType, new_select_options: dict[s
                 existing.add(value)
 
 
-def _backfill_from_type(working_object: dict[str, Any], type_context: ImportTypeContext) -> None:
+def _backfill_from_type(working_object: dict[str, Any], type_context: ImportTypeContext,
+                        deferred: set[str] | None = None) -> None:
     """
     Completes the object with the type's fields and fills its empty fields from their defaults
 
@@ -481,10 +491,14 @@ def _backfill_from_type(working_object: dict[str, Any], type_context: ImportType
     Args:
         working_object (dict[str, Any]): The object to complete (mutated in place)
         type_context (ImportTypeContext): The target type's field defaults
+        deferred (set[str] | None): Fields completed without their default - the server fills it later
     """
+    def without_deferred(defaults: dict[str, Any]) -> dict[str, Any]:
+        return {name: None if deferred and name in deferred else default for name, default in defaults.items()}
+
     fill_entries_from_defaults(
         working_object.setdefault(CmdbObjectKey.FIELDS.value, []),
-        type_context.top_level_field_defaults,
+        without_deferred(type_context.top_level_field_defaults),
         append_without_default=True,
     )
 
@@ -493,6 +507,8 @@ def _backfill_from_type(working_object: dict[str, Any], type_context: ImportType
 
         if not defaults:
             continue
+
+        defaults = without_deferred(defaults)
 
         for row in section.get(CmdbObjectMdsKey.VALUES.value, []):
             fill_entries_from_defaults(

@@ -39,7 +39,7 @@ from flask import abort
 from cmdb.class_schema.write_schema_helper import build_write_schema
 from cmdb.models.isms_model import IsmsControlMeasureAssignment
 from cmdb.models.isms_model.isms_control_measure_assignment_constants import ControlMeasureAssignmentKey
-from cmdb.utils import duplicate_names
+from cmdb.utils import duplicate_names, is_strict_int
 from cmdb.interface.blueprints.schema_error_format import ERRORS_SEPARATOR, flatten_schema_errors
 from cmdb.interface.rest_api.routes.isms_routes.isms_routes_constants import (
     ASSIGNMENT_CONTROL_MEASURE_DUPLICATE_MSG,
@@ -95,7 +95,7 @@ def _is_public_id(value: Any) -> bool:
     Returns:
         bool: True for an integer that is not a bool
     """
-    return isinstance(value, int) and not isinstance(value, bool)
+    return is_strict_int(value)
 
 
 def _validated_entry(entry: Any, position: str) -> dict[str, Any]:

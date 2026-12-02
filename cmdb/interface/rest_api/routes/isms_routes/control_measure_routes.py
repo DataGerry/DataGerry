@@ -324,8 +324,8 @@ def import_catalog_control_measures(data: dict[str, Any], request_user: CmdbUser
         request_user (CmdbUser): User requesting this action
 
     Raises:
-        HTTPException: 400 for a body the schema refuses, or when the options or the controls could not be read or
-            written (a write failure says to import again), 500 on an unexpected error
+        HTTPException: 400 for a body the schema refuses or when the controls could not be written (a write failure
+            says to import again), 500 when the options or the controls could not be read or on an unexpected error
 
     Returns:
         DefaultResponse: ``{imported, updated, unchanged, obsolete}`` - obsolete lists the identifiers
@@ -408,7 +408,7 @@ def delete_catalog_control_measures(catalog_id: str, request_user: CmdbUser) -> 
         request_user (CmdbUser): User requesting this action
 
     Raises:
-        HTTPException: 400 when the controls or their usage cannot be read or the delete fails, 500 on an
+        HTTPException: 500 when the controls or their usage cannot be read, 400 when the delete fails, 500 on an
             unexpected error
 
     Returns:

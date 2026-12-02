@@ -84,6 +84,8 @@ REFERENCED_SECTION_DEPENDENT_FORMAT: str = "'{section_name}' is referenced by {d
 
 # How a single dependent CmdbType is named inside that entry
 REFERENCED_SECTION_DEPENDENT_TYPE_FORMAT: str = "'{label}' (ID:{public_id})"
+# How the dependent Types the caller may not read are told in such a refusal: counted, never named
+REFERENCED_SECTION_HIDDEN_DEPENDENTS_FORMAT: str = "{count} Type(s) you cannot see"
 
 # Refusal returned (HTTP 400) when an update would leave a referenced section with nothing to show:
 # every field a dependent's reference section pulls has left that section. The dependent keeps a valid
@@ -186,7 +188,7 @@ RELATION_LAST_TYPE_DELETE_MESSAGE: str = (
 # One blocking CmdbRelation in RELATION_LAST_TYPE_DELETE_MESSAGE
 RELATION_LAST_TYPE_ENTRY_FORMAT: str = "'{relation_name}' (ID:{public_id})"
 
-# Refusal (HTTP 400) when the CmdbRelations a CmdbType delete has to check could not be read
+# Answer (HTTP 500) when the CmdbRelations a CmdbType delete has to check could not be read
 RELATION_LAST_TYPE_CHECK_FAILED_MESSAGE: str = 'Failed to check the Relations using the Type with ID: {public_id}!'
 
 

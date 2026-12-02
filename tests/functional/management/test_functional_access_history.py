@@ -174,6 +174,8 @@ class TestRecording:
         assert response.status_code == HTTPStatus.ACCEPTED, response.get_json()
         [entry] = _entries(db, source='group_delete')
         assert (entry['kind'], entry['action'], entry['group_ids']) == ('assignment', 'delete', [GROUP_ID])
+        # The assignment the delete read, in the shape every assignment entry records - no _id, no stored-only key
+        assert set(entry['before']) == {'public_id', 'group_id', 'role_id', 'scope', 'description'}
 
     def test_a_type_delete_records_the_roles_it_changes(self, rest_api, db) -> None:
         """The spare Type leaves the role"""

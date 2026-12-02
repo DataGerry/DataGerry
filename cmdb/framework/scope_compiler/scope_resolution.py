@@ -50,7 +50,7 @@ __all__: list[str] = [
 
 _SYSTEM_REF_KIND: str = f'{CmdbObjectKey.SYSTEM_REF.value}.{CmdbObjectSystemRefKey.KIND.value}'
 _SYSTEM_REF_ID: str = f'{CmdbObjectKey.SYSTEM_REF.value}.{CmdbObjectSystemRefKey.ID.value}'
-_ID_PROJECTION: dict[str, int] = {'_id': 0, CmdbObjectKey.PUBLIC_ID.value: 1}
+_LINK_PROJECTION: dict[str, int] = {'_id': 0, CmdbObjectKey.PUBLIC_ID.value: 1, _SYSTEM_REF_ID: 1}
 
 
 @dataclass(frozen=True)
@@ -137,31 +137,60 @@ class ScopeResolver:
         Returns:
             ScopeContext: The resolved ids
         """
+        return self.resolve_many([user], references)[user.public_id]
+
+
+    def resolve_many(self, users: list[CmdbUser], references: ScopeReferences) -> dict[int, ScopeContext]:
+        """
+        Resolves every named token for several users - one read per token kind, whatever their number
+
+        Args:
+            users (list[CmdbUser]): The users the scopes are evaluated for
+            references (ScopeReferences): What to resolve
+
+        Raises:
+            ScopeResolutionError: When a read fails
+
+        Returns:
+            dict[int, ScopeContext]: Per user public_id, the resolved ids
+        """
         try:
-            return ScopeContext(
-                person_ids=self._linked_ids(SystemRefKind.USER, [user.public_id]) if references.person else (),
-                group_ids=self._linked_ids(SystemRefKind.USER_GROUP, user.group_ids) if references.groups else (),
-            )
+            persons: dict[int, list[int]] = self._linked_by_record(
+                SystemRefKind.USER, [user.public_id for user in users]) if references.person else {}
+            groups: dict[int, list[int]] = self._linked_by_record(
+                SystemRefKind.USER_GROUP, [group_id for user in users for group_id in user.group_ids]
+            ) if references.groups else {}
         except (BaseManagerGetError, BaseManagerIterationError) as err:
             raise ScopeResolutionError(err) from err
 
+        return {user.public_id: ScopeContext(
+            person_ids=tuple(sorted(persons.get(user.public_id, ()))),
+            group_ids=tuple(sorted({object_id for group_id in user.group_ids
+                                    for object_id in groups.get(group_id, ())})),
+        ) for user in users}
 
-    def _linked_ids(self, kind: SystemRefKind, record_ids: list[int]) -> tuple[int, ...]:
+
+    def _linked_by_record(self, kind: SystemRefKind, record_ids: list[int]) -> dict[int, list[int]]:
         """
-        The objects the sync links to the given users / user groups
+        The objects the sync links to the given users / user groups, by the record they are linked to
 
         Args:
             kind (SystemRefKind): ``user`` or ``user_group``
             record_ids (list[int]): The users' / user groups' ids
 
         Returns:
-            tuple[int, ...]: The linked objects' ids, ascending
+            dict[int, list[int]]: Per record id, the linked objects' ids
         """
         if not record_ids:
-            return ()
+            return {}
 
         documents: list[dict[str, Any]] = self.objects_manager.find(
-            criteria={_SYSTEM_REF_KIND: kind.value, _SYSTEM_REF_ID: {'$in': list(record_ids)}},
-            projection=_ID_PROJECTION)
+            criteria={_SYSTEM_REF_KIND: kind.value, _SYSTEM_REF_ID: {'$in': sorted(set(record_ids))}},
+            projection=_LINK_PROJECTION)
+        linked: dict[int, list[int]] = {}
 
-        return tuple(sorted(document[CmdbObjectKey.PUBLIC_ID.value] for document in documents))
+        for document in documents:
+            record_id: Any = (document.get(CmdbObjectKey.SYSTEM_REF.value) or {}).get(CmdbObjectSystemRefKey.ID.value)
+            linked.setdefault(record_id, []).append(document[CmdbObjectKey.PUBLIC_ID.value])
+
+        return linked

@@ -124,6 +124,16 @@ class TestValues:
         assert resolve_rule_value('x', 'text', NOW, None) == 'x'
 
 
+def _person() -> int:
+    """The writer's person"""
+    return PERSON_ID
+
+
+def _no_person() -> None:
+    """A writer no person is linked to"""
+    return None
+
+
 class TestApplying:
     """One write"""
 
@@ -134,7 +144,7 @@ class TestApplying:
         rule: dict[str, Any] = _rule(4, {'changed': ['status']}, {'code': 'NEW', 'reviewed': RuleToken.NOW.value,
                                                                   'reviewer': RuleToken.USER_PERSON.value})
 
-        application = apply_rules([rule], before, after, FIELDS, MDS_NAMES, NOW, PERSON_ID)
+        application = apply_rules([rule], before, after, FIELDS, MDS_NAMES, NOW, _person)
 
         assert application.problems == []
         assert (_value(after, 'code'), _value(after, 'reviewed'), _value(after, 'reviewer')) == (
@@ -143,12 +153,31 @@ class TestApplying:
                                           'after': 'NEW'}
         assert [change['field'] for change in application.changes] == ['code', 'reviewed', 'reviewer']
 
+    @pytest.mark.parametrize(('status_before', 'values', 'asked'), [
+        ('old', {'reviewer': RuleToken.USER_PERSON.value}, 1),
+        ('new', {'reviewer': RuleToken.USER_PERSON.value}, 0),
+        ('old', {'code': 'NEW'}, 0),
+    ], ids=['fires-with-token', 'does-not-fire', 'fires-without-token'])
+    def test_the_person_is_asked_only_by_a_firing_rule_writing_the_token(
+            self, status_before: str, values: dict[str, Any], asked: int) -> None:
+        """A rule covering the Type that does not fire, or writes no ${user.person}, reads no person"""
+        calls: list[int] = []
+
+        def person_of() -> int:
+            calls.append(PERSON_ID)
+            return PERSON_ID
+
+        apply_rules([_rule(4, {'changed': ['status']}, values)], _object(status=status_before),
+                    _object(status='new'), FIELDS, MDS_NAMES, NOW, person_of)
+
+        assert len(calls) == asked
+
     def test_an_appended_entry_is_a_full_triple(self) -> None:
         """A field the state does not carry is appended with the Type's kind"""
         after: dict[str, Any] = _object(status='new')
 
         apply_rules([_rule(1, {'changed': ['status']}, {'reviewed': '2026-01-02'})], None, after, FIELDS, MDS_NAMES,
-                    NOW, None)
+                    NOW, _no_person)
 
         assert after['fields'][-1] == {'name': 'reviewed', 'value': datetime(2026, 1, 2, tzinfo=timezone.utc),
                                        'type': 'date'}
@@ -158,7 +187,7 @@ class TestApplying:
         after: dict[str, Any] = _object(status='x')
 
         assert apply_rules([_rule(1, {'changed': ['status']}, {'code': 'A'})], None, after, FIELDS, MDS_NAMES, NOW,
-                           None).changes
+                           _no_person).changes
 
     def test_no_chaining(self) -> None:
         """A rule triggered by another rule's value does not run"""
@@ -166,7 +195,7 @@ class TestApplying:
         first: dict[str, Any] = _rule(1, {'changed': ['status']}, {'code': 'A'})
         second: dict[str, Any] = _rule(2, {'changed': ['code']}, {'reviewed_text': 'chained'})
 
-        application = apply_rules([second, first], _object(status='old'), after, FIELDS, MDS_NAMES, NOW, None)
+        application = apply_rules([second, first], _object(status='old'), after, FIELDS, MDS_NAMES, NOW, _no_person)
 
         assert [change['rule_id'] for change in application.changes] == [1]
 
@@ -176,7 +205,7 @@ class TestApplying:
         rules: list[dict[str, Any]] = [_rule(1, {'changed': ['status']}, {'code': 'A'}),
                                        {**_rule(2, {'changed': ['status']}, {'code': 'B'}), 'types': [OTHER]}]
 
-        assert apply_rules(rules, _object(status='same'), after, FIELDS, MDS_NAMES, NOW, None).changes == []
+        assert apply_rules(rules, _object(status='same'), after, FIELDS, MDS_NAMES, NOW, _no_person).changes == []
         assert after == _object(status='same')
 
     def test_an_unchanged_value_is_not_recorded(self) -> None:
@@ -184,14 +213,14 @@ class TestApplying:
         after: dict[str, Any] = _object(status='new', code='A')
 
         assert apply_rules([_rule(1, {'changed': ['status']}, {'code': 'A'})], _object(status='old', code='A'), after,
-                           FIELDS, MDS_NAMES, NOW, None).changes == []
+                           FIELDS, MDS_NAMES, NOW, _no_person).changes == []
 
     def test_a_missing_or_sectioned_field_is_skipped(self) -> None:
         """A field the Type lacks, or one in a multi-data section, is never written"""
         after: dict[str, Any] = _object(status='new')
         rule: dict[str, Any] = _rule(1, {'changed': ['status']}, {'gone': 'x', 'row_note': 'x'})
 
-        assert apply_rules([rule], None, after, FIELDS, MDS_NAMES, NOW, None).changes == []
+        assert apply_rules([rule], None, after, FIELDS, MDS_NAMES, NOW, _no_person).changes == []
         assert [entry['name'] for entry in after['fields']] == ['status']
 
     @pytest.mark.parametrize(('values', 'part'), [
@@ -201,7 +230,7 @@ class TestApplying:
     def test_an_invalid_value_refuses_the_write_naming_the_rule(self, values: dict[str, Any], part: str) -> None:
         """A broken pattern or an emptied required field"""
         application = apply_rules([_rule(7, {'changed': ['status']}, values)], None, _object(status='x'), FIELDS,
-                                  MDS_NAMES, NOW, None)
+                                  MDS_NAMES, NOW, _no_person)
 
         assert len(application.problems) == 1
         assert "'rule-7'" in application.problems[0] and part in application.problems[0]

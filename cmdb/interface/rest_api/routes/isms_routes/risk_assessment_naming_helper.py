@@ -45,7 +45,7 @@ from cmdb.models.access_model import AccessControlPermission
 from cmdb.framework.person_types.person_object_references import marked_object_names
 from cmdb.framework.ipam.reference_disclosure import hidden_types_of
 from cmdb.framework.person_selector.selector_labeller import person_labeller
-from cmdb.utils import Builder
+from cmdb.utils import Builder, is_strict_int
 
 from cmdb.interface.rest_api.routes.isms_routes.isms_routes_constants import (
     RISK_ASSESSMENT_NAMING_KEY,
@@ -125,7 +125,7 @@ def scoped_object_id(scope_clauses: list[dict[str, Any]]) -> int | None:
     if scope.get(RiskAssessmentKey.OBJECT_ID_REF_TYPE.value) != ObjectReferenceType.OBJECT:
         return None
 
-    if not isinstance(object_id, int) or isinstance(object_id, bool):
+    if not is_strict_int(object_id):
         return None
 
     return object_id

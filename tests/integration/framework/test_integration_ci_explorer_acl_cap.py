@@ -26,7 +26,8 @@ from typing import Any
 import pytest
 
 from cmdb.database import MongoDatabaseManager
-from cmdb.framework.ci_explorer.access import collect_hidden_object_ids, load_unreachable_type_ids
+from cmdb.framework.access_engine import RecordReadScope
+from cmdb.framework.ci_explorer.access import collect_hidden_object_ids
 from cmdb.framework.ipam.reference_disclosure import hidden_types_of
 from cmdb.framework.ci_explorer.context import CiExplorerGraphRequest, CiExplorerManagers
 from cmdb.framework.ci_explorer.graph import build_ci_explorer_graph
@@ -71,7 +72,7 @@ class TestTheUnreachedTypesQuery:
 
     def test_it_denies_the_locked_type_and_not_the_open_one(self, context: CmdbUser) -> None:
         """Even the admin: a Type restricted with no group granted denies every group"""
-        denied = load_unreachable_type_ids(context)
+        denied = frozenset(RecordReadScope(context).unreachable_type_ids)
 
         assert seed.LOCKED_TYPE_ID in denied and seed.OPEN_TYPE_ID not in denied
 
@@ -80,7 +81,7 @@ class TestTheUnreachedTypesQuery:
         """Whatever objects the database holds, the per-object pass hides exactly those of the unreached Types"""
         stored: list[dict[str, Any]] = list(database_manager.get_collection(CmdbObject.COLLECTION, database_name).find(
             {}, {'public_id': 1, 'type_id': 1}))
-        unreached: frozenset[int] = load_unreachable_type_ids(context)
+        unreached: frozenset[int] = frozenset(RecordReadScope(context).unreachable_type_ids)
 
         assert collect_hidden_object_ids(stored, hidden_types_of(context)) == frozenset(
             document['public_id'] for document in stored if document.get('type_id') in unreached)
@@ -91,7 +92,7 @@ class TestEachSourceReadsReadableNeighboursOnly:
 
     def test_the_location_children_cap_keeps_the_readable_child(self, database_manager, context: CmdbUser) -> None:
         """The two hidden children have the lowest ids; with them excluded in the read, a cap of 1 keeps the third"""
-        scope = NeighbourTypeScope(denied=load_unreachable_type_ids(context))
+        scope = NeighbourTypeScope(denied=frozenset(RecordReadScope(context).unreachable_type_ids))
 
         children = collect_location_children_objects(
             {'public_id': seed.FOCAL_NODE_ID, 'parent': seed.ROOT_LOCATION_ID, 'object_id': seed.LOCATION_FOCAL_ID},

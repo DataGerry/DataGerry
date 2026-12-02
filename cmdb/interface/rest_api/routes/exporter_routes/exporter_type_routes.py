@@ -78,7 +78,7 @@ def export_cmdb_types(request_user: CmdbUser) -> Response:
         request_user (CmdbUser): The user initiating the export request
 
     Raises:
-        HTTPException: 400 if the types could not be retrieved, 500 if a Type could not be serialized
+        HTTPException: 500 if the types could not be retrieved or a Type could not be serialized
                        or on an unexpected error
 
     Returns:

@@ -20,6 +20,7 @@ A CmdbObjectRelation is as readable as the less readable of its two objects, jud
 ``build_readable_endpoints_condition`` is the rule; the tab pipeline, the tab instances and the list each apply it
 to the criteria their rows AND their totals are read from - and add nothing when nothing is denied
 """
+from functools import partial
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -47,7 +48,13 @@ READABLE_CONDITION: dict[str, Any] = {
 
 def _mock_manager() -> MagicMock:
     """A MagicMock standing in for an ObjectRelationsManager instance"""
-    return MagicMock(spec=ObjectRelationsManager)
+    manager = MagicMock(spec=ObjectRelationsManager)
+    # The tab page's own steps run as written - only the database reads are stood in
+    manager._tab_page = partial(ObjectRelationsManager._tab_page, manager)  # pylint: disable=protected-access
+    manager._joined_tab_page = partial(ObjectRelationsManager._joined_tab_page,  # pylint: disable=protected-access
+                                       manager)
+
+    return manager
 
 
 class TestTheCondition:

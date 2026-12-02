@@ -57,6 +57,12 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_constants 
 from tests.utils.type_acl_engine_stub import decide_by_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
+
+@pytest.fixture(autouse=True)
+def _nothing_restricted(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No Type is restricted unless a test says so - the refusals name every dependent"""
+    decide_by_type_access(monkeypatch, {})
+
 PATH: str = 'cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_reference_section_helper'
 
 HTTP_BAD_REQUEST: int = 400
@@ -260,17 +266,39 @@ class TestDescribeSectionDependents:
 
     def test_names_the_label_and_the_id(self) -> None:
         """The message has to be actionable: which type, and where to find it"""
-        assert describe_section_dependents([_dependent()]) == f"'test' (ID:{DEPENDENT_TYPE_ID})"
+        assert describe_section_dependents([_dependent()], _caller()) == f"'test' (ID:{DEPENDENT_TYPE_ID})"
 
     def test_falls_back_to_the_name_without_a_label(self) -> None:
         """A type with no label still has to be identifiable"""
-        assert describe_section_dependents([_dependent(label=None)]) == f"'test' (ID:{DEPENDENT_TYPE_ID})"
+        assert describe_section_dependents([_dependent(label=None)], _caller()) == f"'test' (ID:{DEPENDENT_TYPE_ID})"
 
     def test_joins_several_dependents(self) -> None:
         """Every blocking type is listed, not just the first"""
-        described = describe_section_dependents([_dependent(), _dependent(902, 'second', 'Second')])
+        described = describe_section_dependents([_dependent(), _dependent(902, 'second', 'Second')], _caller())
 
         assert described == f"'test' (ID:{DEPENDENT_TYPE_ID}), 'Second' (ID:902)"
+
+    def test_a_hidden_dependent_is_counted_not_named(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A Type the caller may not read blocks too, but is only counted"""
+        decide_by_type_access(monkeypatch, _readable_by(HIDDEN_DEPENDENT_TYPE_ID, OTHER_GROUP_ID))
+
+        described = describe_section_dependents(
+            [_dependent(), _dependent(HIDDEN_DEPENDENT_TYPE_ID, 'hidden', 'Hidden')], _caller())
+
+        assert described == f"'test' (ID:{DEPENDENT_TYPE_ID}), 1 Type(s) you cannot see"
+        assert 'Hidden' not in described and str(HIDDEN_DEPENDENT_TYPE_ID) not in described
+
+    def test_only_hidden_dependents_are_a_count_alone(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Nothing named at all"""
+        decide_by_type_access(monkeypatch, {
+            HIDDEN_DEPENDENT_TYPE_ID: {OTHER_GROUP_ID: [ScopeOperation.VIEW]},
+            902: {OTHER_GROUP_ID: [ScopeOperation.VIEW]},
+        })
+
+        described = describe_section_dependents(
+            [_dependent(HIDDEN_DEPENDENT_TYPE_ID, 'hidden', 'Hidden'), _dependent(902, 'second', 'Second')], _caller())
+
+        assert described == '2 Type(s) you cannot see'
 
 
 class TestReferencedSectionRemovalBlocker:

@@ -54,6 +54,7 @@ from tests.utils.conditional_access_seed import (
 )
 from tests.utils.ipam_doc_builders import make_field, make_object_doc, make_type_doc
 from cmdb.framework.ipam.subnet_unassign_constants import SUBNET_NOT_FOUND_MSG
+from cmdb.framework.ipam.references_constants import HIDDEN_SIBLING_OVERLAP_MSG
 # -------------------------------------------------------------------------------------------------------------------- #
 
 BASE_ID: int = 98500
@@ -92,8 +93,11 @@ def _carrier(public_id: int, site: str, ip: str) -> dict[str, Any]:
 
 def _vlan(public_id: int, site: str) -> dict[str, Any]:
     """A VLAN on the fulda subnet"""
-    return make_object_doc(public_id, VLAN_TYPE, [make_field(VlanField.NAME, f'vlan-{site}'),
-                                                  make_field(VlanField.SUBNET_REF, FULDA_SUBNET), make_field(SITE, site)])
+    return make_object_doc(public_id, VLAN_TYPE, [
+        make_field(VlanField.NAME, f'vlan-{site}'),
+        make_field(VlanField.SUBNET_REF, FULDA_SUBNET),
+        make_field(SITE, site),
+    ])
 
 
 @pytest.fixture(autouse=True)
@@ -304,3 +308,52 @@ def test_detaching_from_a_hidden_object_is_the_missing_supernets_404(rest_api, a
     assert (hidden.status_code, missing.status_code) == (HTTPStatus.NOT_FOUND, HTTPStatus.NOT_FOUND)
     assert hidden.get_json()['message'] == missing.get_json()['message'].replace(str(MISSING_SUBNET),
                                                                                  str(KASSEL_SUBNET))
+
+
+def _sector(rest_api, access: ConditionalAccess, subnet_id: int):
+    """The IP-distribution sector holding the carriers' addresses (.4 - .7), as the conditionally granted user"""
+    first: str = {FULDA_SUBNET: '10.93.0.4', KASSEL_SUBNET: '10.94.0.4'}[subnet_id]
+
+    return rest_api.get(f'/ipam/subnet/overview/{subnet_id}/sector',
+                        query_string={'sector_start': first, 'page_size': '500'}, **_as(access))
+
+
+def test_the_sector_of_a_hidden_subnet_is_a_404(rest_api, access: ConditionalAccess) -> None:
+    """The kassel subnet answers the sector drill-down like the overview: not found"""
+    assert _sector(rest_api, access, KASSEL_SUBNET).status_code == HTTPStatus.NOT_FOUND
+
+
+def test_the_sector_masks_the_carrier_out_of_scope(rest_api, access: ConditionalAccess) -> None:
+    """Both addresses occupied; only the fulda carrier named - the sector rows read like the IP table"""
+    response = _sector(rest_api, access, FULDA_SUBNET)
+    body: str = response.get_data(as_text=True)
+
+    assert response.status_code == HTTPStatus.OK, response.get_json()
+    assert FULDA_IP in body and KASSEL_IP in body
+    assert str(FULDA_CARRIER) in body and str(KASSEL_CARRIER) not in body
+
+
+def _validate_subnet(rest_api, access: ConditionalAccess, network_range: str):
+    """Validates a candidate subnet under the supernet, as the conditionally granted user"""
+    return rest_api.post('/ipam/validate/subnet', json={
+        'network_range': network_range, 'parent_supernet_id': SUPERNET_ID, 'subnet_type': 'ipv4',
+    }, **_as(access))
+
+
+def test_an_overlap_with_a_hidden_subnet_names_no_range(rest_api, access: ConditionalAccess) -> None:
+    """The kassel subnet overlaps the candidate: refused, but its range is not told"""
+    response = _validate_subnet(rest_api, access, '10.94.0.0/25')
+    body: dict[str, Any] = response.get_json()
+
+    assert response.status_code == HTTPStatus.OK, body
+    assert body['valid'] is False
+    assert [error['message'] for error in body['errors']] == [
+        HIDDEN_SIBLING_OVERLAP_MSG.format(candidate='10.94.0.0/25')]
+
+
+def test_an_overlap_with_a_visible_subnet_names_its_range(rest_api, access: ConditionalAccess) -> None:
+    """The control: the fulda subnet is visible and named"""
+    body: dict[str, Any] = _validate_subnet(rest_api, access, '10.93.0.0/25').get_json()
+
+    assert body['valid'] is False
+    assert any('10.93.0.0/24' in error['message'] for error in body['errors'])

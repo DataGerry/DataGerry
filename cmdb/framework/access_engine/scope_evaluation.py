@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
-from cmdb.utils import request_cache
+from cmdb.utils import is_strict_int, request_cache
 from cmdb.manager import ObjectsManager, TypesManager
 from cmdb.manager.object_scope_blocks import ObjectScopeBlocks
 from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
@@ -39,7 +39,8 @@ from cmdb.models.object_model.cmdb_object_key_enum import CmdbObjectKey, CmdbObj
 from cmdb.models.type_model import TypeSchemaKey
 from cmdb.models.user_model import CmdbUser
 from cmdb.framework.access_engine.access_grants import AccessGrants, GrantEntry
-from cmdb.framework.access_engine.access_grants_reads import GRANTS_CACHE_KEY, grants_cache_key
+from cmdb.framework.access_engine.access_grants_reads import GRANTS_CACHE_KEY, grants_cache_key, load_grants
+from cmdb.framework.access_engine.engine_read_errors import as_manager_read_error
 from cmdb.framework.scope_compiler import (
     ScopeBlockKind,
     ScopeContext,
@@ -63,6 +64,7 @@ __all__: list[str] = [
     'ScopeEvaluation',
     'build_scope_evaluation',
     'load_scope_evaluation',
+    'warm_scope_blocks',
 ]
 
 # The second part of the key a user's evaluation is kept under: tokens make it the user's own, not the groups'
@@ -127,7 +129,7 @@ class ScopeEvaluation:
         """
         type_id: Any = state.get(CmdbObjectKey.TYPE_ID.value)
 
-        if not isinstance(type_id, int) or isinstance(type_id, bool):
+        if not is_strict_int(type_id):
             return ()
 
         granting: tuple[ConditionalGrant, ...] = self.granting(operation, type_id)
@@ -260,3 +262,33 @@ def load_scope_evaluation(user: CmdbUser, grants: AccessGrants) -> ScopeEvaluati
         cache[key] = evaluation
 
     return evaluation
+
+
+@as_manager_read_error
+def warm_scope_blocks(user: CmdbUser, documents: list[Mapping[str, Any]]) -> None:
+    """
+    Computes the scope blocks of a page of objects at once, ahead of judging each of them - the request's evaluation
+    keeps what it read (location chains, placements, supernets, relations), so each object's ``can()`` reads nothing
+    more. Nothing is read when no conditional assignment of the user reads a scope block
+
+    Args:
+        user (CmdbUser): The user the request is made for
+        documents (list[Mapping[str, Any]]): The objects about to be judged
+
+    Raises:
+        BaseManagerGetError: When the grants, a condition's references or a block's sources could not be read
+    """
+    grants: AccessGrants = load_grants(user)
+
+    if not documents or not any(grants.conditional_entries(operation) for operation in ScopeOperation):
+        return
+
+    evaluation: ScopeEvaluation = load_scope_evaluation(user, grants)
+
+    if evaluation.blocks is None:
+        return
+
+    try:
+        evaluation.blocks.blocks_of(documents)
+    except BaseManagerIterationError as err:
+        raise ScopeResolutionError(err) from err

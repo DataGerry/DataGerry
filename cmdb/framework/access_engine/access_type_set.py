@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from cmdb.models.access_model import ALL_TYPES
+from cmdb.utils import is_strict_int
 # -------------------------------------------------------------------------------------------------------------------- #
 
 
@@ -75,7 +76,7 @@ class TypeSet:
             return cls.everything()
 
         if isinstance(types, list):
-            return cls.of(type_id for type_id in types if isinstance(type_id, int) and not isinstance(type_id, bool))
+            return cls.of(type_id for type_id in types if is_strict_int(type_id))
 
         return cls()
 

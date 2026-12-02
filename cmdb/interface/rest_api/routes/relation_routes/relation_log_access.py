@@ -63,7 +63,7 @@ def read_log_denial_or_abort(request_user: CmdbUser) -> DeniedTypes:
         request_user (CmdbUser): The caller
 
     Raises:
-        HTTPException: 400 when the caller's grants could not be read
+        HTTPException: 500 when the caller's grants could not be read, 400 when no manager could be built for them
 
     Returns:
         DeniedTypes: The denial

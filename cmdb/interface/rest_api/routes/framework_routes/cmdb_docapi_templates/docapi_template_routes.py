@@ -335,7 +335,7 @@ def render_object_template(public_id: int, object_id: int, request_user: CmdbUse
     object it references, names by id, reaches through a relation or lists in a report table is read
     for the caller, and one they may not read renders blank
 
-    A failed read of the template or of the object (its type included) is a 400 with the read's own message.
+    A failed read of the template or of the object (its type included) is a 500 with the read's own message.
     A referenced object whose read fails renders blank like a hidden one, so only these two reads fail the route
 
     The attachment is named by ``build_document_export_filename`` - the same helper the object and type
