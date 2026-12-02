@@ -114,7 +114,7 @@ describe('TypeEditComponent', () => {
     });
 
     it('should initialize typeInstance from route data', () => {
-        expect(component.typeInstance).toEqual({ ...mockTypeInstance, allowed_operations: undefined });
+        expect(component.typeInstance).toEqual(Object.assign({}, mockTypeInstance, { allowed_operations: undefined }));
     });
 
     it('should set mode to Edit by default', () => {
