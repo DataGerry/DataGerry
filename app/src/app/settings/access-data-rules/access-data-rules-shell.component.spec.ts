@@ -77,7 +77,7 @@ describe('AccessDataRulesShellComponent', () => {
 
         expect(shell.ruleTabs.map(tab => tab.path))
             .toEqual(['field-classes', 'field-protection', 'scope-roles', 'assignments', 'field-rules']);
-        expect(shell.menuPages.map(page => page.path)).toEqual(['history', 'person-sync']);
+        expect(shell.menuPages.map(page => page.path)).toEqual(['explanation', 'history', 'person-sync']);
     });
 
 
@@ -114,6 +114,6 @@ describe('AccessDataRulesShellComponent', () => {
         const permissions = TestBed.inject(PermissionService) as jasmine.SpyObj<PermissionService>;
         permissions.hasRight.and.callFake(right => right !== PERSON_SYNC_EDIT_RIGHT);
 
-        expect(create().menuPages.map(page => page.path)).toEqual(['history']);
+        expect(create().menuPages.map(page => page.path)).toEqual(['explanation', 'history']);
     });
 });

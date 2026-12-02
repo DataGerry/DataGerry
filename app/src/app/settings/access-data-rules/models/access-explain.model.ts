@@ -160,3 +160,71 @@ export interface ExplainDetail {
     rows: ExplainOperationRow[];
     summary: string;
 }
+
+/** How an operation reads inside a sentence. */
+export const EXPLAIN_OPERATION_VERBS: Readonly<Record<AccessOperation, { verb: string; gerund: string }>> = {
+    view: { verb: 'view', gerund: 'viewing' },
+    create: { verb: 'create', gerund: 'creating' },
+    edit: { verb: 'edit', gerund: 'editing' },
+    delete: { verb: 'delete', gerund: 'deleting' }
+};
+
+/** Whether the user may take every, some or none of the operations. */
+export type ExplainSummaryTone = 'allowed' | 'partial' | 'denied';
+
+export const EXPLAIN_SUMMARY_ICONS: Readonly<Record<ExplainSummaryTone, string>> = {
+    allowed: 'fas fa-circle-check',
+    partial: 'fas fa-circle-half-stroke',
+    denied: 'fas fa-ban'
+};
+
+/** The plain-language answer above the access path. */
+export interface ExplainSummary {
+    tone: ExplainSummaryTone;
+    headline: string;
+    details: string[];
+}
+
+export interface ExplainPathGroup {
+    group_id: number;
+    name: string;
+    /** Holds an assignment that grants something on this object. */
+    grants: boolean;
+}
+
+export interface ExplainPathAssignment {
+    assignment_id: number;
+    role: string;
+    group: string;
+    appliesTo: string;
+    grants: string;
+    /** Grants something on this object. */
+    reaches: boolean;
+}
+
+export interface ExplainPathResult {
+    operation: AccessOperation;
+    label: string;
+    allowed: boolean;
+}
+
+/** User, user groups, assignments and result: how one user's access was worked out. */
+export interface ExplainPath {
+    groups: ExplainPathGroup[];
+    assignments: ExplainPathAssignment[];
+    results: ExplainPathResult[];
+}
+
+/** The part of a Type field the explanation reads to label a field. */
+export interface ExplainTypeField {
+    name?: string;
+    label?: string;
+}
+
+export interface ExplainFieldRow {
+    name: string;
+    /** The field's label from its Type, or null when the Type does not name it. */
+    label: string | null;
+    access: string;
+    rules: string;
+}

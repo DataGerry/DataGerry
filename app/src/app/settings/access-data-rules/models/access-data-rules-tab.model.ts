@@ -64,6 +64,15 @@ export const ACCESS_DATA_RULES_TABS: readonly AccessDataRulesTab[] = [
         summary: 'Fill fields automatically when someone changes other fields, e.g. stamp the date of a review.'
     },
     {
+        path: 'explanation', label: 'Explanation', right: ACCESS_VIEW_RIGHT,
+        summary: 'Pick a user and an object to see what that user may do with it, and why.',
+        menu: {
+            icon: 'fas fa-circle-info',
+            description: 'See what one user may do with one object, and why: the user groups, assignments and field '
+                + 'access behind each answer.'
+        }
+    },
+    {
         path: 'history', label: 'Change History', right: ACCESS_VIEW_RIGHT,
         summary: 'Who changed which access rule, when, and why.',
         menu: {
