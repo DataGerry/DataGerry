@@ -18,7 +18,7 @@
 import { Injectable, inject } from '@angular/core';
 
 import { PermissionService } from 'src/app/modules/auth/services/permission.service';
-import { ACCESS_DATA_RULES_TABS, AccessDataRulesTab } from '../models/access-data-rules-tab.model';
+import { ACCESS_DATA_RULES_TABS, ACCESS_DATA_RULES_URL, AccessDataRulesTab } from '../models/access-data-rules-tab.model';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 /** The Access & Data Rules tabs the current user may open; frontend visibility only. */
@@ -41,7 +41,7 @@ export class AccessDataRulesTabsService {
     public firstTabUrl(): string {
         const firstTab = this.allowedTabs()[0];
 
-        return firstTab ? `/settings/access-data-rules/${firstTab.path}` : '/error/403';
+        return firstTab ? `${ACCESS_DATA_RULES_URL}/${firstTab.path}` : '/error/403';
     }
 
 /* ------------------------------------------------ PRIVATE FUNCTIONS ----------------------------------------------- */

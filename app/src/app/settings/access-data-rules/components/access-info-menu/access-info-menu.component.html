@@ -1,0 +1,20 @@
+<dg-modal icon="fas fa-table-columns" eyebrow="Access &amp; Data Rules" title="Info &amp; settings"
+  titleId="access-info-menu-title" (dismiss)="activeOffcanvas.dismiss()">
+  <nav aria-labelledby="access-info-menu-title">
+    <ul class="info-menu" role="list">
+      @for (page of pages; track page.path) {
+        <li>
+          <a class="info-menu__link" [routerLink]="[baseUrl, page.path]" routerLinkActive="info-menu__link--active"
+            ariaCurrentWhenActive="page" (click)="activeOffcanvas.close()">
+            <span class="info-menu__icon" aria-hidden="true"><i [class]="page.menu?.icon"></i></span>
+            <span class="info-menu__text">
+              <span class="info-menu__label">{{ page.label }}</span>
+              <span class="info-menu__summary">{{ page.summary }}</span>
+            </span>
+            <i class="fas fa-chevron-right info-menu__chevron" aria-hidden="true"></i>
+          </a>
+        </li>
+      }
+    </ul>
+  </nav>
+</dg-modal>

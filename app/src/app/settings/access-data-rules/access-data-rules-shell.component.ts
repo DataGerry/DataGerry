@@ -15,12 +15,17 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { DOCUMENT } from '@angular/common';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { NgbOffcanvas, NgbOffcanvasRef } from '@ng-bootstrap/ng-bootstrap';
 import { EMPTY, Observable, catchError, filter, finalize, map, of } from 'rxjs';
 
+import { ButtonSize } from 'src/app/core/components/base/button/app-button.types';
+import { CoreModule } from 'src/app/core/core.module';
 import { LoaderService } from 'src/app/core/services/loader.service';
+import { AccessInfoMenuComponent } from './components/access-info-menu/access-info-menu.component';
 import { AccessDataRulesTab, MIGRATION_TAB } from './models/access-data-rules-tab.model';
 import { AccessDataRulesTabsService } from './services/access-data-rules-tabs.service';
 import { AccessReportService } from './services/access-report.service';
@@ -29,7 +34,7 @@ import { ScopeCatalogueService } from './services/scope-catalogue.service';
 
 @Component({
     selector: 'app-access-data-rules-shell',
-    imports: [RouterLink, RouterLinkActive, RouterOutlet],
+    imports: [CoreModule, RouterLink, RouterLinkActive, RouterOutlet],
     changeDetection: ChangeDetectionStrategy.OnPush,
     templateUrl: './access-data-rules-shell.component.html',
     styleUrls: ['./access-data-rules-shell.component.scss']
@@ -39,10 +44,17 @@ export class AccessDataRulesShellComponent {
     private readonly loaderService = inject(LoaderService);
     private readonly accessReportService = inject(AccessReportService);
     private readonly catalogueService = inject(ScopeCatalogueService);
+    private readonly offcanvasService = inject(NgbOffcanvas);
     private readonly allowedTabs = inject(AccessDataRulesTabsService).allowedTabs();
+    private menuRef: NgbOffcanvasRef | null = null;
 
-    public readonly ruleTabs = this.allowedTabs.filter(tab => !tab.settings);
-    public readonly settingsTab = this.allowedTabs.find(tab => tab.settings) ?? null;
+    public readonly ruleTabs = this.allowedTabs.filter(tab => !tab.menu);
+    public readonly menuPages = this.allowedTabs.filter(tab => tab.menu);
+    public readonly isMenuOpen = signal(false);
+
+    /** Touch screens get the 44px button size. */
+    public readonly menuButtonSize: ButtonSize =
+        inject(DOCUMENT).defaultView?.matchMedia('(pointer: coarse)').matches ? 'lg' : 'sm';
 
     /** The tab page in the outlet holds the loading popup. */
     public readonly migrationTab = toSignal(
@@ -58,9 +70,12 @@ export class AccessDataRulesShellComponent {
         { initialValue: this.router.url }
     );
 
-    public readonly isSettingsPage = computed(() =>
-        this.settingsTab !== null && this.url().split(/[?#]/)[0].endsWith(`/${this.settingsTab.path}`)
-    );
+    /** The drawer page in the outlet, or null on an access rule tab. */
+    public readonly currentMenuPage = computed(() => {
+        const path = this.url().split(/[?#]/)[0];
+
+        return this.menuPages.find(page => path.endsWith(`/${page.path}`)) ?? null;
+    });
 
 /* --------------------------------------------------- LIFE CYCLE --------------------------------------------------- */
 
@@ -68,6 +83,26 @@ export class AccessDataRulesShellComponent {
         if (this.ruleTabs.length) {
             this.preloadScopeCatalogue();
         }
+
+        inject(DestroyRef).onDestroy(() => this.menuRef?.dismiss());
+    }
+
+/* ---------------------------------------------------- EVENTS ------------------------------------------------------ */
+
+    public onOpenMenu(): void {
+        this.menuRef = this.offcanvasService.open(AccessInfoMenuComponent, {
+            position: 'end',
+            ariaLabelledBy: 'access-info-menu-title',
+            // Locking page scroll hides the scrollbar and shifts the page as the drawer slides in.
+            scroll: true
+        });
+        this.menuRef.componentInstance.pages = this.menuPages;
+        this.isMenuOpen.set(true);
+
+        this.menuRef.hidden.subscribe(() => {
+            this.menuRef = null;
+            this.isMenuOpen.set(false);
+        });
     }
 
 /* ------------------------------------------------ PRIVATE FUNCTIONS ----------------------------------------------- */
