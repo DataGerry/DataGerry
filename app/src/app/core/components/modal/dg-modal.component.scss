@@ -93,6 +93,13 @@
     gap: 0.4rem;
 }
 
+/* Touch screens get a 44px close target. */
+@media (pointer: coarse) {
+    .dg-modal__actions > .dg-button {
+        --dgb-h: 44px;
+    }
+}
+
 /* ----------------------------------------------------- BODY -------------------------------------------------------- */
 
 .dg-modal__body {
