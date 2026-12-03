@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
+import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
@@ -39,6 +39,7 @@ import { AccessExplainService } from '../../services/access-explain.service';
 import { ScopeRoleService } from '../../services/scope-role.service';
 import { buildExplainDetail, buildGroupItems, initialsOf } from '../../utils/access-explain.utils';
 import { describeScope } from '../../utils/scope-condition.utils';
+import { isTouchScreen } from 'src/app/core/utils/touch-screen.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 /** "Who may do what here?": a list of user groups beside the selected group's access. */
@@ -62,7 +63,7 @@ export class ObjectAccessExplainModalComponent implements OnInit {
 
     /** Touch screens get the 44px button size. */
     public readonly buttonSize: ButtonSize =
-        inject(DOCUMENT).defaultView?.matchMedia('(pointer: coarse)').matches ? 'lg' : 'md';
+        isTouchScreen() ? 'lg' : 'md';
     public readonly operationLabels = ACCESS_OPERATION_LABELS;
 
     public readonly explanation = signal<ObjectExplanation | null>(null);

@@ -15,7 +15,6 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { DOCUMENT } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
@@ -28,6 +27,7 @@ import { LoaderService } from 'src/app/core/services/loader.service';
 import { AccessInfoMenuComponent } from './components/access-info-menu/access-info-menu.component';
 import { AccessDataRulesTabsService } from './services/access-data-rules-tabs.service';
 import { ScopeCatalogueService } from './services/scope-catalogue.service';
+import { isTouchScreen } from 'src/app/core/utils/touch-screen.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Component({
@@ -51,7 +51,7 @@ export class AccessDataRulesShellComponent {
 
     /** Touch screens get the 44px button size. */
     public readonly menuButtonSize: ButtonSize =
-        inject(DOCUMENT).defaultView?.matchMedia('(pointer: coarse)').matches ? 'lg' : 'sm';
+        isTouchScreen() ? 'lg' : 'sm';
 
     private readonly url = toSignal(
         this.router.events.pipe(

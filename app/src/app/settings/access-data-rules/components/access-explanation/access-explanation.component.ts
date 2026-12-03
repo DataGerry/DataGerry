@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { AsyncPipe, DOCUMENT } from '@angular/common';
+import { AsyncPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
@@ -37,6 +37,7 @@ import { AccessExplainService } from '../../services/access-explain.service';
 import { ScopeRoleService } from '../../services/scope-role.service';
 import { buildExplainPath, buildExplainSummary, buildFieldRows } from '../../utils/access-explain-path.utils';
 import { initialsOf } from '../../utils/access-explain.utils';
+import { isTouchScreen } from 'src/app/core/utils/touch-screen.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 /** "Who may do what here?" for one user and one object: a plain answer, then how it was worked out. */
@@ -64,7 +65,7 @@ export class AccessExplanationComponent implements OnInit {
         || this.permissionService.hasExtendedRight(USER_VIEW_RIGHT);
     /** Touch screens get the 44px button size. */
     public readonly buttonSize: ButtonSize =
-        inject(DOCUMENT).defaultView?.matchMedia('(pointer: coarse)').matches ? 'lg' : 'md';
+        isTouchScreen() ? 'lg' : 'md';
 
     public readonly userControl = new FormControl<number | null>(null);
     public readonly users = signal<ExplainUserOption[]>([]);
