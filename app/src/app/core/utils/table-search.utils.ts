@@ -17,7 +17,7 @@
 */
 /* ------------------------------------------------------------------------------------------------------------------ */
 
-/** Undoes the table search's regex masking; the access routes match `search` as plain text. */
+/** Undoes the table search's regex masking, for routes that match `search` as plain text. */
 export function unmaskTableSearch(search: string): string {
     return search.replace(/\\([.*+\-?^${}()|[\]\\])/g, '$1');
 }
