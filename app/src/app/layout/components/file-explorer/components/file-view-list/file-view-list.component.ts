@@ -22,9 +22,10 @@ import { BehaviorSubject } from 'rxjs';
 import { FileService } from '../../service/file.service';
 import { FileSaverService } from 'ngx-filesaver';
 import { RenameDialogComponent } from '../../modal/rename-dialog/rename-dialog.component';
-import { NgbModal, NgbModalConfig } from '@ng-bootstrap/ng-bootstrap';
+import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { MoveDialogComponent } from '../../modal/move-dialog/move-dialog.component';
 import { CollectionParameters } from '../../../../../services/models/api-parameter';
+import { LOCKED_DIALOG } from '../../model/file-dialog-options';
 
 
 @Component({
@@ -75,9 +76,7 @@ export class FileViewListComponent implements OnChanges {
   }
 
   constructor(public fileService: FileService, private fileSaverService: FileSaverService,
-    private modalService: NgbModal, private config: NgbModalConfig) {
-    config.backdrop = 'static';
-    config.keyboard = false;
+    private modalService: NgbModal) {
   }
 
   ngOnChanges(changes: SimpleChanges): void {
@@ -128,6 +127,7 @@ export class FileViewListComponent implements OnChanges {
 
   public renameFile(value: any) {
     const folderModal = this.modalService.open(RenameDialogComponent, {
+      ...LOCKED_DIALOG,
       windowClass: 'dg-modal-window',
       backdropClass: 'dg-modal-window-backdrop'
     });
@@ -143,6 +143,7 @@ export class FileViewListComponent implements OnChanges {
 
   public moveFile(value: FileElement) {
     const folderModal = this.modalService.open(MoveDialogComponent, {
+      ...LOCKED_DIALOG,
       windowClass: 'dg-modal-window',
       backdropClass: 'dg-modal-window-backdrop'
     });

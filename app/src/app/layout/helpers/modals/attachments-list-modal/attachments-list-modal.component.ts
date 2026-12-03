@@ -28,6 +28,7 @@ import { ToastService } from '../../../toast/toast.service';
 import { InfiniteScrollService } from '../../../services/infinite-scroll.service';
 import { APIGetMultiResponse } from '../../../../services/models/api-response';
 import { FilemanagerModalComponent } from '../filemanager-modal/filemanager-modal.component';
+import { LOCKED_DIALOG } from 'src/app/layout/components/file-explorer/model/file-dialog-options';
 import { LoaderService } from 'src/app/core/services/loader.service';
 import { finalize } from 'rxjs';
 
@@ -126,6 +127,7 @@ export class AttachmentsListModalComponent implements OnInit {
    */
   public addAttachments() {
     this.modalRef = this.modalService.open(FilemanagerModalComponent, {
+      ...LOCKED_DIALOG,
       size: 'xl',
       windowClass: 'dg-modal-window',
       backdropClass: 'dg-modal-window-backdrop'
