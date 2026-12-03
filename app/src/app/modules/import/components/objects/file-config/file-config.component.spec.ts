@@ -1,4 +1,4 @@
-import { ComponentFactoryResolver, SimpleChange, SimpleChanges } from '@angular/core';
+import { SimpleChange, SimpleChanges } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { UntypedFormControl } from '@angular/forms';
 import { of } from 'rxjs';
@@ -23,7 +23,6 @@ describe('FileConfigComponent (object import - parser config step)', () => {
 
     let importService: jasmine.SpyObj<ImportService>;
     let loaderService: jasmine.SpyObj<LoaderService>;
-    let resolver: jasmine.SpyObj<ComponentFactoryResolver>;
     let container: { clear: jasmine.Spy; createComponent: jasmine.Spy };
     let createdInstance: Record<string, unknown>;
 
@@ -39,9 +38,6 @@ describe('FileConfigComponent (object import - parser config step)', () => {
 
         loaderService = jasmine.createSpyObj<LoaderService>('LoaderService', ['show', 'hide'], { isLoading$: of(false) });
 
-        resolver = jasmine.createSpyObj<ComponentFactoryResolver>('ComponentFactoryResolver', ['resolveComponentFactory']);
-        resolver.resolveComponentFactory.and.returnValue({} as any);
-
         createdInstance = {};
         container = {
             clear: jasmine.createSpy('clear'),
@@ -52,8 +48,7 @@ describe('FileConfigComponent (object import - parser config step)', () => {
             declarations: [FileConfigComponent],
             providers: [
                 { provide: ImportService, useValue: importService },
-                { provide: LoaderService, useValue: loaderService },
-                { provide: ComponentFactoryResolver, useValue: resolver }
+                { provide: LoaderService, useValue: loaderService }
             ]
         })
             .overrideComponent(FileConfigComponent, { set: { template: '' } })
@@ -107,8 +102,7 @@ describe('FileConfigComponent (object import - parser config step)', () => {
 
             expect(container.clear).toHaveBeenCalled();
             expect(component.configForm).not.toBe(previousForm);
-            expect(resolver.resolveComponentFactory).toHaveBeenCalledWith(CsvConfigComponent);
-            expect(container.createComponent).toHaveBeenCalled();
+            expect(container.createComponent).toHaveBeenCalledWith(CsvConfigComponent);
         });
 
         it('hands the fetched parser defaults and the form down to the config component', () => {
@@ -150,12 +144,15 @@ describe('FileConfigComponent (object import - parser config step)', () => {
             expect(emitted).toEqual([{}]);
         });
 
-        it('also rebuilds when the format is cleared - there is no config component for it', () => {
-            // Documents current behaviour: the step does not guard against an empty format, so it asks
-            // the registry for a component that does not exist. Worth a guard if the format can be reset.
+        it('clears the config form and requests nothing when the format is cleared', () => {
+            container.clear.calls.reset();
+
             switchFormatTo('');
 
-            expect(resolver.resolveComponentFactory).toHaveBeenCalledWith(undefined as any);
+            expect(container.clear).toHaveBeenCalledTimes(1);
+            expect(loaderService.show).not.toHaveBeenCalled();
+            expect(importService.getObjectParserDefaultConfig).not.toHaveBeenCalled();
+            expect(container.createComponent).not.toHaveBeenCalled();
         });
     });
 

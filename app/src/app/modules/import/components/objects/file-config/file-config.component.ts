@@ -16,19 +16,18 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 import {
-    Component,
-    ComponentFactory,
-    ComponentFactoryResolver,
-    ComponentRef,
-    EventEmitter,
-    Input,
-    OnChanges,
-    OnDestroy,
-    OnInit,
-    Output,
-    SimpleChanges,
-    ViewChild,
-    ViewContainerRef
+  Component,
+  ComponentRef,
+  EventEmitter,
+  Input,
+  OnChanges,
+  OnDestroy,
+  OnInit,
+  Output,
+  SimpleChanges,
+  ViewChild,
+  ViewContainerRef,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { UntypedFormGroup } from '@angular/forms';
 
@@ -51,6 +50,7 @@ export const configComponents: { [type: string]: any } = {
     selector: 'cmdb-file-config',
     templateUrl: './file-config.component.html',
     styleUrls: ['./file-config.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class FileConfigComponent extends FileConfig implements OnInit, OnChanges, OnDestroy {
@@ -63,7 +63,6 @@ export class FileConfigComponent extends FileConfig implements OnInit, OnChanges
 
     private component: any;
     public componentRef: ComponentRef<any>;
-    private currentFactory: ComponentFactory<any>;
 
     public isLoading$ = this.loaderService.isLoading$;
 
@@ -71,8 +70,7 @@ export class FileConfigComponent extends FileConfig implements OnInit, OnChanges
 /*                                                     LIFE CYCLE                                                     */
 /* ------------------------------------------------------------------------------------------------------------------ */
 
-    constructor(private resolver: ComponentFactoryResolver, 
-                private importService: ImportService,
+    constructor(private importService: ImportService,
                 private loaderService: LoaderService) {
         super();
 
@@ -95,12 +93,15 @@ export class FileConfigComponent extends FileConfig implements OnInit, OnChanges
                 this.configForm = new UntypedFormGroup({});
                 this.resetConfigSub();
                 this.component = configComponents[this.fileFormat];
-                this.currentFactory = this.resolver.resolveComponentFactory(this.component);
+                if (!this.component) {
+                    return;
+                }
+
                 this.loaderService.show();
                 this.importService.getObjectParserDefaultConfig(this.fileFormat)
                 .pipe(finalize(() => this.loaderService.hide())).subscribe(defaultParserConfig => {
                     this.defaultParserConfig = defaultParserConfig;
-                    this.componentRef = this.fileConfig.createComponent(this.currentFactory);
+                    this.componentRef = this.fileConfig.createComponent(this.component);
                     this.componentRef.instance.configForm = this.configForm;
                     this.componentRef.instance.defaultParserConfig = this.defaultParserConfig;
                 });
