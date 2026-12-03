@@ -1,0 +1,249 @@
+<form [formGroup]="form" novalidate (ngSubmit)="onPrimary()">
+  <dg-modal icon="fas fa-wand-magic-sparkles" eyebrow="Rule wizard" title="New access rule"
+    titleId="rule-wizard-title" [dismissDisabled]="isSaving()"
+    subtitle="Give a user group access in one go: what its members may do, on which objects, and which fields they may change."
+    (dismiss)="activeModal.dismiss()">
+
+    <aw-wizard class="rule-wizard" dgStepper [navBarLayout]="'large-empty-symbols'">
+
+      <aw-wizard-step stepTitle="Group" [canExit]="canExitStep" (stepEnter)="onStepEnter(Step.Group)">
+        <ng-template awWizardStepSymbol><i class="fas fa-users" aria-hidden="true"></i></ng-template>
+
+        <div class="rule-wizard__narrow">
+          <app-form-select label="User group" formControlName="group_id" [items]="options.groups" bindLabel="label"
+            bindValue="public_id" [required]="true" placeholder="Select a user group..." [errorMessage]="groupError()"
+            hint="Who gets access. Every member of the group gets the same rights.">
+          </app-form-select>
+        </div>
+      </aw-wizard-step>
+
+      <aw-wizard-step stepTitle="What" [canExit]="canExitStep" (stepEnter)="onStepEnter(Step.What)">
+        <ng-template awWizardStepSymbol><i class="fas fa-user-tag" aria-hidden="true"></i></ng-template>
+
+        <div class="rule-wizard__columns">
+          <div>
+            <app-form-input label="Role name" formControlName="role_name" [required]="true"
+              placeholder="e.g. Fulda servers - edit" [errorMessage]="nameError()"
+              hint="Names the scope role, the set of rights this rule hands out.">
+            </app-form-input>
+
+            <app-form-textarea label="Role description" formControlName="role_description" [rows]="2"
+              hint="Optional. What the role is for, e.g. the data center team maintains its servers."
+              [errorMessage]="lengthError(form.controls.role_description)">
+            </app-form-textarea>
+
+            <span id="rule-wizard-coverage-label" class="form-label d-block">Types</span>
+            <div class="rule-wizard__segment" role="group" aria-labelledby="rule-wizard-coverage-label">
+              @for (option of typeCoverageOptions; track option.label) {
+                @let isActive = form.controls.allTypes.value === option.allTypes;
+                <app-button [size]="inlineButtonSize" [label]="option.label" [variant]="isActive ? 'soft' : 'outline'"
+                  [tone]="isActive ? 'brand' : 'neutral'" [ariaPressed]="isActive"
+                  (clicked)="onTypeCoverageChange(option.allTypes)">
+                </app-button>
+              }
+            </div>
+
+            @if (form.controls.allTypes.value) {
+              <p class="rule-wizard__note">Every current Type and any Type created later.</p>
+            } @else {
+              <app-form-select label="Selected Types" formControlName="types" [items]="options.typeOptions"
+                bindLabel="label" bindValue="public_id" [multiple]="true" [enableSelectAll]="true"
+                placeholder="Select Types..." [errorMessage]="typesError()">
+              </app-form-select>
+            }
+          </div>
+
+          <div>
+            <span id="rule-wizard-operations-label" class="form-label d-block">Operations</span>
+            <div class="rule-wizard__operations" role="group" aria-labelledby="rule-wizard-operations-label">
+              @for (operation of operations; track operation) {
+                <div class="rule-wizard__operation">
+                  <app-checkbox [id]="'rule-wizard-operation-' + operation" [label]="operationLabels[operation]"
+                    [checked]="isOperationSelected(operation)" (checkedChange)="onOperationChange(operation, $event)">
+                  </app-checkbox>
+                  <p class="rule-wizard__hint">{{ operationHints[operation] }}</p>
+                </div>
+              }
+            </div>
+            @if (operationsError()) {
+              <p class="rule-wizard__error" role="alert">{{ operationsError() }}</p>
+            }
+          </div>
+        </div>
+      </aw-wizard-step>
+
+      <aw-wizard-step stepTitle="Where" [canExit]="canExitStep" (stepEnter)="onStepEnter(Step.Where)">
+        <ng-template awWizardStepSymbol><i class="fas fa-filter" aria-hidden="true"></i></ng-template>
+
+        <p id="rule-wizard-scope-label" class="rule-wizard__lead">Which objects of these Types the group gets.</p>
+        <div class="rule-wizard__segment" role="group" aria-labelledby="rule-wizard-scope-label">
+          @for (option of scopeModeOptions; track option.label) {
+            @let isActive = form.controls.allObjects.value === option.allObjects;
+            <app-button [size]="inlineButtonSize" [label]="option.label" [variant]="isActive ? 'soft' : 'outline'"
+              [tone]="isActive ? 'brand' : 'neutral'" [ariaPressed]="isActive"
+              (clicked)="onScopeModeChange(option.allObjects)">
+            </app-button>
+          }
+        </div>
+
+        @if (form.controls.allObjects.value) {
+          <p class="rule-wizard__note">The group gets every object of the role's Types.</p>
+        } @else if (catalogue(); as scopeCatalogue) {
+          <app-scope-builder [rows]="scopeRows" [fields]="fieldOptions()" [catalogue]="scopeCatalogue"
+            [disabled]="isSaving()">
+          </app-scope-builder>
+        }
+
+        @if (scopeError() && !form.controls.allObjects.value) {
+          <p class="rule-wizard__error" role="alert">{{ scopeError() }}</p>
+        }
+      </aw-wizard-step>
+
+      <aw-wizard-step stepTitle="Fields" [canExit]="canExitStep" (stepEnter)="onStepEnter(Step.Fields)">
+        <ng-template awWizardStepSymbol><i class="fas fa-pen-to-square" aria-hidden="true"></i></ng-template>
+
+        <div class="rule-wizard__narrow">
+          <p class="rule-wizard__lead">
+            Which fields the group may change. Regular fields belong to no field class; a field class protects
+            sensitive fields such as prices.
+          </p>
+
+          <div class="mb-3">
+            <span class="form-label d-block" aria-hidden="true">Regular fields</span>
+            <app-toggle controlName="write_regular_fields" [id]="'rule-wizard-write-regular-fields'"
+              label="Write all regular fields">
+            </app-toggle>
+          </div>
+
+          <app-form-select label="Field classes" formControlName="field_classes" [items]="fieldClasses()"
+            bindLabel="label" bindValue="name" [multiple]="true" [enableSelectAll]="true"
+            placeholder="Select field classes..." hint="Optional. Protected fields the group may change too.">
+          </app-form-select>
+        </div>
+      </aw-wizard-step>
+
+      <aw-wizard-step stepTitle="Check" [canExit]="canExitStep" (stepEnter)="onStepEnter(Step.Check)">
+        <ng-template awWizardStepSymbol><i class="fas fa-clipboard-check" aria-hidden="true"></i></ng-template>
+
+        <div class="rule-wizard__check">
+          <div class="rule-wizard__check-info">
+            <p class="rule-wizard__lead">Nothing is saved yet. This is what the rule would do.</p>
+
+            @if (check().result; as result) {
+              <div class="rule-wizard__callout" role="status">
+                <i class="fas fa-circle-info" aria-hidden="true"></i>
+                @if (result.role_reused) {
+                  <p>
+                    The existing scope role <strong>{{ reusedRoleName() }}</strong> grants exactly this. The rule
+                    uses it instead of creating a new role.
+                  </p>
+                } @else {
+                  <p>The rule creates the scope role <strong>{{ form.controls.role_name.value }}</strong>.</p>
+                }
+              </div>
+            }
+
+            @if (check().status === 'invalid') {
+              <p class="rule-wizard__error" role="alert">
+                The rule cannot be saved like this. The preview says why; go back and change it.
+              </p>
+            }
+
+            @if (check().status === 'failed') {
+              <app-button variant="soft" tone="brand" [size]="inlineButtonSize" icon="fas fa-rotate-right" label="Check again"
+                (clicked)="onRetryCheck()">
+              </app-button>
+            }
+          </div>
+
+          <div class="rule-wizard__preview">
+            <app-assignment-simulation [state]="simulationState()" [typeLabels]="typeLabels"
+              idleMessage="The rule is checked when this step opens.">
+            </app-assignment-simulation>
+          </div>
+        </div>
+      </aw-wizard-step>
+
+      <aw-wizard-step stepTitle="Summary" (stepEnter)="onStepEnter(Step.Summary)">
+        <ng-template awWizardStepSymbol><i class="fas fa-flag-checkered" aria-hidden="true"></i></ng-template>
+
+        <div class="rule-wizard__columns">
+          <dl class="rule-wizard__summary">
+            <div class="rule-wizard__summary-item">
+              <dt>User group</dt>
+              <dd>{{ groupLabel() }}</dd>
+            </div>
+            <div class="rule-wizard__summary-item">
+              <dt>Scope role</dt>
+              <dd>
+                @if (check().result?.role_reused) {
+                  {{ reusedRoleName() }} <span class="rule-wizard__muted">(existing role)</span>
+                } @else {
+                  {{ form.controls.role_name.value }} <span class="rule-wizard__muted">(new role)</span>
+                }
+              </dd>
+            </div>
+            <div class="rule-wizard__summary-item">
+              <dt>Types</dt>
+              <dd>{{ typesText() }}</dd>
+            </div>
+            <div class="rule-wizard__summary-item">
+              <dt>Operations</dt>
+              <dd>{{ operationsText() }}</dd>
+            </div>
+            <div class="rule-wizard__summary-item">
+              <dt>Objects</dt>
+              <dd>{{ scopeText() }}</dd>
+            </div>
+            <div class="rule-wizard__summary-item">
+              <dt>Fields it may change</dt>
+              <dd>{{ fieldsText() }}</dd>
+            </div>
+            @if (check().result?.simulation; as simulation) {
+              <div class="rule-wizard__summary-item">
+                <dt>Reaches</dt>
+                <dd>
+                  {{ simulation.total }} {{ simulation.total === 1 ? 'object' : 'objects' }} for
+                  {{ simulation.members.member_count }} {{ simulation.members.member_count === 1 ? 'member' : 'members' }}
+                </dd>
+              </div>
+            }
+          </dl>
+
+          <div>
+            <app-form-textarea label="Description" formControlName="description" [rows]="3"
+              hint="Optional. Why this group needs the access, e.g. the finance team edits prices."
+              [errorMessage]="lengthError(form.controls.description)">
+            </app-form-textarea>
+
+            <app-form-textarea label="Comment" formControlName="comment" [rows]="2" [hint]="commentHint"
+              [errorMessage]="commentError()">
+            </app-form-textarea>
+          </div>
+        </div>
+
+        @if (check().status === 'invalid' || check().status === 'failed') {
+          <p class="rule-wizard__error" role="alert">{{ check().error }}</p>
+        }
+
+        @if (saveBlockedReason()) {
+          <p class="rule-wizard__error" role="alert">{{ saveBlockedReason() }}</p>
+        }
+      </aw-wizard-step>
+    </aw-wizard>
+
+    @if (stepIndex() > Step.Group) {
+      <app-button dgModalFooter [size]="footerButtonSize" variant="outline" tone="neutral" icon="fas fa-arrow-left" label="Back"
+        [disabled]="isSaving()" (clicked)="onBack()">
+      </app-button>
+    }
+    <app-button dgModalFooter [size]="footerButtonSize" variant="outline" tone="neutral" label="Cancel" [disabled]="isSaving()"
+      (clicked)="activeModal.dismiss()">
+    </app-button>
+    <app-button #primaryButton dgModalFooter [size]="footerButtonSize" type="submit" tone="brand"
+      [variant]="isLastStep ? 'solid' : 'soft'"
+      [label]="isLastStep ? 'Save' : 'Next'" [disabled]="isPrimaryDisabled">
+    </app-button>
+  </dg-modal>
+</form>
+<!-- The opening page's loading popup sits above this dialog. -->

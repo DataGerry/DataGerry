@@ -50,7 +50,6 @@ import {
 
 import { CoreModule } from 'src/app/core/core.module';
 import { LoaderService } from 'src/app/core/services/loader.service';
-import { TypeService } from 'src/app/framework/services/type.service';
 import { ToastService } from 'src/app/layout/toast/toast.service';
 import { ACCESS_DESCRIPTION_MAX_LENGTH } from '../../models/access-limits.model';
 import {
@@ -70,6 +69,7 @@ import {
 import { ScopeCatalogue, ScopeCondition, ScopeRowForm, ScopeTypeFields } from '../../models/scope-condition.model';
 import { ScopeRole, ScopeRoleTypeOption } from '../../models/scope-role.model';
 import { AccessSafeguardService } from '../../services/access-safeguard.service';
+import { AccessTypeOptionsService } from '../../services/access-type-options.service';
 import { AssignmentService } from '../../services/assignment.service';
 import { ScopeCatalogueService } from '../../services/scope-catalogue.service';
 import { ScopeFilterDialogService } from '../../services/scope-filter-dialog.service';
@@ -112,7 +112,7 @@ export class AssignmentModalComponent implements OnInit {
     public readonly activeModal = inject(NgbActiveModal);
     private readonly assignmentService = inject(AssignmentService);
     private readonly catalogueService = inject(ScopeCatalogueService);
-    private readonly typeService = inject(TypeService);
+    private readonly typeOptionsService = inject(AccessTypeOptionsService);
     private readonly safeguardService = inject(AccessSafeguardService);
     private readonly scopeFilterDialogs = inject(ScopeFilterDialogService);
     private readonly loaderService = inject(LoaderService);
@@ -444,15 +444,7 @@ export class AssignmentModalComponent implements OnInit {
 
 
     private loadTypeFields(): Observable<ScopeTypeFields[]> {
-        this.typeFields$ ??= this.typeService.getTypes({
-            filter: undefined,
-            projection: { public_id: 1, label: 1, fields: 1, render_meta: 1 },
-            limit: 0,
-            sort: 'label',
-            order: 1,
-            page: 1
-        }).pipe(
-            map(response => (response?.results ?? []) as unknown as ScopeTypeFields[]),
+        this.typeFields$ ??= this.typeOptionsService.getTypeFields().pipe(
             shareReplay({ bufferSize: 1, refCount: false })
         );
 

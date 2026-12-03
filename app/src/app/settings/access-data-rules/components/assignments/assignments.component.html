@@ -9,12 +9,18 @@
   </div>
 
   <cmdb-table [items]="assignments()" [columns]="columns" [totalItems]="totalAssignments()" [page]="page()"
-    [pageSize]="limit()" [sort]="sort()" [loading]="loading()" [customButtons]="canEdit ? [addTemplate] : []"
+    [pageSize]="limit()" [sort]="sort()" [loading]="loading()" [customButtons]="canEdit ? [wizardTemplate, addTemplate] : [wizardTemplate]"
     emptyMessage="No assignments were found."
     (pageChange)="onPageChange($event)" (pageSizeChange)="onPageSizeChange($event)"
     (sortChange)="onSortChange($event)" (searchChange)="onSearchChange($event)">
   </cmdb-table>
 </section>
+
+<ng-template #wizardTemplate>
+  <app-button variant="outline" tone="neutral" size="sm" icon="fas fa-wand-magic-sparkles" label="Rule wizard"
+    ariaHasPopup="dialog" (clicked)="onOpenWizard()">
+  </app-button>
+</ng-template>
 
 <ng-template #addTemplate>
   <app-button variant="solid" tone="brand" size="sm" icon="fas fa-plus" label="Add assignment" (clicked)="onAdd()">

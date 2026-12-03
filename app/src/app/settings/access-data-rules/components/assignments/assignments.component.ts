@@ -39,8 +39,12 @@ import { Column, Sort, SortDirection } from 'src/app/layout/table/table.types';
 import { ToastService } from 'src/app/layout/toast/toast.service';
 import { GroupService } from 'src/app/management/services/group.service';
 import { PermissionService } from 'src/app/modules/auth/services/permission.service';
-import { ASSIGNMENT_DELEGATE_RIGHT, ASSIGNMENT_EDIT_RIGHT } from '../../models/access-rights.model';
 import { OPENS_TYPES_ACKNOWLEDGE_LABEL } from '../../models/access-delete.model';
+import {
+    ASSIGNMENT_DELEGATE_RIGHT,
+    ASSIGNMENT_EDIT_RIGHT,
+    SCOPE_ROLE_EDIT_RIGHT
+} from '../../models/access-rights.model';
 import {
     ASSIGNMENT_DELETE_CONFIRM_WORD,
     Assignment,
@@ -57,6 +61,7 @@ import { ScopeRoleService } from '../../services/scope-role.service';
 import { AssignmentExplainModalComponent } from '../assignment-explain-modal/assignment-explain-modal.component';
 import { AssignmentModalComponent } from '../assignment-modal/assignment-modal.component';
 import { DeleteBlockedModalComponent } from '../delete-blocked-modal/delete-blocked-modal.component';
+import { RuleWizardModalComponent } from '../rule-wizard-modal/rule-wizard-modal.component';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 const DEFAULT_SORT: Sort = { name: 'public_id', order: SortDirection.ASCENDING };
@@ -158,6 +163,21 @@ export class AssignmentsComponent implements OnInit {
 
     public onAdd(): void {
         this.openAssignmentModal(null);
+    }
+
+
+    public onOpenWizard(): void {
+        this.loaderService.show();
+
+        this.dialogOptions$.pipe(
+            finalize(() => this.loaderService.hide()),
+            takeUntilDestroyed(this.destroyRef)
+        ).subscribe({
+            next: options => this.showRuleWizard(options),
+            error: error => this.toastService.error(
+                error?.error?.message || 'The user groups and scope roles could not be loaded.'
+            )
+        });
     }
 
 
@@ -352,6 +372,35 @@ export class AssignmentsComponent implements OnInit {
 
         modalRef.result.then(result => {
             if (result === 'saved') {
+                this.loadAssignments();
+            }
+        }, () => undefined);
+    }
+
+
+    /** A new scope role may come with the saved rule, so the role names are loaded again. */
+    private showRuleWizard(options: AssignmentDialogOptions): void {
+        const modalRef = this.modalService.open(
+            RuleWizardModalComponent,
+            this.fullscreenModalService.withFullscreenContainer({
+                ...MODAL_OPTIONS,
+                modalDialogClass: 'dg-modal-dialog-wide',
+                ariaLabelledBy: 'rule-wizard-title'
+            })
+        );
+        const instance: RuleWizardModalComponent = modalRef.componentInstance;
+
+        instance.options = {
+            groups: options.groups,
+            scopeRoles: options.allScopeRoles,
+            typeOptions: options.typeOptions
+        };
+        instance.canSave = this.canEdit;
+        instance.canCreateRole = this.canEditAll && this.hasRight(SCOPE_ROLE_EDIT_RIGHT);
+
+        modalRef.result.then(result => {
+            if (result === 'saved') {
+                this.loadOptions();
                 this.loadAssignments();
             }
         }, () => undefined);

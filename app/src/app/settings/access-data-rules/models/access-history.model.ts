@@ -52,7 +52,8 @@ export type AccessHistorySource =
     | 'type_delete'
     | 'configuration_reset'
     | 'scope_role_delete'
-    | 'field_class_delete';
+    | 'field_class_delete'
+    | 'rule_wizard';
 
 export const ACCESS_HISTORY_SOURCE_LABELS: Readonly<Record<AccessHistorySource, string>> = {
     route: 'Direct change',
@@ -60,7 +61,8 @@ export const ACCESS_HISTORY_SOURCE_LABELS: Readonly<Record<AccessHistorySource, 
     type_delete: 'Type deleted',
     configuration_reset: 'Configuration reset',
     scope_role_delete: 'Scope role deleted',
-    field_class_delete: 'Field class deleted'
+    field_class_delete: 'Field class deleted',
+    rule_wizard: 'Rule wizard'
 };
 
 export interface AccessHistoryEntry {
