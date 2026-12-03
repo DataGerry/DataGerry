@@ -29,6 +29,9 @@ from typing import Any, Iterator
 import pytest
 
 from cmdb.database import MongoDatabaseManager
+from cmdb.framework.scope_compiler import ScopeResolver
+from cmdb.interface.rest_api.routes.access_routes import explain_helper
+from cmdb.interface.rest_api.routes.user_management_routes.cmdb_groups.groups_constants import GROUP_VIEW_RIGHT
 from cmdb.models.access_model import CmdbAccessAssignment, CmdbScopeRole
 from cmdb.models.group_model import CmdbUserGroup
 from cmdb.models.log_model.cmdb_meta_log import CmdbMetaLog
@@ -72,7 +75,7 @@ def fixture_db(database_manager: MongoDatabaseManager, database_name: str) -> It
         {'public_id': OPERATORS, 'name': 'explain-operators', 'label': 'O', 'rights': FRAMEWORK_RIGHTS},
         {'public_id': READERS, 'name': 'explain-readers', 'label': 'R', 'rights': FRAMEWORK_RIGHTS},
         {'public_id': AUDITORS, 'name': 'explain-auditors', 'label': 'A',
-         'rights': ['base.access.view', 'base.user-management.user.view']},
+         'rights': ['base.access.view', 'base.user-management.user.view', GROUP_VIEW_RIGHT]},
         {'public_id': NO_RIGHTS, 'name': 'explain-no-rights', 'label': 'N', 'rights': []}])
     database[CmdbUser.COLLECTION].insert_many([
         {'public_id': user_id, 'user_name': f'explain-{user_id}', 'active': active, 'group_ids': [group_id],
@@ -160,6 +163,22 @@ class TestExplainingAUser:
         assert answer['fields'] == [{'name': 'host', 'access': 'write', 'set_by': []}]
         assert answer['user']['group_ids'] == [OPERATORS] and 'host' not in str(answer['object'])
 
+    def test_the_user_s_tokens_are_resolved_once(self, rest_api, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The assignments' marks use the tokens the user's evaluation resolved"""
+        resolved: list[Any] = []
+        original = ScopeResolver.resolve
+
+        def _counted(resolver: ScopeResolver, *args: Any) -> Any:
+            resolved.append(args[0].public_id)
+            return original(resolver, *args)
+
+        monkeypatch.setattr(ScopeResolver, 'resolve', _counted)
+
+        response = _explain(rest_api, OPERATOR)
+
+        assert response.status_code == HTTPStatus.OK, response.get_json()
+        assert resolved == [OPERATOR]
+
     def test_a_condition_no_longer_met(self, rest_api, db) -> None:
         """The host changed: every operation refused by the scope, the condition marked not met"""
         _set_host(db, 'b')
@@ -232,7 +251,40 @@ class TestWhoMayDoWhatHere:
         assert verdicts[ADMIN_GROUP_ID] == {'view': 'allowed', 'create': 'allowed', 'edit': 'allowed',
                                             'delete': 'allowed'}
 
+    def test_the_conditions_are_compiled_once_for_every_group(self, rest_api,
+                                                               monkeypatch: pytest.MonkeyPatch) -> None:
+        """One compilation and one reading of the field classes, however many groups are answered"""
+        calls: dict[str, int] = {'compiled': 0, 'classes': 0}
+
+        def _counting(name: str, function: Any) -> Any:
+            def _counted(*args: Any, **kwargs: Any) -> Any:
+                calls[name] += 1
+                return function(*args, **kwargs)
+            return _counted
+
+        monkeypatch.setattr(explain_helper, 'build_scope_evaluation',
+                            _counting('compiled', explain_helper.build_scope_evaluation))
+        monkeypatch.setattr(explain_helper, 'classes_of_fields', _counting('classes', explain_helper.classes_of_fields))
+
+        response = rest_api.get(f'/access/objects/{OBJECT_ID}/explain')
+
+        assert response.status_code == HTTPStatus.OK, response.get_json()
+        assert len(response.get_json()['result']['groups']) > 1
+        assert calls == {'compiled': 1, 'classes': 1}
+
+    @pytest.mark.parametrize('rights, status', [
+        (['base.access.view'], HTTPStatus.FORBIDDEN),
+        (['base.access.view', GROUP_VIEW_RIGHT], HTTPStatus.OK),
+    ])
+    def test_naming_every_group_needs_the_group_view_right(self, rest_api, db, rights: list[str],
+                                                           status: HTTPStatus) -> None:
+        """The readers view the object: with the access view alone they are refused, with the group view answered"""
+        db[CmdbUserGroup.COLLECTION].update_one({'public_id': READERS}, {'$set': {'rights': FRAMEWORK_RIGHTS + rights}})
+
+        assert rest_api.get(f'/access/objects/{OBJECT_ID}/explain',
+                            **_as(READER, READERS)).status_code == status
+
     def test_the_caller_must_view_the_object(self, rest_api) -> None:
-        """403 for the auditors"""
+        """403 for the auditors - who hold every right the route asks"""
         assert rest_api.get(f'/access/objects/{OBJECT_ID}/explain',
                             **_as(AUDITOR, AUDITORS)).status_code == HTTPStatus.FORBIDDEN

@@ -27,7 +27,7 @@ import pytest
 from werkzeug.exceptions import Forbidden
 
 from cmdb.manager.scope_roles_manager import identical_role_criteria
-from cmdb.interface.rest_api.routes.access_routes import access_rule_helper
+from cmdb.interface.rest_api.routes.access_routes import access_delegation, access_rule_helper
 from cmdb.interface.rest_api.routes.access_routes.access_rule_helper import JudgedRule, PendingRoleReader, judge_rule
 from cmdb.interface.rest_api.routes.access_routes.access_route_constants import PENDING_ROLE_ID, AccessRightName
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -117,10 +117,12 @@ class TestJudgeRule:
         monkeypatch.setattr(access_rule_helper, 'scope_role_payload', lambda *args: dict(args[4]))
         monkeypatch.setattr(access_rule_helper, 'assignment_payload', lambda *args, **_kwargs: dict(args[3]))
         monkeypatch.setattr(access_rule_helper, 'guard_scope_rule_fields', lambda *_args: None)
-        monkeypatch.setattr(access_rule_helper, 'abort_if_beyond_own_reach',
+        monkeypatch.setattr(access_delegation, 'abort_if_beyond_own_reach',
                             lambda _user, role_id, _role, _groups: asked['beyond'].append(role_id))
-        monkeypatch.setattr(access_rule_helper, 'abort_unless_delegable',
-                            lambda _user, role_ids: asked['beyond'].append(('delegate', *role_ids)))
+        # An empty list is judged by nobody - the real check returns before reading anything
+        monkeypatch.setattr(access_delegation, 'abort_unless_delegable',
+                            lambda _user, role_ids, _roles=None: role_ids and asked['beyond'].append(
+                                ('delegate', *role_ids)))
 
         return asked
 

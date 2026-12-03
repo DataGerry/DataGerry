@@ -231,6 +231,25 @@ class TestTheAccessStages:
         positions: list[int] = [query.index(stage) for stage in query if '$sort' in stage or '$skip' in stage]
         assert query.index(ACCESS_STAGE) < min(positions)
 
+    def test_the_stages_precede_a_criteria_pipeline(self) -> None:
+        """A client stage rewriting or dropping ``type_id`` never decides what the access filter sees"""
+        rewrite: dict[str, Any] = {'$addFields': {'type_id': 3}}
+        params = BuilderParameters(criteria=[rewrite, {'$project': {'type_id': 0}}])
+
+        with patch(f'{ENGINE_PATH}.scope_match_stages', return_value=[ACCESS_STAGE]):
+            query = BaseQueryBuilder().build(params, MagicMock(), AccessControlPermission.READ)
+
+        assert query[:2] == [ACCESS_STAGE, rewrite]
+
+    def test_the_stages_precede_a_criteria_match(self) -> None:
+        """The same order for a plain filter - two matches in a row, the access one first"""
+        params = BuilderParameters(criteria={'active': True})
+
+        with patch(f'{ENGINE_PATH}.scope_match_stages', return_value=[ACCESS_STAGE]):
+            query = BaseQueryBuilder().build(params, MagicMock(), AccessControlPermission.READ)
+
+        assert query[:2] == [ACCESS_STAGE, {'$match': {'active': True}}]
+
     @pytest.mark.parametrize('user, permission', [
         (None, AccessControlPermission.READ),
         (MagicMock(), None),

@@ -39,6 +39,7 @@ from cmdb.framework.access_rules import (
     unknown_type_ids,
 )
 from cmdb.framework.access_rules.access_rule_reads import CLASH_COUNT_LIMIT
+from cmdb.framework.access_rules.assignment_rules import conditional_only
 from cmdb.models.user_model import CmdbUser
 from cmdb.models.access_model import AccessControlPermission
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -254,8 +255,28 @@ class TestAssignmentRules:
         (0, None),
     ], ids=['taken', 'free'])
     def test_a_taken_assignment(self, count: int, expected: str | None) -> None:
-        """Counted by group, role and scope"""
+        """Counted by group, role and the scope's canonical text - the keys of the unique index"""
         manager = _counting(count)
 
         assert assignment_taken(manager, ASSIGNMENT) == expected
-        manager.count_documents.assert_called_once_with(ASSIGNMENT, limit=CLASH_COUNT_LIMIT)
+        manager.count_documents.assert_called_once_with({'group_id': GROUP_ID, 'role_id': ROLE_ID, 'scope_key': '*'},
+                                                        limit=CLASH_COUNT_LIMIT)
+
+    def test_a_condition_list_is_compared_as_the_index_does(self) -> None:
+        """Two spellings of one condition (key order) are one assignment - the index's text, not the stored list"""
+        manager = _counting(0)
+        scope: list[dict[str, Any]] = [{'value': 'a', 'op': 'equals', 'field': 'host'}]
+
+        assignment_taken(manager, {**ASSIGNMENT, 'scope': scope})
+
+        assert manager.count_documents.call_args.args[0]['scope_key'] == \
+            '[{"field":"host","op":"equals","value":"a"}]'
+
+
+def test_conditional_only_keeps_the_condition_lists_in_order() -> None:
+    """``*``, a missing scope and a non-list left out - what the role update hands each guard"""
+    first = {**ASSIGNMENT, 'public_id': 1, 'scope': [{'field': 'a', 'op': 'exists'}]}
+    second = {**ASSIGNMENT, 'public_id': 2, 'scope': []}
+
+    assert conditional_only([ASSIGNMENT, first, {'public_id': 3}, second, {**ASSIGNMENT, 'scope': 'x'}]) == [
+        first, second]

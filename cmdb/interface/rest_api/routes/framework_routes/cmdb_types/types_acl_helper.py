@@ -25,7 +25,7 @@ from typing import Any
 
 from flask import abort
 
-from cmdb.framework.access_rules.field_protection_rules import protection_problems, template_owned_field_names
+from cmdb.framework.access_rules import protection_problems, template_owned_field_names
 from cmdb.models.type_model import LEGACY_ACL_KEY, CmdbType
 from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_constants import (

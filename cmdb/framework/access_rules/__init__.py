@@ -17,6 +17,10 @@
 The write rules of the access rules: what a field class, a scope role, a scope filter and an assignment must satisfy
 before they are stored, beyond their schemas. Each rule answers its problem (or problems) as text; the route answers
 them as one 400
+
+The package also holds what the access routes build on: the role reader, the Field Protection rules and view, the
+change history entries and exports, and the assignment simulation. Every public name is exported here - a consumer
+outside the package imports from ``cmdb.framework.access_rules``, never from a module of it
 """
 from .access_rule_constants import AccessRuleMessage, ReachPart
 from .access_rule_reads import clashes
@@ -28,7 +32,7 @@ from .scope_role_rules import (
     scope_role_reference_problems,
     scope_role_name_taken,
 )
-from .assignment_rules import canonical_scope, assignment_reference_problems, assignment_taken
+from .assignment_rules import canonical_scope, assignment_reference_problems, assignment_taken, conditional_only
 from .escalation_rules import types_beyond, beyond_reach, own_reach_problem, delegation_problem
 from .type_access_states import (
     TypeAccessState,
@@ -41,6 +45,61 @@ from .type_access_states import (
     involved_types,
 )
 from .access_reference_rules import delete_group_assignments
+from .assignment_scope_rules import role_type_documents, judge_scope
+from .role_reader import RoleReader
+from .field_protection_rules import (
+    PROTECTION_KEYS,
+    FIELD_PROTECTION_MANAGED_MESSAGE,
+    protection_value,
+    template_owned_field_names,
+    protection_problems,
+)
+from .field_protection_view import (
+    FieldSource,
+    FieldProtectionKey,
+    field_row,
+    field_rows,
+    group_field_access,
+    writes_field,
+)
+from .access_history import (
+    EXPORT_COLUMNS,
+    HistoryChange,
+    changed_keys,
+    history_entry,
+    assignment_groups,
+    groups_writing_field,
+    csv_lines,
+    json_chunks,
+    FORMULA_PREFIXES,
+    FORMULA_ESCAPE,
+)
+from .assignment_simulation_constants import (
+    SAMPLE_LIMIT,
+    MAX_SIMULATED_MEMBERS,
+    MAX_LISTED_MEMBERS,
+    SimulationKey,
+    SimulationFacet,
+    SimulationWarning,
+    SIMULATION_WARNING_MESSAGES,
+    UNRESOLVED_TOKEN_COUNT_MESSAGE,
+    STALE_PROBLEM_SEPARATOR,
+    SUBSTRING_CONTAINS_KINDS,
+)
+from .assignment_simulation import (
+    all_of,
+    any_of,
+    role_clause,
+    simulation_pipeline,
+    member_facet,
+    facet_count,
+    facet_by_type,
+    facet_sample_ids,
+    simulation_warning,
+    condition_warnings,
+    count_warnings,
+    members_truncated_warnings,
+)
 # -------------------------------------------------------------------------------------------------------------------- #
 
 __all__: list[str] = [
@@ -72,4 +131,51 @@ __all__: list[str] = [
     'assignment_reference_problems',
     'assignment_taken',
     'delete_group_assignments',
+    'conditional_only',
+    'role_type_documents',
+    'judge_scope',
+    'RoleReader',
+    'PROTECTION_KEYS',
+    'FIELD_PROTECTION_MANAGED_MESSAGE',
+    'protection_value',
+    'template_owned_field_names',
+    'protection_problems',
+    'FieldSource',
+    'FieldProtectionKey',
+    'field_row',
+    'field_rows',
+    'group_field_access',
+    'writes_field',
+    'EXPORT_COLUMNS',
+    'HistoryChange',
+    'changed_keys',
+    'history_entry',
+    'assignment_groups',
+    'groups_writing_field',
+    'csv_lines',
+    'json_chunks',
+    'FORMULA_PREFIXES',
+    'FORMULA_ESCAPE',
+    'SAMPLE_LIMIT',
+    'MAX_SIMULATED_MEMBERS',
+    'MAX_LISTED_MEMBERS',
+    'SimulationKey',
+    'SimulationFacet',
+    'SimulationWarning',
+    'SIMULATION_WARNING_MESSAGES',
+    'UNRESOLVED_TOKEN_COUNT_MESSAGE',
+    'STALE_PROBLEM_SEPARATOR',
+    'SUBSTRING_CONTAINS_KINDS',
+    'all_of',
+    'any_of',
+    'role_clause',
+    'simulation_pipeline',
+    'member_facet',
+    'facet_count',
+    'facet_by_type',
+    'facet_sample_ids',
+    'simulation_warning',
+    'condition_warnings',
+    'count_warnings',
+    'members_truncated_warnings',
 ]

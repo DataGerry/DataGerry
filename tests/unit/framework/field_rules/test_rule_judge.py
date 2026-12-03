@@ -243,6 +243,13 @@ class TestReach:
         assert reach_problems(self._grants([]), rule, [SERVER_DOC]) == [
             FieldRuleMessage.BEYOND_REACH.value.format(fields=['secret'], type_id=SERVER)]
 
+    def test_a_stored_rule_beyond_the_editor_says_so(self) -> None:
+        """The same judgement on the rule as stored, worded for a change or delete"""
+        rule: dict[str, Any] = _rule({'status': 'x', 'secret': 'y'})
+
+        assert reach_problems(self._grants([]), rule, [SERVER_DOC], FieldRuleMessage.STORED_BEYOND_REACH) == [
+            FieldRuleMessage.STORED_BEYOND_REACH.value.format(fields=['secret'], type_id=SERVER)]
+
     def test_a_group_triggers_by_a_field_it_writes(self) -> None:
         """The ``when`` names a field the group may write"""
         assert group_may_trigger(self._grants([]), _rule({'stamp': 'x'}), [SERVER_DOC]) is True

@@ -16,8 +16,10 @@
 """
 The reads behind a user's access grants: the assignments of the user's groups, every assigned scope role - three small
 indexed reads - kept for the rest of the request under the tenant database and the user's group ids. Beside them,
-every assignment with its roles (``load_access_rules``) - what the explanations and the change history read - kept in
-the same place, so ``forget_grants`` drops all of them
+every assignment with its roles (``load_access_rules``) - what the explanations and the change history read - and the
+compiled scope evaluations kept in the same place, so ``forget_grants`` drops all of them. It drops nothing else: the
+fields' classes per Type (``field_class_lookup``) and the Field Rules (``field_rules.rule_reads``) have their own
+request caches
 """
 from collections.abc import Collection
 from typing import Any
@@ -150,10 +152,12 @@ def load_access_rules(user: CmdbUser) -> AccessRules:
 
 def forget_grants() -> None:
     """
-    Drops every grant kept in this request - for a request that changes assignments or scope roles and decides
-    access afterwards
+    Drops every grant kept in this request - the user grants, every assignment with its roles and the compiled scope
+    evaluations - for a request that changes assignments or scope roles and decides access afterwards
 
-    Outside a request there is nothing to drop
+    It leaves the fields' classes per Type (``field_class_lookup``) and the Field Rules read in this request: no
+    request changes a field's class or a Field Rule and then decides access in the same request - a route that comes
+    to do so must drop those caches too. Outside a request there is nothing to drop
     """
     cache: dict[Any, Any] | None = request_cache(GRANTS_CACHE_KEY)
 

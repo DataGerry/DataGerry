@@ -27,18 +27,14 @@ Pure tests: no Mongo, the denied types are given or patched. Pinned:
   - the denial is the caller's for READ
 """
 from typing import Any
-from unittest.mock import MagicMock
 
 import pytest
 
 from cmdb.framework.access_engine import DeniedTypes
 from cmdb.models.webhook_model.cmdb_webhook_event import CmdbWebhookEvent
 from cmdb.models.webhook_model.webhook_event_constants import OBJECT_VALUE_KEYS, WebhookEventKey
-from cmdb.models.access_model import ScopeOperation
-from cmdb.interface.rest_api.routes.webhook_routes import webhook_event_access
 from cmdb.interface.rest_api.routes.webhook_routes.webhook_event_access import (
     build_event_masking_stage,
-    denied_object_types,
     event_object_type_id,
     mask_event_object_values,
 )
@@ -158,16 +154,6 @@ class TestBuildEventMaskingStage:
             ]}]}
             assert masked is None
             assert kept == f'${key.value}'
-
-
-def test_the_denial_is_the_callers_for_read(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The access engine's denial of READ, as it holds it"""
-    resolve = MagicMock(return_value=DENIED)
-    monkeypatch.setattr(webhook_event_access, 'denied_types', resolve)
-    request_user = MagicMock()
-
-    assert denied_object_types(request_user) is DENIED
-    resolve.assert_called_once_with(request_user, ScopeOperation.VIEW)
 
 
 def test_the_key_enum_spells_the_stored_keys() -> None:

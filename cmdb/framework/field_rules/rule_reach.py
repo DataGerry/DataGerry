@@ -17,8 +17,9 @@
 What a Field Rule reaches against a holder of grants - pure
 
 * **The editor's reach:** a rule writes as the server, so its editor may only make it set fields the editor may
-  write on each of its Types - a ``system`` field excepted (only rules write those). The administrators are exempt;
-  the caller leaves them out.
+  write on each of its Types - a ``system`` field excepted (only rules write those). The same holds for the stored
+  rule an editor changes or deletes, so a rule beyond the editor's reach can be neither narrowed nor removed by them.
+  The administrators are exempt; the caller leaves them out.
 * **A group's rules:** the rules a user group's own changes can trigger - one of the rule's Types on which the
   group may write a field the ``when`` names
 """
@@ -41,14 +42,17 @@ __all__: list[str] = [
 ]
 
 
-def reach_problems(grants: AccessGrants, rule: Mapping[str, Any], type_documents: list[dict[str, Any]]) -> list[str]:
+def reach_problems(grants: AccessGrants, rule: Mapping[str, Any], type_documents: list[dict[str, Any]],
+                   message: FieldRuleMessage = FieldRuleMessage.BEYOND_REACH) -> list[str]:
     """
-    The fields a rule would set that its editor may not write - per Type
+    The fields a rule sets that its editor may not write - per Type
 
     Args:
         grants (AccessGrants): The editor's grants
-        rule (Mapping[str, Any]): The rule as it would be stored
+        rule (Mapping[str, Any]): The rule as it would be stored, or as it is stored
         type_documents (list[dict[str, Any]]): Its Types' documents (``public_id``, ``fields``)
+        message (FieldRuleMessage): What a problem says - the written rule's wording by default, the stored rule's
+            (``STORED_BEYOND_REACH``) when the rule to be changed or deleted is judged
 
     Returns:
         list[str]: A problem per Type with a field beyond the editor's reach
@@ -66,7 +70,7 @@ def reach_problems(grants: AccessGrants, rule: Mapping[str, Any], type_documents
                                                   field_classes=classes)
 
         if refused:
-            problems.append(FieldRuleMessage.BEYOND_REACH.value.format(fields=list(refused), type_id=type_id))
+            problems.append(message.value.format(fields=list(refused), type_id=type_id))
 
     return problems
 

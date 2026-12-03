@@ -30,9 +30,11 @@ from cmdb.models.access_model import ALL_TYPES, ScopeRoleKey, UNCONDITIONAL_SCOP
 from cmdb.models.object_model import CmdbObjectKey
 from cmdb.framework.scope_compiler import ScopeBlockKey, ScopeField, ScopeOperator
 from cmdb.framework.access_rules.assignment_simulation_constants import (
+    MAX_SIMULATED_MEMBERS,
     SAMPLE_LIMIT,
     SIMULATION_WARNING_MESSAGES,
-    TEXT_KINDS,
+    SUBSTRING_CONTAINS_KINDS,
+    UNRESOLVED_TOKEN_COUNT_MESSAGE,
     SimulationFacet,
     SimulationKey,
     SimulationWarning,
@@ -51,6 +53,7 @@ __all__: list[str] = [
     'simulation_warning',
     'condition_warnings',
     'count_warnings',
+    'members_truncated_warnings',
 ]
 
 # The operators an index serves poorly: a negation, and an emptiness that also matches a missing entry
@@ -276,7 +279,8 @@ def condition_warnings(scope: Any, fields: Mapping[str, ScopeField]) -> list[dic
         if name is None:
             continue
 
-        if operator == ScopeOperator.CONTAINS.value and name in fields and fields[name].kind in TEXT_KINDS:
+        if (operator == ScopeOperator.CONTAINS.value and name in fields
+                and fields[name].kind in SUBSTRING_CONTAINS_KINDS):
             contains.append(name)
         elif operator in POORLY_INDEXED_OPERATORS:
             poorly.append(name)
@@ -293,7 +297,7 @@ def condition_warnings(scope: Any, fields: Mapping[str, ScopeField]) -> list[dic
 
 
 def count_warnings(scope: Any, total: int, role_total: int, unresolved: Iterable[int],
-                   newly_restricted: Iterable[int]) -> list[dict[str, str]]:
+                   newly_restricted: Iterable[int], *, named: bool) -> list[dict[str, str]]:
     """
     The warnings the counts earn
 
@@ -303,6 +307,8 @@ def count_warnings(scope: Any, total: int, role_total: int, unresolved: Iterable
         role_total (int): The objects of the role's Types (within the caller's view)
         unresolved (Iterable[int]): The members a user token resolves to nothing for
         newly_restricted (Iterable[int]): The Types the assignment newly restricts
+        named (bool): Whether the caller may view users - the unresolved members are named by id only then,
+            counted otherwise
 
     Returns:
         list[dict[str, str]]: The warnings
@@ -317,7 +323,7 @@ def count_warnings(scope: Any, total: int, role_total: int, unresolved: Iterable
     unresolved_ids: list[int] = sorted(unresolved)
 
     if unresolved_ids:
-        warnings.append(simulation_warning(SimulationWarning.UNRESOLVED_TOKEN, user_ids=unresolved_ids))
+        warnings.append(_unresolved_token_warning(unresolved_ids, named))
 
     restricted: list[int] = sorted(newly_restricted)
 
@@ -325,3 +331,38 @@ def count_warnings(scope: Any, total: int, role_total: int, unresolved: Iterable
         warnings.append(simulation_warning(SimulationWarning.NEWLY_RESTRICTED, type_ids=restricted))
 
     return warnings
+
+
+def members_truncated_warnings(truncated: bool, member_count: int) -> list[dict[str, str]]:
+    """
+    The warning that a user token scope was counted for only the first MAX_SIMULATED_MEMBERS members
+
+    Args:
+        truncated (bool): Whether the per-member count left members out
+        member_count (int): How many active members the group has
+
+    Returns:
+        list[dict[str, str]]: The one warning when members were left out, else none
+    """
+    if not truncated:
+        return []
+
+    return [simulation_warning(SimulationWarning.MEMBERS_TRUNCATED, limit=MAX_SIMULATED_MEMBERS, count=member_count)]
+
+
+def _unresolved_token_warning(user_ids: list[int], named: bool) -> dict[str, str]:
+    """
+    The warning for the members a user token resolves to nothing for - their ids only for a caller who may view users
+
+    Args:
+        user_ids (list[int]): The members, sorted
+        named (bool): Whether the caller may view users
+
+    Returns:
+        dict[str, str]: ``{code, message}``
+    """
+    if named:
+        return simulation_warning(SimulationWarning.UNRESOLVED_TOKEN, user_ids=user_ids)
+
+    return {SimulationKey.CODE.value: SimulationWarning.UNRESOLVED_TOKEN.value,
+            SimulationKey.MESSAGE.value: UNRESOLVED_TOKEN_COUNT_MESSAGE.format(count=len(user_ids))}

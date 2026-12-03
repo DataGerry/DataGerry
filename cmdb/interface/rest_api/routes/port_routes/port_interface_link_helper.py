@@ -619,6 +619,39 @@ def read_assignable_lookups(
     return type_labels, summary_lines
 
 
+def read_visible_subnet_names(
+        objects_manager: ObjectsManager,
+        candidate_objects: list[dict[str, Any]],
+        hidden_types: HiddenObjects) -> dict[int, str]:
+    """
+    Reads the names of the SUBNETs the candidate rows reference - only those the caller may see, so a hidden subnet
+    is answered as no subnet and its name can neither be read nor matched by the picker's search
+
+    Args:
+        objects_manager (ObjectsManager): db interface for CmdbObjects
+        candidate_objects (list[dict[str, Any]]): The objects whose interface rows are offered
+        hidden_types (HiddenObjects): The objects the caller may not see
+
+    Raises:
+        BaseManagerGetError: When the grants, a condition's references or the subnets could not be read
+
+    Returns:
+        dict[int, str]: {subnet public_id: name} of every visible referenced subnet that carries a name
+    """
+    subnet_ids: list[int] = referenced_subnet_ids(candidate_objects)
+
+    if not subnet_ids:
+        return {}
+
+    criteria: dict[str, Any] = {CmdbObjectKey.PUBLIC_ID.value: {'$in': subnet_ids}}
+    visible_criteria: dict[str, Any] = hidden_types.object_criteria()
+
+    if visible_criteria:
+        criteria = {'$and': [criteria, visible_criteria]}
+
+    return build_subnet_lookup(objects_manager.find_objects(criteria, as_dict=True))
+
+
 def read_assignable_interface_rows(
         objects_manager: ObjectsManager,
         types_manager: TypesManager,
@@ -655,12 +688,7 @@ def read_assignable_interface_rows(
     type_labels, summary_lines = read_assignable_lookups(
         objects_manager, types_manager, candidate_objects, hidden_types,
     )
-    subnet_names: dict[int, str] = build_subnet_lookup(
-        objects_manager.find_objects(
-            {CmdbObjectKey.PUBLIC_ID.value: {'$in': referenced_subnet_ids(candidate_objects)}},
-            as_dict=True,
-        ),
-    )
+    subnet_names: dict[int, str] = read_visible_subnet_names(objects_manager, candidate_objects, hidden_types)
 
     return build_assignable_interface_rows(
         candidate_objects, linked_rows, type_labels, summary_lines, subnet_names,

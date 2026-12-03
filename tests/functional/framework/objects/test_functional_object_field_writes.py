@@ -53,7 +53,7 @@ STORED_HOST: str = 'stored-host'
 NEW_HOST: str = 'new-host'
 RIGHTS: list[str] = [TypeRight.VIEW.value, ObjectRightName.VIEW.value, ObjectRightName.ADD.value,
                      ObjectRightName.EDIT.value, ImporterRight.OBJECT.value]
-REFUSED: str = FIELDS_REFUSED_MESSAGE.format(names=[HOST], type_id=TYPE_ID)
+REFUSED: str = FIELDS_REFUSED_MESSAGE.format(names=HOST, type_id=TYPE_ID)
 
 
 def _type_doc() -> dict[str, Any]:

@@ -31,7 +31,10 @@ from cmdb.interface.rest_api.routes.port_routes import port_interface_link_helpe
 from cmdb.interface.rest_api.routes.port_routes.port_interface_link_helper import (
     drop_links_of_hidden_objects,
     read_interface_objects,
+    read_visible_subnet_names,
 )
+from cmdb.framework.ipam.reference_disclosure import NO_HIDDEN_OBJECTS, hidden_types_from
+from cmdb.models.special_type_model.ipam_constants import SubnetField
 from cmdb.interface.rest_api.routes.port_routes.port_interface_link_constants import INTERFACE_OBJECT_PROJECTION
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -160,3 +163,49 @@ class TestReadInterfaceObjects:
     def test_the_projection_reads_no_field(self) -> None:
         """The id, the Type and the multi-data sections - never the object's fields"""
         assert set(INTERFACE_OBJECT_PROJECTION) == {'_id', 'public_id', 'type_id', 'multi_data_sections'}
+
+
+SUBNET_ID: int = 31
+HIDDEN_SUBNET_TYPE_ID: int = 41
+SUBNET_NAME: str = 'Office LAN'
+CANDIDATE_OBJECTS: list[dict[str, Any]] = [{'public_id': VIEWABLE_OBJECT_ID}]
+
+
+class TestReadVisibleSubnetNames:
+    """The subnet names of the picker's rows - read only for the subnets the caller may see"""
+
+    @staticmethod
+    def _objects_manager(monkeypatch: pytest.MonkeyPatch, subnet_ids: list[int]) -> MagicMock:
+        """A manager answering one named subnet; the rows reference ``subnet_ids``"""
+        monkeypatch.setattr(link_helper_module, 'referenced_subnet_ids', lambda _objects: subnet_ids)
+        objects_manager: MagicMock = MagicMock()
+        objects_manager.find_objects.return_value = [
+            {'public_id': SUBNET_ID, 'fields': [{'name': SubnetField.NAME.value, 'value': SUBNET_NAME}]}]
+
+        return objects_manager
+
+    def test_nothing_hidden_reads_the_subnets_by_id(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Without a filter the read is the plain id lookup"""
+        objects_manager: MagicMock = self._objects_manager(monkeypatch, [SUBNET_ID])
+
+        names: dict[int, str] = read_visible_subnet_names(objects_manager, CANDIDATE_OBJECTS, NO_HIDDEN_OBJECTS)
+
+        assert names == {SUBNET_ID: SUBNET_NAME}
+        objects_manager.find_objects.assert_called_once_with({'public_id': {'$in': [SUBNET_ID]}}, as_dict=True)
+
+    def test_hidden_objects_narrow_the_read(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The caller's filter is ANDed with the ids, so a hidden subnet is never read"""
+        objects_manager: MagicMock = self._objects_manager(monkeypatch, [SUBNET_ID])
+
+        read_visible_subnet_names(objects_manager, CANDIDATE_OBJECTS, hidden_types_from([HIDDEN_SUBNET_TYPE_ID]))
+
+        objects_manager.find_objects.assert_called_once_with(
+            {'$and': [{'public_id': {'$in': [SUBNET_ID]}}, {'type_id': {'$nin': [HIDDEN_SUBNET_TYPE_ID]}}]},
+            as_dict=True)
+
+    def test_no_referenced_subnet_reads_nothing(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """No row names a subnet: no query at all"""
+        objects_manager: MagicMock = self._objects_manager(monkeypatch, [])
+
+        assert not read_visible_subnet_names(objects_manager, CANDIDATE_OBJECTS, NO_HIDDEN_OBJECTS)
+        objects_manager.find_objects.assert_not_called()

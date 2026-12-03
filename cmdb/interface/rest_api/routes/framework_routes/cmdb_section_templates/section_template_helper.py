@@ -31,7 +31,7 @@ from typing import Any
 
 from flask import abort
 
-from cmdb.framework.access_rules.field_protection_rules import protection_problems
+from cmdb.framework.access_rules import protection_problems
 from cmdb.manager import ObjectsManager, SectionTemplatesManager, SettingsManager
 from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
 from cmdb.models.section_template_model.cmdb_section_template import CmdbSectionTemplate

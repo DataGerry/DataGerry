@@ -48,6 +48,7 @@ from cmdb.interface.rest_api.routes.access_routes.access_route_constants import 
 )
 from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
+from cmdb.manager import AccessAssignmentsManager, ScopeRolesManager
 # -------------------------------------------------------------------------------------------------------------------- #
 
 CLASSES_URL: str = '/access/field_classes'
@@ -185,6 +186,22 @@ class TestScopeRoles:
         assert updated.status_code == HTTPStatus.ACCEPTED
         assert updated.get_json()['result'] == {**created, 'operations': ['view']}
 
+    def test_an_update_reads_the_role_assignments_once(self, rest_api, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Who holds it and every guard share one read; an unassigned role reads no access state"""
+        role_id: int = _created(rest_api, ROLES_URL, ROLE)['public_id']
+        reads: list[str] = []
+
+        for name in ('assignments_of_role', 'conditional_assignments', 'all_assignments'):
+            original = getattr(AccessAssignmentsManager, name)
+            monkeypatch.setattr(AccessAssignmentsManager, name,
+                                lambda self, *args, _name=name, _original=original, **kwargs: (
+                                    reads.append(_name), _original(self, *args, **kwargs))[1])
+
+        response = rest_api.put(f'{ROLES_URL}/{role_id}', json={'operations': ['view']})
+
+        assert response.status_code == HTTPStatus.ACCEPTED, response.get_json()
+        assert reads == ['assignments_of_role']
+
     def test_every_type_and_no_type_are_accepted(self, rest_api) -> None:
         """'*' and the empty list"""
         assert _created(rest_api, ROLES_URL, {**ROLE, 'types': '*'})['types'] == '*'
@@ -232,6 +249,22 @@ class TestAssignments:
         # The only assignment restricting the Type - its delete opens the Type and is confirmed
         assert rest_api.delete(f"{ASSIGNMENTS_URL}/{created['public_id']}",
                                query_string={**UNRESTRICT, **CONFIRM_ASSIGNMENT}).status_code == HTTPStatus.ACCEPTED
+
+    def test_a_create_reads_its_role_once(self, rest_api, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The payload and the reference check share one read of the role"""
+        role_id: int = _created(rest_api, ROLES_URL, ROLE)['public_id']
+        reads: list[int] = []
+        get_item = ScopeRolesManager.get_item
+        monkeypatch.setattr(ScopeRolesManager, 'get_item',
+                            lambda self, public_id, *args, **kwargs: (reads.append(public_id),
+                                                                      get_item(self, public_id, *args, **kwargs))[1])
+        exists = ScopeRolesManager.find_existing_public_ids
+        monkeypatch.setattr(ScopeRolesManager, 'find_existing_public_ids',
+                            lambda self, ids: (reads.extend(ids), exists(self, ids))[1])
+
+        _created(rest_api, ASSIGNMENTS_URL, {'group_id': NO_RIGHTS_GROUP_ID, 'role_id': role_id, 'scope': '*'})
+
+        assert reads == [role_id]
 
     def test_one_group_role_and_scope_once(self, rest_api) -> None:
         """The second is refused; the same group with another role is fine"""

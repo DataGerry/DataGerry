@@ -17,7 +17,6 @@
 The reads and the one setting of the access change history: the list's filters, the export (JSON or CSV, on the long
 time budget, newest first) and the retention - a TTL index kept in step with the setting, the change itself recorded
 """
-import json
 from collections.abc import Iterator
 from typing import Any
 
@@ -35,7 +34,7 @@ from cmdb.models.access_model import (
 )
 from cmdb.models.user_model import CmdbUser
 from cmdb.utils import BaseStrEnum, Builder, is_strict_int
-from cmdb.framework.access_rules.access_history import csv_lines
+from cmdb.framework.access_rules import csv_lines, json_chunks
 from cmdb.interface.route_utils import abort_if_query_too_slow
 from cmdb.interface.rest_api.routes.routes_helper import read_id_query_param, undone_on_failure
 from cmdb.interface.rest_api.routes.access_routes.access_history_helper import ChangeContext, record_change
@@ -48,6 +47,8 @@ __all__: list[str] = [
     'EXPORT_LIMIT',
     'NEWEST_FIRST',
     'history_condition',
+    'parse_document_id',
+    'MAX_DOCUMENT_ID',
     'export_entries',
     'export_body',
     'retention_days',
@@ -61,6 +62,8 @@ UNKNOWN_KIND_MESSAGE: str = "'{kind}' is no kind of the access history - one of 
 SETTINGS_UNDO_INCOMPLETE_MESSAGE: str = "Changing the history retention failed and could not be undone: {residue}"
 _SETTINGS_ID: str = '_id'
 _MONGO_ID: str = '_id'
+# The largest integer MongoDB stores (a signed 64-bit long) - a longer number cannot be a stored document id
+MAX_DOCUMENT_ID: int = 2 ** 63 - 1
 
 
 class HistoryQuery(BaseStrEnum):
@@ -102,9 +105,30 @@ def history_condition() -> dict[str, Any]:
         condition[AccessHistoryKey.KIND.value] = kind
 
     if document_id is not None:
-        condition[AccessHistoryKey.DOCUMENT_ID.value] = int(document_id) if document_id.isdigit() else document_id
+        condition[AccessHistoryKey.DOCUMENT_ID.value] = parse_document_id(document_id)
 
     return condition
+
+
+def parse_document_id(raw: str) -> int | str:
+    """
+    The stored form of a ``?document_id=`` - a number for the access documents' public_ids, text for the ids that
+    are text (a field protection's ``source:id:field``)
+
+    Only ASCII digits make a number (``'²'.isdigit()`` is True, ``int('²')`` fails), and only one MongoDB can hold -
+    its length checked first, so no huge digit string is converted; anything else is matched as the text it is, which
+    matches nothing when no text id reads like that
+
+    Args:
+        raw (str): The parameter as sent
+
+    Returns:
+        int | str: The id to match
+    """
+    if raw.isascii() and raw.isdigit() and len(raw) <= len(str(MAX_DOCUMENT_ID)) and int(raw) <= MAX_DOCUMENT_ID:
+        return int(raw)
+
+    return raw
 
 
 def export_entries(request_user: CmdbUser, condition: dict[str, Any]) -> list[dict[str, Any]]:
@@ -137,7 +161,7 @@ def export_entries(request_user: CmdbUser, condition: dict[str, Any]) -> list[di
         raise
 
 
-def export_body(entries: list[dict[str, Any]], export_format: str) -> tuple[Iterator[str] | str, str]:
+def export_body(entries: list[dict[str, Any]], export_format: str) -> tuple[Iterator[str], str]:
     """
     An export's body and media type
 
@@ -146,12 +170,13 @@ def export_body(entries: list[dict[str, Any]], export_format: str) -> tuple[Iter
         export_format (str): ``json`` or ``csv``
 
     Returns:
-        tuple[Iterator[str] | str, str]: The body (CSV line by line) and its media type
+        tuple[Iterator[str], str]: The body - CSV line by line, JSON entry by entry, so the file is never one
+            string beside the entries - and its media type
     """
     if export_format == HistoryExportFormat.CSV.value:
         return csv_lines(entries), 'text/csv'
 
-    return json.dumps(entries, default=str), 'application/json'
+    return json_chunks(entries), 'application/json'
 
 
 def retention_days(request_user: CmdbUser) -> int:

@@ -135,4 +135,4 @@ class TestAbortUnlessWriteAllowed:
             abort_unless_write_allowed(MagicMock(), ScopeOperation.EDIT, self.BEFORE, self.AFTER)
 
         assert (raised.value.code, raised.value.description) == (
-            403, FIELDS_REFUSED_MESSAGE.format(names=['host'], type_id=7))
+            403, FIELDS_REFUSED_MESSAGE.format(names='host', type_id=7))

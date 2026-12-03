@@ -39,6 +39,10 @@ from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
 from cmdb.errors.database import DocumentQueryTimeLimitError
 from cmdb.errors.manager import BaseManagerIterationError
+from cmdb.framework.access_rules.assignment_simulation_constants import (
+    MAX_SIMULATED_MEMBERS,
+    UNRESOLVED_TOKEN_COUNT_MESSAGE,
+)
 # -------------------------------------------------------------------------------------------------------------------- #
 
 ROUTE: str = '/access/assignments/simulate'
@@ -54,6 +58,9 @@ PERSON_ID: int = 94971
 ADMIN_GROUP_ID: int = 1
 OPERATIONS: list[str] = ['view', 'create', 'edit', 'delete']
 BIG: list[dict[str, Any]] = [{'field': 'size', 'op': 'gte', 'value': 16}]
+OWNER_IS_PERSON: list[dict[str, Any]] = [{'field': 'owner', 'op': 'equals', 'value': {'user': 'person'}}]
+INACTIVE_ID: int = 94914
+EXTRA_MEMBER_FIRST_ID: int = 94980
 
 
 def _type(type_id: int, fields: list[dict[str, Any]]) -> dict[str, Any]:
@@ -166,7 +173,7 @@ def test_counts_per_type_samples_and_members(rest_api, db: Any) -> None:
                                                                        'count': len(_big_ids())}])
     assert [sample['public_id'] for sample in answer['samples']] == _big_ids()
     assert answer['samples'][0]['summary'] and answer['within_callers_view'] is True
-    assert answer['members'] == {'member_count': 2, 'members': [
+    assert answer['members'] == {'member_count': 2, 'truncated': False, 'members': [
         {'user_id': user_id, 'user_name': f'member-{user_id}'} for user_id in MEMBER_IDS]}
     assert answer['scope'] == BIG and not answer['warnings']
     assert db[CmdbAccessAssignment.COLLECTION].count_documents({}) == before
@@ -181,7 +188,7 @@ def test_a_delegate_counts_only_what_it_sees_and_no_names(rest_api) -> None:
 
     assert [sample['public_id'] for sample in answer['samples']] == [
         public_id for public_id in _big_ids() if SERVERS[public_id] <= 20]
-    assert answer['members'] == {'member_count': 2}
+    assert answer['members'] == {'member_count': 2, 'truncated': False}
 
 
 def test_a_change_answers_gained_and_lost(rest_api) -> None:
@@ -217,6 +224,57 @@ def test_a_token_scope_is_counted_per_member(rest_api) -> None:
                                                       {'user_id': MEMBER_IDS[1], 'count': 0}]
     assert answer['total'] == 1
     assert 'unresolved_token' in _codes(answer)
+
+
+def test_an_inactive_member_is_neither_counted_nor_simulated(rest_api, db: Any) -> None:
+    """An inactive user cannot sign in - it reaches nothing, so the simulation leaves it out"""
+    db[CmdbUser.COLLECTION].insert_one({'public_id': INACTIVE_ID, 'user_name': 'inactive-member', 'active': False,
+                                        'group_ids': [GROUP_ID], 'registration_time': datetime.now(timezone.utc)})
+
+    try:
+        answer: dict[str, Any] = _simulate(rest_api, OWNER_IS_PERSON).get_json()['result']
+    finally:
+        db[CmdbUser.COLLECTION].delete_one({'public_id': INACTIVE_ID})
+
+    assert answer['members']['member_count'] == len(MEMBER_IDS)
+    assert [row['user_id'] for row in answer['members']['simulated_members']] == MEMBER_IDS
+
+
+def test_a_token_scope_past_the_member_limit_says_it_was_truncated(rest_api, db: Any) -> None:
+    """More active members than are counted one by one: the flag and the warning say the total may be higher"""
+    extra_ids: list[int] = [EXTRA_MEMBER_FIRST_ID + index for index in range(MAX_SIMULATED_MEMBERS)]
+    db[CmdbUser.COLLECTION].insert_many([
+        {'public_id': user_id, 'user_name': f'member-{user_id}', 'active': True, 'group_ids': [GROUP_ID],
+         'registration_time': datetime.now(timezone.utc)} for user_id in extra_ids])
+
+    try:
+        token: dict[str, Any] = _simulate(rest_api, OWNER_IS_PERSON).get_json()['result']
+        plain: dict[str, Any] = _simulate(rest_api, BIG).get_json()['result']
+    finally:
+        db[CmdbUser.COLLECTION].delete_many({'public_id': {'$in': extra_ids}})
+
+    member_count: int = len(MEMBER_IDS) + len(extra_ids)
+    assert (token['members']['member_count'], token['members']['truncated']) == (member_count, True)
+    assert len(token['members']['simulated_members']) == MAX_SIMULATED_MEMBERS
+    truncated: dict[str, str] = next(warning for warning in token['warnings']
+                                     if warning['code'] == 'members_truncated')
+    assert f'{MAX_SIMULATED_MEMBERS} of {member_count}' in truncated['message']
+    # Without a user token every member reaches the same - nothing is left out
+    assert plain['members']['truncated'] is False and 'members_truncated' not in _codes(plain)
+
+
+def test_a_delegate_learns_no_member_ids_from_a_token_scope(rest_api) -> None:
+    """Without the user view right: neither the per-member counts nor the unresolved members' ids"""
+    delegate = CmdbUser(public_id=DELEGATE_ID, user_name='simulate-delegate', active=True,
+                        group_ids=[DELEGATE_GROUP_ID])
+
+    answer: dict[str, Any] = _simulate(rest_api, [{'field': 'owner', 'op': 'equals', 'value': {'user': 'person'}}],
+                                       user=delegate).get_json()['result']
+
+    assert answer['members'] == {'member_count': 2, 'truncated': False}
+    unresolved: dict[str, str] = next(warning for warning in answer['warnings']
+                                      if warning['code'] == 'unresolved_token')
+    assert unresolved['message'] == UNRESOLVED_TOKEN_COUNT_MESSAGE.format(count=1)
 
 
 @pytest.mark.parametrize('scope, code', [

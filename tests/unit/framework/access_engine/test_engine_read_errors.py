@@ -65,9 +65,11 @@ ENGINE_CALLS: dict[str, Callable[[], Any]] = {
     'unwritable_fields': lambda: access_decision.unwritable_fields(USER, DOCUMENT, ['host'], field_classes={}),
     'object_field_access': lambda: access_decision.object_field_access(USER, DOCUMENT,
                                                                         [{'name': 'host', 'type': 'text'}]),
+    'object_render_access': lambda: access_decision.object_render_access(USER, DOCUMENT,
+                                                                          [{'name': 'host', 'type': 'text'}]),
 }
 # The access_decision functions that read - those taking the user - next to the filters
-READING_DECISIONS: set[str] = {'can', 'unwritable_fields', 'object_field_access'}
+READING_DECISIONS: set[str] = {'can', 'unwritable_fields', 'object_field_access', 'object_render_access'}
 
 
 def _public_filter_functions() -> list[str]:

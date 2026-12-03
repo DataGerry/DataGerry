@@ -26,7 +26,6 @@ history entries - all or nothing. ``check_rule`` is the dry run: the save's 400s
 Rights: a new role needs ``base.access.scoperole.edit`` and ``base.access.assignment.edit``; a reused role is an
 assignment write like any other (an editor, or a delegate within its own access)
 """
-from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -38,6 +37,7 @@ from cmdb.manager import (
     TypesManager,
 )
 from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
+from cmdb.framework.access_rules import AccessRuleMessage, RoleReader
 from cmdb.models.access_model import (
     AccessAssignmentKey,
     CmdbAccessAssignment,
@@ -50,14 +50,13 @@ from cmdb.models.access_model import (
 from cmdb.models.cmdb_dao import CmdbDAO
 from cmdb.models.user_model import CmdbUser
 from cmdb.framework.access_engine import forget_grants
-from cmdb.framework.access_rules import AccessRuleMessage
-from cmdb.interface.rest_api.routes.routes_helper import abort_if_duplicate, undone_on_failure
+from cmdb.interface.rest_api.routes.routes_helper import undone_on_failure
 from cmdb.interface.rest_api.routes.access_routes.access_change_guard import guard_assignment_write
-from cmdb.interface.rest_api.routes.access_routes.access_delegation import abort_unless_delegable
+from cmdb.interface.rest_api.routes.access_routes.access_delegation import abort_if_assignment_beyond_caller
 from cmdb.interface.rest_api.routes.access_routes.access_delete_cascade import abort_unless_right
 from cmdb.interface.rest_api.routes.access_routes.access_history_helper import ChangeContext, record_changes
+from cmdb.interface.rest_api.routes.access_routes.access_routes_helper import insert_or_400
 from cmdb.interface.rest_api.routes.access_routes.access_payloads import (
-    abort_if_beyond_own_reach,
     assignment_payload,
     scope_role_payload,
 )
@@ -75,10 +74,10 @@ from cmdb.interface.rest_api.routes.access_routes.access_route_constants import 
 __all__: list[str] = ['JudgedRule', 'PendingRoleReader', 'check_rule', 'judge_rule', 'write_rule']
 
 
-class PendingRoleReader:
+class PendingRoleReader(RoleReader):
     """
     The scope roles as they will be once a rule's new role is stored - the pending role answered under its id, every
-    other read handed to the stored roles. Only the reads the judging code makes are answered
+    other read handed to the stored roles
     """
 
     def __init__(self, roles: ScopeRolesManager, pending: dict[str, Any]) -> None:
@@ -87,64 +86,7 @@ class PendingRoleReader:
             roles (ScopeRolesManager): The stored scope roles
             pending (dict[str, Any]): The new role as it will be stored, under ``PENDING_ROLE_ID``
         """
-        self.roles: ScopeRolesManager = roles
-        self.pending: dict[str, Any] = {**pending, ScopeRoleKey.PUBLIC_ID.value: PENDING_ROLE_ID}
-
-    def get_item(self, public_id: int, as_dict: bool = False) -> Any:
-        """
-        One role - the pending one, or a stored one
-
-        Args:
-            public_id (int): The role's public_id
-            as_dict (bool): Whether a stored role is answered as a dict. Defaults to False
-
-        Raises:
-            ScopeRolesManagerGetError: When a stored role could not be read
-
-        Returns:
-            Any: The role; None when it is neither pending nor stored
-        """
-        if public_id == PENDING_ROLE_ID:
-            return dict(self.pending)
-
-        return self.roles.get_item(public_id, as_dict=as_dict)
-
-    def find_existing_public_ids(self, public_ids: Iterable[int]) -> set[int]:
-        """
-        Which of the roles exist - the pending one among them
-
-        Args:
-            public_ids (Iterable[int]): The roles' public_ids
-
-        Raises:
-            ScopeRolesManagerGetError: When the read fails
-
-        Returns:
-            set[int]: The existing ones
-        """
-        wanted: list[int] = list(public_ids)
-        stored: set[int] = self.roles.find_existing_public_ids([role_id for role_id in wanted
-                                                                if role_id != PENDING_ROLE_ID])
-
-        return stored | ({PENDING_ROLE_ID} if PENDING_ROLE_ID in wanted else set())
-
-    def roles_by_ids(self, public_ids: list[int]) -> list[dict[str, Any]]:
-        """
-        The roles of the given ids - the pending one among them, ascending by public_id
-
-        Args:
-            public_ids (list[int]): The roles' public_ids
-
-        Raises:
-            ScopeRolesManagerGetError: When the read fails
-
-        Returns:
-            list[dict[str, Any]]: The roles
-        """
-        stored: list[dict[str, Any]] = self.roles.roles_by_ids([role_id for role_id in public_ids
-                                                                if role_id != PENDING_ROLE_ID])
-
-        return ([dict(self.pending)] if PENDING_ROLE_ID in public_ids else []) + stored
+        super().__init__(roles, {PENDING_ROLE_ID: {**pending, ScopeRoleKey.PUBLIC_ID.value: PENDING_ROLE_ID}})
 
 
 @dataclass(frozen=True)
@@ -273,14 +215,9 @@ def _abort_if_beyond_caller(request_user: CmdbUser, judged: JudgedRule) -> None:
     Raises:
         HTTPException: 403 naming what lies beyond
     """
-    group_id: int = judged.assignment[AccessAssignmentKey.GROUP_ID.value]
-
-    if group_id in request_user.group_ids:
-        named: int | str = judged.role_id if judged.reused else f"'{judged.role[ScopeRoleKey.NAME.value]}'"
-        abort_if_beyond_own_reach(request_user, named, judged.role, [group_id])
-
-    if judged.reused:
-        abort_unless_delegable(request_user, [judged.role_id])
+    named: int | str = judged.role_id if judged.reused else f"'{judged.role[ScopeRoleKey.NAME.value]}'"
+    abort_if_assignment_beyond_caller(request_user, judged.assignment[AccessAssignmentKey.GROUP_ID.value], named,
+                                      judged.role, [judged.role_id] if judged.reused else [], judged.roles)
 
 
 def write_rule(request_user: CmdbUser, judged: JudgedRule, comment: str | None) -> dict[str, Any]:
@@ -358,10 +295,7 @@ def _insert(manager: ScopeRolesManager | AccessAssignmentsManager, payload: dict
     Returns:
         int: The new public_id
     """
-    try:
-        public_id: int = manager.insert_item(payload)
-    except manager.exceptions['insert'] as err:
-        abort_if_duplicate(err, duplicate_message)
+    public_id: int = insert_or_400(manager, payload, duplicate_message)
 
     # The request's access grants are stale now
     forget_grants()

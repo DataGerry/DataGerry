@@ -61,30 +61,30 @@ def fixture_manager(database_manager: MongoDatabaseManager, database_name: str) 
 
 def test_stored_replaced_and_removed(manager: ScopeFiltersManager) -> None:
     """Each write answers what it did; the stored document follows"""
-    first: int = manager.store_filter(_filter('first'))
-    second: int = manager.store_filter(_filter('second'))
+    first: int = manager.insert_item(_filter('first'))
+    second: int = manager.insert_item(_filter('second'))
 
     assert second == first + 1
-    assert manager.replace_filter(first, {'public_id': first, **_filter('first', 'changed')}) is True
+    assert manager.update_item(first, {'public_id': first, **_filter('first', 'changed')}) is True
     assert manager.get_item(first, as_dict=True)['description'] == 'changed'
-    assert manager.remove_filter(first) is True
+    assert manager.delete_item(first) is True
     assert manager.get_item(first, as_dict=True) is None
     assert manager.get_item(second, as_dict=True)['name'] == 'second'
 
 
 def test_a_missing_filter_is_neither_replaced_nor_removed(manager: ScopeFiltersManager) -> None:
     """False, nothing created"""
-    assert manager.replace_filter(MISSING_ID, {'public_id': MISSING_ID, **_filter('x')}) is False
-    assert manager.remove_filter(MISSING_ID) is False
+    assert manager.update_item(MISSING_ID, {'public_id': MISSING_ID, **_filter('x')}) is False
+    assert manager.delete_item(MISSING_ID) is False
     assert manager.count_documents({}) == 0
 
 
 def test_a_second_filter_under_a_stored_name_is_the_readable_400(manager: ScopeFiltersManager) -> None:
     """The insert error carries the duplicate key; one filter stored"""
-    manager.store_filter(_filter('first'))
+    manager.insert_item(_filter('first'))
 
     with pytest.raises(ScopeFiltersManagerInsertError) as raised:
-        manager.store_filter(_filter('first'))
+        manager.insert_item(_filter('first'))
 
     assert find_cause(raised.value, DocumentDuplicateKeyError) is not None
     assert manager.count_documents({}) == 1
@@ -97,11 +97,11 @@ def test_a_second_filter_under_a_stored_name_is_the_readable_400(manager: ScopeF
 
 def test_a_rename_onto_a_stored_name_is_the_readable_400(manager: ScopeFiltersManager) -> None:
     """The update error carries the duplicate key; the filter keeps its name"""
-    manager.store_filter(_filter('first'))
-    second: int = manager.store_filter(_filter('second'))
+    manager.insert_item(_filter('first'))
+    second: int = manager.insert_item(_filter('second'))
 
     with pytest.raises(ScopeFiltersManagerUpdateError) as raised:
-        manager.replace_filter(second, {'public_id': second, **_filter('first')})
+        manager.update_item(second, {'public_id': second, **_filter('first')})
 
     assert find_cause(raised.value, DocumentDuplicateKeyError) is not None
     assert manager.get_item(second, as_dict=True)['name'] == 'second'

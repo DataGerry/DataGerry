@@ -26,6 +26,7 @@ from typing import Any, Iterator
 import pytest
 
 from cmdb.database import MongoDatabaseManager
+from cmdb.database.updater.versions import updater_20261204
 from cmdb.database.updater.versions.updater_20261204 import Update20261204
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -91,3 +92,21 @@ def test_a_second_run_writes_nothing(database_manager: MongoDatabaseManager, scr
     Update20261204(database_manager, name).start_update()
 
     assert list(collection.find({}, {'_id': 0}).sort('public_id', 1)) == after
+
+
+def test_the_writes_go_in_batches_and_a_partial_last_batch_is_sent(database_manager: MongoDatabaseManager,
+                                                                   scratch: tuple[str, Any],
+                                                                   monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two objects to convert, a batch of one: two round trips, both converted"""
+    name, collection = scratch
+    monkeypatch.setattr(updater_20261204, 'BATCH_SIZE', 1)
+    sent: list[int] = []
+    bulk_write = type(collection).bulk_write
+    monkeypatch.setattr(type(collection), 'bulk_write',
+                        lambda self, requests, **kwargs: (sent.append(len(requests)),
+                                                          bulk_write(self, requests, **kwargs))[1])
+
+    Update20261204(database_manager, name).start_update()
+
+    assert sent == [1, 1]
+    assert _values(collection)[1][0] == MIDNIGHT and _values(collection)[2] == [MIDNIGHT]

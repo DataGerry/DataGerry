@@ -88,7 +88,7 @@ from cmdb.framework.media_library.media_file_access import (
     abort_if_subtree_holds_hidden,
     merge_references,
     reference_ids,
-    visible_files_criteria,
+    list_visible_files,
 )
 from cmdb.interface.iteration_error_answer import abort_on_manager_error
 from cmdb.interface.rest_api.responses import (
@@ -153,12 +153,9 @@ def get_file_list(params: CollectionParameters, request_user: CmdbUser) -> Resp:
         media_files_manager: MediaFilesManager = ManagerProvider.get_manager(ManagerType.MEDIA_FILES, request_user)
 
         # The files attached only to objects the caller may not see are left out - of the page and the total
-        metadata = visible_files_criteria(
+        output: IterationResult[dict[str, Any]] = list_visible_files(
             media_files_manager, request_user, generate_collection_parameters(params=params),
-        )
-        response_query = {'limit': params.limit, 'skip': params.skip, 'sort': [(params.sort, params.order)]}
-        output: IterationResult[dict[str, Any]] = media_files_manager.get_many_media_files(
-            metadata, **response_query,
+            limit=params.limit, skip=params.skip, sort=[(params.sort, params.order)],
         )
 
         api_response = GetMultiResponse(output.results, total=output.total, params=params, url=request.url)

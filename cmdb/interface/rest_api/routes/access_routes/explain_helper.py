@@ -68,16 +68,14 @@ from cmdb.framework.access_engine.scope_evaluation import (
     build_scope_evaluation,
     load_scope_evaluation,
     reads_scope_block,
+    type_field_views,
 )
 from cmdb.framework.field_rules import load_active_rules, rules_on_type
 from cmdb.framework.scope_compiler import (
     ScopeContext,
     ScopeField,
-    ScopeResolver,
-    field_views_of_document,
     resolve_scope_fields,
     scope_field_names,
-    scope_references,
 )
 from cmdb.interface.route_utils import abort_if_query_too_slow
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_access_helper import read_object_or_abort
@@ -217,19 +215,6 @@ def _role_type_documents(request_user: CmdbUser, entries: Iterable[GrantEntry]) 
     return types.find(criteria=criteria, projection=_TYPE_PROJECTION)
 
 
-def _views(type_documents: list[dict[str, Any]]) -> dict[int, dict[str, ScopeField]]:
-    """
-    Each Type's fields as a condition sees them
-
-    Args:
-        type_documents (list[dict[str, Any]]): Type documents
-
-    Returns:
-        dict[int, dict[str, ScopeField]]: By Type id
-    """
-    return {document[TypeSchemaKey.PUBLIC_ID.value]: field_views_of_document(document) for document in type_documents}
-
-
 def _marks(entry: GrantEntry, views: dict[int, dict[str, ScopeField]], now: datetime, context: ScopeContext,
            document: dict[str, Any]) -> list[dict[str, Any]]:
     """
@@ -302,15 +287,18 @@ def _target_user(request_user: CmdbUser, user_id: int) -> CmdbUser:
     return target
 
 
-def _user_assignments(request_user: CmdbUser, target: CmdbUser, grants: AccessGrants, document: dict[str, Any],
+def _user_assignments(request_user: CmdbUser, target: CmdbUser, grants: AccessGrants,
+                      evaluation: ScopeEvaluation | None, document: dict[str, Any],
                       object_type: CmdbType) -> list[dict[str, Any]]:
     """
-    The user's assignments covering the object's Type, their conditions marked with the user's tokens
+    The user's assignments covering the object's Type, their conditions marked with the user's tokens - the ones
+    their evaluation resolved
 
     Args:
         request_user (CmdbUser): The caller - names the tenant
         target (CmdbUser): The user explained
         grants (AccessGrants): Their grants
+        evaluation (ScopeEvaluation | None): Their conditional assignments compiled; None when they hold none
         document (dict[str, Any]): The object
         object_type (CmdbType): Its Type
 
@@ -325,15 +313,9 @@ def _user_assignments(request_user: CmdbUser, target: CmdbUser, grants: AccessGr
     assignments: AccessAssignmentsManager = ManagerProvider.get_manager(ManagerType.ACCESS_ASSIGNMENTS, request_user)
     group_of: dict[int, Any] = {stored[AccessAssignmentKey.PUBLIC_ID.value]: stored[AccessAssignmentKey.GROUP_ID.value]
                                 for stored in assignments.assignments_of_groups(list(target.group_ids))}
-    context: ScopeContext = ScopeContext()
-
-    if conditional:
-        objects: ObjectsManager = ManagerProvider.get_manager(ManagerType.OBJECTS, request_user)
-        context = ScopeResolver(objects).resolve(target, scope_references(
-            list(entry.scope or ()) for entry in conditional))
-
+    context: ScopeContext = evaluation.context if evaluation is not None else ScopeContext()
     judged: dict[str, Any] = _with_block(request_user, document, conditional)
-    views: dict[int, dict[str, ScopeField]] = _views(_role_type_documents(request_user, conditional))
+    views: dict[int, dict[str, ScopeField]] = type_field_views(_role_type_documents(request_user, conditional))
     now: datetime = datetime.now(timezone.utc)
 
     return [explain_assignment(entry, group_of.get(entry.assignment_id), object_type.public_id,
@@ -378,7 +360,8 @@ def explain_user_access(request_user: CmdbUser, user_id: int, object_id: int) ->
                                 ExplainAnswerKey.GROUP_IDS: sorted(target.group_ids)},
         ExplainAnswerKey.OBJECT: _object_section(document, object_type),
         ExplainAnswerKey.OPERATIONS: operations,
-        ExplainAnswerKey.ASSIGNMENTS: _user_assignments(request_user, target, grants, document, object_type),
+        ExplainAnswerKey.ASSIGNMENTS: _user_assignments(request_user, target, grants, evaluation, document,
+                                                        object_type),
         ExplainAnswerKey.FIELDS: field_rows(object_field_access(target, document, type_fields),
                                             _setters(request_user, object_type.public_id)),
     }
@@ -393,15 +376,17 @@ class _ObjectContext:
         document (dict[str, Any]): The object, without a stored block
         judged (dict[str, Any]): The object with its block computed when a condition reads one
         object_type (CmdbType): Its Type
-        type_documents (list[dict[str, Any]]): The Types the evaluable conditions' roles name
-        blocks (ObjectScopeBlocks | None): Computes a judged state's block - None when no condition reads one
+        field_classes (dict[str, str]): The class of each of its fields carrying one
+        views (dict[int, dict[str, ScopeField]]): The fields of the Types the evaluable conditions' roles name
+        evaluation (ScopeEvaluation): Every group's evaluable conditions, compiled once
         now (datetime): The evaluation instant
     """
     document: dict[str, Any]
     judged: dict[str, Any]
     object_type: CmdbType
-    type_documents: list[dict[str, Any]]
-    blocks: ObjectScopeBlocks | None
+    field_classes: dict[str, str]
+    views: dict[int, dict[str, ScopeField]]
+    evaluation: ScopeEvaluation
     now: datetime
 
 
@@ -431,9 +416,12 @@ def explain_group_access(request_user: CmdbUser, object_id: int) -> dict[str, An
                                               if entry.conditional and not names_member(entry))
     objects: ObjectsManager = ManagerProvider.get_manager(ManagerType.OBJECTS, request_user)
     blocks: ObjectScopeBlocks | None = ObjectScopeBlocks(objects) if reads_scope_block(evaluable) else None
+    views: dict[int, dict[str, ScopeField]] = type_field_views(_role_type_documents(request_user, evaluable))
+    now: datetime = datetime.now(timezone.utc)
     context: _ObjectContext = _ObjectContext(document, _with_block(request_user, document, evaluable), object_type,
-                                             _role_type_documents(request_user, evaluable), blocks,
-                                             datetime.now(timezone.utc))
+                                             classes_of_fields(object_type.get_fields() or []), views,
+                                             build_scope_evaluation(evaluable, [], ScopeContext(), now, blocks, views),
+                                             now)
 
     return {ExplainAnswerKey.OBJECT: _object_section(document, object_type),
             ExplainAnswerKey.RESTRICTED: build_grants(every_assignment, roles, []).is_restricted(
@@ -456,18 +444,17 @@ def _group_row(group: CmdbUserGroup, grants: AccessGrants, context: _ObjectConte
     type_id: int = context.object_type.public_id
     covering: list[GrantEntry] = [entry for entry in grants.entries if entry.types.contains(type_id)]
     member: list[GrantEntry] = [entry for entry in covering if entry.conditional and names_member(entry)]
-    evaluable: tuple[GrantEntry, ...] = tuple(entry for entry in grants.entries
-                                              if entry.conditional and not names_member(entry))
-    evaluation: ScopeEvaluation = build_scope_evaluation(evaluable, context.type_documents, ScopeContext(),
-                                                         context.now, context.blocks)
+    own: set[int] = {entry.assignment_id for entry in grants.entries}
+    evaluation: ScopeEvaluation = ScopeEvaluation(tuple(grant for grant in context.evaluation.grants
+                                                        if grant.entry.assignment_id in own),
+                                                  context.evaluation.blocks)
     subject: ExplainSubject = ExplainSubject(True, EffectiveRights([group]).grants)
-    field_classes: dict[str, str] = classes_of_fields(context.object_type.get_fields() or [])
-    views: dict[int, dict[str, ScopeField]] = _views(context.type_documents)
     operations: list[dict[str, Any]] = []
 
     for operation in EXPLAINED_OPERATIONS:
         row: dict[str, Any] = explain_operation(subject, grants, evaluation, context.document,
-                                                context.object_type.active is not False, field_classes, operation)
+                                                context.object_type.active is not False, context.field_classes,
+                                                operation)
         operations.append({**row, ExplainKey.VERDICT.value: group_verdict(row, member, operation, type_id)})
 
     return {ExplainAnswerKey.GROUP_ID: group.public_id, ExplainAnswerKey.NAME: group.name,
@@ -475,5 +462,5 @@ def _group_row(group: CmdbUserGroup, grants: AccessGrants, context: _ObjectConte
             ExplainAnswerKey.ASSIGNMENTS: [
                 explain_assignment(entry, group.public_id, type_id,
                                    None if not entry.conditional or names_member(entry)
-                                   else _marks(entry, views, context.now, ScopeContext(), context.judged))
+                                   else _marks(entry, context.views, context.now, ScopeContext(), context.judged))
                 for entry in covering]}

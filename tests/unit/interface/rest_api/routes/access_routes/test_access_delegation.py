@@ -29,7 +29,10 @@ from werkzeug.exceptions import HTTPException
 
 from cmdb.models.user_model import CmdbUser
 from cmdb.interface.rest_api.routes.access_routes import access_delegation
+from cmdb.framework.access_rules import AccessRuleMessage
 from cmdb.interface.rest_api.routes.access_routes.access_delegation import (
+    abort_if_assignment_beyond_caller,
+    abort_unless_assigned_role_within_reach,
     abort_unless_delegable,
     delegable_role_ids,
     delegates_only,
@@ -117,6 +120,34 @@ class TestAbortUnlessDelegable:
         reads['load'].assert_not_called()
 
 
+class TestTheAssignmentJudgement:
+    """Own reach for a group of the caller's, then the delegation - one helper for the routes and the Rule Wizard"""
+
+    @pytest.mark.parametrize('group_id, own_reach_judged', [(21, True), (99, False)], ids=['own-group', 'other-group'])
+    def test_own_reach_only_for_the_callers_group(self, reads: dict[str, MagicMock], monkeypatch: pytest.MonkeyPatch,
+                                                  group_id: int, own_reach_judged: bool) -> None:
+        """The role as it will be stored, under the name given"""
+        own_reach = MagicMock()
+        monkeypatch.setattr(access_delegation, 'abort_if_beyond_own_reach', own_reach)
+
+        abort_if_assignment_beyond_caller(DELEGATE, group_id, "'new'", WITHIN_ROLE, [])
+
+        assert own_reach.call_args_list == ([((DELEGATE, "'new'", WITHIN_ROLE, [group_id]),)] if own_reach_judged
+                                            else [])
+
+    def test_the_delegation_reads_the_roles_through_the_reader_given(self, reads: dict[str, MagicMock]) -> None:
+        """The role already read is not read again"""
+        reader = MagicMock()
+        reader.roles_by_ids.return_value = [BEYOND_ROLE]
+
+        with pytest.raises(HTTPException) as raised:
+            abort_if_assignment_beyond_caller(DELEGATE, 99, 32, BEYOND_ROLE, [32], reader)
+
+        assert (raised.value.code, raised.value.description) == (HTTPStatus.FORBIDDEN, PROBLEM)
+        reader.roles_by_ids.assert_called_once_with([32])
+        reads['roles'].roles_by_ids.assert_not_called()
+
+
 class TestDelegableRoleIds:
     """The within_reach list"""
 
@@ -127,4 +158,44 @@ class TestDelegableRoleIds:
     def test_an_administrator_gets_every_role(self, reads: dict[str, MagicMock]) -> None:
         """No grants read"""
         assert delegable_role_ids(ADMINISTRATOR, [BEYOND_ROLE, WITHIN_ROLE]) == [31, 32]
+        reads['load'].assert_not_called()
+
+
+HOLDER_GROUP_IDS: list[int] = [24, 23, 24]
+
+
+class TestAssignedRoleWithinReach:
+    """A role update by a caller who may not edit assignments: an assigned role stays within their access"""
+
+    def test_an_assigned_role_beyond_is_refused(self, reads: dict[str, MagicMock]) -> None:
+        """403 naming the holders (distinct, ascending) and what lies beyond"""
+        with pytest.raises(HTTPException) as refused:
+            abort_unless_assigned_role_within_reach(DELEGATE, BEYOND_ROLE['public_id'], BEYOND_ROLE,
+                                                    HOLDER_GROUP_IDS)
+
+        assert refused.value.code == HTTPStatus.FORBIDDEN
+        assert refused.value.description == AccessRuleMessage.ASSIGNED_ROLE_BEYOND_REACH.value.format(
+            role_id=BEYOND_ROLE['public_id'], group_ids=sorted(set(HOLDER_GROUP_IDS)), beyond='x')
+
+    def test_an_assigned_role_within_passes(self, reads: dict[str, MagicMock]) -> None:
+        """Judged, nothing beyond"""
+        abort_unless_assigned_role_within_reach(DELEGATE, WITHIN_ROLE['public_id'], WITHIN_ROLE, HOLDER_GROUP_IDS)
+
+        reads['load'].assert_called_once_with(DELEGATE)
+
+    def test_an_unassigned_role_reads_nothing(self, reads: dict[str, MagicMock]) -> None:
+        """No holder - nothing handed out, no grants read"""
+        abort_unless_assigned_role_within_reach(DELEGATE, BEYOND_ROLE['public_id'], BEYOND_ROLE, [])
+
+        reads['load'].assert_not_called()
+
+    @pytest.mark.parametrize('user, holds_edit', [(DELEGATE, True), (ADMINISTRATOR, False)],
+                             ids=['assignment-editor', 'administrator'])
+    def test_an_editor_or_administrator_reads_nothing(self, reads: dict[str, MagicMock], user: CmdbUser,
+                                                      holds_edit: bool) -> None:
+        """They could assign the role themselves"""
+        reads['has_right'].return_value = holds_edit
+
+        abort_unless_assigned_role_within_reach(user, BEYOND_ROLE['public_id'], BEYOND_ROLE, HOLDER_GROUP_IDS)
+
         reads['load'].assert_not_called()

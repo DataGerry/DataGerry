@@ -24,6 +24,7 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+from flask import Flask
 from werkzeug.exceptions import BadRequest, NotFound
 
 from cmdb.errors.database import DocumentDuplicateKeyError
@@ -34,11 +35,16 @@ from cmdb.errors.manager.field_classes_manager import (
 from cmdb.models.access_model import CmdbFieldClass, HistoryKind
 from cmdb.interface.rest_api.routes.access_routes import access_routes_helper
 from cmdb.interface.rest_api.routes.access_routes.access_history_helper import ChangeContext
+from cmdb.interface.rest_api.routes import routes_helper
 from cmdb.interface.rest_api.routes.routes_helper import PROBLEM_SEPARATOR, abort_on_problems
 from cmdb.interface.rest_api.routes.access_routes.access_routes_helper import (
     as_model_json,
     create_response,
+    delete_or_404,
+    delete_response,
+    insert_or_400,
     load_or_404,
+    update_or_400,
     update_response,
 )
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -48,6 +54,7 @@ TAKEN: str = 'taken!'
 CLASS: dict[str, Any] = {'name': 'compliance', 'label': 'Compliance', 'description': ''}
 STORED_CLASS: dict[str, Any] = {'name': 'compliance', 'label': 'Compliance', 'public_id': PUBLIC_ID}
 CHANGE: ChangeContext = ChangeContext(MagicMock(), HistoryKind.FIELD_CLASS)
+CASCADED_ID: int = 23
 
 
 @pytest.fixture(name='no_history')
@@ -157,3 +164,148 @@ class TestALostRace:
             create_response(manager, CmdbFieldClass, CLASS, TAKEN, CHANGE)
 
         assert raised.value is failure
+
+
+@pytest.mark.usefixtures('no_history')
+class TestADocumentGoneMeanwhile:
+    """A document deleted between the route's judgement and the write answers 404 - no write, nothing recorded"""
+
+    def test_an_update_whose_snapshot_read_finds_nothing(self) -> None:
+        """Gone before the write: nothing is written"""
+        manager = _manager()
+        manager.get_item.return_value = None
+
+        with pytest.raises(NotFound) as raised:
+            update_response(manager, CmdbFieldClass, PUBLIC_ID, dict(CLASS), TAKEN, CHANGE, dict(STORED_CLASS))
+
+        assert str(PUBLIC_ID) in raised.value.description
+        manager.update_item.assert_not_called()
+
+    def test_an_update_that_matched_nothing(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Gone between the read and the write: 404, and no undo of an update that never happened"""
+        manager = _manager()
+        manager.get_item.return_value = dict(STORED_CLASS)
+        manager.update_item.return_value = False
+        undone: list[Any] = []
+        monkeypatch.setattr(routes_helper, 'undo_or_abort', lambda ledger, _message: undone.append(ledger))
+
+        with pytest.raises(NotFound):
+            update_response(manager, CmdbFieldClass, PUBLIC_ID, dict(CLASS), TAKEN, CHANGE, dict(STORED_CLASS))
+
+        assert not undone[0].entries
+        manager.replace.assert_not_called()
+
+    def test_a_delete_whose_snapshot_read_finds_nothing(self) -> None:
+        """Gone before the write: no cascade, no delete"""
+        manager = _manager()
+        manager.get_item.return_value = None
+        cascade = MagicMock()
+
+        with pytest.raises(NotFound):
+            delete_response(manager, dict(STORED_CLASS), CHANGE, cascade)
+
+        cascade.assert_not_called()
+        manager.delete_item.assert_not_called()
+
+    def test_a_delete_that_matched_nothing_undoes_the_cascade(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Gone between the read and the delete: the cascade's writes are undone, the vanished one is not recorded"""
+        manager = _manager()
+        manager.get_item.return_value = dict(STORED_CLASS)
+        manager.delete_item.return_value = False
+        cascaded = MagicMock()
+        undone: list[Any] = []
+        monkeypatch.setattr(routes_helper, 'undo_or_abort', lambda ledger, _message: undone.append(ledger))
+
+        def cascade(ledger: Any) -> dict[str, Any]:
+            ledger.deleted(cascaded, CASCADED_ID, {'public_id': CASCADED_ID})
+            return {}
+
+        with pytest.raises(NotFound):
+            delete_response(manager, dict(STORED_CLASS), CHANGE, cascade)
+
+        assert [entry.manager for entry in undone[0].entries] == [cascaded]
+
+
+@pytest.mark.usefixtures('no_history')
+class TestTheLoadedDocumentIsTheSnapshot:
+    """Within a request, the document load_or_404 read is the write's undo snapshot - not read again"""
+
+    @pytest.mark.parametrize('write', ['update', 'delete'])
+    def test_one_read_per_request(self, write: str) -> None:
+        """load_or_404, then the write: one get_item"""
+        manager = _manager()
+        manager.collection = 'access.fieldClasses'
+        manager.get_item.return_value = dict(STORED_CLASS)
+        manager.update_item.return_value = manager.delete_item.return_value = True
+
+        with Flask(__name__).test_request_context('/'):
+            stored = load_or_404(manager, PUBLIC_ID, 'Field class')
+
+            if write == 'update':
+                update_response(manager, CmdbFieldClass, PUBLIC_ID, dict(CLASS), TAKEN, CHANGE, stored)
+            else:
+                delete_response(manager, stored, CHANGE)
+
+        manager.get_item.assert_called_once_with(PUBLIC_ID, as_dict=True)
+
+    def test_outside_a_request_the_write_reads_its_snapshot(self) -> None:
+        """No request to keep it in - read again"""
+        manager = _manager()
+        manager.get_item.return_value = dict(STORED_CLASS)
+        manager.update_item.return_value = True
+
+        stored = load_or_404(manager, PUBLIC_ID, 'Field class')
+        update_response(manager, CmdbFieldClass, PUBLIC_ID, dict(CLASS), TAKEN, CHANGE, stored)
+
+        assert manager.get_item.call_count == 2
+
+
+class TestTheWriteCores:
+    """The plain writes every access document shares - a scope filter's routes, the Rule Wizard, the history ones"""
+
+    def test_an_insert_answers_the_new_id_and_a_taken_name_is_the_400(self) -> None:
+        """The id passed back; the index's refusal the route's message"""
+        manager = _manager()
+        manager.insert_item.return_value = PUBLIC_ID
+
+        assert insert_or_400(manager, dict(CLASS), TAKEN) == PUBLIC_ID
+
+        manager.insert_item.side_effect = _duplicate(FieldClassesManagerInsertError)
+
+        with pytest.raises(BadRequest) as raised:
+            insert_or_400(manager, dict(CLASS), TAKEN)
+
+        assert raised.value.description == TAKEN
+
+    @pytest.mark.parametrize('found, refused, expected', [
+        (True, False, None), (False, False, NotFound), (True, True, BadRequest),
+    ], ids=['written', 'gone', 'taken'])
+    def test_an_update(self, found: bool, refused: bool, expected: type[Exception] | None) -> None:
+        """Written, gone (404) or refused by the index (400)"""
+        manager = _manager()
+        manager.update_item.return_value = found
+
+        if refused:
+            manager.update_item.side_effect = _duplicate(FieldClassesManagerUpdateError)
+
+        if expected is None:
+            update_or_400(manager, PUBLIC_ID, dict(STORED_CLASS), TAKEN)
+        else:
+            with pytest.raises(expected):
+                update_or_400(manager, PUBLIC_ID, dict(STORED_CLASS), TAKEN)
+
+        manager.update_item.assert_called_once_with(PUBLIC_ID, STORED_CLASS)
+
+    @pytest.mark.parametrize('found', [True, False], ids=['deleted', 'gone'])
+    def test_a_delete(self, found: bool) -> None:
+        """A delete finding nothing is the 404"""
+        manager = _manager()
+        manager.delete_item.return_value = found
+
+        if found:
+            delete_or_404(manager, PUBLIC_ID)
+        else:
+            with pytest.raises(NotFound):
+                delete_or_404(manager, PUBLIC_ID)
+
+        manager.delete_item.assert_called_once_with(PUBLIC_ID)

@@ -17,6 +17,7 @@
 The constants of the assignment simulation: the answer's keys, the warnings, the caps
 """
 from cmdb.utils import BaseStrEnum
+from cmdb.models.type_model.field_type_enum import FieldType
 # -------------------------------------------------------------------------------------------------------------------- #
 
 __all__: list[str] = [
@@ -27,8 +28,9 @@ __all__: list[str] = [
     'SimulationFacet',
     'SimulationWarning',
     'SIMULATION_WARNING_MESSAGES',
+    'UNRESOLVED_TOKEN_COUNT_MESSAGE',
     'STALE_PROBLEM_SEPARATOR',
-    'TEXT_KINDS',
+    'SUBSTRING_CONTAINS_KINDS',
 ]
 
 # Sample objects per list (also per gained / lost)
@@ -37,8 +39,10 @@ SAMPLE_LIMIT: int = 10
 MAX_SIMULATED_MEMBERS: int = 20
 # The members named, for a caller who may view users
 MAX_LISTED_MEMBERS: int = 10
-# The field kinds a 'contains' searches as a substring - no index serves it
-TEXT_KINDS: frozenset[str] = frozenset({'text', 'textarea', 'link'})
+# The field kinds a 'contains' searches as a substring - no index serves it; on a multi-value person selector it is
+# list membership, which one does
+SUBSTRING_CONTAINS_KINDS: frozenset[str] = frozenset({FieldType.TEXT.value, FieldType.TEXTAREA.value,
+                                                      FieldType.LINK.value})
 
 
 class SimulationKey(BaseStrEnum):
@@ -59,6 +63,7 @@ class SimulationKey(BaseStrEnum):
     MEMBERS = 'members'
     MEMBER_COUNT = 'member_count'
     SIMULATED_MEMBERS = 'simulated_members'
+    TRUNCATED = 'truncated'
     USER_ID = 'user_id'
     USER_NAME = 'user_name'
     NEWLY_RESTRICTED_TYPES = 'newly_restricted_types'
@@ -88,6 +93,7 @@ class SimulationWarning(BaseStrEnum):
     UNRESOLVED_TOKEN = 'unresolved_token'
     NEWLY_RESTRICTED = 'newly_restricted'
     STORED_SCOPE_STALE = 'stored_scope_stale'
+    MEMBERS_TRUNCATED = 'members_truncated'
 
 
 # Joins the problems a stale stored scope names in its warning
@@ -107,4 +113,11 @@ SIMULATION_WARNING_MESSAGES: dict[SimulationWarning, str] = {
     SimulationWarning.STORED_SCOPE_STALE: (
         "The stored scope no longer fits the role's Types ({problems}) - it grants nothing now, so everything the "
         "changed assignment reaches counts as gained"),
+    SimulationWarning.MEMBERS_TRUNCATED: (
+        "The scope names a user token - it was counted for the first {limit} of {count} active members only, so the "
+        "total may be higher"),
 }
+
+# The unresolved-token warning for a caller who may not view users: how many members, not which
+UNRESOLVED_TOKEN_COUNT_MESSAGE: str = (
+    "The user token resolves to nothing for {count} member(s) - no linked person or person group")

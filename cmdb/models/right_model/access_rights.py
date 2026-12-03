@@ -14,7 +14,11 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Implementation of the rights on the access rules: field classes, scope roles and assignments
+The rights on the access rules, each family under ``base.access`` with its own wildcard: ``AccessRight`` (the view
+right every ``/access`` read asks), the field classes (``FieldClassRight``), the Field Protection of type and template
+fields (``FieldProtectionRight``), the Field Rules (``FieldRuleRight``), the scope roles (``ScopeRoleRight``), the
+assignments (``AssignmentRight`` - edit, and delegate within one's own access) and the access change history
+(``AccessHistoryRight`` - export and retention)
 """
 from cmdb.models.right_model.base_right import BaseRight
 # -------------------------------------------------------------------------------------------------------------------- #

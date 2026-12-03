@@ -30,14 +30,16 @@ from cmdb.framework.media_library import media_file_access
 from cmdb.framework.media_library.media_file_access import (
     abort_if_subtree_holds_hidden,
     file_is_hidden,
+    list_visible_files,
     merge_references,
     reference_ids,
-    visible_files_criteria,
 )
 # -------------------------------------------------------------------------------------------------------------------- #
 
 PATH: str = 'cmdb.framework.media_library.media_file_access'
 VISIBLE, HIDDEN, GONE = 1, 2, 3
+LIMIT, SKIP = 100, 200
+SORT: list[tuple[str, int]] = [('filename', 1)]
 EXISTING: list[int] = [VISIBLE, HIDDEN]
 
 
@@ -95,25 +97,30 @@ def test_nothing_is_hidden_from_an_unrestricted_reader(monkeypatch: pytest.Monke
     objects.get_distinct.assert_not_called()
 
 
-def test_the_list_excludes_the_hidden_files() -> None:
-    """The manager's hidden ids are ANDed out of the list's criteria"""
+def test_a_restricted_reader_lists_through_the_visible_files_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """One read of the page with the reader's object filter - no hidden id list, no second criteria"""
+    monkeypatch.setattr(media_file_access, 'hidden_types_of', lambda _user: _hidden(True))
     files = MagicMock()
-    files.hidden_file_ids.return_value = [10, 11]
 
-    with patch(f'{PATH}.scope_filter', return_value={'x': 1}) as scope:
-        criteria = visible_files_criteria(files, MagicMock(), {'metadata.folder': False})
+    with patch(f'{PATH}.scope_filter', return_value={'x': 1}):
+        result = list_visible_files(files, MagicMock(), {'metadata.folder': False}, limit=LIMIT, skip=SKIP,
+                                    sort=SORT)
 
-    assert criteria == {'$and': [{'metadata.folder': False}, {'public_id': {'$nin': [10, 11]}}]}
-    assert files.hidden_file_ids.call_args.args == ({'metadata.folder': False}, scope.return_value)
+    assert result is files.get_many_visible_media_files.return_value
+    files.get_many_visible_media_files.assert_called_once_with({'metadata.folder': False}, {'x': 1}, limit=LIMIT,
+                                                               skip=SKIP, sort=SORT)
+    files.get_many_media_files.assert_not_called()
 
 
-def test_the_list_is_unchanged_without_a_hidden_file() -> None:
-    """Nothing to exclude"""
+def test_an_unrestricted_reader_lists_every_match(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Nothing hidden - the plain read"""
+    monkeypatch.setattr(media_file_access, 'hidden_types_of', lambda _user: _hidden(False))
     files = MagicMock()
-    files.hidden_file_ids.return_value = []
 
-    with patch(f'{PATH}.scope_filter', return_value={}):
-        assert visible_files_criteria(files, MagicMock(), {'a': 1}) == {'a': 1}
+    result = list_visible_files(files, MagicMock(), {'a': 1}, limit=LIMIT)
+
+    assert result is files.get_many_media_files.return_value
+    files.get_many_visible_media_files.assert_not_called()
 
 
 def test_a_left_out_hidden_reference_is_kept() -> None:

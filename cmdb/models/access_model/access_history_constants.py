@@ -29,6 +29,8 @@ __all__: list[str] = [
     'HISTORY_COMMENT_KEY',
     'HISTORY_SETTINGS_SECTION',
     'MAX_RETENTION_DAYS',
+    'SECONDS_PER_DAY',
+    'MAX_TTL_SECONDS',
     'HistorySettingsKey',
 ]
 
@@ -36,9 +38,14 @@ __all__: list[str] = [
 MAX_HISTORY_COMMENT_LENGTH: int = 1000
 # The body key / query parameter a write's comment travels in - never stored on the document
 HISTORY_COMMENT_KEY: str = 'comment'
-# The settings section of the history, and the longest retention it may be given (about a century)
+# The settings section of the history
 HISTORY_SETTINGS_SECTION: str = 'access_history'
-MAX_RETENTION_DAYS: int = 36500
+# The retention is set in days, the TTL index counts seconds
+SECONDS_PER_DAY: int = 86400
+# The largest expireAfterSeconds MongoDB accepts on a TTL index - a 32-bit signed integer
+MAX_TTL_SECONDS: int = 2_147_483_647
+# The longest retention the history may be given: the most whole days the TTL index can hold (24,855, about 68 years)
+MAX_RETENTION_DAYS: int = MAX_TTL_SECONDS // SECONDS_PER_DAY
 # The name of the index the retention expires entries by
 HISTORY_TTL_INDEX_NAME: str = 'time_ttl'
 

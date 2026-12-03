@@ -108,6 +108,26 @@ def judged_states(operation: ScopeOperation, before: Mapping[str, Any] | None,
     return states
 
 
+def unchanged_states(operation: ScopeOperation, document: Mapping[str, Any]
+                     ) -> tuple[Mapping[str, Any] | None, Mapping[str, Any] | None]:
+    """
+    The ``before`` and ``after`` an operation is judged on for one object kept as it is - the object in every state
+    the operation reads (``OPERATION_STATES``): view and delete the stored object, create it as a new one, edit it
+    unchanged
+
+    Args:
+        operation (ScopeOperation): The operation
+        document (Mapping[str, Any]): The object
+
+    Returns:
+        tuple[Mapping[str, Any] | None, Mapping[str, Any] | None]: ``before`` and ``after``; None for a state the
+            operation does not read
+    """
+    states: tuple[ObjectState, ...] = OPERATION_STATES[operation]
+
+    return (document if ObjectState.BEFORE in states else None, document if ObjectState.AFTER in states else None)
+
+
 def refused_fields(grants: AccessGrants, operation: ScopeOperation, type_id: Any, changed: list[str],
                    matching: tuple[ConditionalGrant, ...] = (),
                    field_classes: Mapping[str, str] | None = None) -> tuple[str, ...]:
@@ -189,7 +209,7 @@ def decide(grants: AccessGrants, operation: ScopeOperation, before: Mapping[str,
     Returns:
         AccessDecision: The decision
     """
-    states: list[Mapping[str, Any]] = judged_states(operation, before, after)
+    states: list[Mapping[str, Any]] = _distinct_states(judged_states(operation, before, after))
     type_ids: list[Any] = [state.get(CmdbObjectKey.TYPE_ID.value) for state in states]
     assignment_ids: tuple[int, ...] = _granting_assignment_ids(grants, operation, type_ids) if trace else ()
     denied_type, matching = _judge_states(grants, evaluation, operation, states,
@@ -228,11 +248,31 @@ def _written_names(operation: ScopeOperation, before: Mapping[str, Any] | None,
         after (Mapping[str, Any] | None): The object as it would be stored
 
     Returns:
-        list[str]: The changed field names
+        list[str]: The changed field names - none for an edit keeping the very object it judges
     """
+    if operation is ScopeOperation.EDIT and before is after:
+        return []
+
     return changed_field_names(before if operation is ScopeOperation.EDIT else None, after)
 
 
+def _distinct_states(states: list[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """
+    The judged states, a state given twice as the very same object judged once - an edit asked "as kept" (the render's
+    allowed operations) judges one state, not the same one twice
+
+    Args:
+        states (list[Mapping[str, Any]]): The states, in OPERATION_STATES order
+
+    Returns:
+        list[Mapping[str, Any]]: The states, each object once, the stored-as state last
+    """
+    return [state for index, state in enumerate(states) if not any(state is later for later in states[index + 1:])]
+
+
+# The operations judged on an object itself - create is judged on its Type
+_OBJECT_JUDGED_OPERATIONS: tuple[ScopeOperation, ...] = (ScopeOperation.VIEW, ScopeOperation.EDIT,
+                                                         ScopeOperation.DELETE)
 # Marks "every judged state allowed" apart from any type_id a state may carry (None included)
 _ALLOWED: object = object()
 
@@ -260,12 +300,15 @@ def _judge_states(grants: AccessGrants, evaluation: ScopeEvaluation | None, oper
             and the conditional assignments matching the stored-as state
     """
     matching: tuple[ConditionalGrant, ...] = ()
+    last: int = len(states) - 1
 
-    for state in states:
+    for index, state in enumerate(states):
         type_id: Any = state.get(CmdbObjectKey.TYPE_ID.value)
 
         if grants.allows(operation, type_id):
-            matching = _matching_beside_full_grant(grants, evaluation, operation, state) if collect_matching else ()
+            # Only the stored-as state's matches are answered - an earlier state granted in full is not evaluated
+            collect: bool = collect_matching and index == last
+            matching = _matching_beside_full_grant(grants, evaluation, operation, state) if collect else ()
             continue
 
         matching = evaluation.matching(operation, state) if evaluation is not None else ()
@@ -313,7 +356,7 @@ def refusal_message(decision: AccessDecision) -> str | None:
         return None
 
     if decision.step is AccessDecisionStep.FIELD_CLASS:
-        return FIELDS_REFUSED_MESSAGE.format(names=list(decision.refused_fields), type_id=decision.type_id)
+        return FIELDS_REFUSED_MESSAGE.format(names=', '.join(decision.refused_fields), type_id=decision.type_id)
 
     return OPERATION_REFUSED_MESSAGE.format(operation=decision.operation.value, type_id=decision.type_id)
 
@@ -428,10 +471,109 @@ def object_field_access(user: CmdbUser, document: Mapping[str, Any],
     Returns:
         dict[str, str]: ``write`` / ``read`` / ``system`` per field
     """
+    grants: AccessGrants = load_grants(user)
+    matching: dict[ScopeOperation, tuple[ConditionalGrant, ...]] = _matching_per_operation(
+        user, grants, document, (ScopeOperation.EDIT,))
+
+    return _field_access(grants, document, type_fields, matching[ScopeOperation.EDIT])
+
+
+@as_manager_read_error
+def object_render_access(user: CmdbUser, document: Mapping[str, Any],
+                         type_fields: list[dict[str, Any]]) -> tuple[list[str], dict[str, str]]:
+    """
+    The render's ``allowed_operations`` and ``field_access`` of one object at once - the grants read once, the
+    object's scope block computed once and each operation's conditions evaluated once
+
+    View, edit and delete are judged on the object (its scope conditions included; an edit as keeping the object as
+    it is - no field changes, so the scope decides), create on its Type ("on some objects"). Answers what ``can`` and
+    ``object_field_access`` answer one by one
+
+    Args:
+        user (CmdbUser): The user the request is made for
+        document (Mapping[str, Any]): The object (``type_id`` and ``fields`` read)
+        type_fields (list[dict[str, Any]]): Its Type's field definitions - their classes are read from them
+
+    Raises:
+        BaseManagerGetError: When the grants or a conditional assignment's references could not be read
+
+    Returns:
+        tuple[list[str], dict[str, str]]: ``view`` / ``create`` / ``edit`` / ``delete`` as allowed, in that order;
+            ``write`` / ``read`` / ``system`` per field
+    """
+    grants: AccessGrants = load_grants(user)
+    type_id: Any = document.get(CmdbObjectKey.TYPE_ID.value)
+    matching: dict[ScopeOperation, tuple[ConditionalGrant, ...]] = _matching_per_operation(
+        user, grants, document, _OBJECT_JUDGED_OPERATIONS)
+    allowed: list[str] = [
+        operation.value for operation in ScopeOperation
+        if (grants.may(operation, type_id) if operation is ScopeOperation.CREATE
+            else grants.allows(operation, type_id) or matching[operation])]
+
+    return allowed, _field_access(grants, document, type_fields, matching[ScopeOperation.EDIT])
+
+
+def _matching_per_operation(user: CmdbUser, grants: AccessGrants, document: Mapping[str, Any],
+                            operations: tuple[ScopeOperation, ...]
+                            ) -> dict[ScopeOperation, tuple[ConditionalGrant, ...]]:
+    """
+    Per operation, the conditional assignments matching one object - its block computed once for all of them
+
+    Args:
+        user (CmdbUser): The user the request is made for
+        grants (AccessGrants): Their grants
+        document (Mapping[str, Any]): The object
+        operations (tuple[ScopeOperation, ...]): The operations judged on it
+
+    Raises:
+        ScopeResolutionError: When the object's scope block could not be computed
+
+    Returns:
+        dict[ScopeOperation, tuple[ConditionalGrant, ...]]: The matching assignments per operation - none for an
+            operation no conditional assignment grants on the object's Type
+    """
+    type_id: Any = document.get(CmdbObjectKey.TYPE_ID.value)
+    evaluated: list[ScopeOperation] = [operation for operation in operations
+                                       if grants.conditional_entries(operation, type_id)]
+    matching: dict[ScopeOperation, tuple[ConditionalGrant, ...]] = {operation: () for operation in operations}
+
+    if not evaluated:
+        return matching
+
+    evaluation: ScopeEvaluation = load_scope_evaluation(user, grants)
+
+    granting: list[ConditionalGrant] = [grant for operation in evaluated
+                                        for grant in evaluation.granting_on_state(operation, document)]
+
+    if not granting:
+        return matching
+
+    prepared: dict[str, Any] = evaluation.with_block(document, granting)
+    matching.update({operation: evaluation.matching_prepared(operation, prepared) for operation in evaluated})
+
+    return matching
+
+
+def _field_access(grants: AccessGrants, document: Mapping[str, Any], type_fields: list[dict[str, Any]],
+                  matching: tuple[ConditionalGrant, ...]) -> dict[str, str]:
+    """
+    ``write`` / ``read`` / ``system`` per field of one object in an edit, from the edit's matching assignments
+
+    Args:
+        grants (AccessGrants): The user's grants
+        document (Mapping[str, Any]): The object
+        type_fields (list[dict[str, Any]]): Its Type's field definitions
+        matching (tuple[ConditionalGrant, ...]): The conditional assignments matching it for an edit
+
+    Returns:
+        dict[str, str]: The access per field
+    """
     classes: dict[str, str] = classes_of_fields(type_fields)
     field_names: list[str] = [field[FieldKey.NAME.value] for field in type_fields
                               if isinstance(field, dict) and isinstance(field.get(FieldKey.NAME.value), str)]
-    unwritable: set[str] = set(unwritable_fields(user, document, field_names, ScopeOperation.EDIT, classes))
+    type_id: Any = document.get(CmdbObjectKey.TYPE_ID.value)
+    unwritable: set[str] = set(field_names) if not grants.allows(ScopeOperation.EDIT, type_id) and not matching \
+        else set(refused_fields(grants, ScopeOperation.EDIT, type_id, field_names, matching, classes))
 
     return {name: FieldAccess.SYSTEM.value if classes.get(name) == SYSTEM_FIELD_CLASS
             else FieldAccess.READ.value if name in unwritable else FieldAccess.WRITE.value

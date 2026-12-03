@@ -98,8 +98,11 @@ class AccessAssignmentKey(BaseStrEnum):
 # reserved, so no stored field class can take it
 SYSTEM_FIELD_CLASS: str = 'system'
 
-# A field class name: a lowercase slug of at most 64 characters, starting with a letter
-FIELD_CLASS_NAME_PATTERN: str = r'^[a-z][a-z0-9_-]{0,63}$'
+# An access identifier: a lowercase slug of at most 64 characters, starting with a letter
+ACCESS_SLUG_PATTERN: str = r'^[a-z][a-z0-9_-]{0,63}$'
+# A field class name and a Field Rule name are both such slugs
+FIELD_CLASS_NAME_PATTERN: str = ACCESS_SLUG_PATTERN
+FIELD_RULE_NAME_PATTERN: str = ACCESS_SLUG_PATTERN
 
 # A scope role's TYPES value covering every Type, including the ones created later
 ALL_TYPES: str = '*'

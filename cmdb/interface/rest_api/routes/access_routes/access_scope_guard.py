@@ -310,7 +310,8 @@ def _template_views(fields: list[Any], in_rows: bool) -> dict[str, ScopeField]:
     return field_views(fields, [name for name in names if isinstance(name, str)])
 
 
-def guard_role_scope_change(request_user: CmdbUser, role_id: int, written_role: dict[str, Any]) -> None:
+def guard_role_scope_change(request_user: CmdbUser, role_id: int, written_role: dict[str, Any],
+                            assignments: list[dict[str, Any]]) -> None:
     """
     Aborts a scope role update that would leave the conditions of its assignments unresolvable on its new Types
 
@@ -318,14 +319,13 @@ def guard_role_scope_change(request_user: CmdbUser, role_id: int, written_role: 
         request_user (CmdbUser): The caller
         role_id (int): The role's public_id
         written_role (dict[str, Any]): The role as it would be stored
+        assignments (list[dict[str, Any]]): The conditional assignments granting the role, as stored
+            (``assignment_rules.conditional_only``)
 
     Raises:
         HTTPException: 400 naming the assignments and why
-        AccessAssignmentsManagerGetError | TypesManagerGetError: When a read fails
+        TypesManagerGetError: When the Types could not be read
     """
-    assignments: list[dict[str, Any]] = [assignment for assignment in _conditional_assignments(request_user)
-                                         if assignment[AccessAssignmentKey.ROLE_ID.value] == role_id]
-
     if not assignments:
         return
 

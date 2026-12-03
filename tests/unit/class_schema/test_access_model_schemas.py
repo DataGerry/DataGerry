@@ -26,9 +26,13 @@ from cerberus import Validator
 
 from cmdb.class_schema.access_model.cmdb_access_assignment_schema import get_cmdb_access_assignment_schema
 from cmdb.class_schema.access_model.cmdb_field_class_schema import get_cmdb_field_class_schema
+from cmdb.class_schema.access_model.cmdb_field_rule_schema import get_cmdb_field_rule_schema
 from cmdb.class_schema.access_model.cmdb_scope_role_schema import get_cmdb_scope_role_schema
 from cmdb.models.access_model import (
+    ACCESS_SLUG_PATTERN,
     DESCRIPTION_MAX_LENGTH,
+    FIELD_CLASS_NAME_PATTERN,
+    FIELD_RULE_NAME_PATTERN,
     LABEL_MAX_LENGTH,
     MAX_ROLE_FIELD_CLASSES,
     MAX_ROLE_TYPES,
@@ -38,6 +42,7 @@ from cmdb.models.access_model import (
     UNCONDITIONAL_SCOPE,
     AccessAssignmentKey,
     FieldClassKey,
+    FieldRuleKey,
     ScopeRoleKey,
 )
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -220,3 +225,15 @@ class TestAssignment:
     def test_an_id_that_is_no_id_is_refused(self, key: str, value: Any) -> None:
         """Whole numbers from 1, never a boolean"""
         assert _validator(get_cmdb_access_assignment_schema(), {**ASSIGNMENT, key: value}).errors
+
+
+class TestFieldRuleName:
+    """A Field Rule name is an access slug under its own name - not the field-class pattern borrowed"""
+
+    def test_both_names_are_the_access_slug(self) -> None:
+        """One pattern, two names"""
+        assert FIELD_CLASS_NAME_PATTERN == FIELD_RULE_NAME_PATTERN == ACCESS_SLUG_PATTERN
+
+    def test_the_schema_reads_the_rule_name_pattern(self) -> None:
+        """The rule schema's name rule"""
+        assert get_cmdb_field_rule_schema()[FieldRuleKey.NAME.value]['regex'] == FIELD_RULE_NAME_PATTERN

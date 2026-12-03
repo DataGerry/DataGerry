@@ -25,6 +25,7 @@ from typing import Any
 from unittest.mock import MagicMock, call
 
 import pytest
+from pymongo import UpdateOne
 
 from cmdb.database.updater.versions import updater_20261204 as module
 from cmdb.database.updater.versions.updater_20261204 import Update20261204, converted_object, date_of
@@ -94,8 +95,9 @@ def test_one_set_per_converted_object_then_the_stamp() -> None:
 
     update.start_update()
 
-    assert collection.update_one.call_args_list == [
-        call({'_id': 'a'}, {'$set': {'fields': [{'name': 's', 'type': 'date', 'value': MIDNIGHT}]}})]
+    assert collection.bulk_write.call_args_list == [
+        call([UpdateOne({'_id': 'a'}, {'$set': {'fields': [{'name': 's', 'type': 'date', 'value': MIDNIGHT}]}})],
+             ordered=False)]
     update.increase_updater_version.assert_called_once_with(VERSION)
 
 

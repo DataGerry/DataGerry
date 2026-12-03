@@ -104,8 +104,7 @@ from cmdb.utils import coerce_mongo_datetime
 from cmdb.framework.access_engine import (
     ObjectReach,
     allowed_operation_values,
-    object_field_access,
-    object_operation_values,
+    object_render_access,
     object_reach,
     warm_scope_blocks,
 )
@@ -251,12 +250,11 @@ class CmdbMultiRender:
                 # during merge (copy-on-write off the cache), so none of these need an extra deep copy
                 result.object_information = self._generate_object_information(obj)
                 result.type_information = self._generate_type_information(obj_type)
-                # For the object itself: its scope conditions decide view / edit / delete
-                result.type_information[RenderTypeInfoKey.ALLOWED_OPERATIONS.value] = object_operation_values(
-                    self.render_user, document)
-                # Per field of the object: write / read / system
-                result.type_information[RenderTypeInfoKey.FIELD_ACCESS.value] = object_field_access(
-                    self.render_user, document, obj_type.get_fields())
+                # For the object itself: its scope conditions decide view / edit / delete; per field write / read /
+                # system - judged together, the object's conditions evaluated once
+                operations, field_access = object_render_access(self.render_user, document, obj_type.get_fields())
+                result.type_information[RenderTypeInfoKey.ALLOWED_OPERATIONS.value] = operations
+                result.type_information[RenderTypeInfoKey.FIELD_ACCESS.value] = field_access
                 result.fields = self._set_fields(obj, obj_type, level)
                 # sections/externals/mds still serialise structures that share lists with the cache/object
                 result.sections = deepcopy(self._get_type_sections(obj_type))

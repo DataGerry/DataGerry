@@ -14,11 +14,12 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Unit tests for field_protection_helper.abort_unless_class_change_within_reach
+Unit tests for field_protection_helper.abort_unless_field_change_within_reach
 
-The caller's grants are built from stored-shaped documents; only their read is patched. Pinned: an unchanged class and
-an administrator read nothing; a change is allowed only when the caller edits the field under both classes on every
-reached Type; a refusal names the field, both classes and exactly the Types beyond; ``system`` is beyond everyone
+The caller's grants are built from stored-shaped documents; only their read is patched. Pinned: an administrator reads
+nothing; an unchanged class is allowed only when the caller edits the field under it on every reached Type; a class
+change only when the caller edits it under both classes; a refusal names the field, the classes when they change and
+exactly the Types beyond; ``system`` is beyond everyone
 """
 from http import HTTPStatus
 from typing import Any
@@ -32,8 +33,9 @@ from cmdb.models.user_model import CmdbUser
 from cmdb.interface.rest_api.routes.access_routes import field_protection_helper
 from cmdb.interface.rest_api.routes.access_routes.field_protection_helper import (
     CLASS_BEYOND_REACH_MESSAGE,
+    FIELD_BEYOND_REACH_MESSAGE,
     REGULAR_FIELD_LABEL,
-    abort_unless_class_change_within_reach,
+    abort_unless_field_change_within_reach,
 )
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -77,23 +79,33 @@ def fixture_load(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
 def _refused(type_ids: list[int], old: str | None, new: str | None, user: CmdbUser | None = None) -> HTTPException:
     """The 403 the change raises"""
     with pytest.raises(HTTPException) as raised:
-        abort_unless_class_change_within_reach(user or _user(), type_ids, FIELD, old, new)
+        abort_unless_field_change_within_reach(user or _user(), type_ids, FIELD, old, new)
 
     assert raised.value.code == HTTPStatus.FORBIDDEN
 
     return raised.value
 
 
-def test_an_unchanged_class_reads_nothing(load: MagicMock) -> None:
-    """The audit flag, required or the pattern changed - not who writes the field"""
-    abort_unless_class_change_within_reach(_user(), [OTHER_TYPE], FIELD, AUDIT, AUDIT)
+@pytest.mark.parametrize('field_class', [None, FINANCE], ids=['regular', 'class-held'])
+def test_an_unchanged_field_the_caller_writes_passes(load: MagicMock, field_class: str | None) -> None:
+    """The audit flag, required or the pattern changed on a field the caller writes on every reached Type"""
+    abort_unless_field_change_within_reach(_user(), [HELD_TYPE], FIELD, field_class, field_class)
 
-    load.assert_not_called()
+    load.assert_called_once()
+
+
+@pytest.mark.parametrize('field_class', [None, AUDIT, 'system'], ids=['regular', 'class-not-held', 'system'])
+def test_an_unchanged_field_beyond_the_caller_is_a_403(load: MagicMock, field_class: str | None) -> None:
+    """Its validation binds every writer - only those who write it may change it; named with exactly the Types beyond"""
+    refusal = _refused([HELD_TYPE, OTHER_TYPE] if field_class is None else [HELD_TYPE], field_class, field_class)
+
+    assert refusal.description == FIELD_BEYOND_REACH_MESSAGE.format(
+        field=FIELD, type_ids=[OTHER_TYPE] if field_class is None else [HELD_TYPE])
 
 
 def test_an_administrator_is_exempt_and_reads_nothing(load: MagicMock) -> None:
     """As everywhere the own reach is judged"""
-    abort_unless_class_change_within_reach(_user(ADMIN_GROUP_ID), [OTHER_TYPE], FIELD, 'system', None)
+    abort_unless_field_change_within_reach(_user(ADMIN_GROUP_ID), [OTHER_TYPE], FIELD, 'system', None)
 
     load.assert_not_called()
 
@@ -101,7 +113,7 @@ def test_an_administrator_is_exempt_and_reads_nothing(load: MagicMock) -> None:
 @pytest.mark.parametrize('old, new', [(FINANCE, None), (None, FINANCE)], ids=['free-a-class', 'protect-a-field'])
 def test_a_caller_writing_both_classes_changes_it(load: MagicMock, old: str | None, new: str | None) -> None:
     """Regular and finance written on the Type - either way round"""
-    abort_unless_class_change_within_reach(_user(), [HELD_TYPE], FIELD, old, new)
+    abort_unless_field_change_within_reach(_user(), [HELD_TYPE], FIELD, old, new)
 
     load.assert_called_once()
 

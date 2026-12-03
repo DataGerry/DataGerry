@@ -26,24 +26,20 @@ from typing import Any
 @unique
 class AccessControlPermission(Enum):
     """
-    Permission enum for possible ACL operations
+    The permission an access check is asked with; each reads as one engine operation (``ScopeOperation``)
     """
 
     def _generate_next_value_(self, start: int, count: int, last_values: list[Any]) -> str:
         """
-        Automatically generates the next enumeration value
-        
-        This method is internally used by the `auto()` function to assign sequential 
-        values to the enum members based on their order of definition.
+        The value of a member declared with ``auto()``: its own name - Enum hands the name in as the first argument
 
-        Parameters:
-        - start (int): The starting value (typically ignored for auto-generation).
-        - count (int): The number of existing members before this one
-        - last_values (list[Any]): A list of previously assigned values
+        Args:
+            start (int): The start value ``auto()`` would count from - unused
+            count (int): The number of members declared before this one - unused
+            last_values (list[Any]): The values assigned so far - unused
 
         Returns:
-        - str: The generated value for the next enum member (the member's name, which Enum passes in as the
-          first argument)
+            str: The member's name (``READ`` -> ``'READ'``)
         """
         return self
 

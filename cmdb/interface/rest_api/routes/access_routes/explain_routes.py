@@ -18,7 +18,8 @@ The explain routes: ``GET /access/explain?user_id=&object_id=`` - why a user may
 object - and ``GET /access/objects/<id>/explain`` - what each user group may do on it
 
 Both read: ``base.access.view`` at the ADMIN level, and the caller must be able to view the object (403). Explaining a
-user also needs ``base.user-management.user.view`` - the answer names the user's groups
+user also needs ``base.user-management.user.view`` - the answer names the user's groups; explaining the groups needs
+``base.user-management.group.view`` - the answer names every group
 """
 from flask import abort
 from werkzeug import Response
@@ -30,6 +31,7 @@ from cmdb.interface.rest_api.api_level_enum import ApiLevel
 from cmdb.interface.rest_api.responses import GetSingleResponse
 from cmdb.interface.rest_api.routes.routes_helper import read_id_query_param, request_wants_body
 from cmdb.interface.rest_api.routes.user_management_routes.users_constants import UserAccessRight
+from cmdb.interface.rest_api.routes.user_management_routes.cmdb_groups.groups_constants import GROUP_VIEW_RIGHT
 from cmdb.interface.rest_api.routes.access_routes.access_route_constants import (
     EXPLAIN_QUERY_OBJECT_ID,
     EXPLAIN_QUERY_USER_ID,
@@ -73,16 +75,19 @@ def explain_user(request_user: CmdbUser) -> Response:
 @insert_request_user
 @verify_api_access(required_api_level=ApiLevel.ADMIN)
 @explain_blueprint.protect(auth=True, right=AccessRightName.VIEW.value)
+@explain_blueprint.protect(auth=True, right=GROUP_VIEW_RIGHT)
 @handle_route_errors("while explaining who may do what on the object with ID: {public_id}")
 def explain_object(public_id: int, request_user: CmdbUser) -> Response:
     """
-    HTTP `GET`/`HEAD` route answering what each user group, by itself, may do on an object
+    HTTP `GET`/`HEAD` route answering what each user group, by itself, may do on an object - it names every group,
+    so it needs ``base.user-management.group.view`` too
 
     Args:
         public_id (int): The object's public_id
 
     Raises:
-        HTTPException: 403 when the caller may not view the object; 404 for a missing object or Type
+        HTTPException: 403 without ``base.user-management.group.view`` or when the caller may not view the object; 404
+            for a missing object or Type
 
     Returns:
         GetSingleResponse: ``{object, restricted, groups: [{group_id, name, operations, assignments}]}``

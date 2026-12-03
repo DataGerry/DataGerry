@@ -28,7 +28,7 @@ from typing import Any
 
 from flask import abort
 
-from cmdb.manager import AccessAssignmentsManager, FieldRulesManager, ScopeRolesManager, SectionTemplatesManager
+from cmdb.manager import FieldRulesManager, ScopeRolesManager, SectionTemplatesManager
 from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
 from cmdb.models.access_model import UNCONDITIONAL_SCOPE, AccessAssignmentKey, ScopeRoleKey
 from cmdb.models.section_template_model import CmdbSectionTemplate
@@ -38,6 +38,7 @@ from cmdb.models.user_model import CmdbUser
 from cmdb.framework.scope_compiler import ScopeField, field_views, field_views_of_document, scope_field_names
 from cmdb.framework.field_rules import FieldRuleMessage, rule_set_fields, type_change_rule_problems
 from cmdb.interface.rest_api.routes.routes_helper import abort_on_problems
+from cmdb.framework.access_rules import RoleReader
 # -------------------------------------------------------------------------------------------------------------------- #
 
 __all__: list[str] = [
@@ -238,14 +239,15 @@ def _compared_rule_fields(rules: list[dict[str, Any]], role_types: Any, scope: A
             for name in scope_field_names({AccessAssignmentKey.SCOPE.value: scope}) if name in setters]
 
 
-def guard_scope_rule_fields(request_user: CmdbUser, roles: ScopeRolesManager, role_id: int, scope: Any) -> None:
+def guard_scope_rule_fields(request_user: CmdbUser, roles: ScopeRolesManager | RoleReader, role_id: int,
+                            scope: Any) -> None:
     """
     Aborts an assignment write or check whose scope compares a field an active rule sets on the role's Types -
     nothing is read for an unconditional scope
 
     Args:
         request_user (CmdbUser): The caller
-        roles (ScopeRolesManager): The scope roles of the request's database
+        roles (ScopeRolesManager | RoleReader): The scope roles of the request's database
         role_id (int): The scope role the assignment grants
         scope (Any): The scope as it would be stored
 
@@ -259,21 +261,21 @@ def guard_scope_rule_fields(request_user: CmdbUser, roles: ScopeRolesManager, ro
     abort_on_problems(scope_rule_problems(request_user, role.get(ScopeRoleKey.TYPES.value), scope))
 
 
-def guard_role_rule_change(request_user: CmdbUser, role_id: int, written_role: dict[str, Any]) -> None:
+def guard_role_rule_change(request_user: CmdbUser, written_role: dict[str, Any],
+                           assignments: list[dict[str, Any]]) -> None:
     """
     Aborts a scope role update whose new Types would let a scope of its assignments compare a field a rule sets
 
     Args:
         request_user (CmdbUser): The caller
-        role_id (int): The role's public_id
         written_role (dict[str, Any]): The role as it would be stored
+        assignments (list[dict[str, Any]]): The conditional assignments granting the role, as stored
+            (``assignment_rules.conditional_only``)
 
     Raises:
         HTTPException: 400 naming the fields and rules
     """
-    manager: AccessAssignmentsManager = ManagerProvider.get_manager(ManagerType.ACCESS_ASSIGNMENTS, request_user)
-    scopes: list[Any] = [assignment[AccessAssignmentKey.SCOPE.value] for assignment in manager.conditional_assignments()
-                         if assignment[AccessAssignmentKey.ROLE_ID.value] == role_id]
+    scopes: list[Any] = [assignment[AccessAssignmentKey.SCOPE.value] for assignment in assignments]
 
     if not scopes:
         return

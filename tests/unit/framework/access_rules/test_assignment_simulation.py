@@ -31,11 +31,18 @@ from cmdb.framework.access_rules.assignment_simulation import (
     facet_count,
     facet_sample_ids,
     member_facet,
+    members_truncated_warnings,
     role_clause,
     simulation_pipeline,
 )
-from cmdb.framework.access_rules.assignment_simulation_constants import SAMPLE_LIMIT
-from cmdb.framework.scope_compiler import ScopeField
+from cmdb.framework.access_rules.assignment_simulation_constants import (
+    MAX_SIMULATED_MEMBERS,
+    SAMPLE_LIMIT,
+    SUBSTRING_CONTAINS_KINDS,
+    UNRESOLVED_TOKEN_COUNT_MESSAGE,
+)
+from cmdb.framework.scope_compiler import ScopeField, ScopeOperator
+from cmdb.framework.scope_compiler.scope_compiler_constants import KIND_OPERATORS
 # -------------------------------------------------------------------------------------------------------------------- #
 
 NOTHING: dict[str, Any] = {'type_id': {'$in': []}}
@@ -114,15 +121,38 @@ def test_the_condition_warnings() -> None:
 ], ids=['empty', 'every-object', 'star-is-meant-to', 'some'])
 def test_the_count_warnings(scope: Any, total: int, role_total: int, codes: list[str]) -> None:
     """Empty, or every object without '*'"""
-    assert [warning['code'] for warning in count_warnings(scope, total, role_total, [], [])] == codes
+    assert [warning['code'] for warning in count_warnings(scope, total, role_total, [], [], named=True)] == codes
 
 
 def test_the_member_and_type_warnings() -> None:
     """Named, ascending"""
-    warnings = count_warnings([A], 1, 5, [9, 3], [7])
+    warnings = count_warnings([A], 1, 5, [9, 3], [7], named=True)
 
     assert [warning['code'] for warning in warnings] == ['unresolved_token', 'newly_restricted']
     assert '[3, 9]' in warnings[0]['message'] and '[7]' in warnings[1]['message']
+
+
+def test_the_member_warning_counts_for_a_caller_who_may_not_view_users() -> None:
+    """Same code, so the frontend still asks; the message says how many members, never which"""
+    warnings = count_warnings([A], 1, 5, [9, 3], [], named=False)
+
+    assert [warning['code'] for warning in warnings] == ['unresolved_token']
+    assert warnings[0]['message'] == UNRESOLVED_TOKEN_COUNT_MESSAGE.format(count=2)
+
+
+def test_a_truncated_member_count_warns_with_the_limit_and_the_count() -> None:
+    """Members left out of a per-member count: one warning naming how many were counted of how many"""
+    member_count: int = MAX_SIMULATED_MEMBERS + 7
+
+    warnings = members_truncated_warnings(True, member_count)
+
+    assert [warning['code'] for warning in warnings] == ['members_truncated']
+    assert f'{MAX_SIMULATED_MEMBERS} of {member_count}' in warnings[0]['message']
+
+
+def test_a_complete_member_count_warns_nothing() -> None:
+    """Nobody left out - no warning"""
+    assert not members_truncated_warnings(False, MAX_SIMULATED_MEMBERS)
 
 
 def test_newly_restricted() -> None:
@@ -132,3 +162,9 @@ def test_newly_restricted() -> None:
              4: TypeAccessState.LOCKED}
 
     assert newly_restricted(before, after) == [1, 4]
+
+
+def test_the_substring_kinds_are_the_compiler_s_text_search_kinds() -> None:
+    """Every kind the compiler searches by a prefix is a substring kind for 'contains' - and no other"""
+    assert SUBSTRING_CONTAINS_KINDS == {kind for kind, operators in KIND_OPERATORS.items()
+                                        if ScopeOperator.STARTS_WITH in operators}

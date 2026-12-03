@@ -40,7 +40,7 @@ from cmdb.errors.security import AccessDeniedError
 
 def read_object_or_abort(
     object_id: int,
-    request_user: CmdbUser,
+    request_user: CmdbUser | None,
     objects_manager: ObjectsManager,
     denied_message: str,
     missing_message: str | None = None,
@@ -50,7 +50,7 @@ def read_object_or_abort(
 
     Args:
         object_id (int): public_id of the CmdbObject
-        request_user (CmdbUser): The caller
+        request_user (CmdbUser | None): The caller; None is an internal caller, which no ACL applies to
         objects_manager (ObjectsManager): Manager used to read the object through the caller's ACL
         denied_message (str): The message of the 403
         missing_message (str | None): The message of a 404 for an object that does not exist, or None to

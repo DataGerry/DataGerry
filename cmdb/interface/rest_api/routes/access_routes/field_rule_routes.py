@@ -17,8 +17,10 @@
 The ``/access/field_rules`` routes: the Field Rules - create, read, list, update, delete, and the check of a rule
 before it is stored
 
-Reads ask ``base.access.view`` at the ADMIN level, writes and the check ``base.access.fieldrule.edit`` at SUPER_ADMIN.
-A rule is judged on every write (``field_rule_helper.judged_rule``) - every problem in one 400
+Reads and the check (a dry run, nothing stored) ask ``base.access.view`` at the ADMIN level, writes
+``base.access.fieldrule.edit`` at SUPER_ADMIN (the tenant's setup; the cloud API key cannot write). A rule is judged on
+every write (``field_rule_helper.judged_rule``) - every problem in one 400; an update and a delete judge the stored
+rule's reach too. A delete takes no ``?confirm=``: nothing references a Field Rule, so nothing cascades
 """
 from typing import Any
 
@@ -57,6 +59,7 @@ from cmdb.interface.rest_api.routes.access_routes.access_routes_helper import (
     update_response,
 )
 from cmdb.interface.rest_api.routes.access_routes.field_rule_helper import (
+    abort_unless_stored_rule_within_reach,
     judged_rule,
     rule_create_payload,
     rule_reach,
@@ -216,7 +219,8 @@ def update_field_rule(public_id: int, data: dict[str, Any], request_user: CmdbUs
         request_user (CmdbUser): The caller
 
     Raises:
-        HTTPException: 404 when it does not exist; 400 for a renaming body or a rule failing its judging
+        HTTPException: 404 when it does not exist; 400 for a renaming body, a rule failing its judging, or a stored
+            rule setting a field the caller may not write
 
     Returns:
         UpdateSingleResponse: 202 with the rule as stored
@@ -239,19 +243,22 @@ def update_field_rule(public_id: int, data: dict[str, Any], request_user: CmdbUs
 @handle_route_errors("while deleting the Field Rule with ID: {public_id}")
 def delete_field_rule(public_id: int, request_user: CmdbUser) -> Response:
     """
-    HTTP `DELETE` route deleting a Field Rule - nothing references one
+    HTTP `DELETE` route deleting a Field Rule - nothing references one; a caller below the rule's reach may not
+    remove it
 
     Args:
         public_id (int): The rule's public_id
         request_user (CmdbUser): The caller
 
     Raises:
-        HTTPException: 404 when it does not exist
+        HTTPException: 404 when it does not exist; 400 when the stored rule sets a field the caller may not write
 
     Returns:
         DeleteSingleResponse: 202 with the rule as it was stored
     """
     change: ChangeContext = ChangeContext(request_user, HistoryKind.FIELD_RULE, query_comment())
     manager: FieldRulesManager = _manager(request_user)
+    stored: dict[str, Any] = load_or_404(manager, public_id, LABEL)
+    abort_unless_stored_rule_within_reach(request_user, stored)
 
-    return delete_response(manager, load_or_404(manager, public_id, LABEL), change)
+    return delete_response(manager, stored, change)

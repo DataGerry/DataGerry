@@ -21,7 +21,7 @@ from typing import Any
 
 from cmdb.utils import BaseStrEnum
 from cmdb.class_schema.write_schema_helper import build_update_schema, build_write_schema
-from cmdb.framework.access_rules.field_protection_view import FieldProtectionKey, FieldSource
+from cmdb.framework.access_rules import FieldProtectionKey, FieldSource
 from cmdb.models.access_model import (
     HISTORY_COMMENT_KEY,
     MAX_HISTORY_COMMENT_LENGTH,
@@ -249,6 +249,7 @@ class AccessRouteMessage(BaseStrEnum):
     The access rule routes' messages - format strings where they carry a placeholder
     """
     NOT_FOUND = "{label} {public_id} does not exist!"
+    GONE = "Document {public_id} was deleted meanwhile - nothing was written!"
     NOT_CONFIRMED = "Deleting {label} {public_id} is not confirmed - send ?confirm= with {expected}!"
     CONFIRM_BY_NAME = "its name"
     CONFIRM_BY_WORD = "the word '{word}'"

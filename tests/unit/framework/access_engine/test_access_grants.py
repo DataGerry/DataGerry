@@ -252,3 +252,14 @@ def test_the_grant_maps_are_read_only() -> None:
 
     with pytest.raises(TypeError):
         grants.granted[VIEW] = TypeSet.everything()  # type: ignore[index]
+
+
+def test_reachable_names_every_operation() -> None:
+    """Read by index - no grants without it, and every operation present even when nothing grants it"""
+    grants: AccessGrants = _grants([], [])
+
+    assert set(grants.reachable) == set(ScopeOperation)
+
+    with pytest.raises(TypeError):
+        # pylint: disable-next=no-value-for-parameter
+        AccessGrants(grants.restricted, grants.granted, grants.regular_write, grants.entries)

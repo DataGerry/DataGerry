@@ -132,6 +132,22 @@ def test_a_run_stopped_after_the_report_finishes_the_grant(database_manager: Mon
     assert len(database[REPORTS].find_one({'_id': REPORT_ID})['groups']) == len(GIVEN)
 
 
+def test_a_run_stopped_after_the_grant_completes_the_report(database_manager: MongoDatabaseManager,
+                                                             scratch: tuple[str, Any]) -> None:
+    """Report and rights written, the completion not: the re-run finds no group qualifying and completes it"""
+    name, database = scratch
+    _seed(database)
+    _run(database_manager, name)
+    database[REPORTS].update_one({'_id': REPORT_ID}, {'$unset': {'completed_at': ''}})
+    rights: dict[int, list[str]] = _rights(database)
+
+    _run(database_manager, name)
+
+    report: dict[str, Any] = database[REPORTS].find_one({'_id': REPORT_ID})
+    assert report['completed_at'] and len(report['groups']) == len(GIVEN)
+    assert _rights(database) == rights
+
+
 def test_no_qualifying_group_writes_only_the_stamp(database_manager: MongoDatabaseManager,
                                                    scratch: tuple[str, Any]) -> None:
     """A fresh database: no report, no group touched"""

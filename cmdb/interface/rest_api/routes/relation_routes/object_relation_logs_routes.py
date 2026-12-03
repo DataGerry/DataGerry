@@ -61,16 +61,17 @@ from cmdb.interface.rest_api.responses import (
 )
 
 from cmdb.interface.rest_api.routes.relation_routes.relation_constants import (
+    OBJECT_RELATION_ACL_LOOKUP_FAILED_MESSAGE,
     OBJECT_RELATION_LOG_NOT_FOUND_MESSAGE,
     ObjectRelationLogRight,
 )
 from cmdb.interface.rest_api.routes.relation_routes.relation_log_access import (
-    read_log_denial_or_abort,
     read_object_relation_log_or_abort,
     readable_log_condition,
 )
 from cmdb.interface.rest_api.routes.routes_helper import request_wants_body
 from cmdb.interface.iteration_error_answer import abort_on_iteration_error, abort_on_manager_error
+from cmdb.interface.view_denial_answer import view_denial_or_abort
 
 from cmdb.errors.manager import BaseManagerDeleteError
 from cmdb.errors.manager.object_relation_logs_manager import (
@@ -115,7 +116,7 @@ def get_cmdb_object_relation_logs(params: CollectionParameters, request_user: Cm
             request_user,
         )
 
-        denied: DeniedTypes = read_log_denial_or_abort(request_user)
+        denied: DeniedTypes = view_denial_or_abort(request_user, OBJECT_RELATION_ACL_LOOKUP_FAILED_MESSAGE)
 
         builder_params = BuilderParameters(**CollectionParameters.get_builder_params(params))
 
@@ -171,7 +172,7 @@ def get_cmdb_object_relation_log(public_id: int, request_user: CmdbUser) -> Resp
             request_user,
         )
 
-        denied: DeniedTypes = read_log_denial_or_abort(request_user)
+        denied: DeniedTypes = view_denial_or_abort(request_user, OBJECT_RELATION_ACL_LOOKUP_FAILED_MESSAGE)
 
         requested_object_relation_log: dict[str, Any] = read_object_relation_log_or_abort(
             object_relation_logs_manager, public_id, denied,
@@ -216,7 +217,7 @@ def delete_object_relation_log(public_id: int, request_user: CmdbUser) -> Respon
             request_user,
         )
 
-        denied: DeniedTypes = read_log_denial_or_abort(request_user)
+        denied: DeniedTypes = view_denial_or_abort(request_user, OBJECT_RELATION_ACL_LOOKUP_FAILED_MESSAGE)
 
         read_object_relation_log_or_abort(object_relation_logs_manager, public_id, denied)
 

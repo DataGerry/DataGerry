@@ -101,6 +101,7 @@ from .access_decision import (
     refusal_message,
     unwritable_fields,
     object_field_access,
+    object_render_access,
 )
 from .field_class_lookup import classes_of_fields, type_field_classes
 from .access_guards import (
@@ -225,6 +226,7 @@ __all__: list[str] = [
     'can',
     'unwritable_fields',
     'object_field_access',
+    'object_render_access',
     'FieldAccess',
     'classes_of_fields',
     'type_field_classes',

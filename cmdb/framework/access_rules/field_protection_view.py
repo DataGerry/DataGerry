@@ -37,8 +37,10 @@ from cmdb.framework.access_rules.field_protection_rules import protection_value,
 __all__: list[str] = [
     'FieldSource',
     'FieldProtectionKey',
+    'field_row',
     'field_rows',
     'group_field_access',
+    'writes_field',
 ]
 
 _WRITING: tuple[ScopeOperation, ...] = (ScopeOperation.CREATE, ScopeOperation.EDIT)
@@ -68,8 +70,8 @@ class FieldProtectionKey(BaseStrEnum):
     ACCESS = 'access'
 
 
-def _row(source: FieldSource, source_id: Any, source_name: Any, field: Mapping[str, Any],
-         reach: list[int]) -> dict[str, Any]:
+def field_row(source: FieldSource, source_id: Any, source_name: Any, field: Mapping[str, Any],
+              reach: list[int]) -> dict[str, Any]:
     """
     One row
 
@@ -100,31 +102,37 @@ def _row(source: FieldSource, source_id: Any, source_name: Any, field: Mapping[s
     }
 
 
-def field_rows(types: Iterable[Mapping[str, Any]], templates: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+def field_rows(types: Iterable[Mapping[str, Any]], templates: Iterable[Mapping[str, Any]],
+               reach_types: Iterable[Mapping[str, Any]] | None = None) -> list[dict[str, Any]]:
     """
     Every field once, where it is defined - the templates' first, then the Types' own, each in definition order
 
     Args:
-        types (Iterable[Mapping[str, Any]]): The Types (public_id, name, fields, global_template_ids, render_meta)
+        types (Iterable[Mapping[str, Any]]): The Types whose own fields are rows (public_id, name, fields,
+            global_template_ids, render_meta)
         templates (Iterable[Mapping[str, Any]]): The global section templates (public_id, name, fields)
+        reach_types (Iterable[Mapping[str, Any]] | None): The Types a template's reach is read from (public_id,
+            global_template_ids) - at least every Type using one of the templates. Defaults to None (``types``)
 
     Returns:
         list[dict[str, Any]]: The rows
     """
     type_list: list[Mapping[str, Any]] = list(types)
+    reach_list: list[Mapping[str, Any]] = type_list if reach_types is None else list(reach_types)
     rows: list[dict[str, Any]] = []
 
     for template in templates:
         name: Any = template.get(SectionTemplateKey.NAME.value)
-        reach: list[int] = sorted(document[TypeSchemaKey.PUBLIC_ID.value] for document in type_list
+        reach: list[int] = sorted(document[TypeSchemaKey.PUBLIC_ID.value] for document in reach_list
                                   if name in (document.get(TypeSchemaKey.GLOBAL_TEMPLATE_IDS.value) or []))
-        rows.extend(_row(FieldSource.TEMPLATE, template.get(SectionTemplateKey.PUBLIC_ID.value), name, field, reach)
+        template_id: Any = template.get(SectionTemplateKey.PUBLIC_ID.value)
+        rows.extend(field_row(FieldSource.TEMPLATE, template_id, name, field, reach)
                     for field in template.get(SectionTemplateKey.FIELDS.value) or [] if isinstance(field, dict))
 
     for document in type_list:
         owned: set[str] = template_owned_field_names(document)
         type_id: Any = document[TypeSchemaKey.PUBLIC_ID.value]
-        rows.extend(_row(FieldSource.TYPE, type_id, document.get(TypeSchemaKey.NAME.value), field, [type_id])
+        rows.extend(field_row(FieldSource.TYPE, type_id, document.get(TypeSchemaKey.NAME.value), field, [type_id])
                     for field in document.get(TypeSchemaKey.FIELDS.value) or []
                     if isinstance(field, dict) and field.get(FieldKey.NAME.value) not in owned)
 
@@ -149,7 +157,7 @@ def group_field_access(grants: AccessGrants, row: Mapping[str, Any]) -> list[dic
     for type_id in row.get(FieldProtectionKey.REACH.value) or []:
         if field_class == SYSTEM_FIELD_CLASS:
             access: str = FieldAccess.SYSTEM.value
-        elif not grants.is_restricted(type_id) or _writes(grants, type_id, field_class):
+        elif writes_field(grants, type_id, field_class):
             access = FieldAccess.WRITE.value
         else:
             access = FieldAccess.READ.value
@@ -158,6 +166,25 @@ def group_field_access(grants: AccessGrants, row: Mapping[str, Any]) -> list[dic
                        FieldProtectionKey.REQUIRED.value: required and access == FieldAccess.WRITE.value})
 
     return answer
+
+
+def writes_field(grants: AccessGrants, type_id: Any, field_class: Any) -> bool:
+    """
+    Whether a user group may write a field of the class on the Type in some create or edit - a conditional
+    assignment counts, as it writes for the objects it matches; a ``system`` field nobody writes
+
+    Args:
+        grants (AccessGrants): The group's grants (built for the group alone)
+        type_id (Any): The Type
+        field_class (Any): The field's class; None for a regular field
+
+    Returns:
+        bool: True on an open Type, or when a role granting a writing operation on the Type writes it
+    """
+    if field_class == SYSTEM_FIELD_CLASS:
+        return False
+
+    return not grants.is_restricted(type_id) or _writes(grants, type_id, field_class)
 
 
 def _writes(grants: AccessGrants, type_id: int, field_class: Any) -> bool:

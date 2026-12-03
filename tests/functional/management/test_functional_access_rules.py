@@ -20,8 +20,9 @@ A server Type with a ``site`` field, a stored role viewing servers, a delegate h
 Pinned: a new role and its assignment stored together with two history entries (source ``rule_wizard``, one comment);
 an identical stored role reused (no second role, one entry); a refusal of either half leaves nothing written - a taken
 name, a scope the role's Types cannot resolve, a Type the rule would lock, a failed assignment insert (the role
-removed again); the rights - a new role needs the role and the assignment edit rights, a delegate may only reuse a
-role within its reach; the check (``base.access.view``) answers the save's 400s and the simulation and writes nothing
+removed again); the rights - a new role needs the role and the assignment edit rights (a role editor who only
+delegates is refused too), a delegate may only reuse a role within its reach (a wider stored role is refused); the
+check (``base.access.view``) answers the save's 400s and the simulation and writes nothing
 """
 from datetime import datetime, timezone
 from http import HTTPStatus
@@ -46,9 +47,12 @@ SERVER_TYPE_ID, FRESH_TYPE_ID = 9951, 9952
 TARGET_GROUP_ID, DELEGATE_GROUP_ID, VIEWER_GROUP_ID = 9953, 9954, 9955
 DELEGATE_ID, VIEWER_ID = 9956, 9957
 VIEW_SERVERS_ROLE, DELEGATE_ASSIGNMENT = 9961, 9962
+ROLE_EDITOR_GROUP_ID, ROLE_EDITOR_ID, EDIT_SERVERS_ROLE = 9963, 9964, 9965
 COMMENT: str = 'via the wizard'
 SITE_SCOPE: list[dict[str, Any]] = [{'field': 'site', 'op': 'equals', 'value': 'fulda'}]
 DELEGATE_RIGHTS: list[str] = ['base.access.view', 'base.access.assignment.delegate']
+# Edits roles and delegates assignments - but cannot edit assignments outright
+ROLE_EDITOR_RIGHTS: list[str] = [*DELEGATE_RIGHTS, 'base.access.scoperole.edit']
 WIZARD_SOURCE: str = 'rule_wizard'
 # The history entries this module's writes leave - other tests' entries stay
 OWN_ENTRIES: dict[str, Any] = {'$or': [{'source': WIZARD_SOURCE},
@@ -79,11 +83,13 @@ def fixture_database(database_manager: MongoDatabaseManager, database_name: str)
     database[CmdbUserGroup.COLLECTION].insert_many([
         {'public_id': TARGET_GROUP_ID, 'name': 'wizard-target', 'label': 'T', 'rights': []},
         {'public_id': DELEGATE_GROUP_ID, 'name': 'wizard-delegates', 'label': 'D', 'rights': DELEGATE_RIGHTS},
-        {'public_id': VIEWER_GROUP_ID, 'name': 'wizard-viewers', 'label': 'V', 'rights': ['base.access.view']}])
+        {'public_id': VIEWER_GROUP_ID, 'name': 'wizard-viewers', 'label': 'V', 'rights': ['base.access.view']},
+        {'public_id': ROLE_EDITOR_GROUP_ID, 'name': 'wizard-role-editors', 'label': 'E', 'rights': ROLE_EDITOR_RIGHTS}])
     database[CmdbUser.COLLECTION].insert_many([
         {'public_id': user_id, 'user_name': f'wizard-{user_id}', 'active': True, 'group_ids': [group_id],
          'registration_time': datetime.now(timezone.utc)}
-        for user_id, group_id in ((DELEGATE_ID, DELEGATE_GROUP_ID), (VIEWER_ID, VIEWER_GROUP_ID))])
+        for user_id, group_id in ((DELEGATE_ID, DELEGATE_GROUP_ID), (VIEWER_ID, VIEWER_GROUP_ID),
+                                  (ROLE_EDITOR_ID, ROLE_EDITOR_GROUP_ID))])
     database[CmdbScopeRole.COLLECTION].insert_one({**_role('wizard-view-servers', operations=['view']),
                                                    'public_id': VIEW_SERVERS_ROLE, 'write_regular_fields': False})
     database[CmdbAccessAssignment.COLLECTION].insert_one({
@@ -95,9 +101,9 @@ def fixture_database(database_manager: MongoDatabaseManager, database_name: str)
     database[CmdbAccessAssignment.COLLECTION].delete_many({})
     database[CmdbScopeRole.COLLECTION].delete_many({})
     database[CmdbAccessHistory.COLLECTION].delete_many(OWN_ENTRIES)
-    database[CmdbUser.COLLECTION].delete_many({'public_id': {'$in': [DELEGATE_ID, VIEWER_ID]}})
+    database[CmdbUser.COLLECTION].delete_many({'public_id': {'$in': [DELEGATE_ID, VIEWER_ID, ROLE_EDITOR_ID]}})
     database[CmdbUserGroup.COLLECTION].delete_many({'public_id': {'$in': [TARGET_GROUP_ID, DELEGATE_GROUP_ID,
-                                                                          VIEWER_GROUP_ID]}})
+                                                                          VIEWER_GROUP_ID, ROLE_EDITOR_GROUP_ID]}})
     database[CmdbType.COLLECTION].delete_many({'public_id': {'$in': [SERVER_TYPE_ID, FRESH_TYPE_ID]}})
 
 
@@ -219,6 +225,27 @@ class TestRights:
         response = rest_api.post(RULES_URL, json=_rule(), **_as(VIEWER_ID, VIEWER_GROUP_ID))
 
         assert response.status_code == HTTPStatus.FORBIDDEN
+
+    def test_a_role_editor_delegate_may_not_create_a_role(self, rest_api: Any, database: Any) -> None:
+        """The role edit right is not enough: a new role needs the assignment edit right too - 403, nothing written"""
+        before = _counts(database)
+        response = rest_api.post(RULES_URL, json=_rule(), **_as(ROLE_EDITOR_ID, ROLE_EDITOR_GROUP_ID))
+
+        assert response.status_code == HTTPStatus.FORBIDDEN
+        assert response.get_json()['message'] == AccessRouteMessage.MISSING_RIGHT.value.format(
+            right='base.access.assignment.edit')
+        assert _counts(database) == before
+
+    def test_a_delegate_may_not_reuse_a_role_beyond_its_reach(self, rest_api: Any, database: Any) -> None:
+        """A stored role editing servers, the delegate only viewing them - 403 naming the role, nothing written"""
+        database[CmdbScopeRole.COLLECTION].insert_one({**_role(), 'public_id': EDIT_SERVERS_ROLE})
+        before = _counts(database)
+        response = rest_api.post(RULES_URL, json=_rule(_role(), scope='*'), **_as(DELEGATE_ID, DELEGATE_GROUP_ID))
+        refusal: str = AccessRuleMessage.BEYOND_DELEGATION.value.format(role_id=EDIT_SERVERS_ROLE, beyond='')
+
+        assert response.status_code == HTTPStatus.FORBIDDEN, response.get_json()
+        assert response.get_json()['message'].startswith(refusal)
+        assert _counts(database) == before
 
 
 class TestTheCheck:

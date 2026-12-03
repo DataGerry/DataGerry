@@ -44,6 +44,7 @@ from cmdb.framework.media_library.media_library_constants import (
     MEDIA_FILE_REFERENCE_UNKNOWN_MSG,
 )
 from cmdb.utils import is_strict_int
+from cmdb.framework.results import IterationResult
 # -------------------------------------------------------------------------------------------------------------------- #
 
 
@@ -100,35 +101,33 @@ def _existing_ids(objects_manager: ObjectsManager, object_ids: list[int]) -> set
                                             {CmdbObjectKey.PUBLIC_ID.value: {'$in': object_ids}}))
 
 
-def visible_files_criteria(media_files_manager: MediaFilesManager, request_user: CmdbUser | None,
-                           criteria: dict[str, Any]) -> dict[str, Any]:
+def list_visible_files(media_files_manager: MediaFilesManager, request_user: CmdbUser | None,
+                       criteria: dict[str, Any], limit: int = 0, skip: int = 0,
+                       sort: list[tuple[str, int]] | None = None) -> IterationResult[dict[str, Any]]:
     """
-    A file list's criteria narrowed to the files the reader may see - the files attached only to objects the reader
-    may not see are left out (one aggregation; none for an unrestricted reader)
+    A page of the files matching the criteria that the reader may see - the files attached only to objects the reader
+    may not see are left out of the page and the total, in the one read of the page (none for an unrestricted reader)
 
     Args:
         media_files_manager (MediaFilesManager): db interface for MediaFiles
         request_user (CmdbUser | None): The reader; None reads every file
         criteria (dict[str, Any]): The list's own criteria
+        limit (int): Maximum number of files; 0 for all. Defaults to 0
+        skip (int): Number of matching files to skip. Defaults to 0
+        sort (list[tuple[str, int]] | None): ``(key, direction)`` pairs; None keeps the storage order
 
     Raises:
         MediaFileManagerGetError: When the files could not be read
         BaseManagerGetError: When the reader's access rules could not be read
 
     Returns:
-        dict[str, Any]: The criteria, ANDed with the exclusion when a file is hidden
+        IterationResult[dict[str, Any]]: The page and the number of visible matching files
     """
     if not _restricted(request_user):
-        return criteria
+        return media_files_manager.get_many_media_files(criteria, limit=limit, skip=skip, sort=sort)
 
-    hidden: list[int] = media_files_manager.hidden_file_ids(criteria, scope_filter(request_user, ScopeOperation.VIEW))
-
-    if not hidden:
-        return criteria
-
-    exclusion: dict[str, Any] = {MediaFileKey.PUBLIC_ID.value: {'$nin': hidden}}
-
-    return {'$and': [criteria, exclusion]} if criteria else exclusion
+    return media_files_manager.get_many_visible_media_files(criteria, scope_filter(request_user, ScopeOperation.VIEW),
+                                                            limit=limit, skip=skip, sort=sort)
 
 
 def file_is_hidden(objects_manager: ObjectsManager, request_user: CmdbUser | None,

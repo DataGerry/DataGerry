@@ -67,10 +67,11 @@ class BaseQueryBuilder(Builder):
         ``_sort_value`` field and sorting on that. All other sort keys go through the
         plain ``$sort`` stage.
 
-        The access-control stages are appended directly after the criteria, BEFORE sorting and
-        paginating. That order is what makes pagination correct for a restricted user: skipping
-        first would skip documents out of the unfiltered set, so a page could silently omit rows
-        the user is allowed to see. Filtering first also shrinks the set that has to be sorted.
+        The access-control stages come FIRST - before the criteria, the sort and the page. Before the criteria, as
+        ``BuilderParameters.add_criteria`` places a server rule: a criteria pipeline's own stages (a ``$project``
+        dropping ``type_id``, an ``$addFields`` rewriting it) never decide what the rule sees. Before the sort and
+        the page, so the skipped and limited documents are the ones the user may access - skipping first would skip
+        documents out of the unfiltered set, and a page could silently omit rows the user is allowed to see.
 
         A `projection` on the parameters is the LAST stage: the page is chosen from whole documents, sorted by any
         key, and only what it returns is trimmed - the separate count never sees it.
@@ -78,11 +79,9 @@ class BaseQueryBuilder(Builder):
         Returns:
             list[dict[str, Any]]: The build query
         """
-        self.query = self.__init_query(builder_params.get_criteria())
-
-        if user and permission:
-            self.query.extend(access_engine().scope_match_stages(
-                user, access_engine().permission_operations(permission)))
+        access_stages: list[dict[str, Any]] = access_engine().scope_match_stages(
+            user, access_engine().permission_operations(permission)) if user and permission else []
+        self.query = [*access_stages, *self.__init_query(builder_params.get_criteria())]
 
         self._append_sort_stage(builder_params.get_sort(), builder_params.get_order())
 

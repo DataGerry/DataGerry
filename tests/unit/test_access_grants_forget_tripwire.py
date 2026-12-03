@@ -22,8 +22,12 @@ writing them calls ``forget_grants`` too:
 
 * anywhere in ``cmdb/``, a function calling a write of the access collections that is no generic manager write
   (``pull_type_from_roles``, ``pull_missing_types``, ``pull_class_from_roles``, ``delete_assignments``)
-* in the access routes, a function calling a generic write (``insert_item``, ``update_item_from_payload``,
-  ``delete_item``)
+* in the access routes, a function calling a generic write (``insert_item``, ``update_item``,
+  ``update_item_from_payload``, ``delete_item``) or one of the shared write cores built on them (``insert_or_400``,
+  ``update_or_400``, ``delete_or_404``)
+
+The write cores themselves leave it to their callers (what goes with a write is the caller's), and the saved scope
+filters grant nothing - their routes keep the request's grants on purpose.
 
 The managers (which define the writes) and the migrations (no request) are left out. Read with ``ast``, so every
 module is covered whether or not a test imports it
@@ -40,7 +44,11 @@ EXCLUDED_DIRS: tuple[Path, ...] = (CMDB_ROOT / 'manager', CMDB_ROOT / 'database'
 FORGET_CALL: str = 'forget_grants'
 ACCESS_WRITES: frozenset[str] = frozenset({'pull_type_from_roles', 'pull_missing_types', 'pull_class_from_roles',
                                            'delete_assignments'})
-GENERIC_WRITES: frozenset[str] = frozenset({'insert_item', 'update_item_from_payload', 'delete_item'})
+GENERIC_WRITES: frozenset[str] = frozenset({'insert_item', 'update_item', 'update_item_from_payload', 'delete_item',
+                                            'insert_or_400', 'update_or_400', 'delete_or_404'})
+# The write cores (``access_routes_helper``) and the scope filter routes - a filter grants nothing
+WRITE_CORES: frozenset[str] = frozenset({'insert_or_400', 'update_or_400', 'delete_or_404'})
+GRANTING_NOTHING: frozenset[str] = frozenset({'scope_filter_routes.py'})
 
 # The fewest writers each scan must find, so a moved package cannot make it pass vacuously
 MIN_ACCESS_WRITERS: int = 3
@@ -97,7 +105,9 @@ def _scanned(root: Path) -> list[Path]:
 
 
 ACCESS_WRITERS: dict[str, set[str]] = _writers(_scanned(CMDB_ROOT), ACCESS_WRITES)
-GENERIC_WRITERS: dict[str, set[str]] = _writers(_scanned(ACCESS_ROUTES_DIR), GENERIC_WRITES)
+GENERIC_WRITERS: dict[str, set[str]] = {
+    writer: called for writer, called in _writers(_scanned(ACCESS_ROUTES_DIR), GENERIC_WRITES).items()
+    if writer.split('::')[1] not in WRITE_CORES and Path(writer.split('::')[0]).name not in GRANTING_NOTHING}
 
 
 @pytest.mark.parametrize('writer', sorted(ACCESS_WRITERS), ids=sorted(ACCESS_WRITERS))
