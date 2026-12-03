@@ -579,6 +579,33 @@ class TestRowsWithId:
         assert [message.public_id for message in result.success_imports] == [OVERWRITTEN_ID + 1]
 
 
+class TestScopeBlocksWarmed:
+    """The rows' scope blocks are computed at once, before any row is judged"""
+
+    def test_every_ready_row_is_warmed_once_before_the_first_judgement(self) -> None:
+        """One warm over the rows, then the per-row create checks; a rejected row is left out"""
+        importer = _importer()
+        calls: list[str] = []
+        candidates = [_new_row('a'), _new_row('bad'), _new_row('c')]
+
+        with patch(f'{PATH}.warm_scope_blocks',
+                   side_effect=lambda _user, documents: calls.append(f'warm {len(documents)}')), \
+                patch.object(ObjectImporter, '_write_refusal',
+                             side_effect=lambda *_args: calls.append('judge')):
+            _run(importer, candidates, errors=lambda obj: ['bad'] if obj['fields'][0]['value'] == 'bad' else [])
+
+        assert calls == ['warm 2', 'judge', 'judge']
+
+    def test_a_failed_warm_still_imports(self) -> None:
+        """Best-effort: each row's own judgement reads what it needs"""
+        importer = _importer()
+
+        with patch(f'{PATH}.warm_scope_blocks', side_effect=BaseManagerGetError('down')):
+            result = _run(importer, [_new_row('a')])
+
+        assert len(result.success_imports) == 1
+
+
 class TestNewRows:
     """The rows without a public_id: one guard, then one reservation and one insert per chunk."""
 

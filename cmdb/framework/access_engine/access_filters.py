@@ -49,7 +49,7 @@ from cmdb.framework.access_engine.access_denial import (
     type_criteria,
 )
 from cmdb.framework.access_engine.access_grants_reads import load_grants
-from cmdb.framework.access_engine.access_decision import can
+from cmdb.framework.access_engine.access_decision import object_render_access
 from cmdb.framework.access_engine.engine_read_errors import as_manager_read_error
 from cmdb.framework.access_engine.access_denial import denied_for, operation_list
 from cmdb.framework.access_engine.access_grants import AccessGrants
@@ -371,18 +371,4 @@ def object_operation_values(user: CmdbUser, document: dict[str, Any]) -> list[st
     Returns:
         list[str]: ``view`` / ``create`` / ``edit`` / ``delete`` as allowed, in that order
     """
-    grants: AccessGrants = load_grants(user)
-    type_id: Any = document.get(CmdbObjectKey.TYPE_ID.value)
-    allowed: list[str] = []
-
-    for operation in ScopeOperation:
-        if operation is ScopeOperation.CREATE:
-            permitted: bool = grants.may(operation, type_id)
-        else:
-            permitted = can(user, operation, document,
-                            document if operation is ScopeOperation.EDIT else None).allowed
-
-        if permitted:
-            allowed.append(operation.value)
-
-    return allowed
+    return object_render_access(user, document, [])[0]

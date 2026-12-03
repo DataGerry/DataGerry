@@ -95,6 +95,17 @@ def test_the_list_answers_each_field_where_it_is_defined() -> None:
     assert (rows[0]['protection'], rows[0]['audit_relevant'], rows[1]['required']) == ('compliance', True, True)
 
 
+def test_a_template_s_reach_is_read_from_the_reach_types() -> None:
+    """Only the given Types' own fields are rows; the template reaches every reach Type naming it"""
+    reach_types = [{'public_id': OPEN, 'global_template_ids': ['iso-audit']},
+                   {'public_id': SERVER, 'global_template_ids': ['iso-audit']}, {'public_id': 13}]
+
+    rows = field_rows([TYPE_DOC], [TEMPLATE_DOC], reach_types)
+
+    assert [(row['source'], row['name'], row['reach']) for row in rows] == [
+        ('template', 'iso', [SERVER, OPEN]), ('type', 'host', [SERVER])]
+
+
 def _grants(classes: list[str], regular: bool = True) -> Any:
     """The group's one assignment on the server Type"""
     return build_grants([{'public_id': 1, 'group_id': 7, 'role_id': 2, 'scope': '*'}],

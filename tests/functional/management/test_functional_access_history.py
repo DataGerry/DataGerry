@@ -35,6 +35,7 @@ from cmdb.database import MongoDatabaseManager
 from cmdb.manager.access_history_manager import AccessHistoryManager
 from cmdb.models.access_model import (
     HISTORY_TTL_INDEX_NAME,
+    MAX_RETENTION_DAYS,
     CmdbAccessAssignment,
     CmdbAccessHistory,
     CmdbFieldClass,
@@ -45,7 +46,9 @@ from cmdb.models.group_model import CmdbUserGroup
 from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
 from cmdb.manager.system_manager.settings_manager import SettingsManager
+from cmdb.errors.manager import BaseManagerInsertError
 from cmdb.errors.manager.access_history_manager import AccessHistoryManagerInsertError
+from cmdb.framework.access_rules.access_history import FORMULA_ESCAPE
 # -------------------------------------------------------------------------------------------------------------------- #
 
 GROUP_ID, VIEWERS, VIEWER = 96901, 96902, 96911
@@ -166,6 +169,21 @@ class TestRecording:
         [entry] = _entries(db, kind='field_protection')
         assert (entry['document_id'], entry['changed']) == (f'type:{SERVER}:host', ['audit_relevant'])
 
+    def test_a_field_protection_update_concerns_a_create_only_writer(self, rest_api, db) -> None:
+        """A group that writes the field only in a create still writes it - the entry names it"""
+        response = rest_api.post(ROLES, json={'name': 'history-creator', 'types': [SERVER],
+                                              'operations': ['view', 'create'], 'write_regular_fields': True,
+                                              'field_classes': []})
+        assert response.status_code == HTTPStatus.CREATED, response.get_json()
+        _assign(rest_api, response.get_json()['result_id'])
+
+        response = rest_api.put('/access/field_protection', json={
+            'source': 'type', 'source_id': SERVER, 'name': 'host', 'audit_relevant': True})
+
+        assert response.status_code == HTTPStatus.ACCEPTED, response.get_json()
+        [entry] = _entries(db, kind='field_protection')
+        assert GROUP_ID in entry['group_ids']
+
     def test_a_group_delete_records_its_assignments(self, rest_api, db) -> None:
         """Under its source"""
         _assign(rest_api, _role(rest_api))
@@ -197,6 +215,21 @@ class TestRecording:
         assert rest_api.post(CLASSES, json={'name': 'history-lost', 'label': 'L'}).status_code == \
             HTTPStatus.INTERNAL_SERVER_ERROR
         assert db[CmdbFieldClass.COLLECTION].count_documents({'name': 'history-lost'}) == 0
+
+    def test_an_insert_failing_part_way_leaves_no_entry(self, rest_api, db, monkeypatch) -> None:
+        """The unordered insert stores the first entry, then fails: the undo removes it with the change"""
+        original = AccessHistoryManager.insert_many
+
+        def store_one_then_fail(manager: Any, documents: list[dict[str, Any]], **kwargs: Any) -> list[int]:
+            original(manager, documents[:1], **kwargs)
+            raise BaseManagerInsertError('bulk write failed after the first entry')
+
+        monkeypatch.setattr(AccessHistoryManager, 'insert_many', store_one_then_fail)
+
+        assert rest_api.post(CLASSES, json={'name': 'history-half', 'label': 'H'}).status_code == \
+            HTTPStatus.INTERNAL_SERVER_ERROR
+        assert db[CmdbFieldClass.COLLECTION].count_documents({'name': 'history-half'}) == 0
+        assert not _entries(db)
 
 
 class TestReading:
@@ -238,6 +271,31 @@ class TestReading:
         assert rest_api.get(f'{HISTORY}/export', query_string={'format': 'xml'}).status_code == \
             HTTPStatus.BAD_REQUEST
 
+    @pytest.mark.parametrize('document_id', ['²', '9' * 20, '9' * 5000], ids=['non-ascii-digit', 'beyond-long', 'huge'])
+    def test_a_document_id_that_is_no_storable_number_matches_nothing(self, rest_api, document_id: str) -> None:
+        """No 500 - matched as text, and no entry's id is such a text; the export answers the same"""
+        _role(rest_api)
+
+        listed = rest_api.get(HISTORY, query_string={'document_id': document_id})
+        exported = rest_api.get(f'{HISTORY}/export', query_string={'document_id': document_id})
+
+        assert listed.status_code == HTTPStatus.OK, listed.get_json()
+        assert listed.get_json()['results'] == []
+        assert (exported.status_code, exported.get_json()) == (HTTPStatus.OK, [])
+
+    def test_the_csv_export_writes_a_formula_comment_as_text(self, rest_api) -> None:
+        """A comment a spreadsheet would run opens as text - the stored entry and the JSON export keep it as sent"""
+        comment: str = '=HYPERLINK("http://example.invalid","click")'
+        response = rest_api.post(CLASSES, json={'name': 'history-formula', 'label': 'F', 'comment': comment})
+        assert response.status_code == HTTPStatus.CREATED, response.get_json()
+
+        as_csv = rest_api.get(f'{HISTORY}/export', query_string={'format': 'csv'})
+        as_json = rest_api.get(f'{HISTORY}/export')
+
+        [row] = list(csv.DictReader(io.StringIO(as_csv.get_data(as_text=True))))
+        assert row['comment'] == f'{FORMULA_ESCAPE}{comment}'
+        assert as_json.get_json()[0]['comment'] == comment
+
 
 class TestRetention:
     """How long entries are kept"""
@@ -256,3 +314,14 @@ class TestRetention:
         assert HISTORY_TTL_INDEX_NAME not in db[CmdbAccessHistory.COLLECTION].index_information()
         assert [entry['after'] for entry in _entries(db, kind='history_settings')] == [
             {'retention_days': RETENTION_DAYS}, {'retention_days': 0}]
+
+    def test_the_longest_retention_is_one_the_ttl_index_takes(self, rest_api, db) -> None:
+        """The cap is the most whole days MongoDB's TTL index can hold - accepted and indexed; one day more is a 400"""
+        response = rest_api.put(f'{HISTORY}/settings', json={'retention_days': MAX_RETENTION_DAYS})
+
+        assert response.status_code == HTTPStatus.ACCEPTED, response.get_json()
+        index = db[CmdbAccessHistory.COLLECTION].index_information()[HISTORY_TTL_INDEX_NAME]
+        assert index['expireAfterSeconds'] == MAX_RETENTION_DAYS * SECONDS_PER_DAY
+        assert rest_api.put(f'{HISTORY}/settings', json={'retention_days': MAX_RETENTION_DAYS + 1}).status_code == \
+            HTTPStatus.BAD_REQUEST
+        assert rest_api.put(f'{HISTORY}/settings', json={'retention_days': 0}).status_code == HTTPStatus.ACCEPTED

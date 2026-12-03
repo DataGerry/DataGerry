@@ -17,8 +17,8 @@
 The ``/access/scope_roles`` routes: scope roles of the access rules - create, read, list, update, delete, usage
 
 Reads ask ``base.access.view`` at the ADMIN level, writes ``base.access.scoperole.edit`` at SUPER_ADMIN
-(the tenant's setup; the cloud API key cannot write). Nothing decides access from scope roles yet: the type ACL
-still does
+(the tenant's setup; the cloud API key cannot write). A role already assigned to user groups hands out what it grants:
+a caller without ``base.access.assignment.edit`` may change such a role only within their own access
 """
 from typing import Any
 
@@ -29,7 +29,7 @@ from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
 from cmdb.models.user_model import CmdbUser
 from cmdb.models.access_model import AccessAssignmentKey, CmdbAccessAssignment, CmdbScopeRole, ScopeRoleKey
 from cmdb.utils import keep_omitted_keys
-from cmdb.framework.access_rules import AccessRuleMessage
+from cmdb.framework.access_rules import AccessRuleMessage, conditional_only
 from cmdb.interface.rest_api.routes.access_routes.access_change_guard import (
     AssignmentRemovalEffect,
     guard_role_update,
@@ -39,7 +39,10 @@ from cmdb.interface.rest_api.routes.access_routes.access_delete_cascade import (
     abort_unless_confirmed,
     scope_role_cascade,
 )
-from cmdb.interface.rest_api.routes.access_routes.access_delegation import delegable_role_ids
+from cmdb.interface.rest_api.routes.access_routes.access_delegation import (
+    abort_unless_assigned_role_within_reach,
+    delegable_role_ids,
+)
 from cmdb.interface.rest_api.routes.access_routes.access_scope_guard import guard_role_scope_change
 from cmdb.interface.rest_api.routes.access_routes.field_rule_guard import guard_role_rule_change
 from cmdb.interface.rest_api.routes.access_routes.access_payloads import abort_if_beyond_own_reach, scope_role_payload
@@ -268,7 +271,8 @@ def update_scope_role(public_id: int, data: dict[str, Any], request_user: CmdbUs
     Raises:
         HTTPException: 404 when it does not exist; 400 for a body failing the schema or the write rules, locking a
             Type or opening one without ``unrestrict=true``; 403 when the role, assigned to a group the caller is in,
-            would grant more than the caller holds
+            would grant more than the caller holds, or - assigned to any group, the caller unable to edit assignments -
+            would grant beyond the caller's own access
 
     Returns:
         UpdateSingleResponse: 202 with the scope role as stored
@@ -278,12 +282,15 @@ def update_scope_role(public_id: int, data: dict[str, Any], request_user: CmdbUs
     stored: dict[str, Any] = load_or_404(manager, public_id, LABEL)
     payload: dict[str, Any] = _judged(manager, request_user, keep_omitted_keys(data, stored), public_id, data)
     assignments: AccessAssignmentsManager = ManagerProvider.get_manager(ManagerType.ACCESS_ASSIGNMENTS, request_user)
-    holders: list[int] = [assignment[AccessAssignmentKey.GROUP_ID.value]
-                          for assignment in assignments.assignments_of_role(public_id)]
+    # The role's assignments read once - who holds it, and what each guard judges
+    role_assignments: list[dict[str, Any]] = assignments.assignments_of_role(public_id)
+    holders: list[int] = [assignment[AccessAssignmentKey.GROUP_ID.value] for assignment in role_assignments]
     abort_if_beyond_own_reach(request_user, public_id, payload, holders)
-    guard_role_update(request_user, public_id, payload)
-    guard_role_scope_change(request_user, public_id, payload)
-    guard_role_rule_change(request_user, public_id, payload)
+    abort_unless_assigned_role_within_reach(request_user, public_id, payload, holders)
+    guard_role_update(request_user, public_id, payload, role_assignments)
+    conditional: list[dict[str, Any]] = conditional_only(role_assignments)
+    guard_role_scope_change(request_user, public_id, payload, conditional)
+    guard_role_rule_change(request_user, payload, conditional)
 
     return update_response(manager, CmdbScopeRole, public_id, payload, _name_taken(payload), change, stored)
 

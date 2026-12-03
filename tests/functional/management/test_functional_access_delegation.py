@@ -196,3 +196,90 @@ class TestWithinReach:
             assert response.status_code == HTTPStatus.BAD_REQUEST
         else:
             assert response.get_json()['total'] == expected
+
+
+ROLE_EDITOR_GROUP_ID: int = 9951
+ROLE_EDITOR_ID: int = 9952
+FULL_EDITOR_GROUP_ID: int = 9953
+FULL_EDITOR_ID: int = 9954
+PLAIN_SERVERS_ROLE: int = 9933
+UNASSIGNED_ROLE: int = 9934
+ROLE_EDITOR_ASSIGNMENT: int = 9943
+PLAIN_SERVERS_ASSIGNMENT: int = 9944
+FULL_EDITOR_ASSIGNMENT: int = 9945
+ROLE_EDITOR_RIGHTS: list[str] = ['base.access.view', 'base.access.scoperole.edit']
+FULL_EDITOR_RIGHTS: list[str] = [*ROLE_EDITOR_RIGHTS, 'base.access.assignment.edit']
+WIDENED: dict[str, Any] = {'operations': ['view', 'edit']}
+ASSIGNED_BEYOND: str = AccessRuleMessage.ASSIGNED_ROLE_BEYOND_REACH.value.format(
+    role_id=PLAIN_SERVERS_ROLE, group_ids=[PLAIN_GROUP_ID], beyond=f'edit on Types [{SERVER_TYPE_ID}]')
+
+
+@pytest.fixture(name='role_editors')
+def fixture_role_editors(database: Any) -> Iterator[None]:
+    """Two role editors viewing servers - one without, one with the right to edit assignments; a role on servers
+    assigned to the plain group only, and one assigned to nobody"""
+    database[CmdbUserGroup.COLLECTION].insert_many([
+        {'public_id': ROLE_EDITOR_GROUP_ID, 'name': 'delegation-role-editors', 'label': 'R',
+         'rights': ROLE_EDITOR_RIGHTS},
+        {'public_id': FULL_EDITOR_GROUP_ID, 'name': 'delegation-full-editors', 'label': 'F',
+         'rights': FULL_EDITOR_RIGHTS},
+    ])
+    database[CmdbUser.COLLECTION].insert_many([
+        {'public_id': user_id, 'user_name': f'delegation-{user_id}', 'active': True, 'group_ids': [group_id],
+         'registration_time': datetime.now(timezone.utc)}
+        for user_id, group_id in ((ROLE_EDITOR_ID, ROLE_EDITOR_GROUP_ID), (FULL_EDITOR_ID, FULL_EDITOR_GROUP_ID))
+    ])
+    database[CmdbScopeRole.COLLECTION].insert_many([_role(PLAIN_SERVERS_ROLE, [SERVER_TYPE_ID], ['view']),
+                                                    _role(UNASSIGNED_ROLE, [SERVER_TYPE_ID], ['view'])])
+    database[CmdbAccessAssignment.COLLECTION].insert_many([
+        _assignment(ROLE_EDITOR_ASSIGNMENT, ROLE_EDITOR_GROUP_ID, VIEW_SERVERS_ROLE),
+        _assignment(PLAIN_SERVERS_ASSIGNMENT, PLAIN_GROUP_ID, PLAIN_SERVERS_ROLE),
+        _assignment(FULL_EDITOR_ASSIGNMENT, FULL_EDITOR_GROUP_ID, VIEW_SERVERS_ROLE),
+    ])
+
+    yield
+
+    database[CmdbUserGroup.COLLECTION].delete_many({'public_id': {'$in': [ROLE_EDITOR_GROUP_ID,
+                                                                          FULL_EDITOR_GROUP_ID]}})
+    database[CmdbUser.COLLECTION].delete_many({'public_id': {'$in': [ROLE_EDITOR_ID, FULL_EDITOR_ID]}})
+
+
+@pytest.mark.usefixtures('role_editors')
+class TestAssignedRoleUpdate:
+    """A role assigned to other groups hands out what it grants - widened only by an editor of assignments"""
+
+    @staticmethod
+    def _operations(database: Any, role_id: int) -> list[str]:
+        """The role's stored operations"""
+        return database[CmdbScopeRole.COLLECTION].find_one({'public_id': role_id})['operations']
+
+    def test_widening_an_assigned_role_beyond_the_editor_is_refused(self, rest_api, database: Any) -> None:
+        """The groups holding it and what it would grant beyond are named; nothing stored"""
+        response = rest_api.put(f'{ROLES_URL}/{PLAIN_SERVERS_ROLE}', json=WIDENED,
+                                **_as(ROLE_EDITOR_ID, ROLE_EDITOR_GROUP_ID))
+
+        assert (response.status_code, response.get_json()['message']) == (HTTPStatus.FORBIDDEN, ASSIGNED_BEYOND)
+        assert self._operations(database, PLAIN_SERVERS_ROLE) == ['view']
+
+    def test_a_change_within_the_editor_is_stored(self, rest_api) -> None:
+        """The assigned role stays within the editor's own access"""
+        response = rest_api.put(f'{ROLES_URL}/{PLAIN_SERVERS_ROLE}', json={'description': 'servers, read only'},
+                                **_as(ROLE_EDITOR_ID, ROLE_EDITOR_GROUP_ID))
+
+        assert response.status_code == HTTPStatus.ACCEPTED, response.get_json()
+
+    def test_an_unassigned_role_is_the_editor_s_to_shape(self, rest_api, database: Any) -> None:
+        """No group holds it - nothing is handed out"""
+        response = rest_api.put(f'{ROLES_URL}/{UNASSIGNED_ROLE}', json=WIDENED,
+                                **_as(ROLE_EDITOR_ID, ROLE_EDITOR_GROUP_ID))
+
+        assert response.status_code == HTTPStatus.ACCEPTED, response.get_json()
+        assert self._operations(database, UNASSIGNED_ROLE) == ['view', 'edit']
+
+    def test_an_editor_of_assignments_may_widen_it(self, rest_api, database: Any) -> None:
+        """They could assign the wider role themselves"""
+        response = rest_api.put(f'{ROLES_URL}/{PLAIN_SERVERS_ROLE}', json=WIDENED,
+                                **_as(FULL_EDITOR_ID, FULL_EDITOR_GROUP_ID))
+
+        assert response.status_code == HTTPStatus.ACCEPTED, response.get_json()
+        assert self._operations(database, PLAIN_SERVERS_ROLE) == ['view', 'edit']

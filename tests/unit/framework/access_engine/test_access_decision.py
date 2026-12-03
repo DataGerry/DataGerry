@@ -22,6 +22,7 @@ the granting roles may not write answers the field step with the refused names -
 unrestricted Type answers the unrestricted step. A trace names the granting assignments; can() reads the grants once
 """
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -104,6 +105,53 @@ class TestJudgedStates:
         after: dict[str, Any] = _object(ROUTER_TYPE_ID)
 
         assert judged_states(EDIT, before, after) == [before, after]
+
+
+@pytest.mark.parametrize('operation, expected', [
+    (VIEW, ('doc', None)), (CREATE, (None, 'doc')), (EDIT, ('doc', 'doc')), (DELETE, ('doc', None)),
+], ids=['view', 'create', 'edit', 'delete'])
+def test_unchanged_states_reads_the_object_in_every_judged_state(operation: ScopeOperation,
+                                                                 expected: tuple[Any, Any]) -> None:
+    """The object kept as it is, in the states the operation is judged on - and judged_states accepts them"""
+    document: dict[str, Any] = _object(SERVER_TYPE_ID)
+    states = access_decision.unchanged_states(operation, document)
+
+    assert states == tuple(document if state == 'doc' else None for state in expected)
+    assert judged_states(operation, *states)
+
+
+class TestMatchingCollected:
+    """The conditional assignments beside a full grant are evaluated for the stored-as state only"""
+
+    def test_only_the_last_state_is_evaluated(self) -> None:
+        """An edit granted in full on both states evaluates the conditions once, on the after state"""
+        grants = MagicMock()
+        grants.allows.return_value = True
+        evaluation = MagicMock()
+        evaluation.matching.return_value = ('beside',)
+        before, after = _object(SERVER_TYPE_ID), _object(ROUTER_TYPE_ID)
+
+        # pylint: disable-next=protected-access
+        answer = access_decision._judge_states(grants, evaluation, EDIT, [before, after], collect_matching=True)
+
+        assert answer == (access_decision._ALLOWED, ('beside',))  # pylint: disable=protected-access
+        evaluation.matching.assert_called_once_with(EDIT, after)
+
+
+class TestTheSameObjectTwice:
+    """An edit asked "as kept" - before and after the very same object - is judged on one state, nothing diffed"""
+
+    def test_one_state_is_evaluated_and_nothing_compared(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The conditions run once; the changed-field diff never runs"""
+        evaluation = MagicMock()
+        evaluation.matching.return_value = ('granting',)
+        document = _object(ROUTER_TYPE_ID)
+        monkeypatch.setattr(access_decision, 'changed_field_names', MagicMock(side_effect=AssertionError('diffed')))
+
+        decision = decide(NO_GRANTS, EDIT, document, document, evaluation=evaluation)
+
+        assert decision.allowed
+        evaluation.matching.assert_called_once_with(EDIT, document)
 
 
 class TestScopeStep:
@@ -249,7 +297,7 @@ class TestRefusalMessage:
         """The field step names the fields and the Type"""
         decision = AccessDecision(False, EDIT, FIELD_CLASS, ROUTER_TYPE_ID, ('hostname', 'ip'))
 
-        expected: str = FIELDS_REFUSED_MESSAGE.format(names=['hostname', 'ip'], type_id=ROUTER_TYPE_ID)
+        expected: str = FIELDS_REFUSED_MESSAGE.format(names='hostname, ip', type_id=ROUTER_TYPE_ID)
 
         assert refusal_message(decision) == expected
 

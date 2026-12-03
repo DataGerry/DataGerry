@@ -87,7 +87,7 @@ def test_no_conditional_assignment_reads_nothing_more(managers: dict[str, MagicM
 def test_a_role_update_leaving_no_carrier_is_refused(managers: dict[str, MagicMock]) -> None:
     """Its new Types read by id"""
     with pytest.raises(HTTPException) as raised:
-        guard_role_scope_change(MagicMock(), 23, {'types': [99]})
+        guard_role_scope_change(MagicMock(), 23, {'types': [99]}, [ELSEWHERE])
 
     assert raised.value.code == HTTPStatus.BAD_REQUEST
     assert ScopeMessage.NO_CARRIER.value.format(field='host') in raised.value.description
@@ -97,13 +97,14 @@ def test_a_role_update_leaving_no_carrier_is_refused(managers: dict[str, MagicMo
 def test_a_role_on_every_type_reads_every_type(managers: dict[str, MagicMock]) -> None:
     """No criteria"""
     with pytest.raises(HTTPException):
-        guard_role_scope_change(MagicMock(), 23, {'types': '*'})
+        guard_role_scope_change(MagicMock(), 23, {'types': '*'}, [ELSEWHERE])
 
     assert managers['TYPES'].find.call_args.kwargs['criteria'] == {}
 
 
 def test_a_role_without_conditional_assignments_reads_no_type(managers: dict[str, MagicMock]) -> None:
-    """Nothing to judge"""
-    guard_role_scope_change(MagicMock(), 77, {'types': [99]})
+    """Nothing to judge - and the assignments are the ones handed in, never read again"""
+    guard_role_scope_change(MagicMock(), 23, {'types': [99]}, [])
 
     managers['TYPES'].find.assert_not_called()
+    managers['ACCESS_ASSIGNMENTS'].conditional_assignments.assert_not_called()

@@ -30,6 +30,7 @@ import pytest
 
 from cmdb.database import MongoDatabaseManager
 from cmdb.framework.access_rules import AccessRuleMessage
+from cmdb.interface.rest_api.routes.access_routes.access_route_constants import AccessRouteMessage
 from cmdb.manager import ScopeFiltersManager
 from cmdb.models.access_model import (
     CmdbAccessAssignment,
@@ -164,7 +165,7 @@ class TestTheLifecycle:
 
         assert getattr(rest_api, method)(f'{FILTERS_URL}/{MISSING_ID}', **kwargs).status_code == HTTPStatus.NOT_FOUND
 
-    @pytest.mark.parametrize('method, writer', [('put', 'replace_filter'), ('delete', 'remove_filter')])
+    @pytest.mark.parametrize('method, writer', [('put', 'update_item'), ('delete', 'delete_item')])
     def test_a_filter_gone_between_the_read_and_the_write_is_a_404(self, rest_api, method: str, writer: str,
                                                                    monkeypatch: pytest.MonkeyPatch) -> None:
         """The write finds no filter: 404, not a 202 for a write that changed nothing"""
@@ -172,7 +173,10 @@ class TestTheLifecycle:
         monkeypatch.setattr(ScopeFiltersManager, writer, lambda *_args: False)
         kwargs: dict[str, Any] = {'json': {'description': 'x'}} if method == 'put' else {}
 
-        assert getattr(rest_api, method)(f'{FILTERS_URL}/{public_id}', **kwargs).status_code == HTTPStatus.NOT_FOUND
+        response = getattr(rest_api, method)(f'{FILTERS_URL}/{public_id}', **kwargs)
+
+        assert response.status_code == HTTPStatus.NOT_FOUND
+        assert response.get_json()['message'] == AccessRouteMessage.GONE.value.format(public_id=public_id)
 
 
 class TestTheWriteRules:

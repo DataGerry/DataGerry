@@ -43,6 +43,7 @@ from cmdb.models.group_model import CmdbUserGroup
 from cmdb.models.location_model.location_constants import RootLocationDefault
 from cmdb.models.log_model import CmdbObjectRelationLog
 from cmdb.interface.rest_api.routes.relation_routes import relation_log_access
+from cmdb.interface import view_denial_answer
 from cmdb.interface.rest_api.routes.relation_routes.relation_constants import (
     OBJECT_RELATION_ACL_LOOKUP_FAILED_MESSAGE,
     OBJECT_RELATION_LOG_ACCESS_DENIED_MESSAGE,
@@ -233,7 +234,7 @@ class TestDelete:
 def test_a_failed_type_acl_read_is_a_500_and_deletes_nothing(rest_api, logs, monkeypatch: pytest.MonkeyPatch,
                                                               call: Any) -> None:
     """Never read as "nothing denied" """
-    monkeypatch.setattr(relation_log_access, 'denied_types', _fail)
+    monkeypatch.setattr(view_denial_answer, 'denied_types', _fail)
 
     response = call(rest_api)
 

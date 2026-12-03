@@ -17,8 +17,9 @@
 The ``/access/field_classes`` routes: field classes of the access rules - create, read, list, update, delete, usage
 
 Reads ask ``base.access.view`` at the ADMIN level, writes ``base.access.fieldclass.edit`` at SUPER_ADMIN
-(the tenant's setup; the cloud API key cannot write). Nothing decides access from field classes yet: the type ACL
-still does
+(the tenant's setup; the cloud API key cannot write). A delete is confirmed with ``?confirm=<its name>`` and takes the
+class out of the roles and fields naming it - each touched kind's edit right asked too. A field's class decides who
+may write it, through the scope roles naming the class
 """
 from typing import Any
 

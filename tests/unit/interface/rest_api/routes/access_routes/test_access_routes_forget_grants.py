@@ -45,6 +45,9 @@ def _manager() -> MagicMock:
     """A field class manager answering the stored document"""
     manager = MagicMock()
     manager.insert_item.return_value = STORED['public_id']
+    manager.get_item.return_value = dict(STORED)
+    manager.update_item.return_value = True
+    manager.delete_item.return_value = True
     manager.exceptions = {'insert': KeyError, 'update': KeyError}
 
     return manager
@@ -53,7 +56,6 @@ def _manager() -> MagicMock:
 @pytest.mark.parametrize('write', ['create', 'update', 'delete'])
 def test_a_write_drops_the_kept_grants(write: str, monkeypatch: pytest.MonkeyPatch) -> None:
     """Kept before, gone after"""
-    monkeypatch.setattr(access_routes_helper, 'update_item_from_payload', lambda *_args: dict(STORED))
     # No history read or written - only the dropped grants are under test
     monkeypatch.setattr(access_routes_helper, 'concerned_groups', lambda *_args: set())
     monkeypatch.setattr(access_routes_helper, 'record_change', lambda *_args: None)

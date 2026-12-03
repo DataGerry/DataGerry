@@ -26,23 +26,21 @@ The list route blanks them IN THE PIPELINE, as the first stage (``build_event_ma
 ``?filter=`` is a list of aggregation stages that runs after it, so a ``$match`` on a field value cannot find a
 masked event either. The single read applies the same rule to the document (``mask_event_object_values``). Both
 decide on the event's object type - ``object_after.type_id``, else ``object_before.type_id`` for a delete - against
-the caller's denial as the access engine holds it (``denied_object_types``): the caller's grants are read, no Type.
+the caller's denial as the access engine holds it (``view_denial_answer.view_denial_or_abort``): the caller's grants
+are read, no Type.
 An event of a Type that no longer exists, or without one, is masked exactly when every Type is restricted - like an
 object of a gone Type. Nothing denied, no stage at all.
 """
 from typing import Any
 
 from cmdb.models.object_model.cmdb_object_key_enum import CmdbObjectKey
-from cmdb.models.user_model import CmdbUser
 from cmdb.models.webhook_model.webhook_event_constants import OBJECT_VALUE_KEYS, WebhookEventKey
-from cmdb.framework.access_engine import DeniedTypes, denied_types
-from cmdb.models.access_model import ScopeOperation
+from cmdb.framework.access_engine import DeniedTypes
 from cmdb.utils import Builder
 # -------------------------------------------------------------------------------------------------------------------- #
 
 __all__: list[str] = [
     'build_event_masking_stage',
-    'denied_object_types',
     'event_object_type_id',
     'mask_event_object_values',
 ]
@@ -54,22 +52,6 @@ _EVENT_TYPE_EXPRESSION: dict[str, Any] = {
         f'${WebhookEventKey.OBJECT_BEFORE.value}.{CmdbObjectKey.TYPE_ID.value}',
     ],
 }
-
-
-def denied_object_types(request_user: CmdbUser) -> DeniedTypes:
-    """
-    The caller's READ denial - the Types whose objects it may not read, or every Type but the admitted ones
-
-    Args:
-        request_user (CmdbUser): The user issuing the request
-
-    Raises:
-        BaseManagerGetError: When the caller's grants could not be read
-
-    Returns:
-        DeniedTypes: The denial
-    """
-    return denied_types(request_user, ScopeOperation.VIEW)
 
 
 def event_object_type_id(event: dict[str, Any]) -> Any:

@@ -29,9 +29,9 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from cmdb.models.access_model import AccessAssignmentKey, AccessHistoryKey, ScopeOperation
-from cmdb.framework.access_engine.access_decision import refused_fields
+from cmdb.models.access_model import AccessAssignmentKey, AccessHistoryKey
 from cmdb.framework.access_engine.access_grants import AccessGrants
+from cmdb.framework.access_rules.field_protection_view import writes_field
 # -------------------------------------------------------------------------------------------------------------------- #
 
 __all__: list[str] = [
@@ -42,12 +42,19 @@ __all__: list[str] = [
     'assignment_groups',
     'groups_writing_field',
     'csv_lines',
+    'json_chunks',
+    'FORMULA_PREFIXES',
+    'FORMULA_ESCAPE',
 ]
 
 # The keys an export's CSV carries, in order - before and after as JSON text
 EXPORT_COLUMNS: tuple[str, ...] = tuple(key.value for key in AccessHistoryKey)
 # The stored key of a document's database id - never part of the history
 _MONGO_ID: str = '_id'
+# The first characters that make a spreadsheet read a CSV cell as a formula
+FORMULA_PREFIXES: tuple[str, ...] = ('=', '+', '-', '@')
+# Put in front of such a cell, so the spreadsheet shows it as text
+FORMULA_ESCAPE: str = "'"
 
 
 def changed_keys(before: Mapping[str, Any] | None, after: Mapping[str, Any] | None) -> list[str]:
@@ -132,14 +139,14 @@ def assignment_groups(assignments: Iterable[Mapping[str, Any] | None]) -> set[in
             if assignment and isinstance(assignment.get(AccessAssignmentKey.GROUP_ID.value), int)}
 
 
-def groups_writing_field(grants_by_group: Mapping[int, AccessGrants], name: str, field_classes: Iterable[str | None],
+def groups_writing_field(grants_by_group: Mapping[int, AccessGrants], field_classes: Iterable[str | None],
                          type_ids: Iterable[Any]) -> set[int]:
     """
-    The user groups that write a field - under any of its classes (before or after a change) - on one of its Types
+    The user groups that write a field - under any of its classes (before or after a change) - on one of its Types,
+    in a create or an edit, through any assignment (a conditional one too) - as the Field Protection view says
 
     Args:
         grants_by_group (Mapping[int, AccessGrants]): Each group's own grants
-        name (str): The field's name
         field_classes (Iterable[str | None]): Its classes to judge (None for no class)
         type_ids (Iterable[Any]): The Types carrying it
 
@@ -150,9 +157,25 @@ def groups_writing_field(grants_by_group: Mapping[int, AccessGrants], name: str,
     types: list[Any] = list(type_ids)
 
     return {group_id for group_id, grants in grants_by_group.items()
-            if any(not refused_fields(grants, ScopeOperation.EDIT, type_id, [name],
-                                      field_classes={name: field_class} if field_class else None)
-                   for type_id in types for field_class in classes)}
+            if any(writes_field(grants, type_id, field_class) for type_id in types for field_class in classes)}
+
+
+def json_chunks(entries: Iterable[Mapping[str, Any]]) -> Iterator[str]:
+    """
+    The export's JSON array, entry by entry - the same text ``json.dumps`` writes for the list, never held whole
+
+    Args:
+        entries (Iterable[Mapping[str, Any]]): Stored entries
+
+    Yields:
+        str: The opening bracket, each entry (comma-separated), the closing bracket
+    """
+    yield '['
+
+    for index, entry in enumerate(entries):
+        yield (', ' if index else '') + json.dumps(entry, default=str)
+
+    yield ']'
 
 
 def csv_lines(entries: Iterable[Mapping[str, Any]]) -> Iterator[str]:
@@ -179,18 +202,22 @@ def csv_lines(entries: Iterable[Mapping[str, Any]]) -> Iterator[str]:
 
 def _cell(value: Any) -> Any:
     """
-    One CSV cell
+    One CSV cell - a text a spreadsheet would run as a formula (``=``, ``+``, ``-``, ``@`` first) gets a leading
+    ``'``, so a free-text comment or a user name opens as the text it is
 
     Args:
         value (Any): The stored value
 
     Returns:
-        Any: A time as ISO text, a list or a state as JSON text, anything else as it is
+        Any: A time as ISO text, a list or a state as JSON text, a formula-like text escaped, anything else as it is
     """
     if isinstance(value, datetime):
         return value.isoformat()
 
     if isinstance(value, (list, dict)):
         return json.dumps(value, default=str, sort_keys=True)
+
+    if isinstance(value, str) and value.startswith(FORMULA_PREFIXES):
+        return f'{FORMULA_ESCAPE}{value}'
 
     return value

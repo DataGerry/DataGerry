@@ -24,7 +24,6 @@ at SUPER_ADMIN (the tenant's setup; the cloud API key cannot write)
 """
 from typing import Any
 
-from flask import abort
 from werkzeug import Response
 
 from cmdb.utils import keep_omitted_keys
@@ -44,7 +43,6 @@ from cmdb.interface.rest_api.responses import (
 )
 from cmdb.interface.rest_api.responses.response_parameters import CollectionParameters
 from cmdb.interface.rest_api.routes.routes_helper import (
-    abort_if_duplicate,
     abort_on_problems,
     pin_public_id,
     request_wants_body,
@@ -54,12 +52,14 @@ from cmdb.interface.rest_api.routes.access_routes.access_route_constants import 
     SCOPE_FILTER_SEARCHABLE_FIELDS,
     SCOPE_FILTER_UPDATE_SCHEMA,
     AccessRightName,
-    AccessRouteMessage,
 )
 from cmdb.interface.rest_api.routes.access_routes.access_routes_helper import (
     as_model_json,
+    delete_or_404,
+    insert_or_400,
     list_response,
     load_or_404,
+    update_or_400,
 )
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -139,11 +139,7 @@ def create_scope_filter(data: dict[str, Any], request_user: CmdbUser) -> Respons
     manager: ScopeFiltersManager = _manager(request_user)
     payload: dict[str, Any] = _judged(manager, dict(data))
 
-    try:
-        public_id: int = manager.store_filter(payload)
-    except manager.exceptions['insert'] as err:
-        abort_if_duplicate(err, _taken(payload))
-
+    public_id: int = insert_or_400(manager, payload, _taken(payload))
     stored: dict[str, Any] = as_model_json(CmdbScopeFilter, [{**payload, ScopeFilterKey.PUBLIC_ID.value: public_id}])[0]
 
     return InsertSingleResponse(stored, public_id).make_response()
@@ -222,14 +218,7 @@ def update_scope_filter(public_id: int, data: dict[str, Any], request_user: Cmdb
     stored: dict[str, Any] = load_or_404(manager, public_id, LABEL)
     payload: dict[str, Any] = pin_public_id(_judged(manager, keep_omitted_keys(data, stored), public_id), public_id)
 
-    try:
-        written: bool = manager.replace_filter(public_id, payload)
-    except manager.exceptions['update'] as err:
-        abort_if_duplicate(err, _taken(payload))
-
-    # Deleted between the read and the write
-    if not written:
-        abort(404, AccessRouteMessage.NOT_FOUND.value.format(label=LABEL, public_id=public_id))
+    update_or_400(manager, public_id, payload, _taken(payload))
 
     return UpdateSingleResponse(as_model_json(CmdbScopeFilter, [payload])[0]).make_response()
 
@@ -256,8 +245,6 @@ def delete_scope_filter(public_id: int, request_user: CmdbUser) -> Response:
     """
     manager: ScopeFiltersManager = _manager(request_user)
     stored: dict[str, Any] = load_or_404(manager, public_id, LABEL)
-
-    if not manager.remove_filter(public_id):
-        abort(404, AccessRouteMessage.NOT_FOUND.value.format(label=LABEL, public_id=public_id))
+    delete_or_404(manager, public_id)
 
     return DeleteSingleResponse(stored).make_response()

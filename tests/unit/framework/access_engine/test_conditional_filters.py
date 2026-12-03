@@ -25,6 +25,7 @@ Type-level ``denied_types`` / ``denied_type_ids`` do not; ``object_operation_val
 """
 from datetime import datetime, timezone
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
@@ -33,7 +34,10 @@ from cmdb.framework.access_engine import access_decision
 from cmdb.framework.access_engine import (
     build_grants,
     denied_types,
+    can,
+    object_field_access,
     object_operation_values,
+    object_render_access,
     operations_on_types,
     permitted_types_criteria,
     record_scope_filter,
@@ -122,3 +126,30 @@ def test_object_operation_values_judge_the_object(site: str, expected: list[str]
     document = {'public_id': 5, 'type_id': SERVER, 'fields': [{'name': 'site', 'value': site}]}
 
     assert object_operation_values(USER, document) == expected
+
+
+SITE_FIELDS: list[dict[str, Any]] = [{'name': 'site', 'type': 'text'}, {'name': 'host', 'type': 'text'}]
+
+
+@pytest.mark.parametrize('site', ['fulda', 'kassel'])
+def test_the_render_access_answers_what_each_check_answers(site: str) -> None:
+    """The combined answer is the per-operation can() and object_field_access, object by object"""
+    document = {'public_id': 5, 'type_id': SERVER, 'fields': [{'name': 'site', 'value': site}]}
+
+    operations, field_access = object_render_access(USER, document, SITE_FIELDS)
+
+    assert operations == [operation.value for operation in ScopeOperation if operation is not ScopeOperation.CREATE
+                          and can(USER, operation, document, document if operation is EDIT else None).allowed]
+    assert field_access == object_field_access(USER, document, SITE_FIELDS)
+
+
+def test_the_render_access_computes_the_object_block_once() -> None:
+    """View and edit both conditional: the object is prepared once, not per operation and per field check"""
+    document = {'public_id': 5, 'type_id': SERVER, 'fields': [{'name': 'site', 'value': 'fulda'}]}
+    evaluation = access_decision.load_scope_evaluation(USER, None)
+
+    with patch.object(type(evaluation), 'with_block', autospec=True,
+                      side_effect=lambda _self, state, *_granting: dict(state)) as with_block:
+        object_render_access(USER, document, SITE_FIELDS)
+
+    with_block.assert_called_once()

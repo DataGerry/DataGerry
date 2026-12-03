@@ -15,7 +15,7 @@
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
 Unit tests for the managers of the permission data model: FieldClassesManager, ScopeRolesManager,
-AccessAssignmentsManager, ScopeFiltersManager
+AccessAssignmentsManager
 
 Driven past a MagicMock standing in for the manager (no database): each read asks for the right criteria, without
 ``_id``, ascending by public_id; each bulk write hands one filter to one call and answers its count; a database
@@ -32,11 +32,11 @@ from cmdb.manager.generic_manager import GenericManager
 from cmdb.models.access_model import ASSIGNMENT_SCOPE_KEY, CmdbAccessAssignment, assignment_scope_key
 from cmdb.manager.field_classes_manager import FieldClassesManager
 from cmdb.manager.scope_roles_manager import ScopeRolesManager
-from cmdb.manager.scope_filters_manager import ScopeFiltersManager
 from cmdb.errors.manager import BaseManagerDeleteError, BaseManagerGetError, BaseManagerUpdateError
 from cmdb.errors.manager.access_assignments_manager import (
     AccessAssignmentsManagerDeleteError,
     AccessAssignmentsManagerGetError,
+    AccessAssignmentsManagerInsertError,
     AccessAssignmentsManagerUpdateError,
 )
 from cmdb.errors.manager.field_classes_manager import FieldClassesManagerGetError
@@ -257,6 +257,18 @@ class TestAssignmentWritesStoreTheScopeKey:
         with pytest.raises(AccessAssignmentsManagerUpdateError):
             self._manager().update_item(7, model)
 
+    def test_an_insert_of_a_model_that_cannot_be_serialised_is_the_insert_error(self) -> None:
+        """The insert's own error, carrying the model's serialisation error, which carries the cause"""
+        cause = RuntimeError('broken')
+        model = CmdbAccessAssignment(public_id=7, group_id=GROUP_ID, role_id=ROLE_ID)
+        model.get_public_id = MagicMock(side_effect=cause)
+        manager: AccessAssignmentsManager = self._manager()
+
+        with pytest.raises(AccessAssignmentsManagerInsertError) as raised:
+            manager.insert_item(model)
+
+        assert raised.value.args[0].args[0] is cause
+
 
 class TestDeleteAssignments:
     """AccessAssignmentsManager.delete_assignments - one delete_many of exactly the given ids."""
@@ -328,33 +340,64 @@ def test_no_roles_read_no_assignments() -> None:
     mock.find.assert_not_called()
 
 
-class TestScopeFilterWrites:
-    """ScopeFiltersManager - each write is the generic write of the one filter, its answer passed back"""
+# The assignment reads beside the usage reads: (method, arguments, criteria)
+ASSIGNMENT_READS: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = [
+    ('all_assignments', (), {}),
+    ('conditional_assignments', (), {'scope': {'$type': 'array'}}),
+    ('assignments_of_groups', ([GROUP_ID, 9],), {'group_id': {'$in': [GROUP_ID, 9]}}),
+]
+ASSIGNMENT_READ_IDS: list[str] = ['every-assignment', 'conditional', 'of-groups']
 
-    def test_store_filter_inserts_the_payload(self) -> None:
-        """The new public_id"""
-        mock = MagicMock(spec=ScopeFiltersManager)
-        mock.insert_item.return_value = ROLE_ID
-        payload: dict[str, Any] = {'name': CLASS_NAME}
 
-        assert ScopeFiltersManager.store_filter(mock, payload) == ROLE_ID
-        mock.insert_item.assert_called_once_with(payload)
+class TestAssignmentReads:
+    """The reads the access engine and the guards build on: their criteria, and a failure as the manager's error"""
 
-    @pytest.mark.parametrize('answer', [True, False])
-    def test_replace_filter_updates_the_one_id(self, answer: bool) -> None:
-        """Whether a stored filter carried it"""
-        mock = MagicMock(spec=ScopeFiltersManager)
-        mock.update_item.return_value = answer
-        document: dict[str, Any] = {'public_id': ROLE_ID}
+    @pytest.mark.parametrize('method, arguments, criteria', ASSIGNMENT_READS, ids=ASSIGNMENT_READ_IDS)
+    def test_the_criteria_without_the_stored_only_keys(self, method: str, arguments: tuple[Any, ...],
+                                                       criteria: dict[str, Any]) -> None:
+        """Ascending by public_id, no ``_id`` and no scope key"""
+        mock = _mock(AccessAssignmentsManager)
 
-        assert ScopeFiltersManager.replace_filter(mock, ROLE_ID, document) is answer
-        mock.update_item.assert_called_once_with(ROLE_ID, document)
+        assert getattr(AccessAssignmentsManager, method)(mock, *arguments) == STORED
+        mock.find.assert_called_once_with(criteria=criteria, projection={**WHOLE, ASSIGNMENT_SCOPE_KEY: 0},
+                                          sort=BY_PUBLIC_ID)
 
-    @pytest.mark.parametrize('answer', [True, False])
-    def test_remove_filter_deletes_the_one_id(self, answer: bool) -> None:
-        """Whether one was deleted"""
-        mock = MagicMock(spec=ScopeFiltersManager)
-        mock.delete_item.return_value = answer
+    @pytest.mark.parametrize('method, arguments, criteria', ASSIGNMENT_READS, ids=ASSIGNMENT_READ_IDS)
+    def test_a_failed_read_is_the_managers_error(self, method: str, arguments: tuple[Any, ...],
+                                                 criteria: dict[str, Any]) -> None:
+        """Carrying the cause"""
+        mock = _mock(AccessAssignmentsManager)
+        cause = BaseManagerGetError(f'down for {criteria}')
+        mock.find.side_effect = cause
 
-        assert ScopeFiltersManager.remove_filter(mock, GROUP_ID) is answer
-        mock.delete_item.assert_called_once_with(GROUP_ID)
+        with pytest.raises(AccessAssignmentsManagerGetError) as raised:
+            getattr(AccessAssignmentsManager, method)(mock, *arguments)
+
+        assert raised.value.args[0] is cause
+
+    @pytest.mark.parametrize('method', ['assignments_of_groups', 'assignments_of_roles'])
+    def test_no_ids_read_nothing(self, method: str) -> None:
+        """An empty list answers empty without a read"""
+        mock = _mock(AccessAssignmentsManager)
+
+        assert getattr(AccessAssignmentsManager, method)(mock, []) == []
+        mock.find.assert_not_called()
+
+    def test_the_assigned_role_ids_ascending(self) -> None:
+        """Distinct over every assignment, sorted"""
+        mock = _mock(AccessAssignmentsManager)
+        mock.get_distinct.return_value = [ROLE_ID, 2, 5]
+
+        assert AccessAssignmentsManager.assigned_role_ids(mock) == [2, 5, ROLE_ID]
+        mock.get_distinct.assert_called_once_with('role_id', {})
+
+    def test_a_failed_distinct_read_is_the_managers_error(self) -> None:
+        """Carrying the cause"""
+        mock = _mock(AccessAssignmentsManager)
+        cause = BaseManagerGetError('down')
+        mock.get_distinct.side_effect = cause
+
+        with pytest.raises(AccessAssignmentsManagerGetError) as raised:
+            AccessAssignmentsManager.assigned_role_ids(mock)
+
+        assert raised.value.args[0] is cause

@@ -19,8 +19,8 @@ The reads of the assignment simulation - ``POST /access/assignments/simulate``
 The assignment is judged like a save (the same 400), its reach compiled - per member for up to 20 members when its
 scope names a user token - and counted in ONE aggregation on the query time budget, within the caller's own view.
 With ``assignment_id`` the stored assignment's reach is compiled too, for what the change gains and loses. Beside the
-counts: the group's members (named only for a caller who may view users), the Types the assignment newly restricts
-(the lock guard's states), and the warnings. Nothing is written
+counts: the group's members (named, and counted one by one, only for a caller who may view users), the Types the
+assignment newly restricts (the lock guard's states), and the warnings. Nothing is written
 """
 from datetime import datetime, timezone
 from typing import Any
@@ -40,28 +40,30 @@ from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
 from cmdb.models.access_model import AccessAssignmentKey, ScopeOperation, ScopeRoleKey, UNCONDITIONAL_SCOPE
 from cmdb.models.user_model import CmdbUser, CmdbUserKey
 from cmdb.framework.access_engine import scope_filter
-from cmdb.framework.access_rules import AccessRuleMessage, canonical_scope, newly_restricted
-from cmdb.framework.access_rules.assignment_scope_rules import judge_scope, role_type_documents
-from cmdb.framework.access_rules.assignment_simulation import (
+from cmdb.framework.access_rules import (
+    MAX_LISTED_MEMBERS,
+    MAX_SIMULATED_MEMBERS,
+    STALE_PROBLEM_SEPARATOR,
+    AccessRuleMessage,
+    SimulationFacet,
+    SimulationKey,
+    SimulationWarning,
     all_of,
     any_of,
+    canonical_scope,
     condition_warnings,
     count_warnings,
     facet_by_type,
     facet_count,
     facet_sample_ids,
+    judge_scope,
     member_facet,
+    members_truncated_warnings,
+    newly_restricted,
     role_clause,
+    role_type_documents,
     simulation_pipeline,
     simulation_warning,
-)
-from cmdb.framework.access_rules.assignment_simulation_constants import (
-    MAX_LISTED_MEMBERS,
-    MAX_SIMULATED_MEMBERS,
-    STALE_PROBLEM_SEPARATOR,
-    SimulationFacet,
-    SimulationKey,
-    SimulationWarning,
 )
 from cmdb.framework.scope_compiler import (
     ScopeContext,
@@ -98,18 +100,21 @@ class _Reach:
         union (dict[str, Any]): The objects it reaches for any member (for every one without a user token)
         members (dict[int, dict[str, Any]]): Per simulated member, its reach - empty without a user token
         contexts (dict[int, ScopeContext]): Per simulated member, its resolved tokens
+        truncated (bool): Whether members past MAX_SIMULATED_MEMBERS were left out of a per-member count
     """
     def __init__(self, union: dict[str, Any], members: dict[int, dict[str, Any]],
-                 contexts: dict[int, ScopeContext]) -> None:
+                 contexts: dict[int, ScopeContext], truncated: bool = False) -> None:
         """
         Args:
             union (dict[str, Any]): The union
             members (dict[int, dict[str, Any]]): Per member
             contexts (dict[int, ScopeContext]): Per member, its tokens
+            truncated (bool): Whether members were left out
         """
         self.union: dict[str, Any] = union
         self.members: dict[int, dict[str, Any]] = members
         self.contexts: dict[int, ScopeContext] = contexts
+        self.truncated: bool = truncated
 
 
 class _Simulated:
@@ -316,7 +321,7 @@ def _group_problems(request_user: CmdbUser, group_id: int) -> list[str]:
 
 def _members(request_user: CmdbUser, group_id: int) -> list[dict[str, Any]]:
     """
-    The group's members, ascending by id
+    The group's active members, ascending by id - an inactive user cannot sign in, so it reaches nothing
 
     Args:
         request_user (CmdbUser): The caller
@@ -327,7 +332,8 @@ def _members(request_user: CmdbUser, group_id: int) -> list[dict[str, Any]]:
     """
     users: UsersManager = ManagerProvider.get_manager(ManagerType.USERS, request_user)
 
-    return users.find(criteria={CmdbUserKey.GROUP_IDS.value: group_id}, projection=_MEMBER_PROJECTION,
+    return users.find(criteria={CmdbUserKey.GROUP_IDS.value: group_id, CmdbUserKey.ACTIVE.value: True},
+                      projection=_MEMBER_PROJECTION,
                       sort=[(CmdbUserKey.PUBLIC_ID.value, 1)])
 
 
@@ -403,7 +409,7 @@ def _reach(request_user: CmdbUser, role: dict[str, Any], scope: Any, fields: dic
     per_member: dict[int, dict[str, Any]] = {user_id: all_of(types_clause, compile_scope(scope, fields, now, context))
                                              for user_id, context in contexts.items()}
 
-    return _Reach(any_of(list(per_member.values())), per_member, contexts)
+    return _Reach(any_of(list(per_member.values())), per_member, contexts, len(members) > MAX_SIMULATED_MEMBERS)
 
 
 def _unresolved(scope: Any, contexts: dict[int, ScopeContext]) -> list[int]:
@@ -454,6 +460,7 @@ def _answer(request_user: CmdbUser, objects: ObjectsManager, result: dict[str, A
 
     samples: dict[str, list[dict[str, Any]]] = _summarised(objects, {facet: facet_sample_ids(result, facet)
                                                                     for facet in sample_facets})
+    named: bool = user_has_right(UserAccessRight.VIEW.value, request_user)
     answer: dict[str, Any] = {
         SimulationKey.GROUP_ID.value: simulated.granted_group,
         SimulationKey.ROLE_ID.value: simulated.role[ScopeRoleKey.PUBLIC_ID.value],
@@ -462,12 +469,13 @@ def _answer(request_user: CmdbUser, objects: ObjectsManager, result: dict[str, A
         SimulationKey.TOTAL.value: total,
         SimulationKey.BY_TYPE.value: facet_by_type(result),
         SimulationKey.SAMPLES.value: samples[SimulationFacet.SAMPLES.value],
-        SimulationKey.MEMBERS.value: _members_answer(request_user, members, reach, result),
+        SimulationKey.MEMBERS.value: _members_answer(members, reach, result, named),
         SimulationKey.NEWLY_RESTRICTED_TYPES.value: restricted,
         SimulationKey.WARNINGS.value: [
             *condition_warnings(simulated.scope, fields),
             *count_warnings(simulated.scope, total, facet_count(result, SimulationFacet.ROLE_TOTAL.value),
-                            _unresolved(simulated.scope, reach.contexts), restricted)],
+                            _unresolved(simulated.scope, reach.contexts), restricted, named=named),
+            *members_truncated_warnings(reach.truncated, len(members))],
     }
 
     if changed:
@@ -499,28 +507,32 @@ def _summarised(objects: ObjectsManager, samples: dict[str, list[dict[str, Any]]
                     for row in rows] for facet, rows in samples.items()}
 
 
-def _members_answer(request_user: CmdbUser, members: list[dict[str, Any]], reach: _Reach,
-                    result: dict[str, Any]) -> dict[str, Any]:
+def _members_answer(members: list[dict[str, Any]], reach: _Reach, result: dict[str, Any],
+                    named: bool) -> dict[str, Any]:
     """
-    The affected users: how many; named only for a caller who may view users; counted one by one with tokens
+    The affected users: how many; for a caller who may view users also who, and with tokens each one's count -
+    a caller who may not view users learns neither ids nor what any one member would reach
 
     Args:
-        request_user (CmdbUser): The caller
         members (list[dict[str, Any]]): The group's members
         reach (_Reach): The simulated reach
         result (dict[str, Any]): The aggregation's one document
+        named (bool): Whether the caller may view users
 
     Returns:
-        dict[str, Any]: ``{member_count, members?, simulated_members?}``
+        dict[str, Any]: ``{member_count, truncated, members?, simulated_members?}`` - ``truncated`` when a user
+            token scope was counted for only the first MAX_SIMULATED_MEMBERS members
     """
-    named: bool = user_has_right(UserAccessRight.VIEW.value, request_user)
-    answer: dict[str, Any] = {SimulationKey.MEMBER_COUNT.value: len(members)}
+    answer: dict[str, Any] = {SimulationKey.MEMBER_COUNT.value: len(members),
+                              SimulationKey.TRUNCATED.value: reach.truncated}
 
-    if named:
-        answer[SimulationKey.MEMBERS.value] = [
-            {SimulationKey.USER_ID.value: member[CmdbUserKey.PUBLIC_ID.value],
-             SimulationKey.USER_NAME.value: member[CmdbUserKey.USER_NAME.value]}
-            for member in members[:MAX_LISTED_MEMBERS]]
+    if not named:
+        return answer
+
+    answer[SimulationKey.MEMBERS.value] = [
+        {SimulationKey.USER_ID.value: member[CmdbUserKey.PUBLIC_ID.value],
+         SimulationKey.USER_NAME.value: member[CmdbUserKey.USER_NAME.value]}
+        for member in members[:MAX_LISTED_MEMBERS]]
 
     if reach.members:
         answer[SimulationKey.SIMULATED_MEMBERS.value] = [

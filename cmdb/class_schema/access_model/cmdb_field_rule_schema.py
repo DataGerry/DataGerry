@@ -40,7 +40,7 @@ def get_cmdb_field_rule_schema() -> dict[str, Any]:
     # pylint: disable=import-outside-toplevel
     # Resolved at call time, not at module import time: the model imports this builder while its own
     # package __init__ is still running (see class_schema/__init__.py)
-    from cmdb.models.access_model.access_constants import FIELD_CLASS_NAME_PATTERN, MAX_RULE_SET_FIELDS, FieldRuleKey
+    from cmdb.models.access_model.access_constants import FIELD_RULE_NAME_PATTERN, MAX_RULE_SET_FIELDS, FieldRuleKey
 
     return {
         FieldRuleKey.PUBLIC_ID.value: {  # public_id of the CmdbFieldRule - the order rules run in
@@ -49,7 +49,7 @@ def get_cmdb_field_rule_schema() -> dict[str, Any]:
         },
         FieldRuleKey.NAME.value: {  # The identifier: a slug, unique, immutable
             'type': 'string',
-            'regex': FIELD_CLASS_NAME_PATTERN,
+            'regex': FIELD_RULE_NAME_PATTERN,
             'required': True,
         },
         FieldRuleKey.DESCRIPTION.value: get_description_rule(),

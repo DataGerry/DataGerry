@@ -163,8 +163,7 @@ def denied_for(grants: AccessGrants, operation: ScopeOperation, reachable: bool 
     Returns:
         DeniedTypes: The denial
     """
-    granted: TypeSet = grants.reachable.get(operation, grants.granted[operation]) if reachable \
-        else grants.granted[operation]
+    granted: TypeSet = grants.reachable[operation] if reachable else grants.granted[operation]
 
     if granted.every_type:
         return DeniedTypes()

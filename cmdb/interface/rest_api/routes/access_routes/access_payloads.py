@@ -34,15 +34,17 @@ from cmdb.models.access_model import AccessAssignmentKey, FieldClassKey, ScopeRo
 from cmdb.models.group_model import in_administrator_group
 from cmdb.models.user_model import CmdbUser
 from cmdb.framework.access_engine import load_grants
-from cmdb.framework.access_rules.assignment_scope_rules import judge_scope, role_type_documents
 from cmdb.framework.access_rules import (
     AccessRuleMessage,
-    own_reach_problem,
+    RoleReader,
     assignment_reference_problems,
     assignment_taken,
     canonical_scope,
     field_class_name_change,
     field_class_name_taken,
+    judge_scope,
+    own_reach_problem,
+    role_type_documents,
     scope_role_name_taken,
     scope_role_reference_problems,
 )
@@ -118,7 +120,8 @@ def scope_role_payload(roles: ScopeRolesManager, types: TypesManager, classes: F
     return dict(role)
 
 
-def assignment_payload(assignments: AccessAssignmentsManager, groups: GroupsManager, roles: ScopeRolesManager,
+def assignment_payload(assignments: AccessAssignmentsManager, groups: GroupsManager,
+                       roles: ScopeRolesManager | RoleReader,
                        assignment: dict[str, Any], own_id: int | None = None,
                        sent: dict[str, Any] | None = None, types: TypesManager | None = None) -> dict[str, Any]:
     """
@@ -129,7 +132,7 @@ def assignment_payload(assignments: AccessAssignmentsManager, groups: GroupsMana
     Args:
         assignments (AccessAssignmentsManager): The assignments of the request's database
         groups (GroupsManager): Its user groups
-        roles (ScopeRolesManager): Its scope roles
+        roles (ScopeRolesManager | RoleReader): Its scope roles - a reader answering a role read already
         assignment (dict[str, Any]): The assignment as it would be stored - an update already completed
         own_id (int | None): The assignment being updated; None for a create
         sent (dict[str, Any] | None): An update's body - only its references are judged; None judges the whole

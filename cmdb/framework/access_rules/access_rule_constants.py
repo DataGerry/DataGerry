@@ -46,6 +46,10 @@ class AccessRuleMessage(BaseStrEnum):
     BEYOND_DELEGATION = (
         "Scope role {role_id} grants more than your own access - you may delegate assignments only within it: {beyond}"
     )
+    ASSIGNED_ROLE_BEYOND_REACH = (
+        "Scope role {role_id} is assigned to the user groups {group_ids} - without the right to edit assignments you "
+        "may change it only within your own access: {beyond}"
+    )
 
 
 class ReachPart(BaseStrEnum):

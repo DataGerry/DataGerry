@@ -37,15 +37,11 @@ from werkzeug.exceptions import HTTPException
 from cmdb.framework.access_engine import DeniedTypes
 from cmdb.models.log_model import ObjectRelationLogKey
 from cmdb.models.object_relation_model import ObjectRelationKey
-from cmdb.models.access_model import ScopeOperation
 from cmdb.interface.rest_api.routes.relation_routes.relation_constants import (
-    OBJECT_RELATION_ACL_LOOKUP_FAILED_MESSAGE,
     OBJECT_RELATION_LOG_ACCESS_DENIED_MESSAGE,
     OBJECT_RELATION_LOG_NOT_FOUND_MESSAGE,
 )
-from cmdb.interface.rest_api.routes.relation_routes import relation_log_access
 from cmdb.interface.rest_api.routes.relation_routes.relation_log_access import (
-    read_log_denial_or_abort,
     read_object_relation_log_or_abort,
     readable_log_condition,
 )
@@ -53,7 +49,6 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_side_e
     RELATION_DELETE_LOG_PROJECTION,
 )
 
-from cmdb.errors.manager import BaseManagerGetError
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LOG_ID: int = 61
@@ -168,30 +163,6 @@ class TestReadableLogCondition:
             ObjectRelationLogKey.RELATION_PARENT_TYPE_ID.value: {'$in': [PARENT_TYPE_ID, CHILD_TYPE_ID]},
             ObjectRelationLogKey.RELATION_CHILD_TYPE_ID.value: {'$in': [PARENT_TYPE_ID, CHILD_TYPE_ID]},
         }
-
-
-class TestReadLogDenialOrAbort:
-    """The input of every relation-log rule"""
-
-    def test_the_denial_is_the_callers_for_read(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """As the access engine holds it"""
-        resolve = MagicMock(return_value=ADMITTING)
-        monkeypatch.setattr(relation_log_access, 'denied_types', resolve)
-        request_user = MagicMock()
-
-        assert read_log_denial_or_abort(request_user) is ADMITTING
-        resolve.assert_called_once_with(request_user, ScopeOperation.VIEW)
-
-    def test_an_unreadable_grant_is_a_500(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """The relation routes' lookup-failed answer"""
-        monkeypatch.setattr(relation_log_access, 'denied_types',
-                            MagicMock(side_effect=BaseManagerGetError('down')))
-
-        with pytest.raises(HTTPException) as caught:
-            read_log_denial_or_abort(MagicMock())
-
-        assert caught.value.code == HTTPStatus.INTERNAL_SERVER_ERROR
-        assert caught.value.description == OBJECT_RELATION_ACL_LOOKUP_FAILED_MESSAGE
 
 
 def test_the_log_stores_the_types_under_the_relations_own_keys() -> None:

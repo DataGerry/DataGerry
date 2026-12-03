@@ -235,22 +235,25 @@ def assignment_change(request_user: CmdbUser, stored: dict[str, Any] | None,
     return before, after, role_ids
 
 
-def guard_role_update(request_user: CmdbUser, role_id: int, written: dict[str, Any]) -> None:
+def guard_role_update(request_user: CmdbUser, role_id: int, written: dict[str, Any],
+                      role_assignments: list[dict[str, Any]]) -> None:
     """
-    Judges a scope role update - only a role some assignment grants can change a Type's state
+    Judges a scope role update - only a role some assignment grants can change a Type's state, so an unassigned role
+    reads nothing
 
     Args:
         request_user (CmdbUser): The caller
         role_id (int): The role's public_id
         written (dict[str, Any]): The role as it would be stored
+        role_assignments (list[dict[str, Any]]): The assignments granting the role, as stored
 
     Raises:
         HTTPException: 400 naming the Types locked or opened
     """
-    before: AccessState = read_access_state(request_user, [role_id])
-
-    if not any(assignment[AccessAssignmentKey.ROLE_ID.value] == role_id for assignment in before[0]):
+    if not role_assignments:
         return
+
+    before: AccessState = read_access_state(request_user, [role_id])
 
     abort_if_change_refused(request_user, before, (before[0], {**before[1], role_id: written}), [role_id])
 

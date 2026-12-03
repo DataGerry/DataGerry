@@ -17,7 +17,6 @@
 This module contains the implementation of the ScopeFiltersManager
 """
 from logging import Logger, getLogger
-from typing import Any
 
 from cmdb.database import MongoDatabaseManager
 from cmdb.manager.generic_manager import GenericManager
@@ -44,52 +43,3 @@ class ScopeFiltersManager(GenericManager):
             database (str | None): Name of the database the dbm should connect to. Only used in cloud mode
         """
         super().__init__(dbm, CmdbScopeFilter, SCOPE_FILTERS_MANAGER_ERRORS, database)
-
-
-    def store_filter(self, payload: dict[str, Any]) -> int:
-        """
-        Stores a new scope filter
-
-        Args:
-            payload (dict[str, Any]): The judged document, without a public_id
-
-        Raises:
-            ScopeFiltersManagerInsertError: When the write fails - a taken name included (the unique index)
-
-        Returns:
-            int: The new public_id
-        """
-        return self.insert_item(payload)
-
-
-    def replace_filter(self, public_id: int, document: dict[str, Any]) -> bool:
-        """
-        Writes a scope filter whole
-
-        Args:
-            public_id (int): The filter's public_id
-            document (dict[str, Any]): The judged document, its public_id pinned to ``public_id``
-
-        Raises:
-            ScopeFiltersManagerUpdateError: When the write fails - a taken name included (the unique index)
-
-        Returns:
-            bool: True when a stored filter carried the public_id
-        """
-        return self.update_item(public_id, document)
-
-
-    def remove_filter(self, public_id: int) -> bool:
-        """
-        Deletes a scope filter - the assignments that copied its conditions keep them
-
-        Args:
-            public_id (int): The filter's public_id
-
-        Raises:
-            ScopeFiltersManagerDeleteError: When the write fails
-
-        Returns:
-            bool: True when a filter was deleted
-        """
-        return self.delete_item(public_id)

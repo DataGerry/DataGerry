@@ -111,7 +111,8 @@ class Update20261127(BaseDatabaseUpdate):
 
     def start_update(self) -> None:
         """
-        Records the qualifying groups in the report, gives them the right, completes the report, bumps the version
+        Records the qualifying groups in the report, gives them the right, completes an open report, bumps the
+        version
 
         Raises:
             UpdaterException: If a read or a write fails
@@ -126,10 +127,10 @@ class Update20261127(BaseDatabaseUpdate):
                 self.record(group_ids)
                 groups.update_many({PUBLIC_ID: {'$in': group_ids}},
                                    {'$addToSet': {RIGHTS: {'$each': GRANTED_RIGHTS}}})
-                self.dbm.get_collection(REPORTS, self.db_name).update_one(
-                    {MONGO_ID: REPORT_ID}, {'$set': {REPORT_COMPLETED_AT: datetime.now(timezone.utc)}})
                 LOGGER.info("[updater_20261127] %s given to the user groups %s", GRANTED_RIGHTS, group_ids)
 
+            # Also when a run stopped after the grant: the re-run finds no group qualifying, but the report is open
+            self.complete_report()
             self.increase_updater_version(self.creation_date())
         except Exception as err:
             raise UpdaterException(err) from err
@@ -150,3 +151,13 @@ class Update20261127(BaseDatabaseUpdate):
              '$addToSet': {REPORT_GROUPS: {'$each': entries}}},
             upsert=True,
         )
+
+
+    def complete_report(self) -> None:
+        """
+        Stamps the report's completion time when a report exists and is not completed yet - no report is created, and
+        a completed one keeps its time
+        """
+        self.dbm.get_collection(REPORTS, self.db_name).update_one(
+            {MONGO_ID: REPORT_ID, REPORT_COMPLETED_AT: {'$exists': False}},
+            {'$set': {REPORT_COMPLETED_AT: datetime.now(timezone.utc)}})

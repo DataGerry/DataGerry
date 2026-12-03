@@ -93,5 +93,7 @@ class FieldRuleMessage(BaseStrEnum):
     NAME_FIXED = "The name of Field Rule {public_id} cannot change - '{stored}' stays!"
     REQUIRED_EMPTIED = "the field '{field}' is required"
     BEYOND_REACH = "The Field Rule would set {fields} on Type {type_id}, which you may not write yourself!"
+    STORED_BEYOND_REACH = ("The Field Rule sets {fields} on Type {type_id}, which you may not write yourself - only "
+                           "someone who may write them can change or delete it!")
     APPLY_REFUSED = "The Field Rule '{name}' would write an invalid value: {problems}"
     TYPE_BREAKS_RULE = "The Field Rule '{name}' sets the field '{field}', which the change would break: {problem}"

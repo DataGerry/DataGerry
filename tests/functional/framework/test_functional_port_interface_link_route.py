@@ -1346,9 +1346,10 @@ class TestAssignableInterfaces:
 
         assert ROW_ID in offered
 
-    def test_the_subnet_is_resolved(self, rest_api, _picker_state,
-                                    database_manager: MongoDatabaseManager, database_name: str) -> None:
-        """A reference is a number on the row; the picker shows the network's name"""
+    @pytest.fixture(name='referenced_subnet')
+    def fixture_referenced_subnet(self, _picker_state, database_manager: MongoDatabaseManager,
+                                  database_name: str) -> None:
+        """Stores a named SUBNET and points the switch's first interface row at it"""
         types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
         types.insert_one(_type_doc(SUBNET_TYPE_ID))
         subnet = _object_doc(SUBNET_OBJECT_ID, SUBNET_TYPE_ID)
@@ -1360,10 +1361,32 @@ class TestAssignableInterfaces:
                 'name': InterfaceField.SUBNET.value, 'value': SUBNET_OBJECT_ID, 'type': 'ref'}}},
         )
 
+    @pytest.mark.usefixtures('referenced_subnet')
+    def test_the_subnet_is_resolved(self, rest_api) -> None:
+        """A reference is a number on the row; the picker shows the network's name"""
         row = self._rows(rest_api)[0]
 
         assert row[AssignableInterfaceKey.SUBNET.value][
             AssignableInterfaceSubnetKey.NAME.value] == SUBNET_NAME
+
+    @pytest.mark.usefixtures('referenced_subnet')
+    def test_a_subnet_the_caller_may_not_view_is_answered_as_none(self, rest_api, lock) -> None:
+        """The row stays offered - the port's own object is readable - but the hidden network is not named"""
+        lock(SUBNET_TYPE_ID)
+
+        row = next(row for row in self._rows(rest_api)
+                   if row[AssignableInterfaceKey.INTERFACE_MULTI_DATA_ID.value] == ROW_ID)
+
+        assert row[AssignableInterfaceKey.SUBNET.value] is None
+
+    @pytest.mark.usefixtures('referenced_subnet')
+    def test_the_search_does_not_match_a_hidden_subnets_name(self, rest_api, lock) -> None:
+        """Otherwise ?search= would tell the caller the name it may not read"""
+        lock(SUBNET_TYPE_ID)
+
+        page = rest_api.get(ASSIGNABLE_URL, query_string={'search': SUBNET_NAME}).get_json()
+
+        assert page['total'] == 0
 
     def test_the_search_narrows(self, rest_api) -> None:
         """?search= matches the addresses, the subnet name and the owning device"""

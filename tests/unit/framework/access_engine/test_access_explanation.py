@@ -29,6 +29,8 @@ from typing import Any
 import pytest
 
 from cmdb.framework.access_engine import (
+    AccessDecisionStep,
+    ExplainStep,
     ExplainSubject,
     build_grants,
     condition_marks,
@@ -93,6 +95,12 @@ def _marks(document: dict[str, Any], scope: list[dict[str, Any]] | None = None) 
                                      [field_views_of_document(TYPE_DOCUMENT)])
 
     return condition_marks(conditions, fields, NOW, ScopeContext(), document)
+
+
+def test_every_engine_step_is_an_explanation_step_of_the_same_name() -> None:
+    """A step the engine adds or renames fails here - the group verdicts compare against the explanation's"""
+    assert {step.name: step.value for step in AccessDecisionStep}.items() <= {
+        step.name: step.value for step in ExplainStep}.items()
 
 
 class TestStates:

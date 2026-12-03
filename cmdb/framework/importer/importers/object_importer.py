@@ -29,7 +29,13 @@ from cmdb.manager.objects_config_item_helper import config_item_criteria
 from cmdb.manager.types_manager import TypesManager
 from cmdb.manager.section_templates_manager import SectionTemplatesManager
 
-from cmdb.framework.access_engine import can, classes_of_fields, refusal_message, unwritable_fields
+from cmdb.framework.access_engine import (
+    can,
+    classes_of_fields,
+    refusal_message,
+    unwritable_fields,
+    warm_scope_blocks,
+)
 from cmdb.framework.object_required_fields import build_missing_required_errors, collect_missing_required_values
 from cmdb.framework.field_rules import RuleApplication, run_field_rules
 from cmdb.framework.access_engine.field_class_lookup import system_field_names
@@ -414,7 +420,44 @@ class ObjectImporter(BaseImporter):
             else:
                 ready[row] = field_names
 
+        # The rows' scope blocks computed at once - each row's judgement below and in the writes reads none of its own
+        self._warm_scope_blocks([selected[row][1] for row in ready])
+
+        # A row without an id to overwrite is a create - judged now; one keeping its id is judged once it is known
+        # whether it overwrites (an edit) or is inserted (a create)
+        for row in [row for row in ready if CmdbObjectKey.PUBLIC_ID.value not in selected[row][1]]:
+            provided, current_import_object = selected[row]
+
+            try:
+                write_refusal: str | None = self._write_refusal(ScopeOperation.CREATE, None, current_import_object)
+            except Exception as err:
+                LOGGER.error("[_import] Unexpected error while importing object: %s", err, exc_info=True)
+                outcomes[row] = (None, _unexpected_failure(provided, err))
+                del ready[row]
+                continue
+
+            if write_refusal:
+                outcomes[row] = (None, ImportFailedMessage(failed_object=provided, errors=[write_refusal]))
+                del ready[row]
+
         return ready
+
+
+    def _warm_scope_blocks(self, documents: list[dict[str, Any]]) -> None:
+        """
+        Computes the scope blocks of the import's objects at once, ahead of judging each row - best-effort: a failed
+        read is logged, and each row's own judgement then reports it as that row's failure
+
+        Args:
+            documents (list[dict[str, Any]]): The objects about to be judged
+        """
+        if self.request_user is None:
+            return
+
+        try:
+            warm_scope_blocks(self.request_user, documents)
+        except BaseManagerGetError as err:
+            LOGGER.warning("[_import] Could not compute the rows' scope blocks ahead: %s", err)
 
 
     def _prepare_candidate(
@@ -458,12 +501,6 @@ class ObjectImporter(BaseImporter):
 
         if not self.get_config().overwrite_public:
             current_import_object.pop(CmdbObjectKey.PUBLIC_ID.value, None)
-
-        # A row without an id to overwrite is a create - judged now; one keeping its id is judged once it is known
-        # whether it overwrites (an edit) or is inserted (a create)
-        if CmdbObjectKey.PUBLIC_ID.value not in current_import_object and (
-                write_refusal := self._write_refusal(ScopeOperation.CREATE, None, current_import_object)):
-            return ImportFailedMessage(failed_object=provided, errors=[write_refusal]), provided_field_names
 
         return None, provided_field_names
 
@@ -669,6 +706,7 @@ class ObjectImporter(BaseImporter):
             return
 
         existing_ids: set[int] = set(stored)
+        self._warm_scope_blocks(list(stored.values()))
 
         for row in rows:
             provided, current_import_object = selected[row]

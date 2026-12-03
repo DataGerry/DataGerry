@@ -18,7 +18,7 @@ Integration tests for the write rules of the access rules, against the test Mong
 
 The reads behind the rules match what they should: a taken name is found and the updated role is left out of its own
 clash; a Type id, a field class name, a group and a role count as known only when stored; an assignment clashes only
-with the same group, role and scope - a scope stored in its canonical spelling matches a body spelled the other way
+with the same group, role and scope - compared as the scope's canonical text, so any key order clashes
 """
 from typing import Any, Iterator
 
@@ -41,7 +41,13 @@ from cmdb.manager import (
     ScopeRolesManager,
     TypesManager,
 )
-from cmdb.models.access_model import CmdbAccessAssignment, CmdbFieldClass, CmdbScopeRole
+from cmdb.models.access_model import (
+    ASSIGNMENT_SCOPE_KEY,
+    CmdbAccessAssignment,
+    CmdbFieldClass,
+    CmdbScopeRole,
+    assignment_scope_key,
+)
 from cmdb.models.group_model import ADMIN_GROUP_ID
 from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
@@ -64,8 +70,9 @@ CONDITION_OTHER_SPELLING: dict[str, Any] = {'location': {'depth': 2, 'within': 3
 
 
 def _assignment(public_id: int, role_id: int, scope: Any) -> dict[str, Any]:
-    """A stored assignment of the admin group"""
-    return {'public_id': public_id, 'group_id': ADMIN_GROUP_ID, 'role_id': role_id, 'scope': scope, 'description': ''}
+    """A stored assignment of the admin group, its scope's canonical text stamped as the manager stores it"""
+    return {'public_id': public_id, 'group_id': ADMIN_GROUP_ID, 'role_id': role_id, 'scope': scope, 'description': '',
+            ASSIGNMENT_SCOPE_KEY: assignment_scope_key(scope)}
 
 
 @pytest.fixture(name='seeded', autouse=True)
@@ -165,10 +172,11 @@ class TestAssignmentClash:
         assert assignment_taken(manager, {'group_id': ADMIN_GROUP_ID, 'role_id': ROLE_ID,
                                           'scope': canonical_scope(CONDITION)}) is None
 
-    def test_a_scope_spelled_otherwise_clashes_once_canonical(self, database_manager: MongoDatabaseManager) -> None:
-        """The stored canonical condition matches the canonical form of the other spelling - and not the raw one"""
+    def test_a_scope_spelled_otherwise_clashes_in_every_spelling(self, database_manager: MongoDatabaseManager) -> None:
+        """The pre-check compares the scope's canonical text as the unique index does - any key order clashes"""
         manager = AccessAssignmentsManager(database_manager)
         body: dict[str, Any] = {'group_id': ADMIN_GROUP_ID, 'role_id': OTHER_ROLE_ID}
 
         assert assignment_taken(manager, {**body, 'scope': canonical_scope(CONDITION)}) is not None
-        assert assignment_taken(manager, {**body, 'scope': CONDITION}) is None
+        assert assignment_taken(manager, {**body, 'scope': CONDITION}) is not None
+        assert assignment_taken(manager, {**body, 'scope': '*'}) is None

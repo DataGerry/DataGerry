@@ -16,9 +16,11 @@
 """
 The ``/access/assignments`` routes: assignments of the access rules - create, read, list, update, delete
 
-Reads ask ``base.access.view`` at the ADMIN level, writes ``base.access.assignment.edit`` at SUPER_ADMIN
-(the tenant's setup; the cloud API key cannot write). Nothing decides access from assignments yet: the type ACL
-still does
+Reads, the check and the simulation (nothing stored) ask ``base.access.view`` at the ADMIN level, writes
+``base.access.assignment.edit`` **or** ``base.access.assignment.delegate`` at SUPER_ADMIN (the tenant's setup; the
+cloud API key cannot write). A delegate - and any caller writing for one of their own groups - assigns only within
+their own access (``access_delegation.abort_if_assignment_beyond_caller``). A delete is confirmed with
+``?confirm=DELETE``. The assignments decide every access to objects, through the access engine
 """
 from typing import Any
 
@@ -26,21 +28,23 @@ from werkzeug import Response
 
 from cmdb.manager import AccessAssignmentsManager, GroupsManager, ScopeRolesManager, TypesManager
 from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
+from cmdb.framework.access_rules import AccessRuleMessage, RoleReader
 from cmdb.models.user_model import CmdbUser
 from cmdb.models.access_model import AccessAssignmentKey, CmdbAccessAssignment
 from cmdb.utils import keep_omitted_keys
-from cmdb.framework.access_rules import AccessRuleMessage
 from cmdb.interface.rest_api.routes.access_routes.access_change_guard import (
     assignment_delete_effect,
     guard_assignment_write,
 )
-from cmdb.interface.rest_api.routes.access_routes.access_delegation import abort_unless_delegable
+from cmdb.interface.rest_api.routes.access_routes.access_delegation import (
+    abort_if_assignment_beyond_caller,
+    abort_unless_delegable,
+)
 from cmdb.interface.rest_api.routes.access_routes.access_delete_cascade import abort_unless_assignment_confirmed
 from cmdb.interface.rest_api.routes.access_routes.assignment_simulation_helper import simulate_assignment
 from cmdb.interface.rest_api.routes.access_routes.field_rule_guard import guard_scope_rule_fields
 from cmdb.interface.rest_api.routes.access_routes.access_payloads import (
     checked_scope,
-    abort_if_beyond_own_reach,
     assignment_payload,
 )
 from cmdb.models.access_model import HistoryKind
@@ -96,10 +100,11 @@ def _manager(request_user: CmdbUser) -> AccessAssignmentsManager:
 
 
 def _judged(manager: AccessAssignmentsManager, request_user: CmdbUser, assignment: dict[str, Any],
-            own_id: int | None = None, sent: dict[str, Any] | None = None) -> dict[str, Any]:
+            own_id: int | None = None, sent: dict[str, Any] | None = None,
+            stored_role_id: int | None = None) -> dict[str, Any]:
     """
-    Judges an assignment as it would be stored against the caller's user groups and scope roles - and, for a group
-    the caller is in, against the caller's own reach
+    Judges an assignment as it would be stored against the caller's user groups and scope roles - and against the
+    caller (``abort_if_assignment_beyond_caller``): their own reach for a group they are in, a delegate's access
 
     Args:
         manager (AccessAssignmentsManager): The assignments of the caller's database
@@ -107,25 +112,26 @@ def _judged(manager: AccessAssignmentsManager, request_user: CmdbUser, assignmen
         assignment (dict[str, Any]): The assignment as it would be stored
         own_id (int | None): The assignment being updated; None for a create
         sent (dict[str, Any] | None): An update's body - only its references are judged
+        stored_role_id (int | None): An update's role as stored - a delegate's write is judged on it too
 
     Raises:
         HTTPException: 400 naming every problem; 403 when the role would give the caller's own group more than the
-            caller holds
+            caller holds, or a delegate's role grants beyond their own access
 
     Returns:
         dict[str, Any]: The document to store, its scope canonical
     """
     groups: GroupsManager = ManagerProvider.get_manager(ManagerType.GROUPS, request_user)
-    roles: ScopeRolesManager = ManagerProvider.get_manager(ManagerType.SCOPE_ROLES, request_user)
+    stored_roles: ScopeRolesManager = ManagerProvider.get_manager(ManagerType.SCOPE_ROLES, request_user)
     types: TypesManager = ManagerProvider.get_manager(ManagerType.TYPES, request_user)
+    role_id: int = assignment[AccessAssignmentKey.ROLE_ID.value]
+    # The assignment's role read once - the payload, the Field Rule guard and the own-reach check all judge it
+    roles: RoleReader = RoleReader(stored_roles, {role_id: stored_roles.get_item(role_id, as_dict=True)})
     payload: dict[str, Any] = assignment_payload(manager, groups, roles, assignment, own_id, sent, types)
-    guard_scope_rule_fields(request_user, roles, payload[AccessAssignmentKey.ROLE_ID.value],
-                            payload[AccessAssignmentKey.SCOPE.value])
-    group_id: int = payload[AccessAssignmentKey.GROUP_ID.value]
-
-    if group_id in request_user.group_ids:
-        role_id: int = payload[AccessAssignmentKey.ROLE_ID.value]
-        abort_if_beyond_own_reach(request_user, role_id, roles.get_item(role_id, as_dict=True) or {}, [group_id])
+    guard_scope_rule_fields(request_user, roles, role_id, payload[AccessAssignmentKey.SCOPE.value])
+    delegated: list[int] = [role_id] if stored_role_id is None else [stored_role_id, role_id]
+    abort_if_assignment_beyond_caller(request_user, payload[AccessAssignmentKey.GROUP_ID.value], role_id,
+                                      roles.get_item(role_id) or {}, delegated, roles)
 
     return payload
 
@@ -150,7 +156,7 @@ def _taken(assignment: dict[str, Any]) -> str:
 @verify_api_access(required_api_level=ApiLevel.SUPER_ADMIN)
 @assignments_blueprint.protect(auth=True, right=ASSIGNMENT_WRITE_RIGHTS)
 @assignments_blueprint.validate(ASSIGNMENT_CREATE_SCHEMA)
-@handle_route_errors("while creating a assignment")
+@handle_route_errors("while creating an assignment")
 def create_assignment(data: dict[str, Any], request_user: CmdbUser) -> Response:
     """
     HTTP `POST` route storing a new assignment
@@ -169,7 +175,6 @@ def create_assignment(data: dict[str, Any], request_user: CmdbUser) -> Response:
     change: ChangeContext = ChangeContext(request_user, HistoryKind.ASSIGNMENT, take_comment(data))
     manager: AccessAssignmentsManager = _manager(request_user)
     payload: dict[str, Any] = _judged(manager, request_user, data)
-    abort_unless_delegable(request_user, [payload[AccessAssignmentKey.ROLE_ID.value]])
     guard_assignment_write(request_user, None, payload)
 
     return create_response(manager, CmdbAccessAssignment, payload, _taken(payload), change)
@@ -284,7 +289,7 @@ def get_assignment(public_id: int, request_user: CmdbUser) -> Response:
 @handle_route_errors("while updating the assignment with ID: {public_id}")
 def update_assignment(public_id: int, data: dict[str, Any], request_user: CmdbUser) -> Response:
     """
-    HTTP `PUT` route updating a assignment: what the body sends replaces the stored value, what it leaves out is kept
+    HTTP `PUT` route updating an assignment: what the body sends replaces the stored value, what it leaves out is kept
 
     Args:
         public_id (int): The assignment's public_id
@@ -302,9 +307,8 @@ def update_assignment(public_id: int, data: dict[str, Any], request_user: CmdbUs
     change: ChangeContext = ChangeContext(request_user, HistoryKind.ASSIGNMENT, take_comment(data))
     manager: AccessAssignmentsManager = _manager(request_user)
     stored: dict[str, Any] = load_or_404(manager, public_id, LABEL)
-    payload: dict[str, Any] = _judged(manager, request_user, keep_omitted_keys(data, stored), public_id, data)
-    abort_unless_delegable(request_user, [stored[AccessAssignmentKey.ROLE_ID.value],
-                                          payload[AccessAssignmentKey.ROLE_ID.value]])
+    payload: dict[str, Any] = _judged(manager, request_user, keep_omitted_keys(data, stored), public_id, data,
+                                      stored[AccessAssignmentKey.ROLE_ID.value])
     guard_assignment_write(request_user, stored, payload)
 
     return update_response(manager, CmdbAccessAssignment, public_id, payload, _taken(payload), change, stored)

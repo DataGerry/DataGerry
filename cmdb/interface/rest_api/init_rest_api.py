@@ -58,6 +58,7 @@ from cmdb.interface.rest_api.responses.error_handlers import (
 
 from cmdb.manager.system_manager.system_config_reader import SystemConfigReader
 from cmdb.utils import CONTENT_DISPOSITION_HEADER
+from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_field_warnings import FIELD_WARNINGS_HEADER
 from cmdb.database.mongo_error_helper import is_database_outage
 from cmdb.errors.database import DatabaseConnectionError, DocumentLockTimeoutError, DocumentNetworkError
 from cmdb.errors.updater import TenantUpdatesFailedError
@@ -119,8 +120,11 @@ def create_rest_api(database_manager: MongoDatabaseManager) -> BaseCmdbApp:
     # `Content-Disposition` carries the download filename every export route builds
     # (cmdb.framework.exporter.export_filename_helper). A browser can only read a response header that
     # is exposed, so without it a cross-origin frontend - which is exactly the `ng serve` setup the
-    # Angular app is developed in - reads none and falls back to naming downloads itself
-    CORS(app=app, expose_headers=['X-API-Version', 'X-Total-Count', CONTENT_DISPOSITION_HEADER])
+    # Angular app is developed in - reads none and falls back to naming downloads itself.
+    # `X-Field-Warnings` carries an object write's required-field warnings - the only place a create
+    # (which answers its bare id) reports them
+    CORS(app=app, expose_headers=['X-API-Version', 'X-Total-Count', CONTENT_DISPOSITION_HEADER,
+                                  FIELD_WARNINGS_HEADER])
 
     app.config.from_object(app_config[config_name_for_mode(cmdb.__MODE__)])
 

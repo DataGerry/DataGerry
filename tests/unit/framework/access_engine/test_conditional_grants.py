@@ -41,12 +41,15 @@ from cmdb.framework.access_engine import access_decision
 from cmdb.framework.access_engine.access_denial import denied_for
 from cmdb.framework.access_engine import scope_evaluation
 from cmdb.framework.access_engine.scope_evaluation import (
+    ConditionalGrant,
     build_scope_evaluation,
     reads_scope_block,
+    type_field_views,
     warm_scope_blocks,
 )
 from cmdb.framework.scope_compiler import ScopeContext
-from cmdb.models.access_model import ScopeOperation
+from cmdb.models.access_model import ALL_TYPES, ScopeOperation
+from cmdb.models.object_model.cmdb_object_key_enum import CmdbObjectScopeKey
 
 from cmdb.errors.manager import BaseManagerGetError, BaseManagerIterationError
 from cmdb.errors.scope_compiler import ScopeResolutionError
@@ -60,6 +63,7 @@ SITE_NODE: int = 51
 OTHER_NODE: int = 52
 NOW: datetime = datetime(2026, 11, 25, tzinfo=timezone.utc)
 VIEW, CREATE, EDIT, DELETE = ScopeOperation.VIEW, ScopeOperation.CREATE, ScopeOperation.EDIT, ScopeOperation.DELETE
+WITHIN_OBJECT_ID: int = 7
 SCOPE: list[dict[str, Any]] = [{'field': 'site', 'op': 'equals', 'value': 'fulda'}]
 TYPE_DOCUMENTS: list[dict[str, Any]] = [{'public_id': SERVER, 'fields': [{'name': 'site', 'type': 'text'}],
                                          'render_meta': {'sections': []}}]
@@ -216,6 +220,27 @@ def test_an_entry_whose_fields_no_longer_resolve_grants_nothing() -> None:
     assert not decide(grants, VIEW, _object('fulda'), evaluation=evaluation).allowed
 
 
+def test_the_evaluation_keeps_the_tokens_it_was_compiled_with() -> None:
+    """An explanation marks the conditions with them instead of resolving the tokens again"""
+    grants = _grants()
+    context = ScopeContext(person_ids=(3,), group_ids=(4, 5))
+    entries = tuple(entry for entry in grants.entries if entry.conditional)
+
+    assert build_scope_evaluation(entries, TYPE_DOCUMENTS, context, NOW).context == context
+    assert ScopeEvaluation().context == ScopeContext()
+
+
+def test_given_views_are_compiled_against_instead_of_the_documents() -> None:
+    """Views built once serve several compilations - the documents are not read again"""
+    grants = _grants()
+    entries = tuple(entry for entry in grants.entries if entry.conditional)
+
+    with_views = build_scope_evaluation(entries, [], ScopeContext(), NOW, views=type_field_views(TYPE_DOCUMENTS))
+
+    assert [grant.entry.assignment_id for grant in with_views.grants] == [1]
+    assert not build_scope_evaluation(entries, [], ScopeContext(), NOW).grants
+
+
 class TestAFullAndAConditionalGrantAddUp:
     """A full grant on the Type that writes no field, a conditional one on it that writes the regular fields"""
 
@@ -277,9 +302,11 @@ class TestWarmScopeBlocks:
     USER: Any = MagicMock(public_id=61)
 
     @staticmethod
-    def _stub(monkeypatch: pytest.MonkeyPatch, grants: AccessGrants, blocks: Any) -> MagicMock:
-        """The grants and the evaluation stood in; answers the evaluation loader"""
-        loader = MagicMock(return_value=ScopeEvaluation(blocks=blocks))
+    def _stub(monkeypatch: pytest.MonkeyPatch, grants: AccessGrants, blocks: Any,
+              reads_block: bool = True) -> MagicMock:
+        """The grants and the evaluation stood in - the conditional grant reading a block; answers the loader"""
+        conditional = tuple(ConditionalGrant(entry, {}, reads_block) for entry in grants.entries if entry.conditional)
+        loader = MagicMock(return_value=ScopeEvaluation(conditional, blocks))
         monkeypatch.setattr(scope_evaluation, 'load_grants', lambda _user: grants)
         monkeypatch.setattr(scope_evaluation, 'load_scope_evaluation', loader)
 
@@ -294,6 +321,25 @@ class TestWarmScopeBlocks:
         warm_scope_blocks(self.USER, documents)
 
         blocks.blocks_of.assert_called_once_with(documents)
+
+    def test_only_the_objects_a_block_reading_condition_judges(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A router - no condition on its Type - is given no block"""
+        blocks = MagicMock()
+        self._stub(monkeypatch, _grants(), blocks)
+        server, router = _object('fulda'), _object('fulda', ROUTER)
+
+        warm_scope_blocks(self.USER, [server, router])
+
+        blocks.blocks_of.assert_called_once_with([server])
+
+    def test_conditions_reading_no_block_warm_nothing(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The evaluation computes blocks for another condition, none of them reading one here"""
+        blocks = MagicMock()
+        self._stub(monkeypatch, _grants(), blocks, reads_block=False)
+
+        warm_scope_blocks(self.USER, [_object('fulda')])
+
+        blocks.blocks_of.assert_not_called()
 
     @pytest.mark.parametrize('documents, scope', [([], None), ([_object('fulda')], '*')],
                              ids=['no documents', 'no conditional assignment'])
@@ -322,3 +368,63 @@ class TestWarmScopeBlocks:
 
         with pytest.raises(BaseManagerGetError):
             warm_scope_blocks(self.USER, [_object('fulda')])
+
+
+class TestTheBlockIsComputedOnlyWhenRead:
+    """A judged state gets its scope block only when an assignment judging it reads one"""
+
+    def test_a_field_condition_beside_a_location_one_computes_no_block(self) -> None:
+        """The server's condition compares a field; the block-reading condition is on another Type"""
+        entries = {entry.assignment_id: entry for entry in _grants().entries}
+        blocks = MagicMock()
+        evaluation = ScopeEvaluation((ConditionalGrant(entries[1], {}, False),
+                                      ConditionalGrant(entries[2], {}, True)), blocks)
+
+        document = evaluation.with_block({**_object('fulda'), CmdbObjectScopeKey.BLOCK.value: 'stale'},
+                                         evaluation.granting_on_state(ScopeOperation.VIEW, _object('fulda')))
+
+        blocks.block_of.assert_not_called()
+        assert CmdbObjectScopeKey.BLOCK.value not in document
+
+    def test_a_block_reading_condition_computes_it(self) -> None:
+        """Judged by a condition reading the block"""
+        entries = {entry.assignment_id: entry for entry in _grants().entries}
+        blocks = MagicMock()
+        blocks.block_of.return_value = {'locations': [1]}
+        evaluation = ScopeEvaluation((ConditionalGrant(entries[1], {}, True),), blocks)
+
+        document = evaluation.with_block(_object('fulda'), evaluation.grants)
+
+        assert document[CmdbObjectScopeKey.BLOCK.value] == {'locations': [1]}
+
+
+class TestTheTypesRead:
+    """The conditions' fields are resolved against the Types carrying a compared field - nothing else is read"""
+
+    @staticmethod
+    def _criteria(monkeypatch: pytest.MonkeyPatch, scope: Any, types: list[int]) -> list[dict[str, Any]]:
+        """The criteria of every Type read for one conditional entry"""
+        types_manager = MagicMock()
+        types_manager.find.return_value = []
+        monkeypatch.setattr(scope_evaluation.ManagerProvider, 'get_manager',
+                            staticmethod(lambda *_args, **_kwargs: types_manager))
+        grants = build_grants([_assignment(1, 31, scope)], [_role(31, types, ['view'])], [GROUP])
+        entries = tuple(entry for entry in grants.entries if entry.conditional)
+
+        # pylint: disable-next=protected-access
+        scope_evaluation._compared_field_carriers(MagicMock(), entries)
+
+        return [call.kwargs['criteria'] for call in types_manager.find.call_args_list]
+
+    def test_a_role_on_every_type_reads_only_the_carriers(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """No Type list - the field name narrows the read"""
+        assert self._criteria(monkeypatch, SCOPE, ALL_TYPES) == [{'fields.name': {'$in': ['site']}}]
+
+    def test_a_role_on_listed_types_reads_its_carriers(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Its Types, those carrying the field"""
+        assert self._criteria(monkeypatch, SCOPE, [SERVER]) == [{'fields.name': {'$in': ['site']},
+                                                                 'public_id': {'$in': [SERVER]}}]
+
+    def test_conditions_comparing_no_field_read_no_type(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A location condition alone"""
+        assert not self._criteria(monkeypatch, [{'within': WITHIN_OBJECT_ID}], ALL_TYPES)

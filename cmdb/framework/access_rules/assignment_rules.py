@@ -22,10 +22,11 @@ from typing import Any
 from cmdb.manager.access_assignments_manager import AccessAssignmentsManager
 from cmdb.manager.groups_manager import GroupsManager
 from cmdb.manager.scope_roles_manager import ScopeRolesManager
-from cmdb.models.access_model import AccessAssignmentKey
+from cmdb.models.access_model import ASSIGNMENT_SCOPE_KEY, AccessAssignmentKey, assignment_scope_key
 from cmdb.framework.access_rules.access_rule_constants import AccessRuleMessage
 from cmdb.framework.access_rules.access_rule_reads import clashes
 from cmdb.framework.scope_compiler import canonical_blocks, scope_shape_problems
+from cmdb.framework.access_rules.role_reader import RoleReader
 # -------------------------------------------------------------------------------------------------------------------- #
 
 
@@ -58,7 +59,7 @@ def canonical_scope(scope: Any) -> Any:
 
 
 def assignment_reference_problems(assignment: dict[str, Any], groups_manager: GroupsManager,
-                                  roles_manager: ScopeRolesManager) -> list[str]:
+                                  roles_manager: ScopeRolesManager | RoleReader) -> list[str]:
     """
     Judges what an assignment names: its user group and its scope role must be stored. One read each, none for a key
     the body leaves out - an update judges only the references it sends
@@ -66,7 +67,7 @@ def assignment_reference_problems(assignment: dict[str, Any], groups_manager: Gr
     Args:
         assignment (dict[str, Any]): The references to judge - a create's whole body, an update's sent keys
         groups_manager (GroupsManager): The user groups of the request's database
-        roles_manager (ScopeRolesManager): The scope roles of the request's database
+        roles_manager (ScopeRolesManager | RoleReader): The scope roles of the request's database
 
     Raises:
         GroupsManagerGetError: When the group read fails
@@ -91,7 +92,9 @@ def assignment_reference_problems(assignment: dict[str, Any], groups_manager: Gr
 def assignment_taken(manager: AccessAssignmentsManager, assignment: dict[str, Any],
                      own_id: int | None = None) -> str | None:
     """
-    Refuses an assignment another one already is: the same group, role and (canonical) scope - one count
+    Refuses an assignment another one already is: the same group, role and (canonical) scope - one count, on the
+    keys the unique index compares (the scope as its canonical text, ``assignment_scope_key``), so the pre-check and
+    the index never disagree
 
     Args:
         manager (AccessAssignmentsManager): The assignments of the request's database
@@ -109,10 +112,24 @@ def assignment_taken(manager: AccessAssignmentsManager, assignment: dict[str, An
     criteria: dict[str, Any] = {
         AccessAssignmentKey.GROUP_ID.value: group_id,
         AccessAssignmentKey.ROLE_ID.value: role_id,
-        AccessAssignmentKey.SCOPE.value: assignment[AccessAssignmentKey.SCOPE.value],
+        ASSIGNMENT_SCOPE_KEY: assignment_scope_key(assignment[AccessAssignmentKey.SCOPE.value]),
     }
 
     if clashes(manager, criteria, own_id):
         return AccessRuleMessage.ASSIGNMENT_TAKEN.value.format(group_id=group_id, role_id=role_id)
 
     return None
+
+
+def conditional_only(assignments: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """
+    The conditional ones of some assignments - a condition list for a scope, as ``conditional_assignments`` reads them
+
+    Args:
+        assignments (list[dict[str, Any]]): Stored assignments
+
+    Returns:
+        list[dict[str, Any]]: Those whose scope is a list, in the given order
+    """
+    return [assignment for assignment in assignments if isinstance(assignment.get(AccessAssignmentKey.SCOPE.value),
+                                                                   list)]

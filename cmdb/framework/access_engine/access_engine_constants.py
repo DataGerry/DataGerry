@@ -96,7 +96,7 @@ TRANSLATED_ROLE_NAME_SUFFIX: str = ' #{number}'
 TRANSLATED_DESCRIPTION: str = 'Translated from the type ACL'
 
 # What a refused access check says - a Type or an object the user may not access
-ACCESS_DENIED_MESSAGE: str = 'Protected by ACL permission!'
+ACCESS_DENIED_MESSAGE: str = 'Protected by the access rules!'
 
 # What a refused object write says: the Type the operation is not allowed on, or the fields that may not be written
 OPERATION_REFUSED_MESSAGE: str = "You may not {operation} objects of Type {type_id}!"
@@ -121,7 +121,8 @@ class ExplainStep(BaseStrEnum):
         USER_INACTIVE: Refused - the user may not log in
         FUNCTIONAL_RIGHT: Refused - the user's groups lack the object right of the operation
         TYPE_INACTIVE: Refused - a write on an object of a deactivated Type
-        UNRESTRICTED / SCOPE / FIELD_CLASS: The engine's step (``AccessDecisionStep``)
+        UNRESTRICTED / SCOPE / FIELD_CLASS: The engine's step - every ``AccessDecisionStep`` under its own name and
+            value (a test pins them; ``explain_operation`` reads the engine's step through this enum)
     """
     USER_INACTIVE = 'user_inactive'
     FUNCTIONAL_RIGHT = 'functional_right'

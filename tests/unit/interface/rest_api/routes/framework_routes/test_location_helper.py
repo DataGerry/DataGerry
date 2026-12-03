@@ -70,6 +70,7 @@ from cmdb.models.object_model.object_constants import ObjectWriteVerb
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.access_model import AccessControlPermission, ScopeOperation
 from cmdb.errors.security import AccessDeniedError
+from cmdb.framework.access_engine import ACCESS_DENIED_MESSAGE
 from cmdb.models.type_model.field_type_enum import FieldType
 from cmdb.models.location_model.location_constants import RootLocationDefault
 from cmdb.models.location_model import EVERY_NODE_VISIBLE, TypeVisibility
@@ -1486,7 +1487,7 @@ class TestAuthorizeObjectPlacement:
         """Readable, not changeable"""
         cmdb_object, object_type = _placed()
         objects_manager = MagicMock(name='objects_manager')
-        objects_manager.guard_writable_type.side_effect = AccessDeniedError('Protected by ACL permission!')
+        objects_manager.guard_writable_type.side_effect = AccessDeniedError(ACCESS_DENIED_MESSAGE)
 
         with flask_app.test_request_context('/'), patch(f'{HELPER_PATH}.verify_type_reachable'), \
              pytest.raises(HTTPException) as raised:

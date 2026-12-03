@@ -21,7 +21,8 @@ import, the Field Rules and an API client sending ``{"$date": ...}`` stored a da
 write now stores a datetime; this update converts the date texts stored before, so a value sent back unchanged is the
 stored one. A text naming no date is left as it is.
 
-Per object holding a date row with a text value - top level or in a multi-data row - one write of its converted lists.
+Per object holding a date row with a text value - top level or in a multi-data row - one ``$set`` of its converted
+lists, sent in unordered batches of ``BATCH_SIZE``.
 
 Re-run safe: an object is selected only while a date row holds a text, and a converted value is a datetime; a text
 naming no date stays a text and is converted to nothing again. A database without such an object - a fresh one
@@ -30,6 +31,8 @@ included - gets only the version stamp
 from datetime import datetime
 from logging import Logger, getLogger
 from typing import Any
+
+from pymongo import UpdateOne
 
 from cmdb.database.updater.base_database_update import BaseDatabaseUpdate
 
@@ -40,6 +43,8 @@ LOGGER: Logger = getLogger(__name__)
 
 # The literals of this migration are frozen: it must keep meaning what it meant when it shipped
 OBJECTS: str = 'framework.objects'
+# The converted objects written per round trip
+BATCH_SIZE: int = 1000
 FIELDS: str = 'fields'
 SECTIONS: str = 'multi_data_sections'
 ROWS: str = 'values'
@@ -179,13 +184,21 @@ class Update20261204(BaseDatabaseUpdate):
         try:
             objects: Any = self.dbm.get_collection(OBJECTS, self.db_name)
             converted: int = 0
+            batch: list[UpdateOne] = []
 
             for document in objects.find(HOLDING_TEXT_DATES, {FIELDS: 1, SECTIONS: 1}):
                 changes: dict[str, Any] = converted_object(document)
 
                 if changes:
-                    objects.update_one({'_id': document['_id']}, {'$set': changes})
+                    batch.append(UpdateOne({'_id': document['_id']}, {'$set': changes}))
                     converted += 1
+
+                if len(batch) == BATCH_SIZE:
+                    objects.bulk_write(batch, ordered=False)
+                    batch = []
+
+            if batch:
+                objects.bulk_write(batch, ordered=False)
 
             if converted:
                 LOGGER.info("[updater_20261204] Converted the date texts of %d object(s)", converted)

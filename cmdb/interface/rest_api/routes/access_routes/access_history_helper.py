@@ -55,12 +55,7 @@ from cmdb.models.user_model import CmdbUser
 from cmdb.framework.write_ledger import WriteLedger
 from cmdb.framework.access_engine import AccessGrants, build_grants
 from cmdb.framework.access_engine.access_grants_reads import load_access_rules
-from cmdb.framework.access_rules.access_history import (
-    HistoryChange,
-    assignment_groups,
-    groups_writing_field,
-    history_entry,
-)
+from cmdb.framework.access_rules import HistoryChange, assignment_groups, groups_writing_field, history_entry
 from cmdb.framework.field_rules import group_may_trigger
 from cmdb.interface.rest_api.routes.routes_helper import undone_on_failure
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -226,14 +221,14 @@ def _rule_groups_each(request_user: CmdbUser, rule_sets: list[list[Mapping[str, 
              if any(group_may_trigger(grants, rule, documents_of(rule)) for rule in rules)} for rules in rule_sets]
 
 
-def field_concerned_groups(request_user: CmdbUser, name: str, field_classes: Iterable[str | None],
+def field_concerned_groups(request_user: CmdbUser, field_classes: Iterable[str | None],
                            type_ids: Iterable[Any]) -> set[int]:
     """
-    The groups a field's protection change concerns: those writing it under its class before or after
+    The groups a field's protection change concerns: those writing it under its class before or after - in a
+    create or an edit, a conditional assignment too
 
     Args:
         request_user (CmdbUser): The caller
-        name (str): The field
         field_classes (Iterable[str | None]): Its class before and after
         type_ids (Iterable[Any]): The Types carrying it
 
@@ -243,7 +238,7 @@ def field_concerned_groups(request_user: CmdbUser, name: str, field_classes: Ite
     Returns:
         set[int]: The group ids
     """
-    return groups_writing_field(_grants_by_group(request_user), name, field_classes, type_ids)
+    return groups_writing_field(_grants_by_group(request_user), field_classes, type_ids)
 
 
 def concerned_groups(context: ChangeContext, before: Mapping[str, Any] | None,
@@ -362,7 +357,8 @@ def record_changes(context: ChangeContext,
         ledger (WriteLedger): The changes' ledger
 
     Raises:
-        AccessHistoryManagerInsertError: When the entries could not be written
+        AccessHistoryManagerInsertError: When the entries could not be written - the ledger recorded their reserved
+            ids before the insert, so entries an unordered insert stored before failing are removed with the change
     """
     if not changes:
         return
@@ -375,8 +371,8 @@ def record_changes(context: ChangeContext,
                       user.get_display_name())
         for action, document_id, before, after, group_ids in changes]
     history: AccessHistoryManager = ManagerProvider.get_manager(ManagerType.ACCESS_HISTORY, user)
-    public_ids: list[int] = history.insert_entries(entries)
-    ledger.inserted_where(history, {AccessHistoryKey.PUBLIC_ID.value: {'$in': public_ids}})
+    history.insert_entries(entries, before_insert=lambda public_ids: ledger.inserted_where(
+        history, {AccessHistoryKey.PUBLIC_ID.value: {'$in': public_ids}}))
 
 
 def pull_types_with_history(request_user: CmdbUser, source: HistorySource, remaining: Callable[[list[int]], list[int]],

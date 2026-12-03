@@ -18,30 +18,18 @@ Database update 20261129: every object's scope block gains its ``related`` list
 
 A scope's ``related_to`` condition reads it - the objects its object relations link it to, either direction, with the
 relation of each link. The object relation writes keep it current from now on; this update computes
-every block again, so the objects stored before get the list. It runs the live computation
-(``ObjectScopeBlocks.refresh``) on purpose: the block is derived data that must equal what the writes compute, and a
-later change of its shape ships its own update running it again.
+every block again, so the objects stored before get the list. It runs the shared pass
+(``scope_block_refresh.refresh_every_scope_block``) - the live computation on purpose: the block is derived data that
+must equal what the writes compute, and a later change of its shape ships its own update running it again.
 
 Re-run safe: ``refresh`` writes only a block that differs from the computed one, so a second run - or a run after one
 stopped part-way - writes only the objects still missing theirs. A database without objects gets only the version stamp
 """
-from logging import Logger, getLogger
-from typing import Any
-
 from cmdb.database.updater.base_database_update import BaseDatabaseUpdate
-from cmdb.manager.object_scope_blocks import ObjectScopeBlocks
+from cmdb.database.updater.scope_block_refresh import refresh_every_scope_block
 
 from cmdb.errors.updater import UpdaterException
 # -------------------------------------------------------------------------------------------------------------------- #
-
-LOGGER: Logger = getLogger(__name__)
-
-# The literals of this migration are frozen: it must keep meaning what it meant when it shipped
-OBJECTS: str = 'framework.objects'
-PUBLIC_ID: str = 'public_id'
-MONGO_ID: str = '_id'
-# Objects handed to one refresh
-BATCH_SIZE: int = 1000
 
 
 # --------------------------------------------- Update20261129 - CLASS ---------------------------------------------- #
@@ -68,21 +56,7 @@ class Update20261129(BaseDatabaseUpdate):
             UpdaterException: If a read or a write fails
         """
         try:
-            blocks: ObjectScopeBlocks = ObjectScopeBlocks(self.objects_manager)
-            cursor: Any = self.dbm.find(OBJECTS, self.db_name, {}, projection={MONGO_ID: 0, PUBLIC_ID: 1})
-            batch: list[int] = []
-            written: int = 0
-
-            for document in cursor:
-                batch.append(document[PUBLIC_ID])
-
-                if len(batch) >= BATCH_SIZE:
-                    written += blocks.refresh(batch)
-                    batch = []
-
-            written += blocks.refresh(batch)
-            LOGGER.info("[updater_20261129] %d scope blocks written", written)
-
+            refresh_every_scope_block(self.dbm, self.db_name, self.objects_manager, 'updater_20261129')
             self.increase_updater_version(self.creation_date())
         except Exception as err:
             raise UpdaterException(err) from err

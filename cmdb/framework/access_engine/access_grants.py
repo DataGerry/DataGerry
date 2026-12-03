@@ -98,13 +98,14 @@ class AccessGrants:
         entries (tuple[GrantEntry, ...]): The user's assignments with their roles, ascending by assignment id - the
             conditional ones included
         reachable (Mapping[ScopeOperation, TypeSet]): Per operation, the Types the user's assignments grant it on at
-            least for some objects - ``granted`` and the conditional assignments' Types together
+            least for some objects - ``granted`` and the conditional assignments' Types together; every operation
+            present
     """
     restricted: TypeSet
     granted: Mapping[ScopeOperation, TypeSet]
     regular_write: Mapping[ScopeOperation, TypeSet]
     entries: tuple[GrantEntry, ...]
-    reachable: Mapping[ScopeOperation, TypeSet] = field(default_factory=lambda: MappingProxyType({}))
+    reachable: Mapping[ScopeOperation, TypeSet]
 
     def is_restricted(self, type_id: int) -> bool:
         """
@@ -189,9 +190,7 @@ class AccessGrants:
         Returns:
             bool: True for an unrestricted Type, a Type granted in full, or one a conditional assignment grants it on
         """
-        reachable: TypeSet | None = self.reachable.get(operation)
-
-        return self.allows(operation, type_id) or (reachable is not None and reachable.contains(type_id))
+        return self.allows(operation, type_id) or self.reachable[operation].contains(type_id)
 
 
     def conditional_entries(self, operation: ScopeOperation, type_id: int | None = None) -> tuple[GrantEntry, ...]:

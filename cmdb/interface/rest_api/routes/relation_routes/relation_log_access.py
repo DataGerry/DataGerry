@@ -18,8 +18,9 @@ Who may read a CmdbObjectRelationLog: it is as readable as the relation it recor
 ids stamped on it
 
 History outlives what it records - a log may name a Type that no longer exists, or none at all. The caller's denial is
-read as the access engine holds it (``denied_types``), so such a log is judged like an object of a gone Type:
-readable while not every Type is restricted, denied when every Type is (a role on every Type assigned). The list
+read as the access engine holds it (``view_denial_answer.view_denial_or_abort``), so such a log is judged like an
+object of a gone Type: readable while not every Type is restricted, denied when every Type is (a role on every Type
+assigned). The list
 narrows by ``readable_log_condition`` (``access_engine.id_criteria`` on both stamped keys), a single read and the
 delete by ``read_object_relation_log_or_abort`` - one rule for both, no Type or object read
 """
@@ -30,21 +31,14 @@ from flask import abort
 
 from cmdb.manager import ObjectRelationLogsManager
 from cmdb.models.object_relation_model import ObjectRelationKey
-from cmdb.models.user_model import CmdbUser
-from cmdb.framework.access_engine import DeniedTypes, id_criteria, denied_types
-from cmdb.models.access_model import ScopeOperation
+from cmdb.framework.access_engine import DeniedTypes, id_criteria
 from cmdb.interface.rest_api.routes.relation_routes.relation_constants import (
-    OBJECT_RELATION_ACL_LOOKUP_FAILED_MESSAGE,
     OBJECT_RELATION_LOG_ACCESS_DENIED_MESSAGE,
     OBJECT_RELATION_LOG_NOT_FOUND_MESSAGE,
 )
-
-from cmdb.errors.manager import BaseManagerGetError, BaseManagerInitError
-from cmdb.interface.iteration_error_answer import abort_on_manager_error
 # -------------------------------------------------------------------------------------------------------------------- #
 
 __all__: list[str] = [
-    'read_log_denial_or_abort',
     'readable_log_condition',
     'is_log_readable',
     'read_object_relation_log_or_abort',
@@ -53,25 +47,6 @@ __all__: list[str] = [
 # The two stamped keys a relation log is judged by
 STAMPED_TYPE_KEYS: tuple[str, str] = (ObjectRelationKey.RELATION_PARENT_TYPE_ID.value,
                                       ObjectRelationKey.RELATION_CHILD_TYPE_ID.value)
-
-
-def read_log_denial_or_abort(request_user: CmdbUser) -> DeniedTypes:
-    """
-    Reads the caller's READ denial, the input of every relation-log read rule
-
-    Args:
-        request_user (CmdbUser): The caller
-
-    Raises:
-        HTTPException: 500 when the caller's grants could not be read, 400 when no manager could be built for them
-
-    Returns:
-        DeniedTypes: The denial
-    """
-    try:
-        return denied_types(request_user, ScopeOperation.VIEW)
-    except (BaseManagerGetError, BaseManagerInitError) as err:
-        abort_on_manager_error(err, OBJECT_RELATION_ACL_LOOKUP_FAILED_MESSAGE)
 
 
 def readable_log_condition(denied: DeniedTypes) -> dict[str, Any]:

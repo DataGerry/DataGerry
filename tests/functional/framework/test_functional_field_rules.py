@@ -265,3 +265,61 @@ class TestGuards:
 
         assert response.status_code == HTTPStatus.BAD_REQUEST, response.get_json()
         assert str(rule_id) in response.get_json()['message']
+
+
+EDITORS, EDITOR, EDITOR_ROLE, EDITOR_ASSIGNMENT = 94902, 94912, 94933, 94973
+STORED_RULE_SET: dict[str, Any] = {'code': 'ABC'}
+
+
+@pytest.fixture(name='rule_editor')
+def fixture_rule_editor(db: Any) -> Iterator[dict[str, Any]]:
+    """A Field Rule editor who views the servers but writes none of their fields - removed after"""
+    db[CmdbUserGroup.COLLECTION].insert_one({'public_id': EDITORS, 'name': 'field-rules-editors', 'label': 'E',
+                                             'rights': ['base.framework.*', 'base.access.*']})
+    db[CmdbUser.COLLECTION].insert_one({'public_id': EDITOR, 'user_name': 'field-rules-editor', 'active': True,
+                                        'group_ids': [EDITORS], 'registration_time': datetime.now(timezone.utc)})
+    db[CmdbScopeRole.COLLECTION].insert_one(_role(EDITOR_ROLE, ['view']))
+    db[CmdbAccessAssignment.COLLECTION].insert_one({'public_id': EDITOR_ASSIGNMENT, 'group_id': EDITORS,
+                                                    'role_id': EDITOR_ROLE, 'scope': '*', 'description': ''})
+
+    yield {'user': CmdbUser(public_id=EDITOR, user_name='field-rules-editor', active=True, group_ids=[EDITORS])}
+
+    db[CmdbUserGroup.COLLECTION].delete_many({'public_id': EDITORS})
+    db[CmdbUser.COLLECTION].delete_many({'public_id': EDITOR})
+
+
+class TestStoredRuleReach:
+    """An editor below a stored rule's reach may neither narrow nor remove it - the administrators may"""
+
+    @staticmethod
+    def _stored_rule(rest_api: Any) -> int:
+        """The administrator's rule setting a regular field the editor may not write"""
+        created = _create_rule(rest_api, set=STORED_RULE_SET)
+        assert created.status_code == HTTPStatus.CREATED, created.get_json()
+
+        return created.get_json()['result_id']
+
+    def test_the_editor_may_not_narrow_it(self, rest_api, rule_editor: dict[str, Any]) -> None:
+        """Even a body that would leave nothing beyond the editor's reach is refused - the stored rule is judged"""
+        public_id: int = self._stored_rule(rest_api)
+
+        response = rest_api.put(f'{FIELD_RULES}/{public_id}', json={'set': {'reviewed_at': '${now}'}}, **rule_editor)
+
+        assert response.status_code == HTTPStatus.BAD_REQUEST, response.get_json()
+        assert 'code' in response.get_json()['message']
+        assert rest_api.get(f'{FIELD_RULES}/{public_id}').get_json()['result']['set'] == STORED_RULE_SET
+
+    def test_the_editor_may_not_delete_it(self, rest_api, rule_editor: dict[str, Any]) -> None:
+        """The delete is refused and the rule stays"""
+        public_id: int = self._stored_rule(rest_api)
+
+        response = rest_api.delete(f'{FIELD_RULES}/{public_id}', **rule_editor)
+
+        assert response.status_code == HTTPStatus.BAD_REQUEST, response.get_json()
+        assert rest_api.get(f'{FIELD_RULES}/{public_id}').status_code == HTTPStatus.OK
+
+    def test_a_rule_within_the_editor_s_reach_stays_editable(self, rest_api, rule_editor: dict[str, Any]) -> None:
+        """A rule setting only a system field (written by rules alone) is no one's reach - the editor may delete it"""
+        public_id: int = _create_rule(rest_api).get_json()['result_id']
+
+        assert rest_api.delete(f'{FIELD_RULES}/{public_id}', **rule_editor).status_code == HTTPStatus.ACCEPTED

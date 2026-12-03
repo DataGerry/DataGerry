@@ -37,14 +37,11 @@ from cmdb.models.access_model import ScopeOperation
 from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
 from cmdb.models.user_model import CmdbUser
 from cmdb.framework.access_engine.access_engine_constants import ACCESS_DENIED_MESSAGE
-from cmdb.framework.access_engine.access_decision import can
+from cmdb.framework.access_engine.access_decision import can, unchanged_states
 from cmdb.framework.access_engine.access_denial import operation_list
 from cmdb.framework.access_engine.access_filters import type_reachable
 from cmdb.utils import is_strict_int
 # -------------------------------------------------------------------------------------------------------------------- #
-
-# The operations whose judged object is the one given as it would be stored; every other reads the stored object
-WRITTEN_STATE_OPERATIONS: tuple[ScopeOperation, ...] = (ScopeOperation.CREATE, ScopeOperation.EDIT)
 
 
 def _type_id(value: Any) -> int | None:
@@ -141,10 +138,7 @@ def object_allows(user: CmdbUser, operations: ScopeOperation | Iterable[ScopeOpe
         bool: True when every operation is allowed
     """
     for operation in operation_list(operations):
-        before: dict[str, Any] | None = None if operation is ScopeOperation.CREATE else document
-        after: dict[str, Any] | None = document if operation in WRITTEN_STATE_OPERATIONS else None
-
-        if not can(user, operation, before, after).allowed:
+        if not can(user, operation, *unchanged_states(operation, document)).allowed:
             return False
 
     return True

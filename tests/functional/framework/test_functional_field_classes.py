@@ -312,6 +312,39 @@ class TestFieldProtection:
         assert [rows[name]['group'][0]['access'] for name in ('host', 'iso', 'iso_at')] == ['write', 'read',
                                                                                             'system']
 
+    def test_one_type_s_list_keeps_a_template_s_whole_reach(self, rest_api, db) -> None:
+        """Listed for the audited Type, its template's field still reaches the server claiming the template too; the
+        server's own fields are not listed"""
+        db[CmdbType.COLLECTION].update_one({'public_id': SERVER}, {'$push': {'global_template_ids': TEMPLATE_NAME}})
+
+        response = rest_api.get(FIELD_PROTECTION, query_string={'type_id': AUDITED})
+
+        assert response.status_code == HTTPStatus.OK, response.get_json()
+        assert [(row['source'], row['name'], row['reach']) for row in response.get_json()['results']] == [
+            ('template', 'audit_note', [SERVER, AUDITED]), ('type', 'host', [AUDITED])]
+
+    def test_a_list_for_an_unknown_type_is_empty(self, rest_api) -> None:
+        """Nothing read beyond the Type"""
+        response = rest_api.get(FIELD_PROTECTION, query_string={'type_id': 99999})
+
+        assert response.status_code == HTTPStatus.OK, response.get_json()
+        assert response.get_json()['results'] == []
+
+    def test_the_update_answers_the_row_without_reading_the_list(self, rest_api,
+                                                                 monkeypatch: pytest.MonkeyPatch) -> None:
+        """The answer is the row the list shows afterwards"""
+        def _no_list(*_args: Any, **_kwargs: Any) -> list[dict[str, Any]]:
+            raise AssertionError('the update read the whole list')
+
+        monkeypatch.setattr(field_protection_helper, 'field_protection_rows', _no_list)
+        response = rest_api.put(FIELD_PROTECTION, json={'source': 'type', 'source_id': SERVER, 'name': 'host',
+                                                        'audit_relevant': True, 'regex': '^[a-z]+$'})
+        monkeypatch.undo()
+
+        assert response.status_code == HTTPStatus.ACCEPTED, response.get_json()
+        listed = rest_api.get(FIELD_PROTECTION, query_string={'type_id': SERVER}).get_json()['results']
+        assert response.get_json()['result'] == next(row for row in listed if row['name'] == 'host')
+
     def test_a_template_field_reaches_every_type_carrying_it(self, rest_api, db) -> None:
         """Set on the template, copied into the Type"""
         response = rest_api.put(FIELD_PROTECTION, json={'source': 'template', 'source_id': TEMPLATE_ID,
@@ -378,13 +411,27 @@ class TestFieldProtection:
         assert _field(db, SERVER, 'host')['audit_relevant'] is True
 
     def test_a_change_leaving_the_class_passes(self, rest_api, db: Any) -> None:
-        """Who writes the field is unchanged"""
+        """Who writes the field is unchanged, and the auditors write the compliance field they flag"""
         _grant_field_edit(db, AUDITORS)
 
         response = rest_api.put(FIELD_PROTECTION, json={'source': 'type', 'source_id': SERVER, 'name': 'iso',
                                                         'audit_relevant': True}, **_as(AUDITOR, AUDITORS))
 
         assert response.status_code == HTTPStatus.ACCEPTED, response.get_json()
+
+    @pytest.mark.parametrize('change', [{'required': True}, {'regex': '^[a-z]+$'}, {'audit_relevant': True}],
+                             ids=['required', 'pattern', 'audit-flag'])
+    def test_a_change_to_a_field_the_caller_does_not_write_is_a_403(self, rest_api, db: Any,
+                                                                    change: dict[str, Any]) -> None:
+        """The auditors write no regular field - the host's validation binds its writers, not theirs to set"""
+        _grant_field_edit(db, AUDITORS)
+        before = _field(db, SERVER, 'host')
+
+        response = rest_api.put(FIELD_PROTECTION, json={'source': 'type', 'source_id': SERVER, 'name': 'host',
+                                                        **change}, **_as(AUDITOR, AUDITORS))
+
+        assert response.status_code == HTTPStatus.FORBIDDEN, response.get_json()
+        assert _field(db, SERVER, 'host') == before
 
     def test_the_pattern_test(self, rest_api) -> None:
         """Anchored like an object write"""

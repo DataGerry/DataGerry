@@ -19,8 +19,10 @@ The reads behind the Field Rule routes
 A rule is judged as it would be stored (``judged_rule``): its Types must be stored, its ``set`` resolve and cast on
 them, its triggers name carried fields and stored classes, no other active rule set one of its fields on an overlapping
 Type set, no stored scope compare one of them - and the caller reach every field it sets, unless an administrator.
-Every problem goes into one 400. The check route answers the judged rule with its object count per Type; the list
-narrowed to a user group answers the rules the group's own changes can trigger
+Every problem goes into one 400. An update or a delete judges the rule as stored the same way first
+(``abort_unless_stored_rule_within_reach``): an editor cannot narrow or remove a rule beyond their own reach. The
+check route answers the judged rule with its object count per Type; the list narrowed to a user group answers the rules
+the group's own changes can trigger
 """
 from typing import Any
 
@@ -58,6 +60,7 @@ __all__: list[str] = [
     'rule_create_payload',
     'rule_update_payload',
     'judged_rule',
+    'abort_unless_stored_rule_within_reach',
     'rule_reach',
     'rules_of_group',
 ]
@@ -112,6 +115,7 @@ def rule_update_payload(request_user: CmdbUser, stored: dict[str, Any], data: di
         abort_on_problems([FieldRuleMessage.NAME_FIXED.value.format(
             public_id=stored[FieldRuleKey.PUBLIC_ID.value], stored=stored_name)])
 
+    abort_unless_stored_rule_within_reach(request_user, stored)
     written: dict[str, Any] = keep_omitted_keys(data, stored)
 
     return judged_rule(request_user, written, stored[FieldRuleKey.PUBLIC_ID.value])
@@ -155,6 +159,30 @@ def judged_rule(request_user: CmdbUser, rule: dict[str, Any], own_id: int | None
         abort_on_problems(reach_problems(load_grants(request_user), judged, documents))
 
     return judged
+
+
+def abort_unless_stored_rule_within_reach(request_user: CmdbUser, stored: dict[str, Any]) -> None:
+    """
+    Refuses a change or delete of a stored rule that sets a field the caller may not write - judged on the rule as
+    stored, so a rule an administrator made can neither be narrowed nor removed by an editor below its reach. The
+    administrators are exempt, as for a written rule
+
+    Args:
+        request_user (CmdbUser): The caller
+        stored (dict[str, Any]): The rule as stored
+
+    Raises:
+        HTTPException: 400 naming every field beyond the caller's reach, per Type
+        TypesManagerGetError: When the rule's Types could not be read
+        AccessAssignmentsManagerGetError | ScopeRolesManagerGetError: When the caller's grants could not be read
+    """
+    if in_administrator_group(request_user.group_ids):
+        return
+
+    types: TypesManager = ManagerProvider.get_manager(ManagerType.TYPES, request_user)
+    documents: list[dict[str, Any]] = _type_documents(types, stored.get(FieldRuleKey.TYPES.value))
+    abort_on_problems(reach_problems(load_grants(request_user), stored, documents,
+                                     FieldRuleMessage.STORED_BEYOND_REACH))
 
 
 def rule_reach(request_user: CmdbUser, rule: dict[str, Any]) -> dict[str, Any]:

@@ -20,6 +20,7 @@ The history is written by the server only and never changed: this manager insert
 ledger may remove the entries of a request it undoes, and the retention expires old ones through a TTL index
 (``apply_retention``). Nothing else in ``cmdb/`` updates or deletes them (a tripwire holds it)
 """
+from collections.abc import Callable
 from logging import Logger, getLogger
 from typing import Any
 
@@ -28,7 +29,7 @@ from pymongo.errors import PyMongoError
 from cmdb.database import MongoDatabaseManager
 from cmdb.manager.generic_manager import GenericManager
 
-from cmdb.models.access_model import HISTORY_TTL_INDEX_NAME, AccessHistoryKey, CmdbAccessHistory
+from cmdb.models.access_model import HISTORY_TTL_INDEX_NAME, SECONDS_PER_DAY, AccessHistoryKey, CmdbAccessHistory
 
 from cmdb.errors.database import GetCollectionError
 from cmdb.errors.manager import BaseManagerGetError, BaseManagerInsertError
@@ -40,9 +41,6 @@ from cmdb.errors.manager.access_history_manager import (
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LOGGER: Logger = getLogger(__name__)
-
-# Seconds in a day - the retention is set in days, the TTL index counts seconds
-SECONDS_PER_DAY: int = 86400
 
 # -------------------------------------------------------------------------------------------------------------------- #
 #                                           AccessHistoryManager - CLASS                                              #
@@ -65,12 +63,19 @@ class AccessHistoryManager(GenericManager):
 
 # --------------------------------------------------- CRUD - CREATE -------------------------------------------------- #
 
-    def insert_entries(self, entries: list[dict[str, Any]]) -> list[int]:
+    def insert_entries(self, entries: list[dict[str, Any]],
+                       before_insert: Callable[[list[int]], None] | None = None) -> list[int]:
         """
         Writes entries with one id reservation and one insert
 
+        The insert is unordered, so a failure part-way leaves some entries stored without saying which:
+        ``before_insert`` gets the reserved ids ahead of the insert, for a write ledger to record them while nothing
+        is stored yet
+
         Args:
             entries (list[dict[str, Any]]): The entries without their public_ids
+            before_insert (Callable[[list[int]], None] | None): Called with the reserved public_ids before the insert
+                runs. Defaults to None
 
         Raises:
             AccessHistoryManagerInsertError: When the ids could not be reserved or the entries not written
@@ -88,8 +93,11 @@ class AccessHistoryManager(GenericManager):
                                                                        AccessHistoryKey.PUBLIC_ID.value: public_id}))
                 for public_id, entry in zip(public_ids, entries, strict=True)]
 
+            if before_insert is not None:
+                before_insert(public_ids)
+
             return self.insert_many(documents, skip_public=True)
-        except (BaseManagerGetError, BaseManagerInsertError, *self._model_errors) as err:
+        except (BaseManagerGetError, BaseManagerInsertError, *self._model_errors()) as err:
             LOGGER.error("[insert_entries] Exception: %s. Type: %s", err, type(err))
             raise AccessHistoryManagerInsertError(err) from err
 

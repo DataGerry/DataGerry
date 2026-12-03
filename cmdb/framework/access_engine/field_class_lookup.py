@@ -17,7 +17,9 @@
 The field classes of a Type's fields, read once per request
 
 A field's class is stored on its definition (``FieldKey.PROTECTION``) - on the Type, a global template's copy
-included. The access decision needs it for the fields a write changes: one projected read per Type and request
+included. The access decision needs it for the fields a write changes: one projected read per Type and request.
+``access_grants_reads.forget_grants`` does not drop this cache - a request changing a field's class decides no access
+after its write
 """
 from typing import Any
 

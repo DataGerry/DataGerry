@@ -14,12 +14,13 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Integration tests: MediaFilesManager.hidden_file_ids against real file documents and objects
+Integration tests: MediaFilesManager.get_many_visible_media_files against real file documents and objects
 
 Four file documents (no content needed - the aggregation reads the documents): attached to a hidden object only, to it
 and a visible one, to a visible one, and to an object that does not exist. The object filter admits the visible object
-alone: only the first file is hidden
+alone: only the first file is hidden - left out of the page and the total
 """
+from datetime import datetime, timezone
 from typing import Any, Iterator
 
 import pytest
@@ -33,6 +34,13 @@ VISIBLE, HIDDEN, GONE = 48951, 48952, 48959
 FILE_HIDDEN, FILE_SHARED, FILE_VISIBLE, FILE_ORPHAN = 48961, 48962, 48963, 48964
 FILE_IDS: list[int] = [FILE_HIDDEN, FILE_SHARED, FILE_VISIBLE, FILE_ORPHAN]
 ADMIT_VISIBLE: dict[str, Any] = {'public_id': VISIBLE}
+CHUNK_SIZE: int = 261120
+
+
+def _file(public_id: int, name: str, reference: Any) -> dict[str, Any]:
+    """A file document as GridFS stores it, without content"""
+    return {'public_id': public_id, 'filename': name, 'length': 0, 'chunkSize': CHUNK_SIZE,
+            'uploadDate': datetime.now(timezone.utc), 'metadata': {'reference': reference}}
 
 
 @pytest.fixture(autouse=True)
@@ -45,10 +53,8 @@ def _seed(database_manager: MongoDatabaseManager, database_name: str) -> Iterato
     objects.insert_many([{'public_id': VISIBLE, 'type_id': 1, 'fields': []},
                          {'public_id': HIDDEN, 'type_id': 2, 'fields': []}])
     files.insert_many([
-        {'public_id': FILE_HIDDEN, 'filename': 'h', 'metadata': {'reference': HIDDEN}},
-        {'public_id': FILE_SHARED, 'filename': 's', 'metadata': {'reference': [HIDDEN, VISIBLE]}},
-        {'public_id': FILE_VISIBLE, 'filename': 'v', 'metadata': {'reference': VISIBLE}},
-        {'public_id': FILE_ORPHAN, 'filename': 'o', 'metadata': {'reference': GONE}},
+        _file(FILE_HIDDEN, 'h', HIDDEN), _file(FILE_SHARED, 's', [HIDDEN, VISIBLE]), _file(FILE_VISIBLE, 'v', VISIBLE),
+        _file(FILE_ORPHAN, 'o', GONE),
     ])
 
     yield
@@ -63,16 +69,30 @@ def fixture_manager(database_manager: MongoDatabaseManager) -> MediaFilesManager
     return MediaFilesManager(database_manager)
 
 
+def _listed(manager: MediaFilesManager, criteria: dict[str, Any], object_filter: dict[str, Any],
+            **page: Any) -> tuple[list[int], int]:
+    """The listed files' ids and the total"""
+    result = manager.get_many_visible_media_files(criteria, object_filter, sort=[('public_id', 1)], **page)
+
+    return [file['public_id'] for file in result.results], result.total
+
+
 def test_only_the_file_of_the_hidden_object_alone_is_hidden(manager: MediaFilesManager) -> None:
-    """Shared with a visible object, visible, or attached to nothing that exists: not hidden"""
-    assert manager.hidden_file_ids({'public_id': {'$in': FILE_IDS}}, ADMIT_VISIBLE) == [FILE_HIDDEN]
+    """Shared with a visible object, visible, or attached to nothing that exists: listed"""
+    assert _listed(manager, {'public_id': {'$in': FILE_IDS}}, ADMIT_VISIBLE) == (FILE_IDS[1:], len(FILE_IDS) - 1)
 
 
 def test_the_list_criteria_narrow_the_read(manager: MediaFilesManager) -> None:
-    """Files outside the list's own criteria are not judged"""
-    assert manager.hidden_file_ids({'public_id': FILE_VISIBLE}, ADMIT_VISIBLE) == []
+    """Files outside the list's own criteria are not listed"""
+    assert _listed(manager, {'public_id': FILE_VISIBLE}, ADMIT_VISIBLE) == ([FILE_VISIBLE], 1)
 
 
 def test_an_open_filter_hides_nothing(manager: MediaFilesManager) -> None:
     """Every object admitted"""
-    assert manager.hidden_file_ids({'public_id': {'$in': FILE_IDS}}, {}) == []
+    assert _listed(manager, {'public_id': {'$in': FILE_IDS}}, {}) == (FILE_IDS, len(FILE_IDS))
+
+
+def test_a_page_counts_every_visible_file(manager: MediaFilesManager) -> None:
+    """A cut page: its files, the total of the visible ones"""
+    assert _listed(manager, {'public_id': {'$in': FILE_IDS}}, ADMIT_VISIBLE, limit=1, skip=1) == (
+        [FILE_IDS[2]], len(FILE_IDS) - 1)

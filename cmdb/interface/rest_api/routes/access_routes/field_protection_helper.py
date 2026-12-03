@@ -19,7 +19,8 @@ The reads and writes of the Field Protection routes
 The list reads every Type and every global section template once and answers each field where it is defined
 (``field_protection_view``). An update changes one field's class, audit flag, required and pattern at its source: a
 Type's own field on the Type, a global template's field on the template and on every Type carrying it - all or nothing
-by compensation. The regex test runs a pattern against sample values on the write's time budget
+by compensation - and only for a caller who writes the field on every Type it reaches, an administrator excepted.
+The regex test runs a pattern against sample values on the write's time budget
 """
 from collections.abc import Callable
 from typing import Any
@@ -46,12 +47,14 @@ from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
 from cmdb.models.user_model import CmdbUser
 from cmdb.framework.access_engine import AccessGrants, load_grants, refused_fields
 from cmdb.framework.access_engine.access_grants_reads import read_grants
-from cmdb.framework.access_rules.field_protection_rules import PROTECTION_KEYS, template_owned_field_names
-from cmdb.framework.access_rules.field_protection_view import (
+from cmdb.framework.access_rules import (
+    PROTECTION_KEYS,
     FieldProtectionKey,
     FieldSource,
+    field_row,
     field_rows,
     group_field_access,
+    template_owned_field_names,
 )
 from cmdb.framework.field_pattern_rule import find_field_pattern_errors
 from cmdb.framework.object_field_value_rules import (
@@ -99,6 +102,9 @@ FIELD_ELEMENT: str = 'field'
 CLASS_BEYOND_REACH_MESSAGE: str = (
     "You may not move the field '{field}' from {old} to {new}: you may not write it under both on Type(s) {type_ids}!"
 )
+FIELD_BEYOND_REACH_MESSAGE: str = (
+    "You may not change the field '{field}': you may not write it on Type(s) {type_ids}!"
+)
 REGULAR_FIELD_LABEL: str = 'no field class'
 SAMPLE_FIELD_NAME: str = 'sample'
 _TYPE_PROJECTION: dict[str, int] = {'_id': 0, TypeSchemaKey.PUBLIC_ID.value: 1, TypeSchemaKey.NAME.value: 1,
@@ -107,6 +113,8 @@ _TYPE_PROJECTION: dict[str, int] = {'_id': 0, TypeSchemaKey.PUBLIC_ID.value: 1, 
 _TEMPLATE_PROJECTION: dict[str, int] = {'_id': 0, SectionTemplateKey.PUBLIC_ID.value: 1,
                                         SectionTemplateKey.NAME.value: 1, SectionTemplateKey.FIELDS.value: 1}
 _GLOBAL: dict[str, bool] = {SectionTemplateKey.IS_GLOBAL.value: True}
+_REACH_PROJECTION: dict[str, int] = {'_id': 0, TypeSchemaKey.PUBLIC_ID.value: 1,
+                                     TypeSchemaKey.GLOBAL_TEMPLATE_IDS.value: 1}
 
 
 class PatternTestKey(BaseStrEnum):
@@ -133,11 +141,12 @@ def field_protection_rows(request_user: CmdbUser, type_id: int | None = None,
     """
     types: TypesManager = ManagerProvider.get_manager(ManagerType.TYPES, request_user)
     templates: SectionTemplatesManager = ManagerProvider.get_manager(ManagerType.SECTION_TEMPLATES, request_user)
-    rows: list[dict[str, Any]] = field_rows(types.find(criteria={}, projection=_TYPE_PROJECTION),
-                                            templates.find(criteria=_GLOBAL, projection=_TEMPLATE_PROJECTION))
 
-    if type_id is not None:
-        rows = [row for row in rows if type_id in row[FieldProtectionKey.REACH.value]]
+    if type_id is None:
+        rows: list[dict[str, Any]] = field_rows(types.find(criteria={}, projection=_TYPE_PROJECTION),
+                                                templates.find(criteria=_GLOBAL, projection=_TEMPLATE_PROJECTION))
+    else:
+        rows = _one_type_rows(types, templates, type_id)
 
     if group_id is not None:
         grants: AccessGrants = group_grants(request_user, group_id)
@@ -146,6 +155,37 @@ def field_protection_rows(request_user: CmdbUser, type_id: int | None = None,
             row[FieldProtectionKey.GROUP.value] = group_field_access(grants, row)
 
     return rows
+
+
+def _one_type_rows(types: TypesManager, templates: SectionTemplatesManager, type_id: int) -> list[dict[str, Any]]:
+    """
+    The Field Protection rows of one Type - its own fields and its global templates' - read for that Type alone: the
+    Type, the global templates it names, and for their reach the public_ids of the Types naming them
+
+    Args:
+        types (TypesManager): The Types of the request's database
+        templates (SectionTemplatesManager): The section templates of the request's database
+        type_id (int): The Type
+
+    Raises:
+        TypesManagerGetError | SectionTemplatesManagerGetError: When a read failed
+
+    Returns:
+        list[dict[str, Any]]: The rows; none for a Type that does not exist
+    """
+    found: list[dict[str, Any]] = types.find(criteria={TypeSchemaKey.PUBLIC_ID.value: type_id},
+                                             projection=_TYPE_PROJECTION)
+    names: list[Any] = [name for document in found
+                        for name in document.get(TypeSchemaKey.GLOBAL_TEMPLATE_IDS.value) or []]
+
+    if not names:
+        return field_rows(found, [])
+
+    named: dict[str, Any] = {**_GLOBAL, SectionTemplateKey.NAME.value: {'$in': names}}
+    using: dict[str, Any] = {TypeSchemaKey.GLOBAL_TEMPLATE_IDS.value: {'$in': names}}
+
+    return field_rows(found, templates.find(criteria=named, projection=_TEMPLATE_PROJECTION),
+                      types.find(criteria=using, projection=_REACH_PROJECTION))
 
 
 def group_grants(request_user: CmdbUser, group_id: int) -> AccessGrants:
@@ -183,7 +223,8 @@ def update_field_protection(request_user: CmdbUser, data: dict[str, Any]) -> dic
 
     Raises:
         HTTPException: 404 for an unknown source or field; 400 for a template that is not global, a Type field a
-            template owns, an unknown class, a pattern or default the rules refuse
+            template owns, an unknown class, a pattern or default the rules refuse; 403 when the caller may not write
+            the field on a Type it reaches (under both classes when the class changes)
 
     Returns:
         dict[str, Any]: The field's row as stored
@@ -207,8 +248,8 @@ def update_field_protection(request_user: CmdbUser, data: dict[str, Any]) -> dic
     changed: dict[str, Any] = _changed_field(request_user, stored, data)
     classes: list[str | None] = [stored.get(FieldKey.PROTECTION.value), changed.get(FieldKey.PROTECTION.value)]
     reach: list[int] = _reached_type_ids(templates, source, source_id, document)
-    abort_unless_class_change_within_reach(request_user, reach, name, classes[0], classes[1])
-    group_ids: set[int] = field_concerned_groups(request_user, name, classes, reach)
+    abort_unless_field_change_within_reach(request_user, reach, name, classes[0], classes[1])
+    group_ids: set[int] = field_concerned_groups(request_user, classes, reach)
 
     with undone_on_failure(UNDO_INCOMPLETE_MESSAGE) as ledger:
         ledger.updated(manager, source_id, document)
@@ -221,9 +262,7 @@ def update_field_protection(request_user: CmdbUser, data: dict[str, Any]) -> dic
                                                                              name=name),
                       stored, changed, group_ids, ledger)
 
-    return next(row for row in field_protection_rows(request_user)
-                if (row[FieldProtectionKey.SOURCE.value], row[FieldProtectionKey.SOURCE_ID.value],
-                    row[FieldProtectionKey.NAME.value]) == (source, source_id, name))
+    return field_row(FieldSource(source), source_id, document.get(TypeSchemaKey.NAME.value), changed, sorted(reach))
 
 
 def _reached_type_ids(templates: SectionTemplatesManager, source: str, source_id: int,
@@ -249,17 +288,19 @@ def _reached_type_ids(templates: SectionTemplatesManager, source: str, source_id
     return [a_type.public_id for a_type in templates.get_types_using_template(document[SectionTemplateKey.NAME.value])]
 
 
-def abort_unless_class_change_within_reach(request_user: CmdbUser, type_ids: list[int], name: str,
+def abort_unless_field_change_within_reach(request_user: CmdbUser, type_ids: list[int], name: str,
                                            old_class: str | None, new_class: str | None) -> None:
     """
-    Refuses a change of a field's class the caller could not make on its own objects - nobody changes who writes a
-    field beyond what they write themselves
+    Refuses a protection change of a field the caller could not make on its own objects - nobody changes who writes a
+    field, or what a write of it must pass, beyond what they write themselves
 
     A changed class decides who writes the field from then on: freeing a class field to regular makes it writable to
     every role writing regular fields, a class names its holders. So the caller has to write the field - an edit,
     through its unconditional assignments - under the class it had and the class it gets, on every Type it reaches.
-    ``system`` is written by nobody, so only an administrator moves a field into or out of it. An unchanged class is not
-    judged; an administrator (a member of the administrator group) is exempt, as everywhere the own reach is judged
+    With the class unchanged, the audit flag, ``required`` and the pattern still bind every writer of the field, so the
+    caller has to write it under its class on every Type it reaches. ``system`` is written by nobody, so only an
+    administrator changes a system field or moves a field into or out of it. An administrator (a member of the
+    administrator group) is exempt, as everywhere the own reach is judged
 
     Args:
         request_user (CmdbUser): The caller
@@ -269,21 +310,27 @@ def abort_unless_class_change_within_reach(request_user: CmdbUser, type_ids: lis
         new_class (str | None): Its class as it would be stored
 
     Raises:
-        HTTPException: 403 naming the field, both classes and the Types refused
+        HTTPException: 403 naming the field, the classes when they change, and the Types refused
         AccessAssignmentsManagerGetError | ScopeRolesManagerGetError: When the caller's grants could not be read
     """
-    if old_class == new_class or in_administrator_group(request_user.group_ids):
+    if in_administrator_group(request_user.group_ids):
         return
 
     grants: AccessGrants = load_grants(request_user)
+    judged_classes: tuple[str | None, ...] = (old_class,) if old_class == new_class else (old_class, new_class)
     beyond: list[int] = sorted(
         type_id for type_id in type_ids
         if any(refused_fields(grants, ScopeOperation.EDIT, type_id, [name], (), {name: field_class} if field_class
-                              else {}) for field_class in (old_class, new_class)))
+                              else {}) for field_class in judged_classes))
 
-    if beyond:
-        abort(403, CLASS_BEYOND_REACH_MESSAGE.format(field=name, old=old_class or REGULAR_FIELD_LABEL,
-                                                     new=new_class or REGULAR_FIELD_LABEL, type_ids=beyond))
+    if not beyond:
+        return
+
+    if old_class == new_class:
+        abort(403, FIELD_BEYOND_REACH_MESSAGE.format(field=name, type_ids=beyond))
+
+    abort(403, CLASS_BEYOND_REACH_MESSAGE.format(field=name, old=old_class or REGULAR_FIELD_LABEL,
+                                                 new=new_class or REGULAR_FIELD_LABEL, type_ids=beyond))
 
 
 def _abort_unless_editable(source: str, document: dict[str, Any], name: str) -> None:
@@ -472,7 +519,7 @@ def _strip_source(request_user: CmdbUser, ledger: WriteLedger, managers: tuple[T
     reach: list[int] = _reached_type_ids(templates, source, source_id, document)
     changes: list[tuple[Any, ...]] = [
         (HistoryAction.UPDATE, FIELD_DOCUMENT_ID.format(source=source, source_id=source_id, name=name), stored,
-         _unclassed(stored), field_concerned_groups(request_user, name, [class_name, None], reach))
+         _unclassed(stored), field_concerned_groups(request_user, [class_name, None], reach))
         for name in names for stored in fields if isinstance(stored, dict) and stored.get(FieldKey.NAME.value) == name]
 
     ledger.updated(manager, source_id, document)

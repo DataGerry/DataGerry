@@ -41,7 +41,7 @@ from cmdb.models.object_model.cmdb_object_key_enum import (
     CmdbObjectMdsKey,
     CmdbObjectMdsRowKey,
 )
-from cmdb.framework.access_engine.access_decision import AccessDecision, decide
+from cmdb.framework.access_engine.access_decision import AccessDecision, decide, unchanged_states
 from cmdb.framework.access_engine.access_engine_constants import (
     EXPLAINED_OPERATIONS,
     OPERATION_RIGHTS,
@@ -124,10 +124,7 @@ def explained_states(operation: ScopeOperation, document: Mapping[str, Any],
 
         return None, like_it
 
-    if operation is ScopeOperation.EDIT:
-        return document, document
-
-    return document, None
+    return unchanged_states(operation, document)
 
 
 def _without(entries: Any, names: set[str]) -> list[Any]:
@@ -180,7 +177,8 @@ def explain_operation(subject: ExplainSubject, grants: AccessGrants, evaluation:
     before, after = explained_states(operation, document, field_classes)
     decision: AccessDecision = decide(grants, operation, before, after, True, evaluation, field_classes)
 
-    return {**row, ExplainKey.ALLOWED.value: decision.allowed, ExplainKey.STEP.value: decision.step.value,
+    # The engine's step read as an explanation step - a step the explanation does not mirror fails here, never later
+    return {**row, ExplainKey.ALLOWED.value: decision.allowed, ExplainKey.STEP.value: ExplainStep(decision.step).value,
             ExplainKey.ASSIGNMENT_IDS.value: list(decision.assignment_ids),
             ExplainKey.REFUSED_FIELDS.value: list(decision.refused_fields)}
 
