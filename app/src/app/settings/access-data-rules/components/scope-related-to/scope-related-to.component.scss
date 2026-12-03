@@ -1,0 +1,16 @@
+// Mirrors the Operator and Value columns of the scope builder.
+:host {
+    display: grid;
+    grid-template-columns: minmax(7.5rem, 0.8fr) minmax(0, 1.2fr);
+    gap: 0.5rem;
+    align-items: start;
+    min-width: 0;
+
+    > * {
+        min-width: 0;
+    }
+
+    @media (max-width: 575.98px) {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

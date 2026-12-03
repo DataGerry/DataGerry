@@ -1,0 +1,113 @@
+@use '../../styles/rule-wizard' as wizard;
+
+:host {
+    @include wizard.step-host;
+}
+
+.group-step {
+    @include wizard.narrow;
+}
+
+.group-step__card,
+.group-step__empty {
+    display: flex;
+    gap: 0.9rem;
+    padding: 1rem 1.1rem;
+    border-radius: var(--dg-radius-md);
+
+    p {
+        margin: 0;
+    }
+}
+
+.group-step__card {
+    align-items: flex-start;
+    border: 1px solid var(--dg-border);
+    background: var(--dg-surface);
+}
+
+.group-step__empty {
+    align-items: center;
+    border: 1px dashed var(--dg-border);
+    font-size: 0.85rem;
+    color: var(--dg-muted);
+
+    i {
+        font-size: 1.1rem;
+    }
+}
+
+.group-step__avatar {
+    flex: 0 0 auto;
+    display: grid;
+    place-items: center;
+    width: 1.9rem;
+    height: 1.9rem;
+    border-radius: 50%;
+    background: var(--dg-surface);
+    box-shadow: inset 0 0 0 1px var(--dg-border);
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: var(--dg-label);
+
+    &--large {
+        width: 2.75rem;
+        height: 2.75rem;
+        font-size: 0.85rem;
+        background: rgba(var(--dg-brand-rgb), 0.08);
+        box-shadow: inset 0 0 0 1px rgba(var(--dg-brand-rgb), 0.25);
+        color: var(--dg-brand-ink);
+    }
+}
+
+.group-step__text {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.group-step__card-title {
+    font-weight: 600;
+    color: var(--dg-ink);
+    overflow-wrap: anywhere;
+}
+
+// Darker than the usual muted text, so it stays readable on the highlighted option.
+.group-step__detail {
+    display: block;
+    font-size: 0.78rem;
+    color: var(--dg-label);
+    overflow-wrap: anywhere;
+}
+
+.group-step__note {
+    margin-top: 0.45rem !important;
+    font-size: 0.85rem;
+    color: var(--dg-label);
+
+    i {
+        margin-right: 0.3rem;
+        color: var(--dg-muted);
+    }
+}
+
+.group-step__option {
+    display: flex;
+    gap: 0.65rem;
+    align-items: center;
+    min-height: 2.25rem;
+}
+
+.group-step__label {
+    display: block;
+    color: var(--dg-ink);
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.group-step__members {
+    flex: 0 0 auto;
+    font-size: 0.78rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--dg-label);
+    white-space: nowrap;
+}

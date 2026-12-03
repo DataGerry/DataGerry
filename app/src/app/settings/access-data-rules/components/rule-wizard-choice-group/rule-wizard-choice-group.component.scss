@@ -1,0 +1,44 @@
+@use '../../styles/rule-wizard' as wizard;
+
+:host {
+    display: block;
+}
+
+.choices {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+    gap: 0.65rem;
+}
+
+.choice {
+    @include wizard.selectable-card;
+
+    padding: 0.8rem 1rem;
+
+    &--selected {
+        @include wizard.selected-card;
+    }
+
+    ::ng-deep .form-check {
+        margin: 0;
+    }
+
+    ::ng-deep .form-check-label {
+        font-weight: 600;
+        color: var(--dg-ink);
+        cursor: pointer;
+
+        // Stretches the radio's label over the card, so the whole card selects it.
+        &::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+        }
+    }
+}
+
+.choice__hint {
+    @include wizard.card-hint;
+
+    padding-left: 1.5rem;
+}

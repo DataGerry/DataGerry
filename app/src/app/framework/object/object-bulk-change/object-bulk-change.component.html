@@ -21,11 +21,14 @@
         </span>
       </div>
     </aw-wizard-step>
-    <aw-wizard-step stepId="2" stepTitle="Preview" awOptionalStep>
+    <aw-wizard-step stepId="2" stepTitle="Preview" awOptionalStep (stepEnter)="isPreviewOpen = true"
+                    (stepExit)="isPreviewOpen = false">
       <ng-template awWizardStepSymbol><i class="fas fa-clipboard-check"></i></ng-template>
-      <cmdb-object-bulk-change-preview [activeState]="activeState" [results]="renderResults" [changeForm]="changeForm"
-                                       [type]="type">
-      </cmdb-object-bulk-change-preview>
+      @if (isPreviewOpen) {
+        <cmdb-object-bulk-change-preview [activeState]="activeState" [results]="renderResults" [changeForm]="changeForm"
+                                         [type]="type">
+        </cmdb-object-bulk-change-preview>
+      }
       <div class="dg-button-row dg-button-row--between">
         <app-button awPreviousStep variant="outline" tone="neutral" label="Go to previous step"
                     icon="fas fa-angle-double-left"></app-button>

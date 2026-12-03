@@ -219,7 +219,7 @@ export class TypeService<T = CmdbType> implements ApiServicePrefix {
                 const types = apiResponse.body.results as Array<T>;
 
                 return requiredOperations
-                    ? types.filter(type => isOperationAllowed((type as CmdbType).allowed_operations, requiredOperations) ?? true)
+                    ? types.filter(type => isOperationAllowed((type as CmdbType).allowed_operations, requiredOperations))
                     : types;
             })
         );

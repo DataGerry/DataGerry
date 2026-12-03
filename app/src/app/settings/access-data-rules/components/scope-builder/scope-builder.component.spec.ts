@@ -15,6 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
+import { Component, input } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FormArray } from '@angular/forms';
 
@@ -26,8 +27,17 @@ import {
     ScopeRowKind
 } from '../../models/scope-condition.model';
 import { createScopeRowForm } from '../../utils/scope-condition.utils';
+import { ScopeRelatedToComponent } from '../scope-related-to/scope-related-to.component';
 import { ScopeBuilderComponent } from './scope-builder.component';
 /* ------------------------------------------------------------------------------------------------------------------ */
+
+/** Stands in for the picker, which loads objects and relations. */
+@Component({ selector: 'app-scope-related-to', template: '' })
+class RelatedToStubComponent {
+    public readonly row = input.required<ScopeRowForm>();
+    public readonly disabled = input(false);
+    public readonly dropdownHost = input('');
+}
 
 const CATALOGUE: ScopeCatalogue = {
     operators: ['equals', 'not_equals', 'in', 'exists', 'is_empty'],
@@ -44,7 +54,10 @@ const CATALOGUE: ScopeCatalogue = {
     limits: { conditions: 3, list_values: 1000, text_length: 1000, days_ago: 36500 }
 };
 
-const FIELDS: ScopeFieldOption[] = [{ name: 'status', label: 'Status', kind: 'text', options: [], selectable: [] }];
+const FIELDS: ScopeFieldOption[] = [
+    { name: 'status', label: 'Status', kind: 'text', options: [], selectable: [] },
+    { name: 'size', label: 'Size', kind: 'number', options: [], selectable: [] }
+];
 
 const option = (value: string): ScopeConditionOption => ({ value, label: value, group: '' });
 
@@ -71,6 +84,10 @@ describe('ScopeBuilderComponent', () => {
 
     beforeEach(() => {
         TestBed.configureTestingModule({ imports: [ScopeBuilderComponent] });
+        TestBed.overrideComponent(ScopeBuilderComponent, {
+            remove: { imports: [ScopeRelatedToComponent] },
+            add: { imports: [RelatedToStubComponent] }
+        });
         fixture = TestBed.createComponent(ScopeBuilderComponent);
     });
 
@@ -99,6 +116,7 @@ describe('ScopeBuilderComponent', () => {
 
         expect(component().conditionItems()).toEqual([
             { value: 'field:status', label: 'Status', group: 'Field value' },
+            { value: 'field:size', label: 'Size', group: 'Field value' },
             { value: 'within', label: 'Within a location', group: 'Placement' }
         ]);
     });
@@ -148,14 +166,27 @@ describe('ScopeBuilderComponent', () => {
     });
 
 
-    it('spans a location across Operator and Value, and splits a related object into relation and object', () => {
+    it('spans a location and the related object picker across Operator and Value', () => {
         render(['within', 'related_to']);
 
         const [within, related] = Array.from(element().querySelectorAll('fieldset.scope-line'));
 
         expect(within.querySelector('.scope-line__wide input').getAttribute('aria-label')).toBe('Location object ID');
-        expect(related.querySelector('.scope-line__operator input').getAttribute('aria-label')).toBe('Relation ID, optional');
-        expect(related.querySelector('.scope-line__target input').getAttribute('aria-label')).toBe('Object ID');
+        expect(related.querySelector('app-scope-related-to.scope-line__wide')).not.toBeNull();
+    });
+
+
+    it('flags a NUL character and a number beyond int64 on the row', () => {
+        render(['field', 'field', 'within']);
+        rows.at(0).patchValue({ field: 'status', op: 'equals', value: 'a\u0000b' });
+        rows.at(1).patchValue({ field: 'size', op: 'in', listOptions: ['4', '9223372036854775808'] });
+        rows.at(2).patchValue({ target: '9223372036854775808' });
+        fixture.detectChanges();
+
+        expect(component().valueError(rows.at(0), 'value')).toContain('NUL');
+        expect(component().listError(rows.at(1))).toContain('"9223372036854775808"');
+        expect(component().targetError(rows.at(2))).toContain('too large');
+        expect(element().querySelectorAll('.invalid-feedback').length).toBe(3);
     });
 
 

@@ -25,16 +25,8 @@ import { ToastService } from 'src/app/layout/toast/toast.service';
 import { RenderFieldComponent } from '../components.fields';
 import { CmdbMode } from '../../../modes.enum';
 import { PersonSelectorService } from '../../../services/person-selector.service';
-import {
-    PERSON_INACTIVE_ERROR,
-    PersonFieldOption,
-    PERSON_KINDS,
-    PersonKind,
-    PersonPickerPage,
-    PersonSelection,
-    personDisplayLabel,
-    personValueIds
-} from '../../../models/person-selector';
+import { PERSON_INACTIVE_ERROR, PersonFieldOption, PERSON_KINDS, PersonKind, PersonPickerPage, PersonSelection } from '../../../models/person-selector';
+import { personDisplayLabel, personValueIds } from '../../../utils/person-selector.util';
 import { SyncLockableField } from '../../../models/synced-object';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
@@ -73,7 +65,7 @@ export class PersonComponent extends RenderFieldComponent implements OnInit {
         return [...selected, ...this.loadedOptions().filter(option => !selectedIds.has(option.object_id))];
     });
 
-    public readonly selectedLabels = computed(() => this.selectedOptions().map(option => option.display_label));
+    public readonly selectedPersons = this.selectedOptions.asReadonly();
 
     public readonly isFetching = signal(false);
 

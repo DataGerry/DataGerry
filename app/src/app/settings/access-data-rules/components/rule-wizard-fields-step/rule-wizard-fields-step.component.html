@@ -1,0 +1,19 @@
+<div class="fields-step" [formGroup]="form">
+  <div class="fields-step__switch">
+    <div class="fields-step__switch-text" aria-hidden="true">
+      <span class="fields-step__switch-title">Change all regular fields</span>
+      <span class="fields-step__switch-hint">Every field that belongs to no field class.</span>
+    </div>
+    <app-toggle controlName="write_regular_fields" [id]="'rule-wizard-write-regular-fields'"
+      ariaLabel="Change all regular fields">
+    </app-toggle>
+  </div>
+
+  <div class="fields-step__classes">
+    <app-form-select label="Protected fields" formControlName="field_classes" [items]="fieldClasses()"
+      bindLabel="label" bindValue="name" [multiple]="true" [enableSelectAll]="true"
+      placeholder="Select field classes..." hint="Optional. Field classes the group may change as well."
+      [appendTo]="dropdownHost" dropdownDirection="auto" [closeOnScroll]="true">
+    </app-form-select>
+  </div>
+</div>

@@ -15,8 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, Input, OnDestroy, OnInit, TemplateRef, ViewChild, ChangeDetectorRef } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { Component, Input, OnDestroy, OnInit, TemplateRef, ViewChild, ChangeDetectorRef, inject } from '@angular/core';
 import { HttpResponse } from '@angular/common/http';
 import { ActivatedRoute, Data, Router } from '@angular/router';
 
@@ -37,6 +36,8 @@ import { ExportDownloadService } from 'src/app/core/services/export-download.ser
 import { ExportKind } from 'src/app/core/models/export-download.model';
 import { LoaderService } from 'src/app/core/services/loader.service';
 import { ToastService } from 'src/app/layout/toast/toast.service';
+import { DateFormatterPipe } from 'src/app/layout/pipes/date-formatter.pipe';
+import { DateSettingsService } from 'src/app/settings/services/date-settings.service';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Component({
@@ -46,6 +47,9 @@ import { ToastService } from 'src/app/layout/toast/toast.service';
     standalone: false
 })
 export class ObjectReferencesByTypeComponent implements OnInit, OnDestroy {
+    /** Follows the timezone and format of the date settings. */
+    private readonly dateFormatter = new DateFormatterPipe(inject(DateSettingsService));
+
     // Table Template: active column
     @ViewChild('activeTemplate', { static: true }) activeTemplate: TemplateRef<any>;
     // Table Template: Type name column
@@ -195,10 +199,7 @@ export class ObjectReferencesByTypeComponent implements OnInit, OnDestroy {
                 data: 'object_information.creation_time',
                 sortable: true,
                 searchable: false,
-                render(data: any) {
-                    const date = new Date(data);
-                    return new DatePipe('en-US').transform(date, 'dd/MM/yyyy - hh:mm:ss').toString();
-                }
+                render: (data: unknown) => this.dateFormatter.transform(data)
             },
             {
                 display: 'Actions',

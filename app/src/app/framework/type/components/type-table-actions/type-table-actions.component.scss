@@ -1,0 +1,8 @@
+.type-delete-locked {
+  display: inline-flex;
+
+  /* A disabled button swallows hover, so the wrapper shows the tooltip. */
+  app-button {
+    pointer-events: none;
+  }
+}

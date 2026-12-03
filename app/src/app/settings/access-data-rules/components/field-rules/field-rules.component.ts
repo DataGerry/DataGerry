@@ -46,6 +46,7 @@ import { AccessDeleteConfirmService } from '../../services/access-delete-confirm
 import { FieldClassService } from '../../services/field-class.service';
 import { FieldProtectionService } from '../../services/field-protection.service';
 import { FieldRuleService } from '../../services/field-rule.service';
+import { accessErrorMessage } from '../../utils/access-error.utils';
 import { choiceOptionsByField, describeSet, describeTrigger } from '../../utils/field-rule.utils';
 import { isAllTypes } from '../../utils/scope-role.utils';
 import { FieldRuleModalComponent } from '../field-rule-modal/field-rule-modal.component';
@@ -150,7 +151,8 @@ export class FieldRulesComponent implements OnInit {
     }
 
 
-    public onEdit(fieldRule: FieldRule): void {
+    /** Opens the rule to edit, or read-only for a viewer. */
+    public onOpen(fieldRule: FieldRule): void {
         this.openFieldRuleModal(fieldRule);
     }
 
@@ -306,6 +308,7 @@ export class FieldRulesComponent implements OnInit {
         const instance: FieldRuleModalComponent = modalRef.componentInstance;
 
         instance.fieldRule = fieldRule;
+        instance.readOnly = !this.canEdit;
         instance.typeOptions = options.typeOptions;
         instance.fieldClasses = options.fieldClasses;
         instance.fieldRows = options.fieldRows;
@@ -335,7 +338,7 @@ export class FieldRulesComponent implements OnInit {
 
                 this.loadFieldRules();
             },
-            error: error => this.toastService.error(error?.error?.message || 'The Field Rule could not be deleted.')
+            error: error => this.toastService.error(accessErrorMessage(error, 'The Field Rule could not be deleted.'))
         });
     }
 
@@ -358,17 +361,15 @@ export class FieldRulesComponent implements OnInit {
             }
         ];
 
-        if (this.canEdit) {
-            columns.push({
-                display: 'Actions',
-                name: 'actions',
-                data: 'public_id',
-                template: this.actionsTemplate,
-                sortable: false,
-                fixed: true,
-                style: { width: '100px', 'text-align': 'center' }
-            });
-        }
+        columns.push({
+            display: 'Actions',
+            name: 'actions',
+            data: 'public_id',
+            template: this.actionsTemplate,
+            sortable: false,
+            fixed: true,
+            style: { width: this.canEdit ? '100px' : '80px', 'text-align': 'center' }
+        });
 
         return columns;
     }

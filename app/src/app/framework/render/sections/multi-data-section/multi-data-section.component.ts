@@ -47,7 +47,9 @@ import { FullscreenModalService } from 'src/app/core/services/fullscreen-modal.s
 import { LoaderService } from 'src/app/core/services/loader.service';
 import { ToastService } from 'src/app/layout/toast/toast.service';
 import { PersonSelectorService } from 'src/app/framework/services/person-selector.service';
-import { personDisplayLabel, personValueIds } from 'src/app/framework/models/person-selector';
+import { PersonSelection } from 'src/app/framework/models/person-selector';
+import { personValueIds } from 'src/app/framework/utils/person-selector.util';
+import { toUtcDateString } from 'src/app/core/utils/date.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Component({
@@ -115,8 +117,11 @@ export class MultiDataSectionComponent extends BaseSectionComponent implements O
     private readonly toastService = inject(ToastService);
     private readonly destroyRef = inject(DestroyRef);
 
-    /** Rows only hold the ids of a person field, so their labels are looked up and kept here. */
-    private personLabels = new Map<number, string>();
+    /** Rows only hold the ids of a person field, so their selections are looked up and kept here. */
+    private personSelections = new Map<number, PersonSelection>();
+
+    /** Cell lists by their ids, so every view check binds the same list. */
+    private personCellEntries = new Map<string, Array<PersonSelection | number>>();
 
     /**
      * Validator handles for every {@link MdsRowValidator} that opted in for this section.
@@ -516,7 +521,7 @@ export class MultiDataSectionComponent extends BaseSectionComponent implements O
 
                 this.form.markAsDirty();
             }
-        });
+        }, () => undefined);
     }
 
 
@@ -529,6 +534,8 @@ export class MultiDataSectionComponent extends BaseSectionComponent implements O
         this.modalRef = this.openRowModal();
         this.modalRef.componentInstance.activateViewMode = true;
         this.modalRef.componentInstance.sections = [this.getModalSectionWithRowData(rowIndex)];
+        // A dismissed dialog rejects its result.
+        this.modalRef.result.catch(() => undefined);
     }
 
 
@@ -549,7 +556,7 @@ export class MultiDataSectionComponent extends BaseSectionComponent implements O
                 this.resolvePersonLabels();
                 this.form.markAsDirty();
             }
-        });
+        }, () => undefined);
     }
 
 
@@ -574,7 +581,7 @@ export class MultiDataSectionComponent extends BaseSectionComponent implements O
                 this.calculateCurrentPage("delete");
                 this.form.markAsDirty();
             }
-        });
+        }, () => undefined);
     }
 
 
@@ -704,47 +711,9 @@ export class MultiDataSectionComponent extends BaseSectionComponent implements O
         let fieldType = this.getTypeOfField(fieldID);
 
         switch (fieldType) {
-            // case "date": {
-            //     console.log("Formatting date for field:", fieldID);
-            //     if(newValues[fieldID]) {
-            //         const newDate = new Date(newValues[fieldID]["$date"]);
-
-            //         const year = newDate.getFullYear();
-            //         const month = (newDate.getMonth() + 1).toString().padStart(2, '0');
-            //         const day = newDate.getDate().toString().padStart(2, '0');
-
-            //         return `${year}-${month}-${day}`;
-            //     }
-            //     break;
-            // }
-
             case "date": {
                 if (newValues[fieldID]) {
-                    let date: Date;
-                    
-                    // Handle MongoDB date format
-                    if (newValues[fieldID].$date) {
-                        date = new Date(newValues[fieldID].$date);
-                    }
-                    // Handle string dates
-                    else if (typeof newValues[fieldID] === 'string') {
-                        date = new Date(newValues[fieldID]);
-                    }
-                    // Handle Date objects
-                    else if (newValues[fieldID] instanceof Date) {
-                        date = newValues[fieldID];
-                    }
-                    else {
-                        return newValues[fieldID];
-                    }
-    
-                    // Validate date and format
-                    if (!isNaN(date.getTime())) {
-                        const year = date.getFullYear();
-                        const month = String(date.getMonth() + 1).padStart(2, '0');
-                        const day = String(date.getDate()).padStart(2, '0');
-                        return `${year}-${month}-${day}`;
-                    }
+                    return toUtcDateString(newValues[fieldID]) ?? newValues[fieldID];
                 }
                 break;
             }
@@ -870,13 +839,18 @@ export class MultiDataSectionComponent extends BaseSectionComponent implements O
     }
 
 
-    /** Labels of the persons a row's person field holds; an id still being looked up shows as itself. */
-    getPersonCellText(row: any, fieldName: string): string {
+    /** Persons a row's person field holds; an id not looked up or not readable stays a bare id. */
+    getPersonCellEntries(row: any, fieldName: string): Array<PersonSelection | number> {
         const rawValue = getRawValueForFieldFromMds(this.formatedDataSection, row?.['dg-multiDataRowIndex'], fieldName);
 
-        return personValueIds(rawValue)
-            .map(id => this.personLabels.get(id) ?? `#${id}`)
-            .join(', ');
+        const ids = personValueIds(rawValue);
+        const key = ids.join(',');
+
+        if (!this.personCellEntries.has(key)) {
+            this.personCellEntries.set(key, ids.map(id => this.personSelections.get(id) ?? id));
+        }
+
+        return this.personCellEntries.get(key);
     }
 
 
@@ -1083,7 +1057,7 @@ export class MultiDataSectionComponent extends BaseSectionComponent implements O
             .flatMap(dataSet => dataSet.data ?? [])
             .filter(entry => personFields.has(entry.name))
             .flatMap(entry => personValueIds(entry.value))
-            .filter(id => !this.personLabels.has(id));
+            .filter(id => !this.personSelections.has(id));
 
         if (!missingIds.length) {
             return;
@@ -1098,7 +1072,8 @@ export class MultiDataSectionComponent extends BaseSectionComponent implements O
             )
             .subscribe({
                 next: (resolved) => {
-                    resolved.forEach((selection, id) => this.personLabels.set(id, personDisplayLabel(selection)));
+                    resolved.forEach((selection, id) => this.personSelections.set(id, selection));
+                    this.personCellEntries.clear();
                     this.currentMultiDataValues = refreshItemsReference(this.currentMultiDataValues);
                     this.cdr.markForCheck();
                 },

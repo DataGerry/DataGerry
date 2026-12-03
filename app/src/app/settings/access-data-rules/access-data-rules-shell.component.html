@@ -1,44 +1,46 @@
-@if (isSettingsPage()) {
-  <div class="rules-header rules-header--sub">
-    @if (ruleTabs.length) {
-      <a class="rules-back" [routerLink]="ruleTabs[0].path">
-        <i class="fas fa-arrow-left" aria-hidden="true"></i> Access &amp; Data Rules
-      </a>
-    }
-    <h1 class="rules-header__title">{{ settingsTab?.label }}</h1>
-  </div>
-} @else {
-  <div class="rules-header">
-    <h1 class="rules-header__title">Access &amp; Data Rules</h1>
-
-    @if (settingsTab) {
-      <a class="dg-button dg-button--outline dg-button--neutral dg-button--sm" [routerLink]="settingsTab.path">
-        <i class="fas fa-cog" aria-hidden="true"></i>
-        <span class="dg-button__label">{{ settingsTab.label }}</span>
-      </a>
+<div class="rules-header" [class.rules-header--sub]="currentMenuPage() !== null">
+  <div class="rules-header__titles">
+    @if (currentMenuPage(); as page) {
+      @if (ruleTabs.length) {
+        <a class="rules-back" [routerLink]="ruleTabs[0].path">
+          <i class="fas fa-arrow-left" aria-hidden="true"></i> Access &amp; Data Rules
+        </a>
+      }
+      <h1 class="rules-header__title">{{ page.label }}</h1>
+      <p class="rules-header__description">{{ page.menu?.description }}</p>
+    } @else {
+      <h1 class="rules-header__title">Access &amp; Data Rules</h1>
     }
   </div>
 
-  @if (ruleTabs.length) {
-    <nav class="rules-tabs" aria-label="Access rules">
-      @for (tab of ruleTabs; track tab.path) {
-        <a class="rules-tabs__link" [routerLink]="tab.path" routerLinkActive="rules-tabs__link--active"
-          ariaCurrentWhenActive="page">
-          @if (tab.step) {
-            <span class="rules-tabs__step"><span class="visually-hidden">Step </span>{{ tab.step }}</span>
-          }
-          {{ tab.label }}
-        </a>
+  @if (canOpenWizard() || menuPages.length) {
+    <div class="rules-header__actions">
+      @if (canOpenWizard()) {
+        <app-button variant="outline" tone="neutral" [size]="headerButtonSize" icon="fas fa-wand-magic-sparkles"
+          label="Rule wizard" ariaHasPopup="dialog" (clicked)="onOpenWizard()">
+        </app-button>
       }
-
-      @if (migrationTab(); as tab) {
-        <a class="rules-tabs__link" [routerLink]="tab.path" routerLinkActive="rules-tabs__link--active"
-          ariaCurrentWhenActive="page">
-          {{ tab.label }}
-        </a>
+      @if (menuPages.length) {
+        <app-button variant="outline" tone="neutral" [size]="headerButtonSize" icon="fas fa-table-columns"
+          label="Info &amp; settings" ariaHasPopup="dialog" [ariaExpanded]="isMenuOpen()" (clicked)="onOpenMenu()">
+        </app-button>
       }
-    </nav>
+    </div>
   }
+</div>
+
+@if (!currentMenuPage() && ruleTabs.length) {
+  <nav class="rules-tabs" aria-label="Access rules">
+    @for (tab of ruleTabs; track tab.path) {
+      <a class="rules-tabs__link" [routerLink]="tab.path" routerLinkActive="rules-tabs__link--active"
+        ariaCurrentWhenActive="page">
+        @if (tab.step) {
+          <span class="rules-tabs__step"><span class="visually-hidden">Step </span>{{ tab.step }}</span>
+        }
+        {{ tab.label }}
+      </a>
+    }
+  </nav>
 }
 
 <router-outlet />

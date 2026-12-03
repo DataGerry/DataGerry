@@ -1,0 +1,10 @@
+<div class="choices" role="radiogroup" [attr.aria-label]="ariaLabel()">
+  @for (choice of choices(); track choice.value; let index = $index) {
+    <div class="choice" [class.choice--selected]="choice.value === value()">
+      <app-radio [id]="name() + '-' + index" [name]="name()" [label]="choice.label" [value]="choice.value"
+        [ngModel]="value()" (ngModelChange)="onChoose($event)">
+      </app-radio>
+      <p class="choice__hint">{{ choice.hint }}</p>
+    </div>
+  }
+</div>

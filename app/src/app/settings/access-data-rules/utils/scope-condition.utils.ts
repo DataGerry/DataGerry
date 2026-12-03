@@ -21,6 +21,7 @@ import { ALL_OBJECTS_SCOPE, AssignmentScope } from '../models/assignment.model';
 import {
     FieldCondition,
     SCOPE_OPERATOR_LABELS,
+    SCOPE_VALUE_MESSAGES,
     ScopeCatalogue,
     ScopeCondition,
     ScopeConditionValue,
@@ -41,6 +42,18 @@ const PERSON_KIND = 'person';
 const DATE_KIND = 'date';
 const CHECKBOX_KIND = 'checkbox';
 const OPTION_KINDS = new Set(['select', 'radio']);
+const NUMBER_KIND = 'number';
+const REF_KIND = 'ref';
+const NUL_CHARACTER = '\u0000';
+/** A BSON int64, the widest whole number the server stores. */
+const MAX_SCOPE_INTEGER = 2n ** 63n - 1n;
+const DIGIT_PART = String.raw`\d(?:_?\d)*`;
+/** What Python's float() reads, ASCII digits only; nan and inf are refused anyway. */
+const NUMBER_TEXT = new RegExp(
+    String.raw`^[+-]?(?:(?:${DIGIT_PART})?\.${DIGIT_PART}|${DIGIT_PART}\.?)(?:[eE][+-]?${DIGIT_PART})?$`
+);
+const WHOLE_TEXT = /^[+-]?\d+$/;
+const ID_TEXT = /^\d+$/;
 
 export function createScopeRowForm(kind: ScopeRowKind = 'field'): ScopeRowForm {
     return new FormGroup({
@@ -137,6 +150,69 @@ export function isOptionKind(kind: string | undefined): boolean {
 }
 
 
+/** Why the server would refuse a typed value of the field kind; '' when it takes it. */
+export function scopeValueProblem(input: string | null, kind: string | undefined, catalogue: ScopeCatalogue): string {
+    // A cleared select leaves null.
+    const raw = input ?? '';
+
+    if (raw.includes(NUL_CHARACTER)) {
+        return SCOPE_VALUE_MESSAGES.nul;
+    }
+
+    const value = raw.trim();
+
+    if (!value) {
+        return '';
+    }
+
+    if (kind === NUMBER_KIND) {
+        return numberProblem(value);
+    }
+
+    return isIdKind(kind, catalogue) && ID_TEXT.test(value) && exceedsScopeInteger(BigInt(value))
+        ? SCOPE_VALUE_MESSAGES.tooLarge
+        : '';
+}
+
+
+/** The first refused value of a list, named unless it holds a NUL; '' when none. */
+export function scopeListProblem(values: string[], kind: string | undefined, catalogue: ScopeCatalogue): string {
+    for (const value of values) {
+        const problem = scopeValueProblem(value, kind, catalogue);
+
+        if (problem) {
+            return problem === SCOPE_VALUE_MESSAGES.nul ? problem : `"${value.trim()}": ${problem}`;
+        }
+    }
+
+    return '';
+}
+
+
+/** Why the server would refuse the object id or CIDR of a block row; '' when it takes it. */
+export function scopeTargetProblem(input: string | null): string {
+    // A cleared select leaves null.
+    const raw = input ?? '';
+
+    if (raw.includes(NUL_CHARACTER)) {
+        return SCOPE_VALUE_MESSAGES.nul;
+    }
+
+    const value = raw.trim();
+
+    if (!ID_TEXT.test(value)) {
+        return '';
+    }
+
+    if (exceedsScopeInteger(BigInt(value))) {
+        return SCOPE_VALUE_MESSAGES.tooLarge;
+    }
+
+    // An id is sent as a JSON number, which keeps no more digits than this.
+    return Number.isSafeInteger(Number(value)) ? '' : SCOPE_VALUE_MESSAGES.idTooLarge;
+}
+
+
 /** The scope the rows describe; null while a row is incomplete. */
 export function rowsToScope(
     rows: ScopeRowValue[],
@@ -165,7 +241,7 @@ export function toCondition(
             return toId(target) !== null ? { within: toId(target) as number } : null;
 
         case 'in_network':
-            return target ? { in_network: toId(target) ?? target } : null;
+            return target && !scopeTargetProblem(target) ? { in_network: toId(target) ?? target } : null;
 
         case 'related_to':
             return relatedToCondition(target, row.relation.trim(), catalogue);
@@ -316,10 +392,13 @@ function conditionValue(
 
 
 /** Texts go as typed; the server casts them to the field's kind and answers the canonical form. */
-function scalarValue(raw: string, field: ScopeFieldOption, row: ScopeRowValue, catalogue: ScopeCatalogue): ScopeScalar | null {
+function scalarValue(input: string | null, field: ScopeFieldOption, row: ScopeRowValue, catalogue: ScopeCatalogue): ScopeScalar | null {
+    // A cleared select leaves null.
+    const raw = input ?? '';
+
     const value = raw.trim();
 
-    if (!value) {
+    if (!value || raw.includes(NUL_CHARACTER)) {
         return null;
     }
 
@@ -331,6 +410,10 @@ function scalarValue(raw: string, field: ScopeFieldOption, row: ScopeRowValue, c
         const days = Number(value);
 
         return Number.isInteger(days) ? { [catalogue.relative_date_key]: days } : null;
+    }
+
+    if (scopeValueProblem(value, field.kind, catalogue)) {
+        return null;
     }
 
     return isOptionKind(field.kind) ? raw : value;
@@ -440,8 +523,42 @@ function isPersonKind(kind: string, catalogue: ScopeCatalogue): boolean {
 }
 
 
+/** Kinds whose values are object ids. */
+function isIdKind(kind: string | undefined, catalogue: ScopeCatalogue): boolean {
+    return kind === REF_KIND || (!!kind && isPersonKind(kind, catalogue));
+}
+
+
+/** Mirrors the server's cast: a whole text is read exactly, any other text as a float, whole unless it has a dot. */
+function numberProblem(value: string): string {
+    if (!NUMBER_TEXT.test(value)) {
+        return SCOPE_VALUE_MESSAGES.notANumber;
+    }
+
+    if (WHOLE_TEXT.test(value)) {
+        return exceedsScopeInteger(BigInt(value)) ? SCOPE_VALUE_MESSAGES.tooLarge : '';
+    }
+
+    const number = Number(value.replaceAll('_', ''));
+
+    if (!Number.isFinite(number)) {
+        return SCOPE_VALUE_MESSAGES.tooLarge;
+    }
+
+    return Number.isInteger(number) && !value.includes('.') && exceedsScopeInteger(BigInt(number))
+        ? SCOPE_VALUE_MESSAGES.tooLarge
+        : '';
+}
+
+
+function exceedsScopeInteger(value: bigint): boolean {
+    return value > MAX_SCOPE_INTEGER || value < -MAX_SCOPE_INTEGER;
+}
+
+
+/** Ids beyond 2^53 would lose digits as a JSON number. */
 function toId(value: string): number | null {
-    return /^\d+$/.test(value) && Number(value) >= 1 ? Number(value) : null;
+    return ID_TEXT.test(value) && Number(value) >= 1 && Number.isSafeInteger(Number(value)) ? Number(value) : null;
 }
 
 

@@ -20,6 +20,8 @@ import { Router } from '@angular/router';
 
 import { finalize, ReplaySubject, takeUntil } from 'rxjs';
 
+import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+
 import { TypeService } from '../../services/type.service';
 import { UserService } from '../../../management/services/user.service';
 import { ToastService } from '../../../layout/toast/toast.service';
@@ -34,6 +36,10 @@ import { APIGetMultiResponse } from '../../../services/models/api-response';
 import { LoaderService } from 'src/app/core/services/loader.service';
 import { BuilderWizardBlockingState } from 'src/app/framework/builder/wizard/builder-wizard-blocking.state';
 import { withPortsFlagOnly } from './utils/ports-type-payload.util';
+import { findPersonSelectorNarrowings, snapshotPersonSelectors } from './utils/person-selector-narrowing.util';
+import { PersonSelectorDefinition } from '../../models/person-field-usage';
+import { PersonFieldUsageService } from '../services/person-field-usage.service';
+import { CoreWarningModalComponent } from 'src/app/core/components/dialog/core-warning-modal/core-warning-modal.component';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Component({
@@ -51,8 +57,13 @@ export class TypeBuilderComponent implements OnInit, OnDestroy {
     private readonly validationService = inject(ValidationService);
     private readonly changeDetector = inject(ChangeDetectorRef);
     private readonly loaderService = inject(LoaderService);
+    private readonly personFieldUsage = inject(PersonFieldUsageService);
+    private readonly modalService = inject(NgbModal);
 
     private subscriber: ReplaySubject<void> = new ReplaySubject<void>();
+
+    /** Person selectors as stored, to spot a narrowing the stored objects would break. */
+    private storedPersonSelectors: PersonSelectorDefinition[] = [];
 
     /** Canvas states that block Next and Save. */
     public readonly blocking = new BuilderWizardBlockingState(this.validationService);
@@ -109,6 +120,8 @@ export class TypeBuilderComponent implements OnInit, OnDestroy {
                 }
             };
             this.typeInstance.ci_explorer_label = null;
+        } else {
+            this.storedPersonSelectors = snapshotPersonSelectors(this.typeInstance?.fields);
         }
 
         const typesCallParameters: CollectionParameters = {
@@ -230,20 +243,59 @@ export class TypeBuilderComponent implements OnInit, OnDestroy {
                 }
             });
         } else if (this.mode === CmdbMode.Edit) {
-            this.loaderService.show();
             payload.editor_id = this.userService?.getCurrentUser()?.public_id;
-            this.typeService.putType(payload).pipe(finalize(() =>  this.loaderService.hide())).subscribe({
-                next: (updateResp: CmdbType) => {
-                    this.toast.success(`Type was successfully edited: TypeID: ${updateResp?.public_id}`);
-                    this.sidebarService.loadCategoryTree();
-                    this.router.navigate(['/framework/type/'],
-                        { queryParams: { typeEditSuccess: updateResp?.public_id } });
-                },
-                error: (error) => {
-                    this.toast.error(error?.error?.message);
+            this.checkPersonSelectorsAndUpdate(payload);
+        }
+    }
+
+
+    private checkPersonSelectorsAndUpdate(payload: CmdbType): void {
+        const narrowings = findPersonSelectorNarrowings(this.storedPersonSelectors, payload.fields);
+
+        if (!narrowings.length) {
+            this.updateType(payload);
+            return;
+        }
+
+        this.loaderService.show();
+        this.personFieldUsage.findConflicts(payload.public_id, narrowings)
+            .pipe(finalize(() => this.loaderService.hide()), takeUntil(this.subscriber))
+            .subscribe(problems => {
+                if (problems.length) {
+                    this.showPersonSelectorConflicts(problems);
+                } else {
+                    this.updateType(payload);
                 }
             });
-        }
+    }
+
+
+    private updateType(payload: CmdbType): void {
+        this.loaderService.show();
+        this.typeService.putType(payload).pipe(finalize(() =>  this.loaderService.hide())).subscribe({
+            next: (updateResp: CmdbType) => {
+                this.toast.success(`Type was successfully edited: TypeID: ${updateResp?.public_id}`);
+                this.sidebarService.loadCategoryTree();
+                this.router.navigate(['/framework/type/'],
+                    { queryParams: { typeEditSuccess: updateResp?.public_id } });
+            },
+            error: (error) => {
+                this.toast.error(error?.error?.message);
+            }
+        });
+    }
+
+
+    private showPersonSelectorConflicts(problems: string[]): void {
+        const modalRef = this.modalService.open(CoreWarningModalComponent, {
+            centered: true,
+            windowClass: 'dg-modal-window',
+            backdropClass: 'dg-modal-window-backdrop'
+        });
+
+        modalRef.componentInstance.title = 'Objects still use this field';
+        modalRef.componentInstance.warningTitle = 'The Type was not saved.';
+        modalRef.componentInstance.message = problems.join(' ');
     }
 
 }

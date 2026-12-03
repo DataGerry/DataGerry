@@ -29,3 +29,16 @@ export const FIELD_RULE_EDIT_RIGHT = 'base.access.fieldrule.edit';
 export const HISTORY_EXPORT_RIGHT = 'base.access.history.export';
 /** Explaining a user's access also needs this right. */
 export const USER_VIEW_RIGHT = 'base.user-management.user.view';
+
+/** How a refusal names a missing right to the user. */
+export const ACCESS_RIGHT_LABELS: Readonly<Record<string, string>> = {
+    [ACCESS_VIEW_RIGHT]: 'the right to view access rules',
+    [FIELD_CLASS_EDIT_RIGHT]: 'the right to edit field classes',
+    [SCOPE_ROLE_EDIT_RIGHT]: 'the right to edit scope roles',
+    [ASSIGNMENT_EDIT_RIGHT]: 'the right to edit assignments',
+    [ASSIGNMENT_DELEGATE_RIGHT]: 'the right to delegate assignments',
+    [FIELD_PROTECTION_EDIT_RIGHT]: 'the right to edit field protection',
+    [FIELD_RULE_EDIT_RIGHT]: 'the right to edit Field Rules',
+    [HISTORY_EXPORT_RIGHT]: 'the right to export the access history',
+    [USER_VIEW_RIGHT]: 'the right to view users'
+};

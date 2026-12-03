@@ -31,10 +31,12 @@ import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { NgbTooltip } from '@ng-bootstrap/ng-bootstrap';
+import { NgbModal, NgbTooltip } from '@ng-bootstrap/ng-bootstrap';
 import { finalize } from 'rxjs';
 
 import { CoreModule } from 'src/app/core/core.module';
+import { CoreConfirmationModalComponent } from 'src/app/core/components/dialog/confirmation/core-confirmation-modal.component';
+import { FullscreenModalService } from 'src/app/core/services/fullscreen-modal.service';
 import { TableModule } from 'src/app/layout/table/table.module';
 import { Column } from 'src/app/layout/table/table.types';
 import { PersonPickerComponent } from 'src/app/core/components/person-picker/person-picker.component';
@@ -42,14 +44,8 @@ import { LoaderService } from 'src/app/core/services/loader.service';
 import { ToastService } from 'src/app/layout/toast/toast.service';
 import { PermissionService } from 'src/app/modules/auth/services/permission.service';
 import { RenderResult } from 'src/app/framework/models/cmdb-render';
-import {
-    PersonGroupRow,
-    PersonGroupsAnswer,
-    PersonGroupsChange,
-    PersonKind,
-    PersonSelection,
-    personDisplayLabel
-} from 'src/app/framework/models/person-selector';
+import { PersonGroupRow, PersonGroupsAnswer, PersonGroupsChange, PersonKind, PersonSelection } from 'src/app/framework/models/person-selector';
+import { personDisplayLabel } from 'src/app/framework/utils/person-selector.util';
 import { ObjectPersonGroupsService } from 'src/app/framework/services/object-person-groups.service';
 import { MANAGED_GROUP_REMOVE_REASON, isSyncedPerson } from 'src/app/framework/utils/synced-object.util';
 /* ------------------------------------------------------------------------------------------------------------------ */
@@ -75,6 +71,8 @@ export class PersonGroupsPanelComponent implements OnInit {
     private readonly permissionService = inject(PermissionService);
     private readonly loaderService = inject(LoaderService);
     private readonly toastService = inject(ToastService);
+    private readonly modalService = inject(NgbModal);
+    private readonly fullscreenModalService = inject(FullscreenModalService);
     private readonly destroyRef = inject(DestroyRef);
 
     public readonly renderResult = input.required<RenderResult>();
@@ -172,7 +170,32 @@ export class PersonGroupsPanelComponent implements OnInit {
             return;
         }
 
-        this.changeGroups({ remove: [row.object_id] });
+        // Not the delete dialog: the group itself stays, only the membership ends.
+        const modalRef = this.fullscreenModalService.open(this.modalService, CoreConfirmationModalComponent, {
+            size: 'lg',
+            ariaLabelledBy: 'confirmation-title',
+            windowClass: 'dg-modal-window',
+            backdropClass: 'dg-modal-window-backdrop'
+        });
+
+        modalRef.componentInstance.title = 'Remove from person group';
+        modalRef.componentInstance.message = `Do you want to remove this person from "${ row.label }"?`;
+        modalRef.componentInstance.confirmButtonText = 'Remove';
+        modalRef.componentInstance.confirmTone = 'danger';
+
+        // Route changes do not close NgbModal dialogs.
+        const stopDismissOnDestroy = this.destroyRef.onDestroy(() => modalRef.dismiss());
+
+        modalRef.result
+            .then(
+                (result) => {
+                    if (result === 'confirmed' && !this.isSaving()) {
+                        this.changeGroups({ remove: [row.object_id] });
+                    }
+                },
+                () => {}
+            )
+            .finally(() => stopDismissOnDestroy());
     }
 
 /* ------------------------------------------------ PRIVATE FUNCTIONS ----------------------------------------------- */

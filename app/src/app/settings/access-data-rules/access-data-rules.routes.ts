@@ -71,16 +71,16 @@ export const ACCESS_DATA_RULES_ROUTES: Routes = [
                     .then(m => m.FieldRulesComponent)
             },
             {
+                path: 'explanation',
+                data: { breadcrumb: 'Explanation', right: ACCESS_VIEW_RIGHT },
+                loadComponent: () => import('./components/access-explanation/access-explanation.component')
+                    .then(m => m.AccessExplanationComponent)
+            },
+            {
                 path: 'history',
                 data: { breadcrumb: 'Change History', right: ACCESS_VIEW_RIGHT },
                 loadComponent: () => import('./components/access-history/access-history.component')
                     .then(m => m.AccessHistoryComponent)
-            },
-            {
-                path: 'migration',
-                data: { breadcrumb: 'Migration', right: ACCESS_VIEW_RIGHT },
-                loadComponent: () => import('./components/migration-report/migration-report.component')
-                    .then(m => m.MigrationReportComponent)
             }
         ]
     }

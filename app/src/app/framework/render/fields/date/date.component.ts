@@ -25,6 +25,7 @@ import { takeUntil } from 'rxjs/operators';
 import { DateSettingsService } from '../../../../settings/services/date-settings.service';
 import { ReplaySubject } from 'rxjs';
 import { CmdbMode } from 'src/app/framework/modes.enum';
+import { toUtcDateString } from 'src/app/core/utils/date.utils';
 
 @Component({
     selector: 'cmdb-date',
@@ -56,8 +57,8 @@ export class DateComponent extends RenderFieldComponent implements OnInit {
       control.setValue(null, { onlySelf: true });
     }
     
-    // FIX: Convert backend date format to HTML date input format
-    if (initialValue && this.mode === CmdbMode.Edit && control) {
+    // The date input reads only YYYY-MM-DD, also in the multi-data row dialog (Create mode).
+    if (initialValue && this.mode !== CmdbMode.View && control) {
       this.convertAndSetDateValue(control, initialValue);
     }
   
@@ -73,47 +74,14 @@ export class DateComponent extends RenderFieldComponent implements OnInit {
    * Convert various date formats to YYYY-MM-DD format for HTML date input
    */
   private convertAndSetDateValue(control: any, value: any): void {
-    
-    try {
-      let date: Date;
-      
-      // Handle MongoDB date format
-      if (value && value.$date) {
-        date = new Date(value.$date);
-      }
-      // Handle ISO string
-      else if (typeof value === 'string') {
-        date = new Date(value);
-      }
-      // Handle Date object
-      else if (value instanceof Date) {
-        date = value;
-      }
-      else {
-        return;
-      }
+    const formattedDate = toUtcDateString(value);
 
-      // Validate date
-      if (isNaN(date.getTime())) {
-        return;
-      }
-
-      // Convert to YYYY-MM-DD format
-      const year = date.getFullYear();
-      const month = String(date.getMonth() + 1).padStart(2, '0');
-      const day = String(date.getDate()).padStart(2, '0');
-      const formattedDate = `${year}-${month}-${day}`;
-
-      
-      // Update form control
-      control.setValue(formattedDate, { emitEvent: false });
-      
-      // Force change detection
-      this.cdr.detectChanges();
-      
-      
-    } catch (error) {
+    if (!formattedDate) {
+      return;
     }
+
+    control.setValue(formattedDate, { emitEvent: false });
+    this.cdr.detectChanges();
   }
 
   public get currentDate() {
@@ -145,7 +113,7 @@ export class DateComponent extends RenderFieldComponent implements OnInit {
     }
     
     const selBox = document.createElement('textarea');
-    selBox.value = formatDate(currentDate, 'dd/MM/yyyy', 'en-US');
+    selBox.value = formatDate(currentDate, 'dd/MM/yyyy', 'en-US', 'UTC');
     this.generateDataForClipboard(selBox);
   }
 

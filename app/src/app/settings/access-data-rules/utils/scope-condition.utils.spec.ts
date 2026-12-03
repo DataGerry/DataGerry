@@ -15,7 +15,13 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { ScopeCatalogue, ScopeCondition, ScopeFieldOption, ScopeTypeFields } from '../models/scope-condition.model';
+import {
+    SCOPE_VALUE_MESSAGES,
+    ScopeCatalogue,
+    ScopeCondition,
+    ScopeFieldOption,
+    ScopeTypeFields
+} from '../models/scope-condition.model';
 import { lockGuardHint } from './assignment.utils';
 import {
     buildScopeFieldOptions,
@@ -23,6 +29,9 @@ import {
     createScopeRowForm,
     describeScope,
     rowsToScope,
+    scopeListProblem,
+    scopeTargetProblem,
+    scopeValueProblem,
     tokensFor,
     valueShapeOf
 } from './scope-condition.utils';
@@ -165,6 +174,58 @@ describe('scope-condition.utils', () => {
             expect(rowsToScope([missingValue.getRawValue()], fields, CATALOGUE)).toBeNull();
             expect(rowsToScope([badId.getRawValue()], fields, CATALOGUE)).toBeNull();
             expect(rowsToScope([], fields, CATALOGUE)).toBeNull();
+        });
+    });
+
+    describe('value problems', () => {
+        it('refuses a NUL character in any typed value', () => {
+            expect(scopeValueProblem('a\u0000', 'text', CATALOGUE)).toBe(SCOPE_VALUE_MESSAGES.nul);
+            expect(scopeListProblem(['ok', '\u0000'], 'text', CATALOGUE)).toBe(SCOPE_VALUE_MESSAGES.nul);
+            expect(scopeTargetProblem('10.0.0.0/8\u0000')).toBe(SCOPE_VALUE_MESSAGES.nul);
+        });
+
+        it('reads numbers as the server casts them', () => {
+            for (const accepted of ['1e3', '-9223372036854775807', '9223372036854775807', '9.3e18', '1_000', '.5']) {
+                expect(scopeValueProblem(accepted, 'number', CATALOGUE)).withContext(accepted).toBe('');
+            }
+
+            for (const notANumber of ['nan', 'inf', '\u00b2', '0x10', '1e']) {
+                expect(scopeValueProblem(notANumber, 'number', CATALOGUE)).withContext(notANumber)
+                    .toBe(SCOPE_VALUE_MESSAGES.notANumber);
+            }
+
+            for (const tooLarge of ['9223372036854775808', '-9223372036854775808', '1e19', '1e999']) {
+                expect(scopeValueProblem(tooLarge, 'number', CATALOGUE)).withContext(tooLarge)
+                    .toBe(SCOPE_VALUE_MESSAGES.tooLarge);
+            }
+        });
+
+        it('caps object ids at int64 and names the refused list value', () => {
+            expect(scopeValueProblem('9223372036854775808', 'ref', CATALOGUE)).toBe(SCOPE_VALUE_MESSAGES.tooLarge);
+            expect(scopeTargetProblem('9223372036854775808')).toBe(SCOPE_VALUE_MESSAGES.tooLarge);
+            expect(scopeTargetProblem('9007199254740993')).toBe(SCOPE_VALUE_MESSAGES.idTooLarge);
+            expect(scopeTargetProblem('9007199254740991')).toBe('');
+            expect(scopeListProblem(['4', 'nan'], 'number', CATALOGUE)).toBe(`"nan": ${SCOPE_VALUE_MESSAGES.notANumber}`);
+        });
+
+        it('leaves a row with a refused value incomplete', () => {
+            const list = createScopeRowForm();
+            list.patchValue({ field: 'size', op: 'in', listOptions: ['4', '1e999'] });
+
+            const range = createScopeRowForm();
+            range.patchValue({ field: 'size', op: 'between', value: '1', upper: '9223372036854775808' });
+
+            const text = createScopeRowForm();
+            text.patchValue({ field: 'host', op: 'contains', value: 'a\u0000' });
+
+            const within = createScopeRowForm('within');
+            within.patchValue({ target: '9223372036854775808' });
+
+            const fields = fieldMap(field('size', 'number'), field('host', 'text'));
+
+            for (const row of [list, range, text, within]) {
+                expect(rowsToScope([row.getRawValue()], fields, CATALOGUE)).toBeNull();
+            }
         });
     });
 

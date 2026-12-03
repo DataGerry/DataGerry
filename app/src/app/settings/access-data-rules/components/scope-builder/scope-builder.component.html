@@ -11,7 +11,7 @@
     <fieldset class="scope-line" [formGroup]="row" [disabled]="disabled()">
       <legend class="visually-hidden">Condition {{ index + 1 }}</legend>
 
-      <app-form-select class="scope-line__condition" [ngModel]="conditionOf(row)" [ngModelOptions]="{ standalone: true }"
+      <app-form-select [appendTo]="dropdownHost()" [closeOnScroll]="!!dropdownHost()" [dropdownDirection]="dropdownHost() ? 'auto' : 'bottom'" class="scope-line__condition" [ngModel]="conditionOf(row)" [ngModelOptions]="{ standalone: true }"
         [items]="conditionItems()" bindLabel="label" bindValue="value" groupBy="group" [clearable]="false" [required]="true"
         [ariaLabel]="'Condition ' + (index + 1)" placeholder="Field or placement..."
         (selectedItemChange)="onConditionChange(row, $event)">
@@ -20,26 +20,22 @@
       @switch (row.controls.kind.value) {
         @case ('within') {
           <app-form-input class="scope-line__wide" formControlName="target" type="number" [required]="true"
-            ariaLabel="Location object ID" placeholder="Location object ID">
+            ariaLabel="Location object ID" placeholder="Location object ID" [errorMessage]="targetError(row)">
           </app-form-input>
         }
         @case ('in_network') {
           <app-form-input class="scope-line__wide" formControlName="target" [required]="true" ariaLabel="Network"
-            placeholder="CIDR or subnet ID, e.g. 10.0.0.0/8">
+            placeholder="CIDR or subnet ID, e.g. 10.0.0.0/8" [errorMessage]="targetError(row)">
           </app-form-input>
         }
         @case ('related_to') {
-          <app-form-input class="scope-line__operator" formControlName="relation" type="number"
-            ariaLabel="Relation ID, optional" placeholder="Any relation">
-          </app-form-input>
-          <app-form-input class="scope-line__target" formControlName="target" type="number" [required]="true"
-            ariaLabel="Object ID" placeholder="Object ID">
-          </app-form-input>
+          <app-scope-related-to class="scope-line__wide" [row]="row" [disabled]="disabled()" [dropdownHost]="dropdownHost()">
+          </app-scope-related-to>
         }
         @default {
           @let shape = shapeOf(row);
           @let modes = valueModeItems(row);
-          <app-form-select class="scope-line__operator" formControlName="op" [items]="operatorItems(row)"
+          <app-form-select [appendTo]="dropdownHost()" [closeOnScroll]="!!dropdownHost()" [dropdownDirection]="dropdownHost() ? 'auto' : 'bottom'" class="scope-line__operator" formControlName="op" [items]="operatorItems(row)"
             bindLabel="label" bindValue="value" [required]="true" ariaLabel="Operator" placeholder="Operator..."
             (selectedItemChange)="onOperatorChange(row)">
           </app-form-select>
@@ -47,39 +43,40 @@
           @if (shape !== 'none') {
             <div class="scope-line__value">
               @if (modes.length) {
-                <app-form-select formControlName="valueMode" [items]="modes" bindLabel="label" bindValue="value"
+                <app-form-select [appendTo]="dropdownHost()" [closeOnScroll]="!!dropdownHost()" [dropdownDirection]="dropdownHost() ? 'auto' : 'bottom'" formControlName="valueMode" [items]="modes" bindLabel="label" bindValue="value"
                   [clearable]="false" ariaLabel="Compare with">
                 </app-form-select>
               }
 
               @if (row.controls.valueMode.value === 'token') {
-                <app-form-select formControlName="token" [items]="tokenItems(row)" bindLabel="label" bindValue="value"
+                <app-form-select [appendTo]="dropdownHost()" [closeOnScroll]="!!dropdownHost()" [dropdownDirection]="dropdownHost() ? 'auto' : 'bottom'" formControlName="token" [items]="tokenItems(row)" bindLabel="label" bindValue="value"
                   [required]="true" ariaLabel="Member" placeholder="Member..."
                   hint="Resolved for each member of the group when they open objects.">
                 </app-form-select>
               } @else if (shape === 'list') {
                 @if (usesValueSelect(row)) {
-                  <app-form-select formControlName="listOptions" [items]="valueItems(row)" bindLabel="label"
+                  <app-form-select [appendTo]="dropdownHost()" [closeOnScroll]="!!dropdownHost()" [dropdownDirection]="dropdownHost() ? 'auto' : 'bottom'" formControlName="listOptions" [items]="valueItems(row)" bindLabel="label"
                     bindValue="value" [multiple]="true" [required]="true" ariaLabel="Values" placeholder="Values...">
                   </app-form-select>
                 } @else {
-                  <app-scope-values-input formControlName="listOptions" [maxValues]="catalogue().limits.list_values">
+                  <app-scope-values-input formControlName="listOptions" [maxValues]="catalogue().limits.list_values"
+                    [errorMessage]="listError(row)">
                   </app-scope-values-input>
                 }
               } @else if (shape === 'pair') {
                 <app-form-input formControlName="value" [type]="inputType(row)" [required]="true" ariaLabel="From"
-                  placeholder="From" [hint]="valueHint(row)">
+                  placeholder="From" [hint]="valueHint(row)" [errorMessage]="valueError(row, 'value')">
                 </app-form-input>
                 <app-form-input formControlName="upper" [type]="inputType(row)" [required]="true" ariaLabel="To"
-                  placeholder="To">
+                  placeholder="To" [errorMessage]="valueError(row, 'upper')">
                 </app-form-input>
               } @else if (usesValueSelect(row)) {
-                <app-form-select formControlName="value" [items]="valueItems(row)" bindLabel="label" bindValue="value"
+                <app-form-select [appendTo]="dropdownHost()" [closeOnScroll]="!!dropdownHost()" [dropdownDirection]="dropdownHost() ? 'auto' : 'bottom'" formControlName="value" [items]="valueItems(row)" bindLabel="label" bindValue="value"
                   [required]="true" ariaLabel="Value" placeholder="Value...">
                 </app-form-select>
               } @else {
                 <app-form-input formControlName="value" [type]="inputType(row)" [required]="true" ariaLabel="Value"
-                  placeholder="Value" [hint]="valueHint(row)">
+                  placeholder="Value" [hint]="valueHint(row)" [errorMessage]="valueError(row, 'value')">
                 </app-form-input>
               }
             </div>
@@ -87,7 +84,7 @@
         }
       }
 
-      <app-button class="scope-line__remove" variant="link" tone="danger" size="xs" icon="far fa-trash-alt icon-delete"
+      <app-button class="scope-line__remove" [variant]="removeButtonVariant" tone="danger" [size]="removeButtonSize" icon="far fa-trash-alt icon-delete"
         [ariaLabel]="'Remove condition ' + (index + 1)" [title]="'Remove condition ' + (index + 1)"
         [disabled]="disabled()" (clicked)="onRemoveRow(index)">
       </app-button>
@@ -98,7 +95,7 @@
 </div>
 
 <div class="scope-toolbar">
-  <app-button #addButton variant="outline" tone="neutral" size="sm" icon="fas fa-plus" label="Add condition"
+  <app-button #addButton variant="outline" tone="neutral" [size]="addButtonSize" icon="fas fa-plus" label="Add condition"
     [disabled]="disabled() || isAtLimit()" (clicked)="onAddRow()">
   </app-button>
 

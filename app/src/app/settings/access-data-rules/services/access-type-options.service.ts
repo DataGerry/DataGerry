@@ -19,10 +19,11 @@ import { Injectable, inject } from '@angular/core';
 import { Observable, map } from 'rxjs';
 
 import { TypeService } from 'src/app/framework/services/type.service';
+import { ScopeTypeFields } from '../models/scope-condition.model';
 import { ScopeRoleTypeOption } from '../models/scope-role.model';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
-/** The Types the caller may read, for filters and for naming Types by id. */
+/** The Types the caller may read, for filters, scope conditions and for naming Types by id. */
 @Injectable({ providedIn: 'root' })
 export class AccessTypeOptionsService {
     private readonly typeService = inject(TypeService);
@@ -40,6 +41,19 @@ export class AccessTypeOptionsService {
         }).pipe(
             map(response => (response?.results ?? []).map(type => ({ public_id: type.public_id, label: type.label })))
         );
+    }
+
+
+    /** The readable Types with their fields, for scope conditions. */
+    public getTypeFields(): Observable<ScopeTypeFields[]> {
+        return this.typeService.getTypes({
+            filter: undefined,
+            projection: { public_id: 1, label: 1, fields: 1, render_meta: 1 },
+            limit: 0,
+            sort: 'label',
+            order: 1,
+            page: 1
+        }).pipe(map(response => (response?.results ?? []) as unknown as ScopeTypeFields[]));
     }
 
 

@@ -90,6 +90,17 @@ export const SCOPE_ROW_KIND_LABELS: Readonly<Record<ScopeRowKind, string>> = {
     related_to: 'Related to an object'
 };
 
+/** What the server refuses in a typed value. */
+export const SCOPE_VALUE_MESSAGES = {
+    nul: 'Remove the hidden NUL character from this value.',
+    notANumber: 'Enter a number, e.g. 1500.',
+    tooLarge: 'This number is too large to store.',
+    idTooLarge: 'This ID is too large to exist.'
+} as const;
+
+/** Lists relations to narrow a related_to condition. */
+export const RELATION_VIEW_RIGHT = 'base.framework.relation.view';
+
 /** Tells field options apart from block kinds in the condition dropdown. */
 export const SCOPE_FIELD_OPTION_PREFIX = 'field:';
 

@@ -21,6 +21,7 @@ import 'moment-timezone';
 import { NgbDateAdapter, NgbDateParserFormatter, NgbDateStruct } from '@ng-bootstrap/ng-bootstrap';
 import { Injectable } from '@angular/core';
 import { DateSettingsService } from '../services/date-settings.service';
+import { toDateStruct } from '../../core/utils/date.utils';
 
 /**
  * This Service handles how the date is represented in scripts i.e. ngModel.
@@ -29,22 +30,7 @@ import { DateSettingsService } from '../services/date-settings.service';
 export class NgbStringAdapter extends NgbDateAdapter<Date> {
 
   fromModel(date: any): NgbDateStruct {
-    if (typeof date === 'string') {
-      const newDate = new Date(date);
-      return newDate ? {
-        day: newDate.getDate(),
-        month: newDate.getMonth() + 1,
-        year: newDate.getFullYear(),
-      } : null;
-    } else if (date != null) {
-      date = new Date(date.$date);
-      return date ? {
-        day: date.getDate(),
-        month: date.getMonth() + 1,
-        year: date.getFullYear()
-      } : null;
-    }
-    return null;
+    return toDateStruct(date);
   }
 
   /**
@@ -68,7 +54,6 @@ export class NgbStringAdapter extends NgbDateAdapter<Date> {
 @Injectable()
 export class CustomDateParserFormatter extends NgbDateParserFormatter {
 
-  private readonly defaultTimezone = 'UTC';
   private readonly defaultDateFormat = 'YYYY-MM-DD';
 
   constructor(private dateSettingsService: DateSettingsService) {
@@ -93,15 +78,11 @@ export class CustomDateParserFormatter extends NgbDateParserFormatter {
 
     // Safe destructuring with fallback values
     const currentSettings = this.dateSettingsService.currentDateSettings;
-    const timezone = currentSettings?.timezone ?? this.defaultTimezone;
     const dateFormat = currentSettings?.date_format ?? this.defaultDateFormat;
 
     try {
-      // Create UTC date from NgbDateStruct
-      const utcDate = new Date(Date.UTC(date.year, date.month - 1, date.day));
-
-      // Format with timezone and date format
-      return moment.tz(moment(utcDate), timezone).format(dateFormat);
+      // A date field holds a calendar day, so it is shown in UTC, not in the configured timezone.
+      return moment.utc(Date.UTC(date.year, date.month - 1, date.day)).format(dateFormat);
     } catch (error) {
       // Fallback to basic formatting
       return `${date.year}-${String(date.month).padStart(2, '0')}-${String(date.day).padStart(2, '0')}`;

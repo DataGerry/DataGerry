@@ -1,11 +1,12 @@
 <div class="row mb-3" [formGroup]="parentFormGroup">
     @if (mode === MODES.View) {
-    <span class="col-sm-3 col-form-label" [id]="labelId">{{ data.label }}:</span>
+    <label class="col-sm-3 col-form-label" [id]="labelId">{{ data.label }}:</label>
 
     <div class="col-sm-9">
-        <div class="form-control bg-light text-start overflow-auto" role="textbox" aria-readonly="true" tabindex="0"
-            [attr.aria-labelledby]="labelId">
-            {{ selectedLabels().length ? selectedLabels().join(', ') : 'No person set' }}
+        <div class="input-group input-group-sm">
+            <div class="form-control bg-light text-start h-auto" role="group" [attr.aria-labelledby]="labelId">
+                <cmdb-person-links [persons]="selectedPersons()" emptyText="No person set" />
+            </div>
         </div>
         <small class="description form-text text-muted">{{ data?.description }}</small>
     </div>

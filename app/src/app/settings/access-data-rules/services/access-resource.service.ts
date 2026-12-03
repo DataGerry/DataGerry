@@ -21,6 +21,7 @@ import { Observable } from 'rxjs';
 import { map } from 'rxjs/operators';
 
 import { BaseApiService } from 'src/app/core/services/base-api.service';
+import { unmaskTableSearch } from 'src/app/core/utils/table-search.utils';
 import {
     APIDeleteSingleResponse,
     APIGetMultiResponse,
@@ -30,7 +31,6 @@ import {
 } from 'src/app/services/models/api-response';
 import { AccessListParams } from '../models/access-list-params.model';
 import { withComment } from '../utils/access-comment.utils';
-import { unmaskTableSearch } from '../utils/access-search.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 /** Shared REST calls of the field class, scope role and assignment routes. */

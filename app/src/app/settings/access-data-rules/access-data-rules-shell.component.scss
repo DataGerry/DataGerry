@@ -7,14 +7,32 @@
     margin-bottom: 1.25rem;
 
     &--sub {
+        align-items: flex-start;
+        margin-bottom: 1.5rem;
+    }
+
+    &__titles {
+        display: flex;
         flex-direction: column;
         align-items: flex-start;
         gap: 0.25rem;
-        margin-bottom: 1.5rem;
+        min-width: 0;
     }
 
     &__title {
         margin: 0;
+    }
+
+    &__actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+    }
+
+    &__description {
+        max-width: 48rem;
+        margin: 0;
+        color: var(--dg-muted);
     }
 }
 
@@ -34,6 +52,8 @@
 
 // Scrolls sideways on narrow screens instead of wrapping; the top padding keeps focus rings inside the clip.
 .rules-tabs {
+    // Contains the absolutely positioned visually-hidden labels, which would otherwise widen the page.
+    position: relative;
     display: flex;
     gap: 1.75rem;
     margin-bottom: 1.5rem;

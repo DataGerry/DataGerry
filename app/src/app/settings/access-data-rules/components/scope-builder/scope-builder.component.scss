@@ -86,7 +86,7 @@ $columns: minmax(0, 1.25fr) minmax(7.5rem, 0.8fr) minmax(0, 1.2fr) 2rem;
     }
 
     @media (max-width: 575.98px) {
-        grid-template-columns: minmax(0, 1fr) 2rem;
+        grid-template-columns: minmax(0, 1fr) auto;
         padding-bottom: 0.75rem;
         border-bottom: 1px solid var(--dg-hairline);
 
@@ -105,6 +105,10 @@ $columns: minmax(0, 1.25fr) minmax(7.5rem, 0.8fr) minmax(0, 1.2fr) 2rem;
         &__value,
         &__wide {
             grid-column: 1 / -1;
+        }
+
+        &__value > * {
+            flex-basis: 100%;
         }
     }
 }

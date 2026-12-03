@@ -1,7 +1,4 @@
-<section aria-labelledby="access-history-title">
-  <h2 id="access-history-title" class="h5">Change History</h2>
-  <p class="text-muted">Every change to the access rules is recorded here: who changed what, and when. Entries cannot be changed.</p>
-
+<section>
   <div class="history-filters">
     <app-form-select label="User group" [items]="groupOptions()" bindLabel="label" bindValue="public_id"
       placeholder="All user groups" (selectedItemChange)="onGroupFilterChange($event)">

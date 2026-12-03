@@ -25,4 +25,13 @@
         flex-basis: 100%;
         color: var(--bs-secondary-color);
     }
+
+    a#{&}__hint {
+        text-decoration: underline;
+
+        &:hover,
+        &:focus-visible {
+            color: var(--bs-body-color);
+        }
+    }
 }

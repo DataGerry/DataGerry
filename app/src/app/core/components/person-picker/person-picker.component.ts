@@ -35,15 +35,8 @@ import { CoreModule } from 'src/app/core/core.module';
 import { LoaderService } from 'src/app/core/services/loader.service';
 import { ToastService } from 'src/app/layout/toast/toast.service';
 import { PersonSelectorService } from 'src/app/framework/services/person-selector.service';
-import {
-    PERSON_KINDS,
-    PersonFieldValue,
-    PersonKind,
-    PersonPickerPage,
-    PersonSelection,
-    personDisplayLabel,
-    personValueIds
-} from 'src/app/framework/models/person-selector';
+import { PERSON_KINDS, PersonFieldValue, PersonKind, PersonPickerPage, PersonSelection } from 'src/app/framework/models/person-selector';
+import { personDisplayLabel, personValueIds } from 'src/app/framework/utils/person-selector.util';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 export interface PersonOption extends PersonSelection {

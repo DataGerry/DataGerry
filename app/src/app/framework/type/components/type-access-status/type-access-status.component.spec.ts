@@ -135,9 +135,9 @@ describe('TypeAccessStatusComponent', () => {
         });
 
         it('closes on Escape from inside the card and returns focus to the chip', () => {
-            fixture.autoDetectChanges();
             document.body.appendChild(host);
             render(['view'], true);
+            fixture.autoDetectChanges();
             chip().focus();
             (host.querySelector('a') as HTMLElement).focus();
 
@@ -160,8 +160,11 @@ describe('TypeAccessStatusComponent', () => {
             ]);
             render(['view'], true);
 
+            const entry = host.querySelector('.type-access-card__entry') as HTMLElement;
+
             expect(host.textContent).toContain('Who has access');
-            expect(rows()).toContain('Operations Server editors: view, edit');
+            expect(entry.querySelector('.type-access-card__group')?.textContent?.trim()).toBe('Operations');
+            expect(entry.querySelector('.type-access-card__role')?.textContent?.trim()).toBe('Server editors: view, edit');
         });
 
         it('says the Type is not restricted when no assignment reaches it', () => {

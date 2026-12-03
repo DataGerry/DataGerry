@@ -54,12 +54,18 @@
 </ng-template>
 
 <ng-template #actionsTemplate let-item="item">
-  <app-button variant="link" size="xs" icon="far fa-edit icon-edit" [title]="'Edit ' + item.name"
-    [ariaLabel]="'Edit ' + item.name" (clicked)="onEdit(item)">
-  </app-button>
-  <app-button variant="link" tone="danger" size="xs" icon="far fa-trash-alt icon-delete"
-    [title]="'Delete ' + item.name" [ariaLabel]="'Delete ' + item.name" (clicked)="onDelete(item)">
-  </app-button>
+  @if (canEdit) {
+    <app-button variant="link" size="xs" icon="far fa-edit icon-edit" [title]="'Edit ' + item.name"
+      [ariaLabel]="'Edit ' + item.name" (clicked)="onOpen(item)">
+    </app-button>
+    <app-button variant="link" tone="danger" size="xs" icon="far fa-trash-alt icon-delete"
+      [title]="'Delete ' + item.name" [ariaLabel]="'Delete ' + item.name" (clicked)="onDelete(item)">
+    </app-button>
+  } @else {
+    <app-button variant="link" size="xs" icon="far fa-eye icon-view" [title]="'View ' + item.name"
+      [ariaLabel]="'View ' + item.name" (clicked)="onOpen(item)">
+    </app-button>
+  }
 </ng-template>
 
 <app-loading-popup [isVisible]="isLoading$ | async" message="We're Processing the Data..."></app-loading-popup>

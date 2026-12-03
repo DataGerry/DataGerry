@@ -54,7 +54,7 @@
 </ng-template>
 
 <ng-template #personTemplate let-item="item" let-column="column">
-    <span>{{ getPersonCellText(item, column.name) }}</span>
+    <cmdb-person-links [persons]="getPersonCellEntries(item, column.name)" />
 </ng-template>
 
 <hr />

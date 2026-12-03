@@ -1,0 +1,48 @@
+@use '../../styles/rule-wizard' as wizard;
+
+:host {
+    @include wizard.step-host;
+}
+
+.objects-step__hint {
+    @include wizard.hint;
+}
+
+.objects-step__error {
+    @include wizard.error;
+}
+
+.objects-step__conditions {
+    @include wizard.field-gap;
+
+    // Each condition reads as its own card, joined by "and".
+    ::ng-deep {
+        .scope-head {
+            display: none;
+        }
+
+        .scope-rows {
+            gap: 1.75rem;
+        }
+
+        .scope-line {
+            position: relative;
+            padding: 0.65rem;
+            border: 1px solid var(--dg-border);
+            border-radius: var(--dg-radius-md);
+            background: var(--dg-surface);
+        }
+
+        .scope-line + .scope-line::before {
+            content: 'and';
+            position: absolute;
+            top: -1.45rem;
+            left: 0.85rem;
+            font-size: 0.7rem;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: var(--dg-muted);
+        }
+    }
+}

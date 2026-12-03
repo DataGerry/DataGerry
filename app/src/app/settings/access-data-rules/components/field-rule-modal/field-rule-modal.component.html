@@ -1,7 +1,9 @@
 <form [formGroup]="form" novalidate (ngSubmit)="onSubmit()">
   <dg-modal icon="fas fa-wand-magic-sparkles" eyebrow="Field Rule" titleId="field-rule-modal-title"
-    [title]="isEditMode ? 'Edit Field Rule' : 'New Field Rule'" [dismissDisabled]="isSaving()"
-    subtitle="Let the system fill fields for you when someone changes other fields."
+    [title]="dialogTitle" [dismissDisabled]="isSaving()"
+    [subtitle]="readOnly
+      ? 'Read-only: you cannot change this rule.'
+      : 'Let the system fill fields for you when someone changes other fields.'"
     (dismiss)="activeModal.dismiss()">
 
     <div class="rule-grid">
@@ -46,7 +48,7 @@
             @for (option of typeCoverageOptions; track option.label) {
               @let isActive = form.controls.allTypes.value === option.allTypes;
               <app-button size="sm" [label]="option.label" [variant]="isActive ? 'soft' : 'outline'"
-                [tone]="isActive ? 'brand' : 'neutral'" [ariaPressed]="isActive"
+                [tone]="isActive ? 'brand' : 'neutral'" [ariaPressed]="isActive" [disabled]="readOnly && !isActive"
                 (clicked)="onTypeCoverageChange(option.allTypes)">
               </app-button>
             }
@@ -57,7 +59,7 @@
           <p class="rule-hint mb-3">Every Type, also Types created later. The rule can only fill fields all of them have.</p>
         } @else {
           <app-form-select label="Types" formControlName="types" [items]="selectableTypes" bindLabel="label"
-            bindValue="public_id" [multiple]="true" placeholder="Select Types..."
+            bindValue="public_id" [multiple]="true" [enableSelectAll]="true" placeholder="Select Types..."
             hint="The rule can only use fields every selected Type has.">
           </app-form-select>
         }
@@ -143,19 +145,23 @@
             }
 
             <div class="rule-set-row__remove">
-              <app-button variant="link" tone="danger" size="xs" icon="far fa-trash-alt icon-delete"
-                [title]="'Remove field ' + (index + 1)" [ariaLabel]="'Remove field ' + (index + 1)"
-                (clicked)="onRemoveSetRow(index)">
-              </app-button>
+              @if (!readOnly) {
+                <app-button variant="link" tone="danger" size="xs" icon="far fa-trash-alt icon-delete"
+                  [title]="'Remove field ' + (index + 1)" [ariaLabel]="'Remove field ' + (index + 1)"
+                  (clicked)="onRemoveSetRow(index)">
+                </app-button>
+              }
             </div>
           </div>
         }
 
-        <div class="mb-3">
-          <app-button variant="soft" tone="brand" size="sm" icon="fas fa-plus" label="Add field"
-            [disabled]="form.controls.set.length >= maxSetFields" (clicked)="onAddSetRow()">
-          </app-button>
-        </div>
+        @if (!readOnly) {
+          <div class="mb-3">
+            <app-button variant="soft" tone="brand" size="sm" icon="fas fa-plus" label="Add field"
+              [disabled]="form.controls.set.length >= maxSetFields" (clicked)="onAddSetRow()">
+            </app-button>
+          </div>
+        }
       </section>
     </div>
 
@@ -189,15 +195,19 @@
       }
     </div>
 
-    <app-form-textarea label="Comment" formControlName="comment" [rows]="2" [hint]="commentHint"
-      [errorMessage]="commentError()">
-    </app-form-textarea>
+    @if (!readOnly) {
+      <app-form-textarea label="Comment" formControlName="comment" [rows]="2" [hint]="commentHint"
+        [errorMessage]="commentError()">
+      </app-form-textarea>
+    }
 
-    <app-button dgModalFooter variant="outline" tone="neutral" label="Cancel" type="button" [disabled]="isSaving()"
-      (clicked)="activeModal.dismiss()">
+    <app-button dgModalFooter variant="outline" tone="neutral" [label]="readOnly ? 'Close' : 'Cancel'" type="button"
+      [disabled]="isSaving()" (clicked)="activeModal.dismiss()">
     </app-button>
-    <app-button dgModalFooter variant="solid" tone="brand" type="submit" [label]="isEditMode ? 'Save' : 'Create'">
-    </app-button>
+    @if (!readOnly) {
+      <app-button dgModalFooter variant="solid" tone="brand" type="submit" [label]="isEditMode ? 'Save' : 'Create'">
+      </app-button>
+    }
   </dg-modal>
 </form>
 <!-- The opening page's loading popup sits above this dialog. -->
@@ -211,7 +221,7 @@
       @for (option of triggerModes; track option.mode) {
         @let isActive = trigger.controls.mode.value === option.mode;
         <app-button size="sm" [label]="option.label" [variant]="isActive ? 'soft' : 'outline'"
-          [tone]="isActive ? 'brand' : 'neutral'" [ariaPressed]="isActive"
+          [tone]="isActive ? 'brand' : 'neutral'" [ariaPressed]="isActive" [disabled]="readOnly && !isActive"
           (clicked)="onTriggerModeChange(trigger, option.mode)">
         </app-button>
       }
@@ -221,7 +231,7 @@
   @switch (trigger.controls.mode.value) {
     @case ('fields') {
       <app-form-select label="Fields" [formControl]="trigger.controls.fields" [items]="fieldOptions()"
-        bindLabel="label" bindValue="name" [multiple]="true" placeholder="Select fields..."
+        bindLabel="label" bindValue="name" [multiple]="true" [enableSelectAll]="true" placeholder="Select fields..."
         hint="A change to any one of them counts.">
       </app-form-select>
     }

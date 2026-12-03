@@ -21,6 +21,17 @@ export type PersonKind = 'PERSON' | 'PERSON_GROUP';
 
 export const PERSON_KINDS: ReadonlyArray<PersonKind> = ['PERSON', 'PERSON_GROUP'];
 
+/** The icons of the default person Types. */
+export const PERSON_KIND_ICONS: Readonly<Record<PersonKind, string>> = {
+    PERSON: 'fas fa-user',
+    PERSON_GROUP: 'fas fa-users'
+};
+
+export const PERSON_KIND_LABELS: Readonly<Record<PersonKind, string>> = {
+    PERSON: 'Person',
+    PERSON_GROUP: 'Person group'
+};
+
 /** One selectable or selected person / person group, as the backend renders it. */
 export interface PersonSelection {
     object_id: number;
@@ -59,6 +70,15 @@ export interface PersonGroupRow {
     managed: boolean;
 }
 
+/** A person as a display shows it; only a selection the reader may see is linked. */
+export interface PersonDisplayEntry {
+    object_id: number;
+    label: string;
+    icon: string | null;
+    kind_label: string | null;
+    linked: boolean;
+}
+
 /** Stored value of a person field: one id (or null), or a list of ids when the field allows several. */
 export type PersonFieldValue = number | number[] | null;
 
@@ -80,27 +100,3 @@ export interface PersonPickerPage {
 
 /** Control error key of a selection the backend refused for holding a newly picked deactivated object. */
 export const PERSON_INACTIVE_ERROR = 'personInactive';
-
-const INACTIVE_REFUSAL = /^The person selector '(.+?)' may not newly select deactivated objects/;
-
-
-/** A person without a display name is still identifiable by its type and id; a deactivated one is marked. */
-export function personDisplayLabel(selection: PersonSelection): string {
-    const label = selection.label?.trim() || `${selection.type_label} #${selection.object_id}`;
-
-    return selection.active === false ? `${label} (inactive)` : label;
-}
-
-
-/** The field an INACTIVE refusal names, or null for any other message. */
-export function inactiveSelectorField(message: unknown): string | null {
-    return typeof message === 'string' ? (INACTIVE_REFUSAL.exec(message)?.[1] ?? null) : null;
-}
-
-
-/** The ids a stored person value holds, whatever its shape. */
-export function personValueIds(value: unknown): number[] {
-    const values = Array.isArray(value) ? value : [value];
-
-    return values.filter((id): id is number => Number.isInteger(id));
-}

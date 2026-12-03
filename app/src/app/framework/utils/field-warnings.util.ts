@@ -23,15 +23,28 @@ import { FieldWarning } from 'src/app/core/models/field-access.model';
 export const FIELD_WARNINGS_HEADER = 'X-Field-Warnings';
 
 
-/** The well-formed warnings of a write answer; anything else is dropped. */
+/** The well-formed warnings of a write answer, each once; a bulk write repeats them per object. */
 export function parseFieldWarnings(value: unknown): FieldWarning[] {
     if (!Array.isArray(value)) {
         return [];
     }
 
-    return value.filter((warning): warning is FieldWarning =>
-        typeof warning?.field === 'string' && typeof warning?.message === 'string'
-    );
+    const seen = new Set<string>();
+
+    return value.filter((warning): warning is FieldWarning => {
+        if (typeof warning?.field !== 'string' || typeof warning?.message !== 'string') {
+            return false;
+        }
+
+        const key = JSON.stringify([warning.field, warning.message]);
+
+        if (seen.has(key)) {
+            return false;
+        }
+
+        seen.add(key);
+        return true;
+    });
 }
 
 

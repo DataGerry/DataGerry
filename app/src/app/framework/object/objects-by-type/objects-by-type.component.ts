@@ -36,6 +36,7 @@ import { CmdbType } from '../../models/cmdb-type';
 import { RenderResult } from '../../models/cmdb-render';
 import { TableComponent } from '../../../layout/table/table.component';
 import { Column, Sort, SortDirection, TableState, TableStatePayload } from '../../../layout/table/table.types';
+import { unmaskTableSearch } from 'src/app/core/utils/table-search.utils';
 import { CollectionParameters } from '../../../services/models/api-parameter';
 import { APIGetMultiResponse } from '../../../services/models/api-response';
 import { CmdbMode } from '../../modes.enum';
@@ -151,7 +152,11 @@ export class ObjectsByTypeComponent implements OnInit, OnDestroy {
             this.typeSubject.next(data.type as CmdbType);
         });
 
-        this.fileService.callFileFormatRoute().subscribe(data => { this.formatList = data; });
+        // Users without export rights get a 403 here and never see the export menu.
+        this.fileService.callFileFormatRoute().pipe(takeUntil(this.subscriber)).subscribe({
+            next: data => { this.formatList = data; },
+            error: () => { this.formatList = []; }
+        });
     }
 
 
@@ -346,6 +351,7 @@ export class ObjectsByTypeComponent implements OnInit, OnDestroy {
 
         const params: CollectionParameters = {
             filter: this.collectionFilterParameter,
+            search: this.search_term,
             limit: this.limit,
             sort: this.sort.name,
             order: this.sort.order,
@@ -362,229 +368,13 @@ export class ObjectsByTypeComponent implements OnInit, OnDestroy {
     }
 
 
-    /**
-     * DB Query / Filter Builder
-     * Creates a database query using the passed parameters.
-     *
-     * @param columns {@link Array<Column>} are taken into account in the query.
-     */
-    private filterBuilder(columns: Array<Column>) {
-        this.loaderService.show();
-        this.loading = true;
-        let query;
-        const numericValue = Number(this.search_term);
+    /** Takes the plain term; the table's regex masking is undone before this. */
+    private applySearch(term: string | undefined): void {
+        this.page = this.initPage;
+        this.search_term = term;
 
         this.setDefaultTypeFilter(this.type);
-
-        if (this.search_term) {
-            query = [];
-            const or = [];
-
-            for (const column of columns) {
-                const regex: any = {};
-                regex[column.name] = {
-                    $regex: String(this.search_term),
-                    $options: 'ismx'
-                };
-                or.push(regex);
-            }
-
-            // Add a separate condition for numeric search
-            if (!isNaN(numericValue)) {
-                or.push({
-                    'fields.value': numericValue
-                });
-            }
-
-            //Reference Field
-            query.push({
-                $lookup: {
-                    from: 'framework.objects',
-                    localField: 'fields.value',
-                    foreignField: 'public_id',
-                    as: 'data'
-                }
-            });
-
-            query.push({
-                $project: {
-                    _id: 1,
-                    public_id: 1,
-                    type_id: 1,
-                    active: 1,
-                    author_id: 1,
-                    creation_time: 1,
-                    last_edit_time: 1,
-                    fields: 1,
-                    simple: {
-                        $reduce: {
-                            input: '$data.fields',
-                            initialValue: [],
-                            in: {
-                                $setUnion: ['$$value', '$$this']
-                            }
-                        }
-                    },
-                }
-            });
-
-            query.push({
-                $group: {
-                    _id: '$_id',
-                    public_id: {
-                        $first: '$public_id'
-                    },
-                    type_id: {
-                        $first: '$type_id'
-                    },
-                    active: {
-                        $first: '$active'
-                    },
-                    author_id: {
-                        $first: '$author_id'
-                    },
-                    creation_time: {
-                        $first: '$creation_time'
-                    },
-                    last_edit_time: {
-                        $first: '$last_edit_time'
-                    },
-                    fields: {
-                        $first: '$fields'
-                    },
-                    simple: {
-                        $first: '$simple'
-                    },
-                }
-            });
-
-            query.push({
-                $project: {
-                    _id: '$_id',
-                    public_id: 1,
-                    type_id: 1,
-                    active: 1,
-                    author_id: 1,
-                    creation_time: 1,
-                    last_edit_time: 1,
-                    fields: 1,
-                    references: {
-                        $setUnion: ['$fields', '$simple']
-                    },
-                }
-            });
-
-            query.push({
-                $addFields: {
-                    public_id: {
-                        $toString: '$public_id'
-                    }
-                }
-            });
-
-            or.push({
-                public_id: {
-                    $elemMatch: {
-                        value: {
-                            $regex: String(this.search_term),
-                            $options: 'ismx'
-                        }
-                    }
-                }
-            });
-
-            // Search for creation_time
-            query.push({
-                $addFields: {
-                    creationString: {
-                        $dateToString: {
-                            format: '%Y-%m-%dT%H:%M:%S.%LZ',
-                            date: '$creation_time'
-                        }
-                    }
-                }
-            });
-
-            // Search for last_edit_time
-            query.push({
-                $addFields: {
-                    editString: {
-                        $dateToString: {
-                            format: '%Y-%m-%dT%H:%M:%S.%LZ',
-                            date: '$last_edit_time'
-                        }
-                    }
-                }
-            });
-
-            or.push({
-                references: {
-                    $elemMatch: {
-                        value: {
-                            $regex: String(this.search_term),
-                            $options: 'ism'
-                        }
-                    }
-                }
-            });
-
-            query.push({
-                $match: {
-                    type_id: this.type.public_id
-                }
-            });
-
-            or.push({
-                creationString: {
-                    $regex: String(this.search_term),
-                    $options: 'ims'
-                }
-            });
-
-            or.push({
-                editString: {
-                    $regex: String(this.search_term),
-                    $options: 'ims'
-                }
-            });
-
-            query.push({
-                $match: {
-                    $or: or
-                }
-            });
-        }
-
-        let params: CollectionParameters
-
-        if (!this.search_term) {
-            params = {
-                filter: this.collectionFilterParameter,
-                limit: this.limit,
-                sort: this.sort.name,
-                order: this.sort.order,
-                page: this.page
-            };
-        } else {
-            params = {
-                filter: query,
-                limit: this.limit,
-                sort: this.sort.name,
-                order: this.sort.order,
-                page: this.page
-            };
-        }
-
-        const requestId = this.nextObjectRequestId();
-        const requestedTypeId = this.type?.public_id;
-
-        this.objectService.getObjects(params).pipe(
-            takeUntil(this.subscriber),
-            finalize(() => this.loaderService.hide())
-        )
-            .subscribe((apiResponse: APIGetMultiResponse<RenderResult>) => {
-                this.applyObjectResponse(apiResponse, requestId, requestedTypeId);
-            });
+        this.getObjectsFromBackend();
     }
 
 
@@ -887,16 +677,9 @@ export class ObjectsByTypeComponent implements OnInit, OnDestroy {
      * @param search
      */
     public onSearchChange(search: any): void {
-        this.page = this.initPage;
+        const term = typeof search === 'string' ? unmaskTableSearch(search).trim() : '';
 
-        if (search) {
-            this.search_term = search;
-        } else {
-            this.search_term = undefined;
-        }
-
-        const searchableColumns = this.columns.filter(c => c.searchable);
-        this.filterBuilder(searchableColumns);
+        this.applySearch(term || undefined);
     }
 
 
@@ -911,7 +694,7 @@ export class ObjectsByTypeComponent implements OnInit, OnDestroy {
             this.objectsTableComponent &&
             !this.objectsTableComponent.columnSearchIconHidden) {
 
-            this.onSearchChange(this.search_term);
+            this.applySearch(this.search_term);
         }
         else {
             this.collectionFilterParameter = [];

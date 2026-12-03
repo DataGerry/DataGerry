@@ -1,0 +1,42 @@
+<div class="group-step" [formGroup]="form">
+  <app-form-select label="User group" formControlName="group_id" [items]="groupOptions()" bindLabel="label"
+    bindValue="public_id" [required]="true" placeholder="Select a user group..." [errorMessage]="groupError()"
+    [appendTo]="dropdownHost" dropdownDirection="auto" [closeOnScroll]="true" [optionTemplate]="groupOption"
+    [searchFn]="groupSearch">
+  </app-form-select>
+
+  @if (selectedGroup(); as group) {
+    <div class="group-step__card">
+      <span class="group-step__avatar group-step__avatar--large" aria-hidden="true">{{ group.initials }}</span>
+      <div class="group-step__text">
+        <p class="group-step__card-title">{{ group.label }}</p>
+        @if (group.detail) {
+          <p class="group-step__detail">{{ group.detail }}</p>
+        }
+        @if (membersNote()) {
+          <p class="group-step__note"><i class="fas fa-users" aria-hidden="true"></i> {{ membersNote() }}</p>
+        }
+      </div>
+    </div>
+  } @else {
+    <div class="group-step__empty">
+      <i class="fas fa-users" aria-hidden="true"></i>
+      <p>No group chosen yet. The group you pick is shown here with its members.</p>
+    </div>
+  }
+</div>
+
+<ng-template #groupOption let-group>
+  <span class="group-step__option">
+    <span class="group-step__avatar" aria-hidden="true">{{ group.initials }}</span>
+    <span class="group-step__text">
+      <span class="group-step__label">{{ group.label }}</span>
+      @if (group.detail) {
+        <span class="group-step__detail">{{ group.detail }}</span>
+      }
+    </span>
+    @if (group.members !== null) {
+      <span class="group-step__members">{{ group.members }} {{ group.members === 1 ? 'member' : 'members' }}</span>
+    }
+  </span>
+</ng-template>

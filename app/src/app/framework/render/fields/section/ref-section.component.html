@@ -72,7 +72,7 @@
 
             @if (first) {
             <span> - </span>
-            }{{sum.value ? (sum.value | dateFormatter) : 'None'}}
+            }{{sum.value ? (sum.value | dateFormatter: 'utc') : 'None'}}
 
             }
 
@@ -93,7 +93,7 @@
             <b>Summary:</b>
             @for (sum of item?.summaries; track $index; let last = $last) {
             <span>
-              {{sum.value ? (sum.value | dateFormatter) : 'None'}}
+              {{sum.value ? (sum.value | dateFormatter: 'utc') : 'None'}}
               @if (!last) {
               <span> | </span>
               }

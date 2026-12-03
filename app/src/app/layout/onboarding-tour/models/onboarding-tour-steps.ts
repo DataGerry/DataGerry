@@ -174,13 +174,12 @@ export const ONBOARDING_TOUR_STEPS: TourStep[] = [
         kind: 'spotlight',
         chapter: 'Create a type',
         icon: 'fas fa-list-ol',
-        title: 'Four steps to a type',
+        title: 'Three steps to a type',
         text: 'The type wizard walks you through each step:',
         points: [
             { title: 'Basic information', text: 'Name, label and icon' },
             { title: 'Content', text: 'The sections and fields of its objects' },
-            { title: 'Meta', text: 'Summary fields and the CI Explorer label' },
-            { title: 'ACL', text: 'Which groups can access its objects' }
+            { title: 'Meta', text: 'Summary fields, the CI Explorer label and external links' }
         ],
         tip: 'Save the type once every step in the validation list is valid.',
         target: '#type-builder ul.steps-indicator',

@@ -53,3 +53,15 @@ export function toDateStruct(value: unknown): DateStruct | null {
 
     return { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1, day: date.getUTCDate() };
 }
+
+
+/** Formats a stored date as `YYYY-MM-DD` in UTC, the day it was saved as. */
+export function toUtcDateString(value: unknown): string | null {
+    const date = toDateStruct(value);
+
+    if (!date) {
+        return null;
+    }
+
+    return `${date.year}-${String(date.month).padStart(2, '0')}-${String(date.day).padStart(2, '0')}`;
+}

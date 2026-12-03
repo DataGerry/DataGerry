@@ -1,0 +1,58 @@
+<form [formGroup]="state.form" novalidate (ngSubmit)="onPrimary()">
+  <dg-modal icon="fas fa-wand-magic-sparkles" eyebrow="Rule wizard" title="New access rule"
+    titleId="rule-wizard-title" [scrollBody]="false" [dismissDisabled]="state.isSaving()" (dismiss)="activeModal.dismiss()">
+
+    <div class="rule-wizard">
+      <app-rule-wizard-rail class="rule-wizard__rail" [steps]="state.railSteps()" (stepSelect)="onStepSelect($event)">
+      </app-rule-wizard-rail>
+
+      <section #stepPane class="rule-wizard__pane" aria-labelledby="rule-wizard-step-title">
+        <div class="rule-wizard__step-head">
+          <h3 #stepTitle id="rule-wizard-step-title" tabindex="-1">{{ stepText().title }}</h3>
+          <p>{{ stepText().lead }}</p>
+        </div>
+
+        @switch (state.stepIndex()) {
+          @case (Step.Details) {
+            <app-rule-wizard-details-step></app-rule-wizard-details-step>
+          }
+          @case (Step.Group) {
+            <app-rule-wizard-group-step></app-rule-wizard-group-step>
+          }
+          @case (Step.Access) {
+            <app-rule-wizard-access-step></app-rule-wizard-access-step>
+          }
+          @case (Step.Objects) {
+            <app-rule-wizard-objects-step></app-rule-wizard-objects-step>
+          }
+          @case (Step.Fields) {
+            <app-rule-wizard-fields-step></app-rule-wizard-fields-step>
+          }
+          @case (Step.Review) {
+            <app-rule-wizard-review-step (changeStep)="onStepSelect($event)"></app-rule-wizard-review-step>
+          }
+        }
+      </section>
+    </div>
+
+    <span dgModalFooter class="rule-wizard__step-count">Step {{ state.stepIndex() + 1 }} of {{ stepCount }}</span>
+    @if (state.stepIndex() > firstStep) {
+      <app-button dgModalFooter [size]="footerButtonSize" variant="outline" tone="neutral" icon="fas fa-arrow-left"
+        label="Back" [disabled]="state.isSaving()" (clicked)="onBack()">
+      </app-button>
+    }
+    <app-button dgModalFooter [size]="footerButtonSize" variant="outline" tone="neutral" label="Cancel"
+      [disabled]="state.isSaving()" (clicked)="activeModal.dismiss()">
+    </app-button>
+    @if (isLastStep()) {
+      <app-button #primaryButton dgModalFooter [size]="footerButtonSize" type="submit" tone="brand" variant="solid"
+        icon="fas fa-check" label="Create rule" [disabled]="isPrimaryDisabled()">
+      </app-button>
+    } @else {
+      <app-button #primaryButton dgModalFooter [size]="footerButtonSize" type="submit" tone="brand" variant="soft"
+        icon="fas fa-arrow-right" iconPosition="end" label="Next">
+      </app-button>
+    }
+  </dg-modal>
+</form>
+<!-- The opening page's loading popup sits above this dialog. -->

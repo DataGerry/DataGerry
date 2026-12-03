@@ -1,0 +1,169 @@
+<section class="explain-form" aria-labelledby="access-explain-form-title">
+  <h2 id="access-explain-form-title" class="explain-form__title">Who may do what here?</h2>
+
+  @if (canExplainUser) {
+    <div class="explain-form__row">
+      <app-form-select class="explain-form__field" label="User" [formControl]="userControl" [items]="users()"
+        bindLabel="label" bindValue="public_id" placeholder="Select a user..." dropdownDirection="auto">
+      </app-form-select>
+
+      <div class="explain-form__field mb-3">
+        <label class="form-label" for="access-explain-object">Object</label>
+        <app-object-selector [allObjects]="true" [multiple]="false" [useInlineLoader]="true" [closeOnSelect]="true"
+          labelForId="access-explain-object" (selectionChange)="onObjectChange($event)">
+        </app-object-selector>
+      </div>
+
+      <app-button class="explain-form__action" variant="solid" tone="brand" icon="fas fa-magnifying-glass"
+        label="Explain" [size]="buttonSize" [disabled]="!canExplain()" (clicked)="onExplain()">
+      </app-button>
+    </div>
+  } @else {
+    <app-warning-alert title="Missing right:" message="Explaining a user's access needs the right to view users.">
+    </app-warning-alert>
+  }
+</section>
+
+@if (userExplanation(); as result) {
+  @if (summary(); as answer) {
+    <section class="explain-answer" [class]="'explain-answer--' + answer.tone" aria-live="polite"
+      aria-labelledby="access-explain-answer">
+      <span class="explain-answer__icon" aria-hidden="true"><i [class]="summaryIcons[answer.tone]"></i></span>
+      <div class="explain-answer__text">
+        <p id="access-explain-answer" class="explain-answer__headline">{{ answer.headline }}</p>
+        @for (detail of answer.details; track $index) {
+          <p class="explain-answer__detail">{{ detail }}</p>
+        }
+      </div>
+    </section>
+  }
+
+  @if (path(); as steps) {
+    <section class="explain-path" aria-labelledby="access-explain-path-title">
+      <h3 id="access-explain-path-title" class="explain-section-title">How the access is worked out</h3>
+
+      <div class="explain-panel">
+        <ol class="explain-panel__columns" role="list">
+          <li class="explain-column">
+            <span class="explain-column__label">User</span>
+            <div class="explain-user">
+              <span class="explain-user__avatar" aria-hidden="true">{{ userInitials() }}</span>
+              <span class="explain-user__text">
+                <strong class="explain-user__name">{{ result.user.user_name }}</strong>
+                <span class="explain-user__status" [class.explain-user__status--inactive]="!result.user.active">
+                  {{ result.user.active ? 'Active' : 'Inactive' }}
+                </span>
+              </span>
+            </div>
+          </li>
+
+          <li class="explain-column">
+            <span class="explain-column__label">
+              User groups <span class="explain-column__count">{{ steps.groups.length }}</span>
+            </span>
+            <ul class="explain-column__list" role="list">
+              @for (group of steps.groups; track group.group_id) {
+                <li class="explain-group" [class.explain-group--grants]="group.grants">
+                  <span class="explain-group__dot" aria-hidden="true"></span>
+                  {{ group.name }}@if (group.grants) {<span class="visually-hidden">, grants access here</span>}
+                </li>
+              } @empty {
+                <li class="explain-column__empty">In no user group.</li>
+              }
+            </ul>
+          </li>
+
+          <li class="explain-column">
+            <span class="explain-column__label">
+              Assignments <span class="explain-column__count">{{ steps.assignments.length }}</span>
+            </span>
+            <ul class="explain-column__list explain-column__list--spaced" role="list">
+              @for (assignment of steps.assignments; track assignment.assignment_id) {
+                <li class="explain-assignment" [class.explain-assignment--off]="!assignment.reaches">
+                  <div class="explain-assignment__head">
+                    <strong class="explain-assignment__role">{{ assignment.role }}</strong>
+                    <span class="explain-assignment__id">#{{ assignment.assignment_id }}</span>
+                  </div>
+                  <dl class="explain-assignment__facts">
+                    <dt>Via</dt>
+                    <dd>{{ assignment.group }}</dd>
+                    <dt>Applies to</dt>
+                    <dd>{{ assignment.appliesTo }}</dd>
+                    <dt>Grants</dt>
+                    <dd [class.explain-assignment__grants]="assignment.reaches">{{ assignment.grants }}</dd>
+                  </dl>
+                </li>
+              } @empty {
+                <li class="explain-column__empty">No assignment for this Type.</li>
+              }
+            </ul>
+          </li>
+
+          <li class="explain-column explain-column--result">
+            <span class="explain-column__label">Result</span>
+            <ul class="explain-column__list" role="list">
+              @for (outcome of steps.results; track outcome.operation) {
+                <li class="explain-outcome" [class.explain-outcome--allowed]="outcome.allowed">
+                  <span class="explain-outcome__icon" aria-hidden="true">
+                    <i [class]="outcome.allowed ? 'fas fa-check' : 'fas fa-xmark'"></i>
+                  </span>
+                  {{ outcome.label }}<span class="visually-hidden">, {{ outcome.allowed ? 'allowed' : 'denied' }}</span>
+                </li>
+              }
+            </ul>
+          </li>
+        </ol>
+
+        <div class="explain-panel__footer">
+          <span class="explain-panel__total">{{ allowedCount() }} of {{ steps.results.length }} actions allowed</span>
+          <span class="explain-panel__meter" aria-hidden="true">
+            @for (outcome of steps.results; track outcome.operation) {
+              <span class="explain-panel__segment" [class.explain-panel__segment--allowed]="outcome.allowed"></span>
+            }
+          </span>
+        </div>
+      </div>
+    </section>
+  }
+
+  @if (fieldRows().length) {
+    <section class="explain-fields" aria-labelledby="access-explain-fields-title">
+      <div class="explain-fields__head">
+        <h3 id="access-explain-fields-title" class="explain-section-title">Field access</h3>
+        <span class="explain-fields__count">{{ fieldRows().length }} fields with their own access</span>
+      </div>
+      <div class="explain-fields__scroll" tabindex="0" role="region" aria-labelledby="access-explain-fields-title">
+        <table class="explain-fields__table">
+          <thead>
+            <tr>
+              <th scope="col">Field</th>
+              <th scope="col">Access</th>
+              <th scope="col">Set by rule</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (field of fieldRows(); track field.name) {
+              <tr>
+                <th scope="row">
+                  @if (field.label) {
+                    <span class="explain-fields__label">{{ field.label }}</span>
+                    <span class="explain-fields__name">{{ field.name }}</span>
+                  } @else {
+                    <span class="explain-fields__label">{{ field.name }}</span>
+                  }
+                </th>
+                <td><span class="explain-pill">{{ field.access }}</span></td>
+                <td>{{ field.rules || '-' }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  }
+}
+
+<app-loading-popup
+  [isVisible]="isLoading$ | async"
+  message="We're Processing the Data..."
+></app-loading-popup>

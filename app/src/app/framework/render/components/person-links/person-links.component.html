@@ -1,0 +1,21 @@
+@if (entries().length) {
+<ul class="person-links">
+    @for (entry of entries(); track $index) {
+    <li class="person-links__item">
+        @if (entry.linked) {
+        <a class="person-links__link" [routerLink]="['/framework/object/view', entry.object_id]">
+            @if (entry.icon) {
+            <i [class]="entry.icon" aria-hidden="true"></i>
+            <span class="visually-hidden">{{ entry.kind_label }}:</span>
+            }
+            <span>{{ entry.label }}</span>
+        </a>
+        } @else {
+        <span>{{ entry.label }}</span>
+        }
+    </li>
+    }
+</ul>
+} @else if (emptyText()) {
+<span>{{ emptyText() }}</span>
+}

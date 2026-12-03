@@ -60,6 +60,8 @@ export class ObjectSelectorComponent implements OnInit, OnChanges, OnDestroy {
   @Input() includeFields = false;
   @Input() closeOnSelect = false;
   @Input() excludeIds: number[] = [];
+  /** Id for the search input, so a visible label can point at it. */
+  @Input() labelForId: string | null = null;
   @Output() selectionChange = new EventEmitter<number[]>();
   @Output() fullSelectionChange = new EventEmitter<RenderResult | RenderResult[] | null>();
   @Output() loadingChange = new EventEmitter<boolean>();

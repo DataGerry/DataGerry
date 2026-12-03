@@ -18,27 +18,26 @@
 import { ChangeDetectionStrategy, Component, OnInit } from '@angular/core';
 
 import { RenderFieldComponent } from '../../fields/components.fields';
-import { PersonSelection, personDisplayLabel, personValueIds } from '../../../models/person-selector';
+import { PersonSelection } from '../../../models/person-selector';
+import { personValueIds } from '../../../utils/person-selector.util';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Component({
     selector: 'cmdb-person-simple',
-    template: `<span>{{ text }}</span>`,
+    templateUrl: './person-simple.component.html',
     changeDetection: ChangeDetectionStrategy.OnPush,
     standalone: false
 })
 export class PersonSimpleComponent extends RenderFieldComponent implements OnInit {
 
-    public text = '';
+    public persons: ReadonlyArray<PersonSelection | number> = [];
 
 /* --------------------------------------------------- LIFE CYCLE --------------------------------------------------- */
 
-    /** Rendered objects carry the labels; anything else falls back to the ids. */
+    /** Rendered objects carry the selections the reader may see; anything else falls back to the ids. */
     public ngOnInit(): void {
         const persons: PersonSelection[] | undefined = this.data?.persons;
 
-        this.text = Array.isArray(persons)
-            ? persons.map(selection => personDisplayLabel(selection)).join(', ')
-            : personValueIds(this.data?.value).map(id => `#${id}`).join(', ');
+        this.persons = Array.isArray(persons) ? persons : personValueIds(this.data?.value);
     }
 }

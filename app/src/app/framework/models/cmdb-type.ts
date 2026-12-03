@@ -93,6 +93,8 @@ export class CmdbType implements CmdbDao {
     public ci_explorer_label?: string = null; 
     public ci_explorer_color?: string = null;
     public special_type?: SpecialType;
+    /** Created and needed by the system; the backend refuses to delete it. */
+    public system_type?: boolean;
     public allowed_operations?: AccessOperation[];
 
 

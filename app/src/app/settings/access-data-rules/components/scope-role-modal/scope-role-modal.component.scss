@@ -12,10 +12,16 @@ form {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 1rem;
+    margin-bottom: 1.25rem;
 
     @media (max-width: 991.98px) {
         grid-template-columns: minmax(0, 1fr);
     }
+}
+
+// Cancels the textarea's mb-3 so the body keeps the same space above and below.
+.role-comment {
+    margin-bottom: -1rem;
 }
 
 .role-section {

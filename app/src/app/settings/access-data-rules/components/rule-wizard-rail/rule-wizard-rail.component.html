@@ -1,0 +1,45 @@
+<nav class="rail" aria-label="Rule steps">
+  <ol class="rail__list">
+    @for (item of steps(); track item.step; let index = $index) {
+      <li>
+        <!-- A step holds a number, a label and an answer, which app-button cannot render. -->
+        <button type="button" class="rail__step" [class.rail__step--current]="item.state === 'current'"
+          [class.rail__step--done]="item.state === 'done'" [class.rail__step--error]="item.state === 'error'"
+          [disabled]="!item.reachable" [attr.aria-current]="item.state === 'current' ? 'step' : null"
+          (click)="onSelect(item)">
+          <span class="rail__dot" aria-hidden="true">
+            @switch (item.state) {
+              @case ('done') { <i class="fas fa-check"></i> }
+              @case ('error') { <i class="fas fa-exclamation"></i> }
+              @default { {{ index + 1 }} }
+            }
+          </span>
+          <span class="rail__text">
+            <span class="rail__label">{{ item.label }}</span>
+            @if (item.summary) {
+              <span class="rail__summary">{{ item.summary }}</span>
+            }
+            @if (item.state === 'done') {
+              <span class="visually-hidden">Done.</span>
+            } @else if (item.state === 'error') {
+              <span class="visually-hidden">Needs attention.</span>
+            }
+          </span>
+        </button>
+      </li>
+    }
+  </ol>
+</nav>
+
+<div class="rail-compact">
+  <p class="rail-compact__text">
+    <span class="rail-compact__count">Step {{ currentIndex() + 1 }} of {{ steps().length }}</span>
+    <span class="rail-compact__label">{{ currentLabel() }}</span>
+  </p>
+  <div class="rail-compact__segments" aria-hidden="true">
+    @for (item of steps(); track item.step; let index = $index) {
+      <span class="rail-compact__segment" [class.rail-compact__segment--passed]="index < currentIndex()"
+        [class.rail-compact__segment--current]="index === currentIndex()"></span>
+    }
+  </div>
+</div>

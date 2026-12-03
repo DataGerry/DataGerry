@@ -30,7 +30,7 @@ class MetaView {
     {'Author Name': this.authorName}
   ];
 
-  constructor(public objectID: number, public typeID: number, public typeName, public creationTime: string,
+  constructor(public objectID: number, public typeID: number, public typeName, public creationTime: { $date: string | number },
               public authorID: number, public authorName) {
   }
 
@@ -58,7 +58,7 @@ export class ObjectViewMetaComponent {
         this.renderResult.object_information.object_id,
         this.renderResult.type_information.type_id,
         this.renderResult.type_information.type_label,
-        this.renderResult.object_information.creation_time.$date,
+        this.renderResult.object_information.creation_time,
         this.renderResult.object_information.author_id,
         this.renderResult.object_information.author_name,
       );

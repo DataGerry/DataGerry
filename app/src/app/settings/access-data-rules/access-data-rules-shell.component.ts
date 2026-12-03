@@ -15,21 +15,25 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { EMPTY, Observable, catchError, filter, finalize, map, of } from 'rxjs';
+import { NgbOffcanvas, NgbOffcanvasRef } from '@ng-bootstrap/ng-bootstrap';
+import { EMPTY, catchError, filter, finalize, map } from 'rxjs';
 
+import { ButtonSize } from 'src/app/core/components/base/button/app-button.types';
+import { CoreModule } from 'src/app/core/core.module';
 import { LoaderService } from 'src/app/core/services/loader.service';
-import { AccessDataRulesTab, MIGRATION_TAB } from './models/access-data-rules-tab.model';
+import { AccessInfoMenuComponent } from './components/access-info-menu/access-info-menu.component';
 import { AccessDataRulesTabsService } from './services/access-data-rules-tabs.service';
-import { AccessReportService } from './services/access-report.service';
+import { RuleWizardLauncherService } from './services/rule-wizard-launcher.service';
 import { ScopeCatalogueService } from './services/scope-catalogue.service';
+import { isTouchScreen } from 'src/app/core/utils/touch-screen.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Component({
     selector: 'app-access-data-rules-shell',
-    imports: [RouterLink, RouterLinkActive, RouterOutlet],
+    imports: [CoreModule, RouterLink, RouterLinkActive, RouterOutlet],
     changeDetection: ChangeDetectionStrategy.OnPush,
     templateUrl: './access-data-rules-shell.component.html',
     styleUrls: ['./access-data-rules-shell.component.scss']
@@ -37,18 +41,19 @@ import { ScopeCatalogueService } from './services/scope-catalogue.service';
 export class AccessDataRulesShellComponent {
     private readonly router = inject(Router);
     private readonly loaderService = inject(LoaderService);
-    private readonly accessReportService = inject(AccessReportService);
     private readonly catalogueService = inject(ScopeCatalogueService);
+    private readonly offcanvasService = inject(NgbOffcanvas);
+    private readonly wizardLauncher = inject(RuleWizardLauncherService);
     private readonly allowedTabs = inject(AccessDataRulesTabsService).allowedTabs();
+    private menuRef: NgbOffcanvasRef | null = null;
 
-    public readonly ruleTabs = this.allowedTabs.filter(tab => !tab.settings);
-    public readonly settingsTab = this.allowedTabs.find(tab => tab.settings) ?? null;
+    public readonly ruleTabs = this.allowedTabs.filter(tab => !tab.menu);
+    public readonly menuPages = this.allowedTabs.filter(tab => tab.menu);
+    public readonly isMenuOpen = signal(false);
 
-    /** The tab page in the outlet holds the loading popup. */
-    public readonly migrationTab = toSignal(
-        this.ruleTabs.length ? this.probeMigrationTab() : of(null),
-        { initialValue: null }
-    );
+    /** Touch screens get the 44px button size. */
+    public readonly headerButtonSize: ButtonSize =
+        isTouchScreen() ? 'lg' : 'sm';
 
     private readonly url = toSignal(
         this.router.events.pipe(
@@ -58,9 +63,14 @@ export class AccessDataRulesShellComponent {
         { initialValue: this.router.url }
     );
 
-    public readonly isSettingsPage = computed(() =>
-        this.settingsTab !== null && this.url().split(/[?#]/)[0].endsWith(`/${this.settingsTab.path}`)
-    );
+    /** The drawer page in the outlet, or null on an access rule tab. */
+    public readonly currentMenuPage = computed(() => {
+        const path = this.url().split(/[?#]/)[0];
+
+        return this.menuPages.find(page => path.endsWith(`/${page.path}`)) ?? null;
+    });
+
+    public readonly canOpenWizard = computed(() => this.ruleTabs.length > 0 && !this.currentMenuPage());
 
 /* --------------------------------------------------- LIFE CYCLE --------------------------------------------------- */
 
@@ -68,6 +78,31 @@ export class AccessDataRulesShellComponent {
         if (this.ruleTabs.length) {
             this.preloadScopeCatalogue();
         }
+
+        inject(DestroyRef).onDestroy(() => this.menuRef?.dismiss());
+    }
+
+/* ---------------------------------------------------- EVENTS ------------------------------------------------------ */
+
+    public onOpenWizard(): void {
+        this.wizardLauncher.open();
+    }
+
+
+    public onOpenMenu(): void {
+        this.menuRef = this.offcanvasService.open(AccessInfoMenuComponent, {
+            position: 'end',
+            ariaLabelledBy: 'access-info-menu-title',
+            // Locking page scroll hides the scrollbar and shifts the page as the drawer slides in.
+            scroll: true
+        });
+        this.menuRef.componentInstance.pages = this.menuPages;
+        this.isMenuOpen.set(true);
+
+        this.menuRef.hidden.subscribe(() => {
+            this.menuRef = null;
+            this.isMenuOpen.set(false);
+        });
     }
 
 /* ------------------------------------------------ PRIVATE FUNCTIONS ----------------------------------------------- */
@@ -81,15 +116,5 @@ export class AccessDataRulesShellComponent {
             finalize(() => this.loaderService.hide()),
             takeUntilDestroyed()
         ).subscribe();
-    }
-
-
-    private probeMigrationTab(): Observable<AccessDataRulesTab | null> {
-        this.loaderService.show();
-
-        return this.accessReportService.hasMigrationReport().pipe(
-            map(hasReport => (hasReport ? MIGRATION_TAB : null)),
-            finalize(() => this.loaderService.hide())
-        );
     }
 }

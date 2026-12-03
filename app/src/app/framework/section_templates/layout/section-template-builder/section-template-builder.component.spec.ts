@@ -57,7 +57,7 @@ describe('SectionTemplateBuilderComponent', () => {
 
     /* -------------------------------------------- PALETTE -------------------------------------------- */
 
-    it('offers the basic controls plus Reference, and nothing else', () => {
+    it('offers the basic controls plus Reference and Person, and nothing else', () => {
         fixture.detectChanges();
 
         const groups = component.paletteGroups;
@@ -67,7 +67,7 @@ describe('SectionTemplateBuilderComponent', () => {
         expect(groups[0].items.map(item => item.label.toLowerCase())).toEqual([
             'text', 'number', 'password', 'textarea', 'checkbox', 'radio', 'select', 'date'
         ]);
-        expect(groups[1].items.map(item => item.label)).toEqual(['Reference']);
+        expect(groups[1].items.map(item => item.label)).toEqual(['Reference', 'Person']);
 
         // No structure control: the section is fixed, so nothing may drop as a section.
         const dndTypes = groups.flatMap(group => group.items.map(item => item.dndType));

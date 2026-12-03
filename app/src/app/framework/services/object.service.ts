@@ -149,6 +149,10 @@ export class ObjectService<T = CmdbObject | RenderResult> implements ApiServiceP
             httpParams = httpParams.set('projection', projection);
         }
 
+        if (params.search) {
+            httpParams = httpParams.set('search', params.search);
+        }
+
         httpParams = httpParams.set('limit', params.limit.toString());
         httpParams = httpParams.set('sort', params.sort);
         httpParams = httpParams.set('order', params.order.toString());

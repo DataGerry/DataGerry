@@ -81,6 +81,8 @@ import { isAllTypes } from '../../utils/scope-role.utils';
 export class FieldRuleModalComponent implements OnInit {
     /** Set before open to edit; left null to create. */
     public fieldRule: FieldRule | null = null;
+    /** Shows the rule without saving; the check still runs. */
+    public readOnly = false;
     /** Types the caller may read. */
     public typeOptions: FieldRuleTypeOption[] = [];
     public fieldClasses: FieldClass[] = [];
@@ -142,6 +144,15 @@ export class FieldRuleModalComponent implements OnInit {
         return this.fieldRule !== null;
     }
 
+
+    public get dialogTitle(): string {
+        if (this.readOnly) {
+            return 'View Field Rule';
+        }
+
+        return this.isEditMode ? 'Edit Field Rule' : 'New Field Rule';
+    }
+
 /* --------------------------------------------------- LIFE CYCLE --------------------------------------------------- */
 
     public ngOnInit(): void {
@@ -154,6 +165,10 @@ export class FieldRuleModalComponent implements OnInit {
         }
 
         this.selectedTypeIds.set(this.currentTypeIds());
+
+        if (this.readOnly) {
+            this.form.disable({ emitEvent: false });
+        }
 
         this.form.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
             this.selectedTypeIds.set(this.currentTypeIds());
@@ -230,7 +245,7 @@ export class FieldRuleModalComponent implements OnInit {
 
 
     public onSubmit(): void {
-        if (this.isSaving()) {
+        if (this.isSaving() || this.readOnly) {
             return;
         }
 

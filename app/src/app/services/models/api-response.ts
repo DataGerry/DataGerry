@@ -48,6 +48,8 @@ export class APIInsertSingleResponse<T = CmdbDao> extends APIResponse {
 export class APIUpdateMultiResponse<T = CmdbDao> extends APIResponse {
   results: Array<T>;
   failed: Array<any>;
+  /** Unchecked; read through parseFieldWarnings. */
+  field_warnings?: unknown;
 }
 
 export class APIUpdateSingleResponse<T = CmdbDao> extends APIResponse {

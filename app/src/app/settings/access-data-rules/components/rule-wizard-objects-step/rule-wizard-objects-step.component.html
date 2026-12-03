@@ -1,0 +1,21 @@
+<app-rule-wizard-choice-group name="rule-wizard-objects" ariaLabel="Objects" [choices]="objectChoices"
+  [value]="allObjects()" (valueChange)="onScopeModeChange($event)">
+</app-rule-wizard-choice-group>
+
+@if (!allObjects()) {
+  @if (catalogue(); as scopeCatalogue) {
+    <div class="objects-step__conditions">
+      <span class="form-label d-block mb-0">Conditions</span>
+      @if (hasRows()) {
+        <p class="objects-step__hint">An object must match all of them.</p>
+      }
+      <app-scope-builder [rows]="scopeRows" [fields]="fieldOptions()" [catalogue]="scopeCatalogue"
+        [dropdownHost]="dropdownHost">
+      </app-scope-builder>
+    </div>
+  }
+
+  @if (scopeError()) {
+    <p class="objects-step__error" role="alert">{{ scopeError() }}</p>
+  }
+}

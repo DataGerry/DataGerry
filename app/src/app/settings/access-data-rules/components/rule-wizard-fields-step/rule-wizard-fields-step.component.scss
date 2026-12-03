@@ -1,0 +1,43 @@
+@use '../../styles/rule-wizard' as wizard;
+
+:host {
+    @include wizard.step-host;
+}
+
+.fields-step {
+    @include wizard.narrow;
+}
+
+.fields-step__switch {
+    @include wizard.selectable-card;
+
+    display: flex;
+    gap: 1rem;
+    align-items: center;
+    padding: 0.9rem 1rem;
+
+    // Stretches the toggle over the row, so the whole row switches it.
+    ::ng-deep .app-toggle::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        cursor: pointer;
+    }
+}
+
+.fields-step__switch-text {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.fields-step__switch-title {
+    @include wizard.card-title;
+}
+
+.fields-step__switch-hint {
+    @include wizard.card-hint;
+}
+
+.fields-step__classes {
+    @include wizard.field-gap;
+}

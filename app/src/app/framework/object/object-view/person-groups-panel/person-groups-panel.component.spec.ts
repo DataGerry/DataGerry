@@ -15,7 +15,8 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ComponentFixture, TestBed, fakeAsync, flushMicrotasks } from '@angular/core/testing';
+import { NgbModal, NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { of, throwError } from 'rxjs';
 
 import { LoaderService } from 'src/app/core/services/loader.service';
@@ -50,9 +51,14 @@ describe('PersonGroupsPanelComponent', () => {
     let fixture: ComponentFixture<PersonGroupsPanelComponent>;
     let service: jasmine.SpyObj<ObjectPersonGroupsService>;
     let toast: jasmine.SpyObj<ToastService>;
+    let modal: jasmine.SpyObj<NgbModal>;
 
     /** Protected members are read the way the template reads them. */
     const panel = () => fixture.componentInstance as any;
+
+    function answerDialog(result: Promise<unknown>): void {
+        modal.open.and.returnValue({ componentInstance: {}, result } as NgbModalRef);
+    }
 
     function render(result: RenderResult): void {
         fixture = TestBed.createComponent(PersonGroupsPanelComponent);
@@ -64,6 +70,7 @@ describe('PersonGroupsPanelComponent', () => {
         service = jasmine.createSpyObj<ObjectPersonGroupsService>(
             'ObjectPersonGroupsService', ['getPersonGroups', 'changePersonGroups']);
         toast = jasmine.createSpyObj<ToastService>('ToastService', ['success', 'error']);
+        modal = jasmine.createSpyObj<NgbModal>('NgbModal', ['open']);
         service.getPersonGroups.and.returnValue(of([MAPPED, HAND_MADE]));
 
         const permissions = jasmine.createSpyObj<PermissionService>('PermissionService', ['hasRight', 'hasExtendedRight']);
@@ -75,6 +82,7 @@ describe('PersonGroupsPanelComponent', () => {
                 { provide: ObjectPersonGroupsService, useValue: service },
                 { provide: PermissionService, useValue: permissions },
                 { provide: ToastService, useValue: toast },
+                { provide: NgbModal, useValue: modal },
                 { provide: LoaderService, useValue: jasmine.createSpyObj('LoaderService', ['show', 'hide']) }
             ]
         }).overrideComponent(PersonGroupsPanelComponent, { set: { template: '', imports: [] } });
@@ -138,17 +146,45 @@ describe('PersonGroupsPanelComponent', () => {
 
         panel().onRemove(panel().rows()[0]);
 
+        expect(modal.open).not.toHaveBeenCalled();
         expect(service.changePersonGroups).not.toHaveBeenCalled();
     });
 
 
-    it('removes a free group', () => {
+    it('removes a free group once the removal is confirmed', fakeAsync(() => {
         service.changePersonGroups.and.returnValue(of({ results: [MAPPED], failed: [] }));
+        answerDialog(Promise.resolve('confirmed'));
         render(person({ kind: 'user', id: 11 }, true));
 
         panel().onRemove(panel().rows()[1]);
 
+        expect(service.changePersonGroups).not.toHaveBeenCalled();
+        flushMicrotasks();
         expect(service.changePersonGroups).toHaveBeenCalledWith(2, { remove: [9821] });
+    }));
+
+
+    it('keeps the group when the removal is cancelled', fakeAsync(() => {
+        answerDialog(Promise.reject('cancel'));
+        render(person());
+
+        panel().onRemove(panel().rows()[1]);
+        flushMicrotasks();
+
+        expect(modal.open).toHaveBeenCalled();
+        expect(service.changePersonGroups).not.toHaveBeenCalled();
+    }));
+
+
+    it('closes an open removal dialog when the panel is destroyed', () => {
+        const dismiss = jasmine.createSpy('dismiss');
+        modal.open.and.returnValue({ componentInstance: {}, result: new Promise(() => {}), dismiss } as unknown as NgbModalRef);
+        render(person());
+
+        panel().onRemove(panel().rows()[1]);
+        fixture.destroy();
+
+        expect(dismiss).toHaveBeenCalled();
     });
 
 

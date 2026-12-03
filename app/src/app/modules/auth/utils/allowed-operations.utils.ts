@@ -18,13 +18,13 @@
 import { AccessOperation } from 'src/app/core/models/access-operation.model';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
-/** Null when the answer carries no allowed operations, so the global rights decide alone. */
+/** An answer without allowed operations grants none. */
 export function isOperationAllowed(
     allowed: readonly AccessOperation[] | null | undefined,
     required: AccessOperation | readonly AccessOperation[]
-): boolean | null {
+): boolean {
     if (!allowed) {
-        return null;
+        return false;
     }
 
     const operations: readonly AccessOperation[] = typeof required === 'string' ? [required] : required;

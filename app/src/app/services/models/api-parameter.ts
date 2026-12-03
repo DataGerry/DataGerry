@@ -27,4 +27,6 @@ export interface CollectionParameters extends APIParameters {
   page?: number;
   filter?: any;
   projection?: any;
+  /** Literal text the server matches against the listed records. */
+  search?: string;
 }

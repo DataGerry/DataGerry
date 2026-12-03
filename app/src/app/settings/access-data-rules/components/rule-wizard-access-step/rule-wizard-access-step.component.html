@@ -1,0 +1,43 @@
+<div class="access-step" [formGroup]="form">
+  <div class="access-step__field">
+    <span id="rule-wizard-operations-label" class="form-label d-block">
+      Members may <span class="text-danger">*</span>
+    </span>
+    <div class="access-step__ops" role="group" aria-labelledby="rule-wizard-operations-label">
+      @for (operation of operations; track operation) {
+        @let isSelected = selectedOperations().includes(operation);
+        <div class="access-step__op" [class.access-step__op--selected]="isSelected">
+          <span class="access-step__op-icon" aria-hidden="true"><i [class]="operationIcons[operation]"></i></span>
+          <span class="access-step__op-text" aria-hidden="true">
+            <span class="access-step__op-title">{{ operationLabels[operation] }}</span>
+            <span class="access-step__op-hint">{{ operationHints[operation] }}</span>
+          </span>
+          <app-checkbox class="access-step__op-check" [id]="'rule-wizard-operation-' + operation"
+            [label]="operationLabels[operation] + ': ' + operationHints[operation]" [checked]="isSelected"
+            (checkedChange)="onOperationChange(operation, $event)">
+          </app-checkbox>
+        </div>
+      }
+    </div>
+    @if (operationsError()) {
+      <p class="access-step__error" role="alert">{{ operationsError() }}</p>
+    }
+  </div>
+
+  <div class="access-step__field">
+    <span class="form-label d-block" aria-hidden="true">On these Types <span class="text-danger">*</span></span>
+    <app-rule-wizard-choice-group name="rule-wizard-types" ariaLabel="On these Types" [choices]="typeChoices"
+      [value]="allTypes()" (valueChange)="onTypeCoverageChange($event)">
+    </app-rule-wizard-choice-group>
+
+    @if (!allTypes()) {
+      <div class="access-step__picker">
+        <app-form-select ariaLabel="Selected Types" formControlName="types" [items]="typeOptions()"
+          bindLabel="label" bindValue="public_id" [multiple]="true" [enableSelectAll]="true"
+          placeholder="Select Types..." [hint]="typesHint()" [errorMessage]="typesError()"
+          [appendTo]="dropdownHost" dropdownDirection="auto" [closeOnScroll]="true">
+        </app-form-select>
+      </div>
+    }
+  </div>
+</div>

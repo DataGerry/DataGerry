@@ -14,7 +14,7 @@
 
     @if (first) {
     <span> - </span>
-    }{{field.label}}: <i>{{(field.value !== 'None') ? (field.value | dateFormatter) : ''}}</i>
+    }{{field.label}}: <i>{{(field.value !== 'None') ? (field.value | dateFormatter: 'utc') : ''}}</i>
 
     }
 

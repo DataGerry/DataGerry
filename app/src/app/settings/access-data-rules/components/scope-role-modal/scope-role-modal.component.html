@@ -54,7 +54,7 @@
           </div>
         } @else {
           <app-form-select label="Types" formControlName="types" [items]="selectableTypes" bindLabel="label"
-            bindValue="public_id" [multiple]="true" placeholder="Select Types...">
+            bindValue="public_id" [multiple]="true" [enableSelectAll]="true" placeholder="Select Types...">
           </app-form-select>
         }
       </section>
@@ -97,14 +97,16 @@
         </div>
 
         <app-form-select label="Field classes it may write" formControlName="field_classes" [items]="fieldClasses"
-          bindLabel="label" bindValue="name" [multiple]="true" placeholder="Select field classes...">
+          bindLabel="label" bindValue="name" [multiple]="true" [enableSelectAll]="true" placeholder="Select field classes...">
         </app-form-select>
       </section>
     </div>
 
-    <app-form-textarea label="Comment" formControlName="comment" [rows]="2" [hint]="commentHint"
-      [errorMessage]="commentError()">
-    </app-form-textarea>
+    <div class="role-comment">
+      <app-form-textarea label="Comment" formControlName="comment" [rows]="2" [hint]="commentHint"
+        [errorMessage]="commentError()">
+      </app-form-textarea>
+    </div>
 
     <app-button dgModalFooter variant="outline" tone="neutral" label="Cancel" type="button" [disabled]="isSaving()"
       (clicked)="activeModal.dismiss()">

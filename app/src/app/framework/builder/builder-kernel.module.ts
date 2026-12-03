@@ -18,6 +18,7 @@
 import { NgModule } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule, ReactiveFormsModule } from '@angular/forms';
+import { RouterModule } from '@angular/router';
 
 import { DndModule } from 'ngx-drag-drop';
 import { NgSelectModule } from '@ng-select/ng-select';
@@ -63,6 +64,7 @@ import { BuilderStepStatusComponent } from './wizard/builder-step-status.compone
         DndModule,
         FormsModule,
         ReactiveFormsModule,
+        RouterModule,
         RenderModule,
         NgbModalModule,
         NgSelectModule,

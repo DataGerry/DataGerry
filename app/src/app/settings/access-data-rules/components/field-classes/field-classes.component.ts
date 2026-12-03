@@ -43,6 +43,7 @@ import { FIELD_SOURCE_LABELS } from '../../models/field-protection.model';
 import { AccessDeleteConfirmService } from '../../services/access-delete-confirm.service';
 import { AccessTypeOptionsService } from '../../services/access-type-options.service';
 import { FieldClassService } from '../../services/field-class.service';
+import { accessErrorMessage } from '../../utils/access-error.utils';
 import { FieldClassModalComponent } from '../field-class-modal/field-class-modal.component';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
@@ -209,15 +210,20 @@ export class FieldClassesComponent implements OnInit {
         const where = (field: FieldClassFieldRef) => field.source === 'type' && typeLabels.has(field.source_id)
             ? `Type ${typeLabels.get(field.source_id)}`
             : `${FIELD_SOURCE_LABELS[field.source] ?? field.source} ${field.source_id}`;
+        const fields = usage.fields ?? [];
         const consequences = [
             ...usage.scope_roles.map(scopeRole => `Scope role "${scopeRole.name}" no longer grants it`),
-            ...(usage.fields ?? []).map(field => `Field "${field.name}" on ${where(field)} becomes a regular field`)
+            ...fields.map(field => `Field "${field.name}" on ${where(field)} becomes a regular field`)
         ];
 
         this.deleteConfirmService.confirm({
             title: 'Delete field class',
             itemType: 'field class',
             itemName: fieldClass.label,
+            warningTitle: fields.length ? 'Fields lose their protection:' : undefined,
+            warningMessage: fields.length
+                ? 'Every scope role allowed to "Write all regular fields" can then edit the fields of this class.'
+                : undefined,
             consequencesTitle: 'Deleting it also changes',
             consequences,
             confirmText: fieldClass.name
@@ -258,7 +264,7 @@ export class FieldClassesComponent implements OnInit {
 
                 this.loadFieldClasses();
             },
-            error: error => this.toastService.error(error?.error?.message || 'The field class could not be deleted.')
+            error: error => this.toastService.error(accessErrorMessage(error, 'The field class could not be deleted.'))
         });
     }
 

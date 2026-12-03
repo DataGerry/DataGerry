@@ -18,6 +18,13 @@
     }
 }
 
+// Use as modalDialogClass with size 'xl'; between lg and xl, for a side rail beside a form.
+.modal-dialog.dg-modal-dialog-medium {
+    @media (min-width: 576px) {
+        --bs-modal-width: min(62rem, calc(100vw - 3.5rem));
+    }
+}
+
 .dg-modal-window-backdrop.modal-backdrop {
     background: rgba(17, 24, 39, 0.55);
     backdrop-filter: blur(3px);

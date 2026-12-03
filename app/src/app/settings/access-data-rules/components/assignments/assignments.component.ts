@@ -27,18 +27,15 @@ import {
     signal
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { Observable, Subscription, finalize, forkJoin, map, of, shareReplay } from 'rxjs';
+import { Observable, Subscription, finalize } from 'rxjs';
 
 import { CoreModule } from 'src/app/core/core.module';
-import { FullscreenModalService } from 'src/app/core/services/fullscreen-modal.service';
 import { LoaderService } from 'src/app/core/services/loader.service';
-import { TypeService } from 'src/app/framework/services/type.service';
 import { TableModule } from 'src/app/layout/table/table.module';
 import { Column, Sort, SortDirection } from 'src/app/layout/table/table.types';
 import { ToastService } from 'src/app/layout/toast/toast.service';
-import { GroupService } from 'src/app/management/services/group.service';
 import { PermissionService } from 'src/app/modules/auth/services/permission.service';
+import { OPENS_TYPES_ACKNOWLEDGE_LABEL } from '../../models/access-delete.model';
 import { ASSIGNMENT_DELEGATE_RIGHT, ASSIGNMENT_EDIT_RIGHT } from '../../models/access-rights.model';
 import {
     ASSIGNMENT_DELETE_CONFIRM_WORD,
@@ -48,17 +45,16 @@ import {
 } from '../../models/assignment.model';
 import { AccessDeleteConfirmService } from '../../services/access-delete-confirm.service';
 import { AccessSafeguardService } from '../../services/access-safeguard.service';
+import { AssignmentDialogService } from '../../services/assignment-dialog.service';
 import { AssignmentService } from '../../services/assignment.service';
+import { RuleWizardLauncherService } from '../../services/rule-wizard-launcher.service';
+import { accessErrorMessage } from '../../utils/access-error.utils';
 import { describeTypes, opensTypesMessage } from '../../utils/access-types.utils';
 import { describeScope } from '../../utils/scope-condition.utils';
-import { ScopeRoleService } from '../../services/scope-role.service';
-import { AssignmentExplainModalComponent } from '../assignment-explain-modal/assignment-explain-modal.component';
-import { AssignmentModalComponent } from '../assignment-modal/assignment-modal.component';
-import { DeleteBlockedModalComponent } from '../delete-blocked-modal/delete-blocked-modal.component';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 const DEFAULT_SORT: Sort = { name: 'public_id', order: SortDirection.ASCENDING };
-const MODAL_OPTIONS = { size: 'xl' as const, windowClass: 'dg-modal-window', backdropClass: 'dg-modal-window-backdrop' };
+const OPTIONS_ERROR = 'The user groups and scope roles could not be loaded.';
 
 @Component({
     selector: 'app-assignments',
@@ -74,16 +70,13 @@ export class AssignmentsComponent implements OnInit {
     @ViewChild('actionsTemplate', { static: true }) private actionsTemplate: TemplateRef<unknown>;
 
     private readonly assignmentService = inject(AssignmentService);
-    private readonly scopeRoleService = inject(ScopeRoleService);
-    private readonly groupService = inject(GroupService);
-    private readonly typeService = inject(TypeService);
+    private readonly dialogService = inject(AssignmentDialogService);
     private readonly safeguardService = inject(AccessSafeguardService);
     private readonly loaderService = inject(LoaderService);
     private readonly toastService = inject(ToastService);
     private readonly permissionService = inject(PermissionService);
     private readonly deleteConfirmService = inject(AccessDeleteConfirmService);
-    private readonly modalService = inject(NgbModal);
-    private readonly fullscreenModalService = inject(FullscreenModalService);
+    private readonly wizardLauncher = inject(RuleWizardLauncherService);
     private readonly destroyRef = inject(DestroyRef);
 
     public readonly isLoading$ = this.loaderService.isLoading$;
@@ -117,6 +110,12 @@ export class AssignmentsComponent implements OnInit {
         this.columns = this.buildColumns();
         this.loadOptions();
         this.loadAssignments();
+
+        // A new scope role may come with the saved rule, so the role names are loaded again.
+        this.wizardLauncher.saved$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+            this.loadOptions();
+            this.loadAssignments();
+        });
     }
 
 /* ---------------------------------------------------- EVENTS ------------------------------------------------------ */
@@ -155,32 +154,17 @@ export class AssignmentsComponent implements OnInit {
 
 
     public onAdd(): void {
-        this.openAssignmentModal(null);
+        this.withDialogOptions(options => this.openAssignment(null, options));
     }
 
 
     public onEdit(assignment: Assignment): void {
-        this.openAssignmentModal(assignment);
+        this.withDialogOptions(options => this.openAssignment(assignment, options));
     }
 
 
     public onExplain(assignment: Assignment): void {
-        const modalRef = this.modalService.open(
-            AssignmentExplainModalComponent,
-            this.fullscreenModalService.withFullscreenContainer({
-                ...MODAL_OPTIONS,
-                size: 'lg',
-                ariaLabelledBy: 'assignment-explain-title'
-            })
-        );
-        const instance: AssignmentExplainModalComponent = modalRef.componentInstance;
-
-        instance.assignment = assignment;
-        instance.title = this.describe(assignment);
-        instance.scopeText = this.scopeText(assignment);
-        instance.typeLabels = this.typeLabels;
-
-        modalRef.result.catch(() => undefined);
+        this.dialogService.openExplain(assignment, this.describe(assignment), this.typeLabels);
     }
 
 
@@ -234,40 +218,21 @@ export class AssignmentsComponent implements OnInit {
 /* ------------------------------------------------ PRIVATE FUNCTIONS ----------------------------------------------- */
 
     private loadOptions(): void {
-        this.dialogOptions$ = forkJoin({
-            groups: this.groupService.getGroups({ filter: undefined, limit: 0, sort: 'label', order: 1, page: 1 }),
-            scopeRoles: this.scopeRoleService.getList({ limit: 0, sort: 'name' }),
-            reachableRoles: this.isDelegate
-                ? this.scopeRoleService.getList({ limit: 0, sort: 'name', withinReach: true }).pipe(map(response => response.results))
-                : of(null),
-            types: this.typeService.getTypes({
-                filter: undefined,
-                projection: { public_id: 1, label: 1 },
-                limit: 0,
-                sort: 'label',
-                order: 1,
-                page: 1
-            })
-        }).pipe(
-            map(({ groups, scopeRoles, reachableRoles, types }) => ({
-                groups: (groups?.results ?? []).map(group => ({ public_id: group.public_id, label: group.label })),
-                allScopeRoles: scopeRoles.results,
-                scopeRoles: reachableRoles ?? scopeRoles.results,
-                typeOptions: (types?.results ?? []).map(type => ({ public_id: type.public_id, label: type.label }))
-            })),
-            shareReplay({ bufferSize: 1, refCount: false })
-        );
+        this.dialogOptions$ = this.dialogService.loadOptions(this.isDelegate);
+        this.withDialogOptions(options => this.applyOptions(options));
+    }
 
+
+    /** Waits for the groups and roles, so a dialog never opens with empty selects. */
+    private withDialogOptions(next: (options: AssignmentDialogOptions) => void): void {
         this.loaderService.show();
 
         this.dialogOptions$.pipe(
             finalize(() => this.loaderService.hide()),
             takeUntilDestroyed(this.destroyRef)
         ).subscribe({
-            next: options => this.applyOptions(options),
-            error: error => this.toastService.error(
-                error?.error?.message || 'The user groups and scope roles could not be loaded.'
-            )
+            next,
+            error: error => this.toastService.error(error?.error?.message || OPTIONS_ERROR)
         });
     }
 
@@ -315,61 +280,20 @@ export class AssignmentsComponent implements OnInit {
     }
 
 
-    /** Waits for the groups and roles so the dialog never opens with empty selects. */
-    private openAssignmentModal(assignment: Assignment | null): void {
-        this.loaderService.show();
-
-        this.dialogOptions$.pipe(
-            finalize(() => this.loaderService.hide()),
-            takeUntilDestroyed(this.destroyRef)
-        ).subscribe({
-            next: options => this.showAssignmentModal(assignment, options),
-            error: error => this.toastService.error(
-                error?.error?.message || 'The user groups and scope roles could not be loaded.'
-            )
+    private openAssignment(assignment: Assignment | null, options: AssignmentDialogOptions): void {
+        this.dialogService.openAssignment(assignment, options, this.canEditAll).then(saved => {
+            if (saved) {
+                this.loadAssignments();
+            }
         });
     }
 
 
-    private showAssignmentModal(assignment: Assignment | null, options: AssignmentDialogOptions): void {
-        const modalRef = this.modalService.open(
-            AssignmentModalComponent,
-            this.fullscreenModalService.withFullscreenContainer({
-                ...MODAL_OPTIONS,
-                modalDialogClass: 'dg-modal-dialog-wide',
-                ariaLabelledBy: 'assignment-modal-title'
-            })
-        );
-        const instance: AssignmentModalComponent = modalRef.componentInstance;
-
-        instance.assignment = assignment;
-        instance.groups = options.groups;
-        instance.scopeRoles = options.scopeRoles;
-        instance.typeOptions = options.typeOptions;
-        instance.canEditFilters = this.canEditAll;
-
-        modalRef.result.then(result => {
-            if (result === 'saved') {
-                this.loadAssignments();
-            }
-        }, () => undefined);
-    }
-
-
     private showDeleteBlocked(assignment: Assignment, lockedTypeIds: number[]): void {
-        const modalRef = this.modalService.open(
-            DeleteBlockedModalComponent,
-            this.fullscreenModalService.withFullscreenContainer({ ...MODAL_OPTIONS, ariaLabelledBy: 'delete-blocked-title' })
-        );
-        const instance: DeleteBlockedModalComponent = modalRef.componentInstance;
-
-        instance.eyebrow = 'Assignment';
-        instance.title = 'Assignment cannot be deleted';
-        instance.message = `Without "${this.describe(assignment)}" no user group could view these Types, `
+        const message = `Without "${this.describe(assignment)}" no user group could view these Types, `
             + 'not even the administrators. Give another group a role that views them first.';
-        instance.items = lockedTypeIds.map(typeId => describeTypes([typeId], this.typeLabels));
 
-        modalRef.result.catch(() => undefined);
+        this.dialogService.openDeleteBlocked(message, lockedTypeIds.map(typeId => describeTypes([typeId], this.typeLabels)));
     }
 
 
@@ -382,6 +306,7 @@ export class AssignmentsComponent implements OnInit {
             itemName: this.describe(assignment),
             warningTitle: opensTypes ? 'Opens Types:' : undefined,
             warningMessage: opensTypes ? opensTypesMessage(openedTypeIds, this.typeLabels) : undefined,
+            acknowledgeLabel: opensTypes ? OPENS_TYPES_ACKNOWLEDGE_LABEL : undefined,
             confirmText: ASSIGNMENT_DELETE_CONFIRM_WORD
         }).then(confirmation => {
             if (confirmation) {
@@ -419,7 +344,7 @@ export class AssignmentsComponent implements OnInit {
 
                 this.loadAssignments();
             },
-            error: error => this.toastService.error(error?.error?.message || 'The assignment could not be deleted.')
+            error: error => this.toastService.error(accessErrorMessage(error, 'The assignment could not be deleted.'))
         });
     }
 

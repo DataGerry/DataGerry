@@ -50,6 +50,8 @@ export interface AssignmentUsage {
 export interface AssignmentGroupOption {
     public_id: number;
     label: string;
+    /** Technical group name. */
+    name?: string;
 }
 
 export interface AssignmentDialogOptions {
