@@ -14,6 +14,11 @@
 
   <!-- Bare input: app-form-input brings its own label and border. -->
   <input #field class="values-box__field" type="text" [attr.aria-label]="ariaLabel()"
+    [attr.aria-invalid]="errorMessage() ? true : null" [attr.aria-describedby]="errorMessage() ? errorId : null"
     [placeholder]="values().length ? '' : placeholder()" [disabled]="isDisabled()" (keydown.enter)="onEnter($event)"
     (keydown.backspace)="onBackspace()" (paste)="onPaste($event)" (blur)="onBlur()">
 </div>
+
+@if (errorMessage()) {
+  <div class="invalid-feedback d-block" [id]="errorId">{{ errorMessage() }}</div>
+}

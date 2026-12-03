@@ -44,7 +44,10 @@ const CATALOGUE: ScopeCatalogue = {
     limits: { conditions: 3, list_values: 1000, text_length: 1000, days_ago: 36500 }
 };
 
-const FIELDS: ScopeFieldOption[] = [{ name: 'status', label: 'Status', kind: 'text', options: [], selectable: [] }];
+const FIELDS: ScopeFieldOption[] = [
+    { name: 'status', label: 'Status', kind: 'text', options: [], selectable: [] },
+    { name: 'size', label: 'Size', kind: 'number', options: [], selectable: [] }
+];
 
 const option = (value: string): ScopeConditionOption => ({ value, label: value, group: '' });
 
@@ -99,6 +102,7 @@ describe('ScopeBuilderComponent', () => {
 
         expect(component().conditionItems()).toEqual([
             { value: 'field:status', label: 'Status', group: 'Field value' },
+            { value: 'field:size', label: 'Size', group: 'Field value' },
             { value: 'within', label: 'Within a location', group: 'Placement' }
         ]);
     });
@@ -156,6 +160,20 @@ describe('ScopeBuilderComponent', () => {
         expect(within.querySelector('.scope-line__wide input').getAttribute('aria-label')).toBe('Location object ID');
         expect(related.querySelector('.scope-line__operator input').getAttribute('aria-label')).toBe('Relation ID, optional');
         expect(related.querySelector('.scope-line__target input').getAttribute('aria-label')).toBe('Object ID');
+    });
+
+
+    it('flags a NUL character and a number beyond int64 on the row', () => {
+        render(['field', 'field', 'within']);
+        rows.at(0).patchValue({ field: 'status', op: 'equals', value: 'a\u0000b' });
+        rows.at(1).patchValue({ field: 'size', op: 'in', listOptions: ['4', '9223372036854775808'] });
+        rows.at(2).patchValue({ target: '9223372036854775808' });
+        fixture.detectChanges();
+
+        expect(component().valueError(rows.at(0), 'value')).toContain('NUL');
+        expect(component().listError(rows.at(1))).toContain('"9223372036854775808"');
+        expect(component().targetError(rows.at(2))).toContain('too large');
+        expect(element().querySelectorAll('.invalid-feedback').length).toBe(3);
     });
 
 

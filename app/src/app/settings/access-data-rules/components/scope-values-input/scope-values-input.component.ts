@@ -36,9 +36,15 @@ export class ScopeValuesInputComponent implements ControlValueAccessor {
     public readonly ariaLabel = input('Values');
     public readonly placeholder = input('Type, press Enter');
     public readonly maxValues = input(Number.POSITIVE_INFINITY);
+    public readonly errorMessage = input('');
+
+    /** Ties the error to the field; unique per instance. */
+    public readonly errorId = `scope-values-error-${++ScopeValuesInputComponent.instances}`;
 
     public readonly values = signal<string[]>([]);
     public readonly isDisabled = signal(false);
+
+    private static instances = 0;
 
     private readonly field = viewChild.required<ElementRef<HTMLInputElement>>('field');
     private onChange: (values: string[]) => void = () => undefined;

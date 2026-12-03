@@ -54,6 +54,9 @@ import {
     isDateKind,
     isOptionKind,
     operatorsFor,
+    scopeListProblem,
+    scopeTargetProblem,
+    scopeValueProblem,
     tokensFor,
     valueShapeOf
 } from '../../utils/scope-condition.utils';
@@ -269,6 +272,24 @@ export class ScopeBuilderComponent {
         return kind === 'ref' || kind === 'person' || kind === this.catalogue().multiple_person_kind
             ? 'The public ID of the object.'
             : '';
+    }
+
+
+    /** A relative date is checked as a day count, not as a value. */
+    public valueError(row: ScopeRowForm, part: 'value' | 'upper'): string {
+        return row.controls.valueMode.value === 'value'
+            ? scopeValueProblem(row.controls[part].value ?? '', this.fieldOf(row)?.kind, this.catalogue())
+            : '';
+    }
+
+
+    public listError(row: ScopeRowForm): string {
+        return scopeListProblem(row.controls.listOptions.value ?? [], this.fieldOf(row)?.kind, this.catalogue());
+    }
+
+
+    public targetError(row: ScopeRowForm): string {
+        return scopeTargetProblem(row.controls.target.value ?? '');
     }
 
 /* ------------------------------------------------ PRIVATE FUNCTIONS ----------------------------------------------- */

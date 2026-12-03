@@ -143,4 +143,16 @@ describe('ScopeValuesInputComponent', () => {
         expect(field().disabled).toBeTrue();
         expect(fixture.nativeElement.querySelector('button[aria-label="Remove a"]').disabled).toBeTrue();
     });
+
+
+    it('ties an error message to the field', () => {
+        fixture.componentRef.setInput('errorMessage', 'Enter a number, e.g. 1500.');
+        fixture.detectChanges();
+
+        const error: HTMLElement = fixture.nativeElement.querySelector('.invalid-feedback');
+
+        expect(error.textContent.trim()).toBe('Enter a number, e.g. 1500.');
+        expect(field().getAttribute('aria-invalid')).toBe('true');
+        expect(field().getAttribute('aria-describedby')).toBe(error.id);
+    });
 });

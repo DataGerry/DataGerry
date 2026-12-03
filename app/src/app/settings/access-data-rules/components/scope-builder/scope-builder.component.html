@@ -20,12 +20,12 @@
       @switch (row.controls.kind.value) {
         @case ('within') {
           <app-form-input class="scope-line__wide" formControlName="target" type="number" [required]="true"
-            ariaLabel="Location object ID" placeholder="Location object ID">
+            ariaLabel="Location object ID" placeholder="Location object ID" [errorMessage]="targetError(row)">
           </app-form-input>
         }
         @case ('in_network') {
           <app-form-input class="scope-line__wide" formControlName="target" [required]="true" ariaLabel="Network"
-            placeholder="CIDR or subnet ID, e.g. 10.0.0.0/8">
+            placeholder="CIDR or subnet ID, e.g. 10.0.0.0/8" [errorMessage]="targetError(row)">
           </app-form-input>
         }
         @case ('related_to') {
@@ -63,15 +63,16 @@
                     bindValue="value" [multiple]="true" [required]="true" ariaLabel="Values" placeholder="Values...">
                   </app-form-select>
                 } @else {
-                  <app-scope-values-input formControlName="listOptions" [maxValues]="catalogue().limits.list_values">
+                  <app-scope-values-input formControlName="listOptions" [maxValues]="catalogue().limits.list_values"
+                    [errorMessage]="listError(row)">
                   </app-scope-values-input>
                 }
               } @else if (shape === 'pair') {
                 <app-form-input formControlName="value" [type]="inputType(row)" [required]="true" ariaLabel="From"
-                  placeholder="From" [hint]="valueHint(row)">
+                  placeholder="From" [hint]="valueHint(row)" [errorMessage]="valueError(row, 'value')">
                 </app-form-input>
                 <app-form-input formControlName="upper" [type]="inputType(row)" [required]="true" ariaLabel="To"
-                  placeholder="To">
+                  placeholder="To" [errorMessage]="valueError(row, 'upper')">
                 </app-form-input>
               } @else if (usesValueSelect(row)) {
                 <app-form-select formControlName="value" [items]="valueItems(row)" bindLabel="label" bindValue="value"
@@ -79,7 +80,7 @@
                 </app-form-select>
               } @else {
                 <app-form-input formControlName="value" [type]="inputType(row)" [required]="true" ariaLabel="Value"
-                  placeholder="Value" [hint]="valueHint(row)">
+                  placeholder="Value" [hint]="valueHint(row)" [errorMessage]="valueError(row, 'value')">
                 </app-form-input>
               }
             </div>
