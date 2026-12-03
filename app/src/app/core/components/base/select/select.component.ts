@@ -26,7 +26,8 @@ import {
     EventEmitter,
     Output,
     TemplateRef,
-    ViewChild
+    ViewChild,
+    ChangeDetectionStrategy
   } from '@angular/core';
   import { DOCUMENT } from '@angular/common';
   import {
@@ -49,6 +50,7 @@ import {
             multi: true
         }
     ],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
   export class SelectComponent implements ControlValueAccessor, OnInit, OnDestroy {
@@ -115,9 +117,8 @@ import {
     @Input() dropdownDirection?: 'bottom' | 'top' | 'auto' = 'bottom';
 
     /**
-     * CSS selector of the element the option panel is rendered into. Leave empty to keep it inline;
-     * set it when an ancestor clips the panel (a scrolling modal body, an overflow-hidden card) to a
-     * selector that is guaranteed to resolve — ng-select throws when it matches nothing.
+     * CSS selector of the element the option panel is placed in. Leave empty for the default: inside an open
+     * dialog, otherwise the page overlay. It must resolve — ng-select throws when it matches nothing.
      */
     @Input() appendTo = '';
 
@@ -127,7 +128,7 @@ import {
     /** Optional matcher for typed search; leave unset to match the label. */
     @Input() searchFn: ((term: string, item: any) => boolean) | null = null;
 
-    /** Closes the open list when a container around the select scrolls; useful with `appendTo`, whose list stays put. */
+    /** Closes the open list when a container around the select scrolls. */
     @Input() closeOnScroll = false;
 
     @ViewChild(NgSelectComponent) private ngSelect?: NgSelectComponent;

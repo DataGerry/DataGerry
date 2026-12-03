@@ -25,7 +25,7 @@
           <div class="mb-3">
             <label class="form-label">Select Object</label>
             <app-object-selector [typeIds]="typeIds" [multiple]="false" [includeFields]="true" [closeOnSelect]="true"
-              (fullSelectionChange)="onObjectSelectionChange($event)">
+              panelClass="external-object-panel" (fullSelectionChange)="onObjectSelectionChange($event)">
             </app-object-selector>
           </div>
 
