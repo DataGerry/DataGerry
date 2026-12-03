@@ -71,6 +71,11 @@ export interface SimulationWarning {
     message: string;
 }
 
+/** Short names shown before a warning's message; a code without one shows the message alone. */
+export const SIMULATION_WARNING_LABELS: Readonly<Record<string, string>> = {
+    stored_scope_stale: 'Stored scope out of date'
+};
+
 /** What an assignment would reach; every number counts only objects the caller may view. */
 export interface AssignmentSimulation {
     group_id: number;

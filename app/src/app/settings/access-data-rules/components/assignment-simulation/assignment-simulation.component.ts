@@ -20,6 +20,7 @@ import { ChangeDetectionStrategy, Component, computed, input, signal } from '@an
 import { CoreModule } from 'src/app/core/core.module';
 import {
     SIMULATION_DETAIL_TABS,
+    SIMULATION_WARNING_LABELS,
     SimulationDetailTab,
     SimulationMemberRow,
     SimulationState,
@@ -91,5 +92,10 @@ export class AssignmentSimulationComponent {
 
     public typeLabel(typeId: number): string {
         return this.typeLabels().get(typeId) ?? `Type ${typeId}`;
+    }
+
+
+    public warningLabel(code: string): string {
+        return SIMULATION_WARNING_LABELS[code] ?? '';
     }
 }

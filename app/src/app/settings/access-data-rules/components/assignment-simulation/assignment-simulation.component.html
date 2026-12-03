@@ -56,7 +56,13 @@
         </p>
         <ul>
           @for (warning of simulation.warnings; track $index) {
-            <li>{{ warning.message }}</li>
+            @let label = warningLabel(warning.code);
+            <li>
+              @if (label) {
+                <b>{{ label }}:</b>
+              }
+              {{ warning.message }}
+            </li>
           }
         </ul>
       </div>
