@@ -15,7 +15,8 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { PersonSelection, inactiveSelectorField, personDisplayLabel } from './person-selector';
+import { PersonSelection } from '../models/person-selector';
+import { inactiveSelectorField, personDisplayEntry, personDisplayLabel } from './person-selector.util';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 function selection(overrides: Partial<PersonSelection> = {}): PersonSelection {
@@ -32,7 +33,7 @@ function selection(overrides: Partial<PersonSelection> = {}): PersonSelection {
 }
 
 
-describe('person-selector model', () => {
+describe('person-selector util', () => {
 
     describe('personDisplayLabel', () => {
         it('uses the label', () => {
@@ -45,6 +46,21 @@ describe('person-selector model', () => {
 
         it('marks a deactivated selection', () => {
             expect(personDisplayLabel(selection({ active: false }))).toBe('Anna Becker (inactive)');
+        });
+    });
+
+
+    describe('personDisplayEntry', () => {
+        it('links a selection with the icon of its kind', () => {
+            expect(personDisplayEntry(selection({ kind: 'PERSON_GROUP', label: 'Field Service' }))).toEqual({
+                object_id: 7, label: 'Field Service', icon: 'fas fa-users', kind_label: 'Person group', linked: true
+            });
+        });
+
+        it('shows a bare id unlinked', () => {
+            expect(personDisplayEntry(12)).toEqual({
+                object_id: 12, label: '#12', icon: null, kind_label: null, linked: false
+            });
         });
     });
 

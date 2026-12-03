@@ -38,7 +38,8 @@ import { applySyncLocks, isSyncedPerson, syncLockNote } from '../../utils/synced
 import { isFieldRefusedError, isOutsideAccessError, objectWriteErrorMessage } from '../../utils/object-write-error.util';
 import { applyFieldAccessLocks, fieldAccessNote } from '../../utils/field-access.util';
 import { parseFieldWarnings } from '../../utils/field-warnings.util';
-import { PERSON_INACTIVE_ERROR, inactiveSelectorField } from '../../models/person-selector';
+import { PERSON_INACTIVE_ERROR } from '../../models/person-selector';
+import { inactiveSelectorField } from '../../utils/person-selector.util';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Component({

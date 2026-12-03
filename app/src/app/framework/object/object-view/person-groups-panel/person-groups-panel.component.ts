@@ -44,14 +44,8 @@ import { LoaderService } from 'src/app/core/services/loader.service';
 import { ToastService } from 'src/app/layout/toast/toast.service';
 import { PermissionService } from 'src/app/modules/auth/services/permission.service';
 import { RenderResult } from 'src/app/framework/models/cmdb-render';
-import {
-    PersonGroupRow,
-    PersonGroupsAnswer,
-    PersonGroupsChange,
-    PersonKind,
-    PersonSelection,
-    personDisplayLabel
-} from 'src/app/framework/models/person-selector';
+import { PersonGroupRow, PersonGroupsAnswer, PersonGroupsChange, PersonKind, PersonSelection } from 'src/app/framework/models/person-selector';
+import { personDisplayLabel } from 'src/app/framework/utils/person-selector.util';
 import { ObjectPersonGroupsService } from 'src/app/framework/services/object-person-groups.service';
 import { MANAGED_GROUP_REMOVE_REASON, isSyncedPerson } from 'src/app/framework/utils/synced-object.util';
 /* ------------------------------------------------------------------------------------------------------------------ */
