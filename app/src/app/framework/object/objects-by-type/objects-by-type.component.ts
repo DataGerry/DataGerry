@@ -152,7 +152,11 @@ export class ObjectsByTypeComponent implements OnInit, OnDestroy {
             this.typeSubject.next(data.type as CmdbType);
         });
 
-        this.fileService.callFileFormatRoute().subscribe(data => { this.formatList = data; });
+        // Users without export rights get a 403 here and never see the export menu.
+        this.fileService.callFileFormatRoute().pipe(takeUntil(this.subscriber)).subscribe({
+            next: data => { this.formatList = data; },
+            error: () => { this.formatList = []; }
+        });
     }
 
 
