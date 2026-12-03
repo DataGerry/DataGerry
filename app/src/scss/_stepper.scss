@@ -76,6 +76,11 @@ aw-wizard.dg-stepper {
                 line-height: 1.2;
                 text-transform: none;
                 transition: color 200ms $dg-step-ease;
+
+                /* Narrow phones: keeps the labels of a long stepper apart. */
+                @media (max-width: 400px) {
+                    font-size: 0.75rem;
+                }
             }
 
             /* Connector. The library draws it 1px thin and half a marker below our centre line, so it

@@ -16,6 +16,7 @@ $transition-smooth: 0.4s cubic-bezier(0.16, 1, 0.3, 1);
   background: rgba(15, 23, 42, 0.15); 
   backdrop-filter: blur(2px); 
   -webkit-backdrop-filter: blur(2px);
+  padding: 16px;
   z-index: 9999;
   opacity: 0;
   visibility: hidden;
@@ -34,9 +35,15 @@ $transition-smooth: 0.4s cubic-bezier(0.16, 1, 0.3, 1);
 .neo-container {
   background: $bg-card;
   border-radius: $radius-lg;
+  box-sizing: border-box;
   padding: 40px 56px 48px; 
   width: 100%;
   max-width: 520px; 
+
+  @media (max-width: 575.98px) {
+    padding: 32px 24px 36px;
+  }
+
   box-shadow: 0 10px 15px -3px rgba(0,0,0,0.04), 0 20px 40px -10px rgba(0,0,0,0.1); 
   transform: translateY(16px) scale(0.98);
   opacity: 0;

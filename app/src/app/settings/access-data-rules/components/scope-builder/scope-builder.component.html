@@ -84,7 +84,7 @@
         }
       }
 
-      <app-button class="scope-line__remove" variant="link" tone="danger" size="xs" icon="far fa-trash-alt icon-delete"
+      <app-button class="scope-line__remove" [variant]="removeButtonVariant" tone="danger" [size]="removeButtonSize" icon="far fa-trash-alt icon-delete"
         [ariaLabel]="'Remove condition ' + (index + 1)" [title]="'Remove condition ' + (index + 1)"
         [disabled]="disabled()" (clicked)="onRemoveRow(index)">
       </app-button>
@@ -95,7 +95,7 @@
 </div>
 
 <div class="scope-toolbar">
-  <app-button #addButton variant="outline" tone="neutral" size="sm" icon="fas fa-plus" label="Add condition"
+  <app-button #addButton variant="outline" tone="neutral" [size]="addButtonSize" icon="fas fa-plus" label="Add condition"
     [disabled]="disabled() || isAtLimit()" (clicked)="onAddRow()">
   </app-button>
 

@@ -213,7 +213,21 @@ $ng-select-value-font-size: 0.9em !default;
             &.right {
               border-left: 1px solid color.scale($ng-select-selected, $lightness: -10%);
             }
-          }          
+
+            /* Touch screens get a 44px remove target. */
+            @media (pointer: coarse) {
+              display: inline-flex;
+              align-items: center;
+              justify-content: center;
+              min-width: 44px;
+              min-height: 44px;
+            }
+          }
+
+          @media (pointer: coarse) {
+            display: inline-flex;
+            align-items: center;
+          }
         }
 
         .ng-input {

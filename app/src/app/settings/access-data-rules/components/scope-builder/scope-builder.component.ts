@@ -31,6 +31,7 @@ import {
 } from '@angular/core';
 import { FormArray, FormsModule, ReactiveFormsModule } from '@angular/forms';
 
+import { ButtonSize, ButtonVariant } from 'src/app/core/components/base/button/app-button.types';
 import { CoreModule } from 'src/app/core/core.module';
 import {
     SCOPE_BLOCK_KINDS,
@@ -62,6 +63,7 @@ import {
 } from '../../utils/scope-condition.utils';
 import { ScopeRelatedToComponent } from '../scope-related-to/scope-related-to.component';
 import { ScopeValuesInputComponent } from '../scope-values-input/scope-values-input.component';
+import { isTouchScreen } from 'src/app/core/utils/touch-screen.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 const CHECKBOX_ITEMS: ScopeOption[] = [{ value: 'true', label: 'Checked' }, { value: 'false', label: 'Not checked' }];
@@ -84,6 +86,13 @@ export class ScopeBuilderComponent {
     public readonly fields = input.required<ScopeFieldOption[]>();
     public readonly catalogue = input.required<ScopeCatalogue>();
     public readonly disabled = input(false);
+
+    /** Touch screens get the 44px button size. */
+    private readonly isTouch = isTouchScreen();
+    public readonly addButtonSize: ButtonSize = this.isTouch ? 'lg' : 'sm';
+    public readonly removeButtonSize: ButtonSize = this.isTouch ? 'lg' : 'xs';
+    /** A link button keeps a 24px height, so touch screens get the ghost one. */
+    public readonly removeButtonVariant: ButtonVariant = this.isTouch ? 'ghost' : 'link';
 
     /** Fields first, then the blocks the catalogue offers. */
     public readonly conditionItems = computed<ScopeConditionOption[]>(() => [

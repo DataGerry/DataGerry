@@ -18,7 +18,9 @@
 import { ChangeDetectionStrategy, Component, ElementRef, forwardRef, input, signal, viewChild } from '@angular/core';
 import { ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms';
 
+import { ButtonSize, ButtonVariant } from 'src/app/core/components/base/button/app-button.types';
 import { CoreModule } from 'src/app/core/core.module';
+import { isTouchScreen } from 'src/app/core/utils/touch-screen.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 /** Free-text values as chips; Enter adds one, a pasted list adds one per line. */
@@ -37,6 +39,10 @@ export class ScopeValuesInputComponent implements ControlValueAccessor {
     public readonly placeholder = input('Type, press Enter');
     public readonly maxValues = input(Number.POSITIVE_INFINITY);
     public readonly errorMessage = input('');
+    /** Touch screens get the 44px button size; a link button keeps a 24px height, so they get the ghost one. */
+    private readonly isTouch = isTouchScreen();
+    public readonly removeButtonSize: ButtonSize = this.isTouch ? 'lg' : 'xs';
+    public readonly removeButtonVariant: ButtonVariant = this.isTouch ? 'ghost' : 'link';
 
     /** Ties the error to the field; unique per instance. */
     public readonly errorId = `scope-values-error-${++ScopeValuesInputComponent.instances}`;
