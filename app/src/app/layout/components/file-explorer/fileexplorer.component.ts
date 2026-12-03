@@ -271,8 +271,9 @@ export class FileExplorerComponent implements OnInit, OnDestroy {
         for (const file of value) {
           const fileElement = file;
           fileElement.metadata.parent = result.parent;
-          this.fileService.putFile(fileElement).subscribe(() => {
-            this.toast.info(`File was successfully moved: ${fileElement.filename}`);
+          this.fileService.putFile(fileElement).subscribe({
+            next: () => this.toast.info(`File was successfully moved: ${fileElement.filename}`),
+            error: error => this.toast.error(error?.error?.message || `${fileElement.filename} could not be moved.`)
           });
         }
         this.loadFiles(this.apiViewListParameter);
@@ -294,8 +295,9 @@ export class FileExplorerComponent implements OnInit, OnDestroy {
 
   public deleteFiles(value: FileElement[]) {
     for (const file of value) {
-      this.fileService.deleteFile(file.public_id, {}).subscribe(() => {
-        this.loadFiles(this.apiViewListParameter);
+      this.fileService.deleteFile(file.public_id, {}).subscribe({
+        next: () => this.loadFiles(this.apiViewListParameter),
+        error: error => this.toast.error(error?.error?.message || `${file.filename} could not be deleted.`)
       });
     }
   }
@@ -306,11 +308,13 @@ export class FileExplorerComponent implements OnInit, OnDestroy {
     this.deleteFileModal(value.filename).then(result => {
       if (result) {
         this.loaderService.show();
-        this.fileService.deleteFile(value.public_id, metadata).pipe(finalize(() =>  this.loaderService.hide())).subscribe(() => {
+        this.fileService.deleteFile(value.public_id, metadata).pipe(finalize(() =>  this.loaderService.hide())).subscribe({
+          next: () => {
             this.reorderFolderTree(value);
             this.selectedFolderElement = new BehaviorSubject<any>(null);
-          }
-        );
+          },
+          error: error => this.toast.error(error?.error?.message || `${value.filename} could not be deleted.`)
+        });
       }
     });
   }
@@ -348,9 +352,12 @@ export class FileExplorerComponent implements OnInit, OnDestroy {
     const fileType = fileElement.metadata.folder ? 'Folder' : 'File';
     fileElement.filename = changes.filename !== undefined ? changes.filename : fileElement.filename;
     fileElement.metadata.parent = changes.parent !== undefined ? changes.parent : fileElement.metadata.parent;
-    this.fileService.putFile(fileElement).pipe(finalize(() => this.loaderService.hide())).subscribe((resp: FileElement) => {
-      this.reorderFolderTree(resp);
-      this.toast.info(`${fileType} was successfully ${action}: ${fileElement.filename}`);
+    this.fileService.putFile(fileElement).pipe(finalize(() => this.loaderService.hide())).subscribe({
+      next: (resp: FileElement) => {
+        this.reorderFolderTree(resp);
+        this.toast.info(`${fileType} was successfully ${action}: ${fileElement.filename}`);
+      },
+      error: error => this.toast.error(error?.error?.message || `The ${fileType.toLowerCase()} could not be saved.`)
     });
   }
 }

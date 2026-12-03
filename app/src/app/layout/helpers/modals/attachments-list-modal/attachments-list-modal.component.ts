@@ -146,8 +146,9 @@ export class AttachmentsListModalComponent implements OnInit {
    * @param filename current filename
    */
   public downloadFile(filename: string) {
-    this.fileService.downloadFile(filename, this.metadata).subscribe((data: any) => {
-      this.fileSaverService.save(data.body, filename);
+    this.fileService.downloadFile(filename, this.metadata).subscribe({
+      next: (data: any) => this.fileSaverService.save(data.body, filename),
+      error: () => this.toast.error(`${filename} could not be downloaded.`)
     });
   }
 
@@ -165,13 +166,19 @@ export class AttachmentsListModalComponent implements OnInit {
     fileElement.metadata.reference_type = reference_type;
     fileElement.metadata.reference = fileElement.metadata.reference.filter(x => x !== reference);
 
-    this.fileService.putFile(fileElement, true).subscribe((resp) => {
-      setTimeout(() => {
-        this.getFiles(this.defaultApiParameter);
-        this.toast.info(`File was successfully solved: ${resp.filename}`);
-        this.cdr.markForCheck();
+    this.fileService.putFile(fileElement, true).subscribe({
+      next: (resp) => {
+        setTimeout(() => {
+          this.getFiles(this.defaultApiParameter);
+          this.toast.info(`File was successfully solved: ${resp.filename}`);
+          this.cdr.markForCheck();
+          this.loaderService.hide();
+        }, 1000);
+      },
+      error: error => {
         this.loaderService.hide();
-      }, 1000)
+        this.toast.error(error?.error?.message || `${fileElement.filename} could not be removed.`);
+      }
     });
   }
 }

@@ -25,6 +25,7 @@ import { RenameDialogComponent } from '../../modal/rename-dialog/rename-dialog.c
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { MoveDialogComponent } from '../../modal/move-dialog/move-dialog.component';
 import { CollectionParameters } from '../../../../../services/models/api-parameter';
+import { ToastService } from '../../../../toast/toast.service';
 import { LOCKED_DIALOG } from '../../model/file-dialog-options';
 
 
@@ -76,7 +77,7 @@ export class FileViewListComponent implements OnChanges {
   }
 
   constructor(public fileService: FileService, private fileSaverService: FileSaverService,
-    private modalService: NgbModal) {
+    private modalService: NgbModal, private toast: ToastService) {
   }
 
   ngOnChanges(changes: SimpleChanges): void {
@@ -120,8 +121,9 @@ export class FileViewListComponent implements OnChanges {
 
   public downloadFile(value: FileElement) {
     const { filename, metadata } = value;
-    this.fileService.downloadFile(filename, metadata).subscribe((data: any) => {
-      this.fileSaverService.save(data.body, filename);
+    this.fileService.downloadFile(filename, metadata).subscribe({
+      next: (data: any) => this.fileSaverService.save(data.body, filename),
+      error: () => this.toast.error(`${filename} could not be downloaded.`)
     });
   }
 
@@ -172,6 +174,7 @@ export class FileViewListComponent implements OnChanges {
         this.loadFolderFiles();
       },
       error: (err) => {
+        this.toast.error(err?.error?.message || `${value.filename} could not be deleted.`);
         this.elementFiles.push(value);
         this.loadFolderFiles();
       }
@@ -180,8 +183,9 @@ export class FileViewListComponent implements OnChanges {
 
 
   private postFileChanges(curr: any): void {
-    this.fileService.putFile(curr).subscribe(() => {
-      this.loadFolderFiles();
+    this.fileService.putFile(curr).subscribe({
+      next: () => this.loadFolderFiles(),
+      error: error => this.toast.error(error?.error?.message || `${curr.filename} could not be saved.`)
     });
   }
 
