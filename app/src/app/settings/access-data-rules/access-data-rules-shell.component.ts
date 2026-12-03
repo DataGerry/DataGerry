@@ -26,6 +26,7 @@ import { CoreModule } from 'src/app/core/core.module';
 import { LoaderService } from 'src/app/core/services/loader.service';
 import { AccessInfoMenuComponent } from './components/access-info-menu/access-info-menu.component';
 import { AccessDataRulesTabsService } from './services/access-data-rules-tabs.service';
+import { RuleWizardLauncherService } from './services/rule-wizard-launcher.service';
 import { ScopeCatalogueService } from './services/scope-catalogue.service';
 import { isTouchScreen } from 'src/app/core/utils/touch-screen.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
@@ -42,6 +43,7 @@ export class AccessDataRulesShellComponent {
     private readonly loaderService = inject(LoaderService);
     private readonly catalogueService = inject(ScopeCatalogueService);
     private readonly offcanvasService = inject(NgbOffcanvas);
+    private readonly wizardLauncher = inject(RuleWizardLauncherService);
     private readonly allowedTabs = inject(AccessDataRulesTabsService).allowedTabs();
     private menuRef: NgbOffcanvasRef | null = null;
 
@@ -50,7 +52,7 @@ export class AccessDataRulesShellComponent {
     public readonly isMenuOpen = signal(false);
 
     /** Touch screens get the 44px button size. */
-    public readonly menuButtonSize: ButtonSize =
+    public readonly headerButtonSize: ButtonSize =
         isTouchScreen() ? 'lg' : 'sm';
 
     private readonly url = toSignal(
@@ -68,6 +70,8 @@ export class AccessDataRulesShellComponent {
         return this.menuPages.find(page => path.endsWith(`/${page.path}`)) ?? null;
     });
 
+    public readonly canOpenWizard = computed(() => this.ruleTabs.length > 0 && !this.currentMenuPage());
+
 /* --------------------------------------------------- LIFE CYCLE --------------------------------------------------- */
 
     constructor() {
@@ -79,6 +83,11 @@ export class AccessDataRulesShellComponent {
     }
 
 /* ---------------------------------------------------- EVENTS ------------------------------------------------------ */
+
+    public onOpenWizard(): void {
+        this.wizardLauncher.open();
+    }
+
 
     public onOpenMenu(): void {
         this.menuRef = this.offcanvasService.open(AccessInfoMenuComponent, {

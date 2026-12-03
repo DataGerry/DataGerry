@@ -47,6 +47,7 @@ import { AllTypes, ScopeRole, ScopeRoleDialogOptions, ScopeRoleUsage } from '../
 import { AccessDeleteConfirmService } from '../../services/access-delete-confirm.service';
 import { AccessSafeguardService } from '../../services/access-safeguard.service';
 import { FieldClassService } from '../../services/field-class.service';
+import { RuleWizardLauncherService } from '../../services/rule-wizard-launcher.service';
 import { ScopeRoleService } from '../../services/scope-role.service';
 import { accessErrorMessage } from '../../utils/access-error.utils';
 import { describeTypes, opensTypesMessage } from '../../utils/access-types.utils';
@@ -80,6 +81,7 @@ export class ScopeRolesComponent implements OnInit {
     private readonly deleteConfirmService = inject(AccessDeleteConfirmService);
     private readonly safeguardService = inject(AccessSafeguardService);
     private readonly modalService = inject(NgbModal);
+    private readonly wizardLauncher = inject(RuleWizardLauncherService);
     private readonly fullscreenModalService = inject(FullscreenModalService);
     private readonly destroyRef = inject(DestroyRef);
 
@@ -108,6 +110,8 @@ export class ScopeRolesComponent implements OnInit {
         this.columns = this.buildColumns();
         this.loadOptions();
         this.loadScopeRoles();
+
+        this.wizardLauncher.saved$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.loadScopeRoles());
     }
 
 /* ---------------------------------------------------- EVENTS ------------------------------------------------------ */

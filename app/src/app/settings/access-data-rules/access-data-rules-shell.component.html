@@ -13,10 +13,19 @@
     }
   </div>
 
-  @if (menuPages.length) {
-    <app-button variant="outline" tone="neutral" [size]="menuButtonSize" icon="fas fa-table-columns"
-      label="Info &amp; settings" ariaHasPopup="dialog" [ariaExpanded]="isMenuOpen()" (clicked)="onOpenMenu()">
-    </app-button>
+  @if (canOpenWizard() || menuPages.length) {
+    <div class="rules-header__actions">
+      @if (canOpenWizard()) {
+        <app-button variant="outline" tone="neutral" [size]="headerButtonSize" icon="fas fa-wand-magic-sparkles"
+          label="Rule wizard" ariaHasPopup="dialog" (clicked)="onOpenWizard()">
+        </app-button>
+      }
+      @if (menuPages.length) {
+        <app-button variant="outline" tone="neutral" [size]="headerButtonSize" icon="fas fa-table-columns"
+          label="Info &amp; settings" ariaHasPopup="dialog" [ariaExpanded]="isMenuOpen()" (clicked)="onOpenMenu()">
+        </app-button>
+      }
+    </div>
   }
 </div>
 

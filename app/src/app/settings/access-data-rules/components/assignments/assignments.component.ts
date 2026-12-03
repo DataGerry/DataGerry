@@ -36,11 +36,7 @@ import { Column, Sort, SortDirection } from 'src/app/layout/table/table.types';
 import { ToastService } from 'src/app/layout/toast/toast.service';
 import { PermissionService } from 'src/app/modules/auth/services/permission.service';
 import { OPENS_TYPES_ACKNOWLEDGE_LABEL } from '../../models/access-delete.model';
-import {
-    ASSIGNMENT_DELEGATE_RIGHT,
-    ASSIGNMENT_EDIT_RIGHT,
-    SCOPE_ROLE_EDIT_RIGHT
-} from '../../models/access-rights.model';
+import { ASSIGNMENT_DELEGATE_RIGHT, ASSIGNMENT_EDIT_RIGHT } from '../../models/access-rights.model';
 import {
     ASSIGNMENT_DELETE_CONFIRM_WORD,
     Assignment,
@@ -51,6 +47,7 @@ import { AccessDeleteConfirmService } from '../../services/access-delete-confirm
 import { AccessSafeguardService } from '../../services/access-safeguard.service';
 import { AssignmentDialogService } from '../../services/assignment-dialog.service';
 import { AssignmentService } from '../../services/assignment.service';
+import { RuleWizardLauncherService } from '../../services/rule-wizard-launcher.service';
 import { accessErrorMessage } from '../../utils/access-error.utils';
 import { describeTypes, opensTypesMessage } from '../../utils/access-types.utils';
 import { describeScope } from '../../utils/scope-condition.utils';
@@ -79,6 +76,7 @@ export class AssignmentsComponent implements OnInit {
     private readonly toastService = inject(ToastService);
     private readonly permissionService = inject(PermissionService);
     private readonly deleteConfirmService = inject(AccessDeleteConfirmService);
+    private readonly wizardLauncher = inject(RuleWizardLauncherService);
     private readonly destroyRef = inject(DestroyRef);
 
     public readonly isLoading$ = this.loaderService.isLoading$;
@@ -112,6 +110,12 @@ export class AssignmentsComponent implements OnInit {
         this.columns = this.buildColumns();
         this.loadOptions();
         this.loadAssignments();
+
+        // A new scope role may come with the saved rule, so the role names are loaded again.
+        this.wizardLauncher.saved$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+            this.loadOptions();
+            this.loadAssignments();
+        });
     }
 
 /* ---------------------------------------------------- EVENTS ------------------------------------------------------ */
@@ -151,24 +155,6 @@ export class AssignmentsComponent implements OnInit {
 
     public onAdd(): void {
         this.withDialogOptions(options => this.openAssignment(null, options));
-    }
-
-
-    /** A new scope role may come with the saved rule, so the role names are loaded again. */
-    public onOpenWizard(): void {
-        this.withDialogOptions(options => {
-            const permissions = {
-                canSave: this.canEdit,
-                canCreateRole: this.canEditAll && this.hasRight(SCOPE_ROLE_EDIT_RIGHT)
-            };
-
-            this.dialogService.openRuleWizard(options, permissions).then(saved => {
-                if (saved) {
-                    this.loadOptions();
-                    this.loadAssignments();
-                }
-            });
-        });
     }
 
 

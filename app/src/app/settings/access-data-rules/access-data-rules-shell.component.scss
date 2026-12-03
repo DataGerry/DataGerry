@@ -23,6 +23,12 @@
         margin: 0;
     }
 
+    &__actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+    }
+
     &__description {
         max-width: 48rem;
         margin: 0;
