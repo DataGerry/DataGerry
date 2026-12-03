@@ -34,6 +34,7 @@ import { ApiCallService } from 'src/app/services/api-call.service';
 import { PremiumFeatureService } from 'src/app/settings/license-management/premium-feature/premium-feature.service';
 
 import { ConnectionEndpointService } from '../../object-view/ports-overview/services/connection-endpoint.service';
+import { CableDeleteGuardService } from '../../object-view/ports-overview/services/cable-delete-guard.service';
 import { PortConnectionService } from '../../object-view/ports-overview/services/port-connection.service';
 import { ObjectDeleteModalComponent } from '../../modals/object-delete-modal/object-delete-modal.component';
 import { ObjectTableActionsComponent } from './object-table-actions.component';
@@ -171,6 +172,7 @@ describe('ObjectTableActionsComponent more actions menu', () => {
             providers: [
                 { provide: NgbModal, useValue: jasmine.createSpyObj<NgbModal>('NgbModal', ['open']) },
                 { provide: PremiumFeatureService, useValue: jasmine.createSpyObj<PremiumFeatureService>('PremiumFeatureService', ['isAvailable']) },
+                { provide: CableDeleteGuardService, useValue: {} },
                 { provide: ApiCallService, useValue: {} }
             ]
         }).overrideComponent(ObjectTableActionsComponent, { set: { template: '' } });

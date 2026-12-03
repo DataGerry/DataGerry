@@ -63,7 +63,7 @@ describe('IpamTreeComponent', () => {
 
     let ipamTreeService: jasmine.SpyObj<IpamTreeService>;
     let objectService: { objectActionSource: Subject<unknown> };
-    let sidebarService: { reloaded: Subject<boolean> };
+    let sidebarService: { reloaded: Subject<boolean>; getIpamTree: () => ReturnType<IpamTreeService['getTree']> };
     let router: jasmine.SpyObj<Router>;
 
     beforeEach(async () => {
@@ -75,7 +75,8 @@ describe('IpamTreeComponent', () => {
         ipamTreeService.getSupernetChildren.and.callFake(() => of({ children: [subnet()] }));
 
         objectService = { objectActionSource: new Subject() };
-        sidebarService = { reloaded: new Subject<boolean>() };
+        // The service caches the tree; the component only asks it for it.
+        sidebarService = { reloaded: new Subject<boolean>(), getIpamTree: () => ipamTreeService.getTree() };
         router = jasmine.createSpyObj<Router>('Router', ['navigateByUrl']);
 
         await TestBed.configureTestingModule({

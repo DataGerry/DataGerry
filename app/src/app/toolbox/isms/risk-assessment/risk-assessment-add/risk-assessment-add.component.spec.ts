@@ -74,6 +74,8 @@ describe('RiskAssessmentAddComponent', () => {
         const routerMock = {
             url,
             getCurrentNavigation: () => null,
+            // Opened from another page, so leaving the form goes back to it.
+            lastSuccessfulNavigation: () => ({ previousNavigation: {} }),
             navigate: jasmine.createSpy('navigate')
         };
         const routeMock = {

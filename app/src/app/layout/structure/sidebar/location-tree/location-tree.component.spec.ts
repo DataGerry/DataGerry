@@ -69,7 +69,7 @@ describe('LocationTreeComponent', () => {
 
     let locationService: jasmine.SpyObj<LocationService> & { locationActionSource: Subject<unknown> };
     let objectService: { objectActionSource: Subject<unknown> };
-    let sidebarService: { reloaded: Subject<boolean> };
+    let sidebarService: { reloaded: Subject<boolean>; getLocationRoots: () => ReturnType<LocationService['getTreeRoots']> };
     let router: jasmine.SpyObj<Router>;
     let toast: jasmine.SpyObj<ToastService>;
 
@@ -82,7 +82,8 @@ describe('LocationTreeComponent', () => {
         locationService.searchTree.and.returnValue(of([]));
 
         objectService = { objectActionSource: new Subject() };
-        sidebarService = { reloaded: new Subject<boolean>() };
+        // The service caches the roots; the component only asks it for them.
+        sidebarService = { reloaded: new Subject<boolean>(), getLocationRoots: () => locationService.getTreeRoots() };
         router = jasmine.createSpyObj<Router>('Router', ['navigateByUrl']);
         toast = jasmine.createSpyObj<ToastService>('ToastService', ['error']);
 

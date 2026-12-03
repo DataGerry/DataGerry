@@ -100,7 +100,11 @@ describe('ObjectCopyComponent', () => {
                 { provide: PortsLicenseService, useValue: { access$: () => access$ } },
                 {
                     provide: PermissionService,
-                    useValue: { hasRight: (right: string) => rights.includes(right), hasExtendedRight: () => false }
+                    useValue: {
+                        hasRight: (right: string) => rights.includes(right),
+                        hasExtendedRight: () => false,
+                        canAccess: (rightNames: string[]) => rightNames.length > 0 && rightNames.every(right => rights.includes(right))
+                    }
                 },
             ]
         });
