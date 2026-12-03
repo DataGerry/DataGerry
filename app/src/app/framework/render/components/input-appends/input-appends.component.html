@@ -3,7 +3,7 @@
   @if (data != undefined) {
   <app-button variant="outline" tone="neutral" size="sm" icon="fas fa-pencil-alt" ariaLabel="Reset to the default value"
     placement="left" [ngbTooltip]="tipContent" (clicked)="changeValueToDefault()"></app-button>
-  <ng-template #tipContent><b>Default:</b> {{data.default ? (data.default | dateFormatter) : 'None'}}</ng-template>
+  <ng-template #tipContent><b>Default:</b> {{data.default ? (data.default | dateFormatter: 'utc') : 'None'}}</ng-template>
   }
   @if (data?.helperText) {
   <span class="input-group-text">

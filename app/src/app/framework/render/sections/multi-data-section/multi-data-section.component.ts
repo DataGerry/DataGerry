@@ -48,6 +48,7 @@ import { LoaderService } from 'src/app/core/services/loader.service';
 import { ToastService } from 'src/app/layout/toast/toast.service';
 import { PersonSelectorService } from 'src/app/framework/services/person-selector.service';
 import { personDisplayLabel, personValueIds } from 'src/app/framework/models/person-selector';
+import { toUtcDateString } from 'src/app/core/utils/date.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Component({
@@ -704,47 +705,9 @@ export class MultiDataSectionComponent extends BaseSectionComponent implements O
         let fieldType = this.getTypeOfField(fieldID);
 
         switch (fieldType) {
-            // case "date": {
-            //     console.log("Formatting date for field:", fieldID);
-            //     if(newValues[fieldID]) {
-            //         const newDate = new Date(newValues[fieldID]["$date"]);
-
-            //         const year = newDate.getFullYear();
-            //         const month = (newDate.getMonth() + 1).toString().padStart(2, '0');
-            //         const day = newDate.getDate().toString().padStart(2, '0');
-
-            //         return `${year}-${month}-${day}`;
-            //     }
-            //     break;
-            // }
-
             case "date": {
                 if (newValues[fieldID]) {
-                    let date: Date;
-                    
-                    // Handle MongoDB date format
-                    if (newValues[fieldID].$date) {
-                        date = new Date(newValues[fieldID].$date);
-                    }
-                    // Handle string dates
-                    else if (typeof newValues[fieldID] === 'string') {
-                        date = new Date(newValues[fieldID]);
-                    }
-                    // Handle Date objects
-                    else if (newValues[fieldID] instanceof Date) {
-                        date = newValues[fieldID];
-                    }
-                    else {
-                        return newValues[fieldID];
-                    }
-    
-                    // Validate date and format
-                    if (!isNaN(date.getTime())) {
-                        const year = date.getFullYear();
-                        const month = String(date.getMonth() + 1).padStart(2, '0');
-                        const day = String(date.getDate()).padStart(2, '0');
-                        return `${year}-${month}-${day}`;
-                    }
+                    return toUtcDateString(newValues[fieldID]) ?? newValues[fieldID];
                 }
                 break;
             }

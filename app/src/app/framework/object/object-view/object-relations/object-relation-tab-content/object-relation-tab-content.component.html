@@ -76,7 +76,7 @@
         <span class="visually-hidden">{{ data.value ? 'Yes' : 'No' }}</span>
       }
       @case ('date') {
-        {{ data.value | dateFormatter }}
+        {{ data.value | dateFormatter: 'utc' }}
       }
       @case ('password') {
         <span>••••••</span>

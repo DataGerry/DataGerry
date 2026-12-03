@@ -31,6 +31,7 @@ import { CustomDateParserFormatter, NgbStringAdapter } from '../../../../setting
 
 import { ConfigEditBaseComponent } from '../config.edit';
 import { FieldIdentifierValidationService } from 'src/app/framework/builder/services/field-identifier-validation.service';
+import { toUtcDateString } from 'src/app/core/utils/date.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Component({
@@ -92,6 +93,7 @@ export class DateFieldEditComponent extends ConfigEditBaseComponent implements O
 
         this.disableControlOnEdit(this.nameControl);
         this.patchData(this.data, this.form);
+        this.showStoredDefault();
 
         this.initialValue = this.nameControl.value;
         this.identifierInitialValue = this.nameControl.value;
@@ -249,6 +251,16 @@ export class DateFieldEditComponent extends ConfigEditBaseComponent implements O
         const inputElement = event.target as HTMLInputElement;
         if (inputElement.type === 'text') {
             inputElement.type = 'date';
+        }
+    }
+
+
+    /** The date input reads YYYY-MM-DD; a `{ $date }` default is shown as its UTC day, unchanged until edited. */
+    private showStoredDefault(): void {
+        const storedDefault = this.valueControl.value;
+
+        if (storedDefault && typeof storedDefault === 'object') {
+            this.valueControl.setValue(toUtcDateString(storedDefault), { emitEvent: false });
         }
     }
 
