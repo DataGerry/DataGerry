@@ -19,7 +19,7 @@ import { ComponentFixture, TestBed, fakeAsync, tick, flush } from '@angular/core
 import { NO_ERRORS_SCHEMA } from '@angular/core';
 import { FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
-import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClient, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 
 import { FontAwesomeModule } from '@fortawesome/angular-fontawesome';
@@ -60,7 +60,7 @@ describe('SectionTemplateBuilderComponent identifier state', () => {
                 { provide: SectionTemplateService, useValue: sectionTemplateService },
                 { provide: ToastService, useValue: jasmine.createSpyObj('ToastService', ['error', 'success']) },
                 { provide: Router, useValue: jasmine.createSpyObj('Router', ['navigate']) },
-                provideHttpClient(),
+                provideHttpClient(withXhr()),
                 provideHttpClientTesting(),
                 SectionIdentifierService,
                 ValidationService
