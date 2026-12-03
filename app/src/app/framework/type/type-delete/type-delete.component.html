@@ -26,11 +26,14 @@
 ></app-button>
 
 <div>
+  @if (typeInstance?.system_type) {
+  <p class="system-type-message">{{ systemTypeMessage }}</p>
+  }
   @if (numberOfObjects > 0) {
   <label id="error_message">Deletion is only possible if there are no objects of this type!</label>
   }
   <br>
-  @if (!canDeleteType()) {
+  @if (reportCount > 0) {
   <label id="error_message">
     Deletion is only possible if this type is not used in reports!
   </label>

@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, Input } from '@angular/core';
+import { Component, Input, input } from '@angular/core';
 
 @Component({
     selector: 'cmdb-type-table-actions',
@@ -30,5 +30,7 @@ export class TypeTableActionsComponent {
    * PublicID of the type.
    */
   @Input() public publicID: number;
+
+  public readonly systemType = input<boolean>(false);
 
 }

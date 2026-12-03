@@ -1,6 +1,7 @@
 @import 'src/scss/variables';
 
-#error_message {
+#error_message,
+.system-type-message {
   padding-top: 10px;
   color: $dg-error-message-color;
 }

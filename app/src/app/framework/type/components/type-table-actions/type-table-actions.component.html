@@ -10,10 +10,18 @@
      title="Copy type">
     <i class="far fa-clone spacing-right icon-copy"></i>
   </a>
+  @if (systemType()) {
+  <span *permissionLink="'base.framework.type.delete'" class="type-delete-locked"
+        ngbTooltip="DATAGerry relies on this Type, so it cannot be deleted." placement="start">
+    <app-button variant="link" tone="neutral" size="xs" icon="far fa-trash-alt" [disabled]="true"
+                ariaLabel="Delete type: DATAGerry relies on this Type, so it cannot be deleted."></app-button>
+  </span>
+  } @else {
   <a *permissionLink="'base.framework.type.delete'"
      [routerLink]="['/', 'framework', 'type', 'delete', publicID]"
      title="Delete type">
     <i class="far fa-trash-alt spacing-right icon-delete"></i>
   </a>
+  }
 </div>
 }

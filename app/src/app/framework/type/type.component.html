@@ -35,7 +35,7 @@
 </ng-template>
 
 <ng-template #actionsTemplate let-item="item">
-  <cmdb-type-table-actions [publicID]="item.public_id"></cmdb-type-table-actions>
+  <cmdb-type-table-actions [publicID]="item.public_id" [systemType]="item.system_type"></cmdb-type-table-actions>
 </ng-template>
 
 <ng-template #dateTemplate let-data="data">{{data | dateFormatter}}</ng-template>
