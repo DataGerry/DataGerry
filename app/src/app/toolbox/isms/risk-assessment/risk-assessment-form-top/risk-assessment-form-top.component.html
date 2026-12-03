@@ -12,7 +12,7 @@
       @if (parentForm.get('risk_id')?.disabled) {
 
       <input type="text" readonly class="form-control"
-        [value]="'#' + parentForm.get('risk_id')?.value + (riskName ? ' | ' + riskName : '')">
+        [value]="'#' + $safeNavigationMigration(parentForm.get('risk_id')?.value) + (riskName ? ' | ' + riskName : '')">
 
       } @else {
 
@@ -64,7 +64,7 @@
         <!-- If naming is available, use it -->
         @if (parentForm.value.naming?.object_id_name) {
 
-        <a [routerLink]="['/framework/object/view/', parentForm.get('object_id')?.value]">
+        <a [routerLink]="['/framework/object/view/', $safeNavigationMigration(parentForm.get('object_id')?.value)]">
           {{ parentForm.value.naming?.object_id_name }}
         </a>
         @if ((selectedObjectRenderResult?.summary_line || objectSummary)) {
@@ -73,7 +73,7 @@
         } @else {
         @if (selectedObjectRenderResult) {
         <i [class]="selectedObjectRenderResult.type_information?.icon" class="me-1"></i>
-        <a [routerLink]="['/framework/object/view/', selectedObjectRenderResult.object_information?.object_id]"
+        <a [routerLink]="['/framework/object/view/', $safeNavigationMigration(selectedObjectRenderResult.object_information?.object_id)]"
           class="text-decoration-none">
           #{{ selectedObjectRenderResult.object_information?.object_id }} {{
           selectedObjectRenderResult.type_information?.type_label }}
@@ -119,7 +119,7 @@
 
       @if (typesLoaded) {
       <app-object-selector [typeIds]="allTypeIds" [multiple]="false" [closeOnSelect]="true"
-        [selectedIds]="parentForm.get('object_id')?.value ? [parentForm.get('object_id')?.value] : []"
+        [selectedIds]="parentForm.get('object_id')?.value ? [$safeNavigationMigration(parentForm.get('object_id')?.value)] : []"
         (selectionChange)="onObjectSelected($event)">
       </app-object-selector>
       }

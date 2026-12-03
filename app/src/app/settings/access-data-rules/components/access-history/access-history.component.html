@@ -35,7 +35,7 @@
   </app-button>
 </ng-template>
 
-<ng-template #timeTemplate let-data="data">{{ data?.$date | date: 'medium' }}</ng-template>
+<ng-template #timeTemplate let-data="data">{{ $safeNavigationMigration(data?.$date) | date: 'medium' }}</ng-template>
 
 <ng-template #documentTemplate let-item="item">{{ documentText(item) }}</ng-template>
 

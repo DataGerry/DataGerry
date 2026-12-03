@@ -39,7 +39,7 @@
 
 <!-- Implementation state -->
 <ng-template #implTpl let-item="item">
-  {{ implState(item?.implementation_status) }}
+  {{ implState($safeNavigationMigration(item?.implementation_status)) }}
 </ng-template>
 
 <!-- Responsible -->

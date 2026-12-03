@@ -24,9 +24,9 @@
 </ng-template>
 
 <ng-template #typeNameTemplate let-item="item">
-  <cmdb-type-label [faIcon]="item.type_information?.icon" [description]="item?.description"
+  <cmdb-type-label [faIcon]="$safeNavigationMigration(item.type_information?.icon)" [description]="$safeNavigationMigration(item?.description)"
                    [title]="item.type_information.type_label ? item.type_information.type_label : item.type_information.type_name"
-                   [useURL]="true" [publicID]="item.type_information?.type_id"
+                   [useURL]="true" [publicID]="$safeNavigationMigration(item.type_information?.type_id)"
   ></cmdb-type-label>
 </ng-template>
 

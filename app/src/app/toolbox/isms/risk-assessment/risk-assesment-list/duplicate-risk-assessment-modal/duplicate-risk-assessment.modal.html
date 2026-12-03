@@ -39,7 +39,7 @@
 
     @if (selectorKind === 'OBJECTS') {
     <app-object-selector [typeIds]="allTypeIds" [multiple]="true" [closeOnSelect]="true"
-      [selectedIds]="form.get('targets')?.value" (selectionChange)="form.get('targets')?.setValue($event)">
+      [selectedIds]="$safeNavigationMigration(form.get('targets')?.value)" (selectionChange)="form.get('targets')?.setValue($event)">
     </app-object-selector>
     }
 

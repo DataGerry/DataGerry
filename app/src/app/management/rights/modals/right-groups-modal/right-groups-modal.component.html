@@ -1,7 +1,7 @@
 <dg-modal
     icon="fas fa-user-shield"
     eyebrow="Right"
-    [title]="right?.label"
+    [title]="$safeNavigationMigration(right?.label)"
     subtitle="Groups that hold this right"
     (dismiss)="activeModal.dismiss('Cross click')">
 

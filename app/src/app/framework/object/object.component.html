@@ -30,8 +30,8 @@
 
 <ng-template #typeNameTemplate let-data="data">
   <cmdb-type-label
-    [faIcon]="data?.icon"
-    [title]="data?.type_label ? data?.type_label : data?.type_name"
+    [faIcon]="$safeNavigationMigration(data?.icon)"
+    [title]="data?.type_label ? $safeNavigationMigration(data?.type_label) : $safeNavigationMigration(data?.type_name)"
   ></cmdb-type-label>
 </ng-template>
 

@@ -61,7 +61,7 @@
     </div>
     <div class="tab-pane" id="object-tab-summaries" role="tabpanel" [class.active]="activeTab === 'summaries'">
       @if (isTabMounted('summaries')) {
-        <cmdb-object-summary [renderResult]="renderResult" [summaries]="renderResult?.summaries"></cmdb-object-summary>
+        <cmdb-object-summary [renderResult]="renderResult" [summaries]="$safeNavigationMigration(renderResult?.summaries)"></cmdb-object-summary>
       }
     </div>
     <div class="tab-pane" id="object-tab-meta" role="tabpanel" [class.active]="activeTab === 'metadata'">

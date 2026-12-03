@@ -67,7 +67,7 @@
 
 <!-- Relation field columns: one cell per field of the relation definition -->
 <ng-template #fieldTemplate let-data="data">
-  @if (data?.value === null || data?.value === undefined || data?.value === '') {
+  @if ($safeNavigationMigration(data?.value) === null || $safeNavigationMigration(data?.value) === undefined || data?.value === '') {
     <span class="text-muted">-</span>
   } @else {
     @switch (data.field.type) {

@@ -230,7 +230,7 @@
       <div class="me-auto">
         @if (infoEnabled) {
           <table-info
-            [show]="items?.length"
+            [show]="$safeNavigationMigration(items?.length)"
             [total]="totalItems"
             [selectEnabled]="selectEnabled"
             [selected]="selectedItems.length"

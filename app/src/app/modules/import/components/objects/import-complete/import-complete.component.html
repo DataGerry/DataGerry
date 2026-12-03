@@ -6,7 +6,7 @@
         <dl class="review-card__body">
             <div class="review-row">
                 <dt>Import format</dt>
-                <dd>{{ (importFile?.fileFormat | uppercase) || '—' }}</dd>
+                <dd>{{ ($safeNavigationMigration(importFile?.fileFormat) | uppercase) || '—' }}</dd>
             </div>
             <div class="review-row">
                 <dt>Import file</dt>

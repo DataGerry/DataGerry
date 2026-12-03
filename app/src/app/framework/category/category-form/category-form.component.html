@@ -202,7 +202,7 @@
 
                                     @for (type of filteredUnassignedTypes; track type.public_id) {
                                         <li
-                                            *permissionLink="'base.framework.type.view',allowed:type?.allowed_operations;requirements:'view'"
+                                            *permissionLink="'base.framework.type.view',allowed:$safeNavigationMigration(type?.allowed_operations);requirements:'view'"
                                             class="cf-type"
                                             [dndDraggable]="type"
                                             [dndEffectAllowed]="effect"
@@ -266,7 +266,7 @@
 
                                     @for (type of assignedTypes; track type.public_id) {
                                         <li
-                                            *permissionLink="'base.framework.type.view',allowed:type?.allowed_operations;requirements:'view'"
+                                            *permissionLink="'base.framework.type.view',allowed:$safeNavigationMigration(type?.allowed_operations);requirements:'view'"
                                             class="cf-type"
                                             [dndDraggable]="type"
                                             [dndEffectAllowed]="effect"
@@ -275,14 +275,14 @@
                                                 <i class="fas fa-grip-vertical"></i>
                                             </span>
                                             <span class="cf-type__chip" aria-hidden="true"><i [class]="typeIcon(type)"></i></span>
-                                            <span class="cf-type__label" [title]="type?.label">{{ type?.label }}</span>
+                                            <span class="cf-type__label" [title]="$safeNavigationMigration(type?.label)">{{ type?.label }}</span>
                                             <span class="cf-type__id">#{{ type?.public_id }}</span>
                                             <app-button
                                                 class="cf-type__action cf-type__action--remove"
                                                 label=""
                                                 icon="fas fa-arrow-left"
                                                 variant="outline" tone="neutral"
-                                                [ariaLabel]="'Remove ' + type?.label + ' from this category'"
+                                                [ariaLabel]="'Remove ' + $safeNavigationMigration(type?.label) + ' from this category'"
                                                 title="Remove from this category"
                                                 (clicked)="clickRemoveAssignedType(type)"
                                             ></app-button>

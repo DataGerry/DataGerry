@@ -18,18 +18,18 @@
 
 <ng-template #userTemplate let-data="data" let-item="item" let-column="column">
   @if (data) {
-  <cmdb-user-compact [userID]="data" [prefetchedUser]="resolveTypeListUser(item, column?.name)"></cmdb-user-compact>
+  <cmdb-user-compact [userID]="data" [prefetchedUser]="resolveTypeListUser(item, $safeNavigationMigration(column?.name))"></cmdb-user-compact>
   }
 </ng-template>
 
 <ng-template #typeNameTemplate let-item="item">
-  <cmdb-type-label [faIcon]="item.render_meta?.icon" [description]="item?.description"
+  <cmdb-type-label [faIcon]="$safeNavigationMigration(item.render_meta?.icon)" [description]="$safeNavigationMigration(item?.description)"
     [title]="item.label ? item.label : item.name"></cmdb-type-label>
 </ng-template>
 
 <ng-template #specialTypeTemplate let-data="data" let-item="item">
   @if (data) {
-  <cmdb-special-type-badge [specialType]="data" [color]="item?.ci_explorer_color"
+  <cmdb-special-type-badge [specialType]="data" [color]="$safeNavigationMigration(item?.ci_explorer_color)"
     [description]="resolveSpecialTypeLabel(data)"></cmdb-special-type-badge>
   }
 </ng-template>

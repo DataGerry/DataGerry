@@ -6,7 +6,7 @@
   <div class="slider-row">
     <label class="cat-name">{{ impactCategories[i]?.name }}</label>
 
-    <app-form-slider [items]="impacts" [allowNotRated]="true" [selectedId]="catCtrl.get('impact_id')?.value"
+    <app-form-slider [items]="impacts" [allowNotRated]="true" [selectedId]="$safeNavigationMigration(catCtrl.get('impact_id')?.value)"
       (selectedIdChange)="catCtrl.get('impact_id')?.setValue($event)" [showChosenText]="false" [disabled]="isView"
       [showLabels]="i === 0">
     </app-form-slider>
@@ -19,7 +19,7 @@
   <div class="slider-row">
     <label class="cat-name">Likelihood</label>
 
-    <app-form-slider [items]="likelihoods" [allowNotRated]="true" [selectedId]="beforeGroup.get('likelihood_id')?.value"
+    <app-form-slider [items]="likelihoods" [allowNotRated]="true" [selectedId]="$safeNavigationMigration(beforeGroup.get('likelihood_id')?.value)"
       (selectedIdChange)="beforeGroup.get('likelihood_id')?.setValue($event)" [showChosenText]="false"
       [disabled]="isView">
     </app-form-slider>
