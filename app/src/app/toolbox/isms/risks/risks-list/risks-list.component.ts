@@ -21,6 +21,7 @@ import {
   OnInit,
   TemplateRef,
   ViewChild,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { Router } from '@angular/router';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
@@ -43,6 +44,7 @@ import { ExtendableOption } from 'src/app/framework/models/object-group.model';
     selector: 'app-risks-list',
     templateUrl: './risks-list.component.html',
     styleUrls: ['./risks-list.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class RisksListComponent implements OnInit {

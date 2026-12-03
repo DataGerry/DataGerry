@@ -17,13 +17,14 @@
 */
 
 
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { RenderFieldComponent } from '../../fields/components.fields';
 
 @Component({
     selector: 'cmdb-ref-section-simple',
     templateUrl: './ref-section-simple.component.html',
     styleUrls: ['./ref-section-simple.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class RefSectionSimpleComponent extends RenderFieldComponent implements OnInit {

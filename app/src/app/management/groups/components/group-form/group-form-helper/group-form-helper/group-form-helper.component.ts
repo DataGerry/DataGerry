@@ -1,4 +1,4 @@
-import { Component, Input, OnInit } from '@angular/core';
+import { Component, Input, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { Right } from '../../../../../models/right';
 import { UntypedFormGroup } from '@angular/forms';
 
@@ -6,6 +6,7 @@ import { UntypedFormGroup } from '@angular/forms';
     selector: 'cmdb-group-form-helper',
     templateUrl: './group-form-helper.component.html',
     styleUrls: ['./group-form-helper.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class GroupFormHelperComponent implements OnInit {

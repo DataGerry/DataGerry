@@ -16,7 +16,8 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 import {
-  Component, Input, OnInit, DestroyRef
+  Component, Input, OnInit, DestroyRef,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
@@ -41,6 +42,7 @@ type Ctx = 'OBJECT' | 'GROUP' | 'RISK';
     selector: 'app-duplicate-risk-assessment-modal',
     templateUrl: './duplicate-risk-assessment.modal.html',
     styleUrls: ['./duplicate-risk-assessment.modal.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class DuplicateRiskAssessmentModalComponent implements OnInit {

@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { UntypedFormControl, Validators } from '@angular/forms';
 import { reservedIdentifierPrefixValidator } from '../../../../layout/validators/reserved-identifier-prefix-validator';
 
@@ -32,6 +32,7 @@ import { FieldIdentifierValidationService } from 'src/app/framework/builder/serv
     selector: 'cmdb-check-field-edit',
     templateUrl: './check-field-edit.component.html',
     styleUrls: ['./check-field-edit.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class CheckFieldEditComponent extends ConfigEditBaseComponent implements OnInit {

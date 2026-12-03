@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, OnDestroy, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { UntypedFormControl, UntypedFormGroup } from '@angular/forms';
 
 import { finalize, ReplaySubject, takeUntil } from 'rxjs';
@@ -33,6 +33,7 @@ import { LoaderService } from 'src/app/core/services/loader.service';
     selector: 'cmdb-group-acl',
     templateUrl: './group-acl.component.html',
     styleUrls: ['./group-acl.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class GroupAclComponent implements OnInit, OnDestroy {

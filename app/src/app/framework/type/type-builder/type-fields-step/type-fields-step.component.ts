@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, DoCheck, Input, KeyValueDiffer, KeyValueDiffers, OnDestroy, OnInit } from '@angular/core';
+import { Component, DoCheck, Input, KeyValueDiffer, KeyValueDiffers, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 
 import { forkJoin, ReplaySubject, Subscription } from 'rxjs';
 import { finalize, take, takeUntil } from 'rxjs/operators';
@@ -68,6 +68,7 @@ import {
         }),
         deps: [LocationFieldDeletionService, PortsUsageService]
     }],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class TypeFieldsStepComponent extends TypeBuilderStepComponent implements OnInit, DoCheck, OnDestroy {

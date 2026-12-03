@@ -16,7 +16,7 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, inject, Input, OnDestroy, OnInit } from '@angular/core';
+import { Component, inject, Input, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { CmdbType } from '../../../framework/models/cmdb-type';
 import { Subscription } from 'rxjs';
 import { SidebarService } from '../../services/sidebar.service';
@@ -25,6 +25,7 @@ import { SidebarService } from '../../services/sidebar.service';
     selector: 'cmdb-sidebar-type',
     templateUrl: './sidebar-type.component.html',
     styleUrls: ['./sidebar-type.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class SidebarTypeComponent implements OnInit, OnDestroy {

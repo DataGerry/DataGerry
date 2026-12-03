@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, OnDestroy, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { Group, GroupDeleteResponse, GroupUsage } from '../../models/group';
 import { ActivatedRoute, Router } from '@angular/router';
 import { UntypedFormControl, UntypedFormGroup, Validators } from '@angular/forms';
@@ -35,6 +35,7 @@ import { groupHoldsUnheldRight } from '../../utils/group-rights.util';
     selector: 'cmdb-group-delete',
     templateUrl: './group-delete.component.html',
     styleUrls: ['./group-delete.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class GroupDeleteComponent implements OnInit, OnDestroy {

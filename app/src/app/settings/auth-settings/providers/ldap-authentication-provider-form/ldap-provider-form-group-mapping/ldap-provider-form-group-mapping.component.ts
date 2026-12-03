@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, Input, OnInit } from '@angular/core';
+import { Component, Input, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { Group } from '../../../../../management/models/group';
 import { AbstractControl, UntypedFormArray, UntypedFormControl, UntypedFormGroup, ValidatorFn, Validators } from '@angular/forms';
 import { DndDropEvent } from 'ngx-drag-drop';
@@ -25,6 +25,7 @@ import { DndDropEvent } from 'ngx-drag-drop';
     selector: 'cmdb-ldap-provider-form-group-mapping',
     templateUrl: './ldap-provider-form-group-mapping.component.html',
     styleUrls: ['./ldap-provider-form-group-mapping.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class LdapProviderFormGroupMappingComponent implements OnInit {

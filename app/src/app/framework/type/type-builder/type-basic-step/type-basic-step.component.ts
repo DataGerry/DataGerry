@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, Input, OnDestroy, OnInit } from '@angular/core';
+import { Component, Input, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { UntypedFormControl, UntypedFormGroup, Validators } from '@angular/forms';
 import { checkTypeExistsValidator, TypeService } from '../../../services/type.service';
 import { CmdbMode } from '../../../modes.enum';
@@ -43,6 +43,7 @@ import { hexColorErrorMessage, hexColorValidator } from 'src/app/core/utils/hex-
     selector: 'cmdb-type-basic-step',
     templateUrl: './type-basic-step.component.html',
     styleUrls: ['./type-basic-step.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class TypeBasicStepComponent extends TypeBuilderStepComponent implements OnInit, OnDestroy {

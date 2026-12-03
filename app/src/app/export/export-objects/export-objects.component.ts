@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { UntypedFormControl, UntypedFormGroup, Validators } from '@angular/forms';
 import { HttpResponse } from '@angular/common/http';
 
@@ -35,6 +35,7 @@ import { finalize } from 'rxjs';
     selector: 'cmdb-export-objects',
     templateUrl: './export-objects.component.html',
     styleUrls: ['./export-objects.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ExportObjectsComponent implements OnInit {

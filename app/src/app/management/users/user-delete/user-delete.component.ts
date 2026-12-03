@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, OnDestroy } from '@angular/core';
+import { Component, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { User } from '../../models/user';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ReplaySubject } from 'rxjs';
@@ -28,6 +28,7 @@ import { ToastService } from '../../../layout/toast/toast.service';
     selector: 'cmdb-user-delete',
     templateUrl: './user-delete.component.html',
     styleUrls: ['./user-delete.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class UserDeleteComponent implements OnDestroy {

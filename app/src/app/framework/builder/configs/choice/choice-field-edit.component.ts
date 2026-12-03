@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, OnInit, inject } from '@angular/core';
+import { Component, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { UntypedFormControl, Validators } from '@angular/forms';
 import { reservedIdentifierPrefixValidator } from '../../../../layout/validators/reserved-identifier-prefix-validator';
 
@@ -36,6 +36,7 @@ import { FieldIdentifierValidationService } from 'src/app/framework/builder/serv
     selector: 'cmdb-choice-field-edit',
     templateUrl: './choice-field-edit.component.html',
     styleUrls: ['./choice-field-edit.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ChoiceFieldEditComponent extends ConfigEditBaseComponent implements OnInit {

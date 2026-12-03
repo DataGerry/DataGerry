@@ -16,7 +16,7 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, inject, Input, OnDestroy, OnInit } from '@angular/core';
+import { Component, inject, Input, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { ToastService } from '../../../toast/toast.service';
 import { GeneralModalComponent } from '../general-modal/general-modal.component';
@@ -34,6 +34,7 @@ import { LOCKED_DIALOG } from '../../../components/file-explorer/model/file-dial
     selector: 'cmdb-add-attachments-modal',
     templateUrl: './add-attachments-modal.component.html',
     styleUrls: ['./add-attachments-modal.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class AddAttachmentsModalComponent implements OnInit, OnDestroy {

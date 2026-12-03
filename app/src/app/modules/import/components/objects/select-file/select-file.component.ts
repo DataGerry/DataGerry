@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, EventEmitter, OnDestroy, OnInit, Output } from '@angular/core';
+import { Component, EventEmitter, OnDestroy, OnInit, Output, ChangeDetectionStrategy } from '@angular/core';
 import { UntypedFormControl, UntypedFormGroup, Validators } from '@angular/forms';
 
 import { finalize, Subscription } from 'rxjs';
@@ -28,6 +28,7 @@ import { LoaderService } from 'src/app/core/services/loader.service';
     selector: 'cmdb-select-file',
     templateUrl: './select-file.component.html',
     styleUrls: ['./select-file.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class SelectFileComponent implements OnInit, OnDestroy {

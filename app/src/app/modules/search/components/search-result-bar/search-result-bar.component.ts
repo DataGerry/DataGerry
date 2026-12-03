@@ -16,13 +16,14 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 import {
-    Component,
-    inject,
-    HostListener,
-    Input,
-    OnChanges,
-    OnInit,
-    SimpleChanges,
+  Component,
+  inject,
+  HostListener,
+  Input,
+  OnChanges,
+  OnInit,
+  SimpleChanges,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { Router } from '@angular/router';
 
@@ -35,6 +36,7 @@ import { SearchResultList } from '../../models/search-result';
     selector: 'cmdb-search-result-bar',
     templateUrl: './search-result-bar.component.html',
     styleUrls: ['./search-result-bar.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 

@@ -16,7 +16,7 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, Input } from '@angular/core';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 import { UntypedFormGroup } from '@angular/forms';
 
 
@@ -24,6 +24,7 @@ import { UntypedFormGroup } from '@angular/forms';
     selector: 'cmdb-icon-picker',
     templateUrl: './icon-picker.component.html',
     styleUrls: ['./icon-picker.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class IconPickerComponent {

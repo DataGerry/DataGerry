@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, Input, NO_ERRORS_SCHEMA, TemplateRef } from '@angular/core';
+import { Component, Input, NO_ERRORS_SCHEMA, TemplateRef, ChangeDetectionStrategy } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ReactiveFormsModule } from '@angular/forms';
 import { NgTemplateOutlet } from '@angular/common';
@@ -43,6 +43,7 @@ import { RenderResult } from '../../models/cmdb-render';
 @Component({
     selector: 'cmdb-render',
     template: `@if (sectionSlotIndex != null) { <ng-container [ngTemplateOutlet]="sectionSlot" /> }`,
+    changeDetection: ChangeDetectionStrategy.Eager,
     imports: [NgTemplateOutlet]
 })
 class RenderStubComponent {

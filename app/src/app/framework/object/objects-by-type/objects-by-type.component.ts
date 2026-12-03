@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, inject, OnDestroy, OnInit, TemplateRef, ViewChild } from '@angular/core';
+import { Component, inject, OnDestroy, OnInit, TemplateRef, ViewChild, ChangeDetectionStrategy } from '@angular/core';
 import { TableRowLinkService } from '../../services/table-row-link.service';
 import { ActivatedRoute, Data, Router } from '@angular/router';
 
@@ -53,6 +53,7 @@ import { ExportKind } from 'src/app/core/models/export-download.model';
     selector: 'cmdb-objects-by-type',
     templateUrl: './objects-by-type.component.html',
     styleUrls: ['./objects-by-type.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ObjectsByTypeComponent implements OnInit, OnDestroy {

@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, inject, OnInit, OnDestroy } from '@angular/core';
+import { Component, inject, OnInit, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { TypeService } from 'src/app/framework/services/type.service';
 import { Observable, ReplaySubject, forkJoin, from, of, throwError } from 'rxjs';
@@ -35,6 +35,7 @@ import { describeConditionParts, ReportSentencePart, sentenceText } from '../fil
     templateUrl: './create-report.component.html',
     styleUrls: ['./create-report.component.scss'],
     standalone: false,
+    changeDetection: ChangeDetectionStrategy.Eager,
     host: {
         '(window:beforeunload)': 'onBeforeUnload($event)'
     }

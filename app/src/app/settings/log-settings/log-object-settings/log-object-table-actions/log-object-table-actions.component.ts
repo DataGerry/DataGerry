@@ -17,12 +17,13 @@
 */
 
 
-import { Component, EventEmitter, Input, Output } from '@angular/core';
+import { Component, EventEmitter, Input, Output, ChangeDetectionStrategy } from '@angular/core';
 
 @Component({
     selector: 'cmdb-log-object-table-actions',
     templateUrl: './log-object-table-actions.component.html',
     styleUrls: ['./log-object-table-actions.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class LogObjectTableActionsComponent {

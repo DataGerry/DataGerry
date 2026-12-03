@@ -11,6 +11,7 @@ import {
   OnChanges,
   OnDestroy,
   SimpleChanges,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { ConnectionService } from 'src/app/modules/connect/services/connection.service';
 import { environment } from 'src/environments/environment';
@@ -19,6 +20,7 @@ import { environment } from 'src/environments/environment';
 @Component({
   selector: 'opencelium-editor',
   standalone: false,
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `<div></div>`,
 })
 export class OpenCeliumEditorComponent

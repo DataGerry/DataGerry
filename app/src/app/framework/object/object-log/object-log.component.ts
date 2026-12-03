@@ -16,7 +16,7 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, OnInit, Renderer2, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, Renderer2, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
 import { Location } from '@angular/common';
 import { LogService } from '../../services/log.service';
 import { ActivatedRoute } from '@angular/router';
@@ -28,6 +28,7 @@ import { UntypedFormGroup } from '@angular/forms';
 @Component({
     selector: 'cmdb-object-log',
     templateUrl: './object-log.component.html',
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ObjectLogComponent implements OnInit {

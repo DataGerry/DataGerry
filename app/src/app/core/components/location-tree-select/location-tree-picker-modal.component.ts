@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, ElementRef, inject, Input, OnDestroy, OnInit, ViewChild } from '@angular/core';
+import { Component, ElementRef, inject, Input, OnDestroy, OnInit, ViewChild, ChangeDetectionStrategy } from '@angular/core';
 import { MatTreeNestedDataSource } from '@angular/material/tree';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 
@@ -31,6 +31,7 @@ import { LocationTreeSelectNode, ROOT_LOCATION } from './location-tree-select.mo
     selector: 'app-location-tree-picker-modal',
     templateUrl: './location-tree-picker-modal.component.html',
     styleUrls: ['./location-tree-picker-modal.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class LocationTreePickerModalComponent implements OnInit, OnDestroy {

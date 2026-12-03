@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, inject, EventEmitter, Input, Output } from '@angular/core';
+import { Component, inject, EventEmitter, Input, Output, ChangeDetectionStrategy } from '@angular/core';
 import { RenderResult } from '../../../models/cmdb-render';
 import { ObjectService } from '../../../services/object.service';
 import { ToastService } from '../../../../layout/toast/toast.service';
@@ -27,6 +27,7 @@ import { isSyncedPerson } from '../../../utils/synced-object.util';
     selector: 'cmdb-object-header',
     templateUrl: './object-header.component.html',
     styleUrls: ['./object-header.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ObjectHeaderComponent {

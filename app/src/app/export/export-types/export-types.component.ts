@@ -1,4 +1,4 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { TypeService } from '../../framework/services/type.service';
 import { CmdbType } from '../../framework/models/cmdb-type';
 import { UntypedFormControl, UntypedFormGroup, Validators } from '@angular/forms';
@@ -14,6 +14,7 @@ import { ExportTypeOption } from './export-type-option.model';
     selector: 'cmdb-export-types',
     templateUrl: './export-types.component.html',
     styleUrls: ['./export-types.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ExportTypesComponent implements OnInit {

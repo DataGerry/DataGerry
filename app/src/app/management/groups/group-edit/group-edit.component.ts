@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, OnDestroy, OnInit, ViewChild } from '@angular/core';
+import { Component, OnDestroy, OnInit, ViewChild, ChangeDetectionStrategy } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { finalize, ReplaySubject, takeUntil } from 'rxjs';
 
@@ -34,6 +34,7 @@ import { ACCESS_VIEW_RIGHT } from 'src/app/settings/access-data-rules/models/acc
     selector: 'cmdb-group-edit',
     templateUrl: './group-edit.component.html',
     styleUrls: ['./group-edit.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class GroupEditComponent implements OnInit, OnDestroy {

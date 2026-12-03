@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
-import {Component, inject} from '@angular/core';
+import {Component, inject, ChangeDetectionStrategy} from '@angular/core';
 import {animate, state, style, transition, trigger} from '@angular/animations';
 
 import {ToastService} from '../toast.service';
@@ -35,6 +35,7 @@ import {ToastService} from '../toast.service';
             ])
         ])
     ],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ToastContainerComponent {

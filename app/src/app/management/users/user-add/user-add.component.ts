@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { AfterViewInit, Component, OnDestroy, ViewChild } from '@angular/core';
+import { AfterViewInit, Component, OnDestroy, ViewChild, ChangeDetectionStrategy } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 
 import { ReplaySubject, takeUntil } from 'rxjs';
@@ -32,6 +32,7 @@ import { User } from '../../models/user';
     selector: 'cmdb-user-add',
     templateUrl: './user-add.component.html',
     styleUrls: ['./user-add.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class UserAddComponent implements AfterViewInit, OnDestroy {

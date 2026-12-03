@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, inject, OnDestroy, OnInit } from '@angular/core';
+import { Component, inject, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { SystemService } from '../system.service';
 import { ReplaySubject } from 'rxjs';
 import { ToastService } from '../../../layout/toast/toast.service';
@@ -26,6 +26,7 @@ import { takeUntil } from 'rxjs/operators';
     selector: 'cmdb-properties',
     templateUrl: './properties.component.html',
     styleUrls: ['./properties.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class PropertiesComponent implements OnInit, OnDestroy {

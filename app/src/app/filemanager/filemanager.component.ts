@@ -16,13 +16,14 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component } from '@angular/core';
+import { Component, ChangeDetectionStrategy } from '@angular/core';
 import { FileMetadata } from '../layout/components/file-explorer/model/metadata';
 
 @Component({
     selector: 'cmdb-filemanager',
     templateUrl: './filemanager.component.html',
     styleUrls: ['./filemanager.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class FilemanagerComponent {

@@ -22,7 +22,7 @@
 // import { finalize } from 'rxjs';
 // import { ToastService } from 'src/app/layout/toast/toast.service';
 
-import { Component, inject, OnInit, ChangeDetectorRef } from "@angular/core";
+import { Component, inject, OnInit, ChangeDetectorRef, ChangeDetectionStrategy } from "@angular/core";
 import { LoaderService } from "src/app/core/services/loader.service";
 import { PermissionService } from "src/app/modules/auth/services/permission.service";
 import { ToastService } from "src/app/layout/toast/toast.service";
@@ -35,6 +35,7 @@ import { finalize } from "rxjs";
   selector: 'app-isms-overview',
   templateUrl: './overview.component.html',
   styleUrls: ['./overview.component.scss'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class OverviewComponent implements OnInit {

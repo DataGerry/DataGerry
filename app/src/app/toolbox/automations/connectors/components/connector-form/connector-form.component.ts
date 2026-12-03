@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, inject, OnInit, OnDestroy } from '@angular/core';
+import { Component, inject, OnInit, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import {
   FormBuilder,
@@ -40,6 +40,7 @@ import { environment } from 'src/environments/environment';
   selector: 'app-connector-form',
   templateUrl: './connector-form.component.html',
   styleUrls: ['./connector-form.component.scss'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class ConnectorFormComponent implements OnInit, OnDestroy {

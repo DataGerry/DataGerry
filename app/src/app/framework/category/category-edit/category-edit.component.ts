@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, OnDestroy, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { forkJoin, Subscription } from 'rxjs';
 import { finalize } from 'rxjs/operators';
 import { CmdbType } from '../../models/cmdb-type';
@@ -34,6 +34,7 @@ import { ToastService } from '../../../layout/toast/toast.service';
     selector: 'cmdb-category-edit',
     templateUrl: './category-edit.component.html',
     styleUrls: ['./category-edit.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class CategoryEditComponent implements OnInit, OnDestroy {

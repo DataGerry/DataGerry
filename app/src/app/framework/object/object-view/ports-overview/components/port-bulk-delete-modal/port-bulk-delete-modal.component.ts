@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { ChangeDetectorRef, Component, Input, OnDestroy, OnInit, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, Input, OnDestroy, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 
 import { Subject, finalize, of, takeUntil } from 'rxjs';
@@ -48,6 +48,7 @@ interface DeletePreviewRow {
     selector: 'cmdb-port-bulk-delete-modal',
     templateUrl: './port-bulk-delete-modal.component.html',
     styleUrls: ['./port-bulk-delete-modal.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class PortBulkDeleteModalComponent implements OnInit, OnDestroy {

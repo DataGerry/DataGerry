@@ -16,16 +16,17 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 import {
-    AfterViewInit,
-    Component,
-    ComponentRef,
-    Input, OnDestroy,
-    OnInit,
-    inject,
-    Output,
-    ViewChild,
-    EventEmitter,
-    ViewContainerRef
+  AfterViewInit,
+  Component,
+  ComponentRef,
+  Input, OnDestroy,
+  OnInit,
+  inject,
+  Output,
+  ViewChild,
+  EventEmitter,
+  ViewContainerRef,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { UntypedFormGroup } from '@angular/forms';
 
@@ -46,6 +47,7 @@ import { ACCESS_VIEW_RIGHT } from 'src/app/settings/access-data-rules/models/acc
     selector: 'cmdb-config-edit',
     templateUrl: './config-edit.component.html',
     styleUrls: ['./config-edit.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ConfigEditComponent implements OnInit, AfterViewInit, OnDestroy {

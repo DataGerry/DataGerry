@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { UntypedFormControl, UntypedFormGroup, Validators } from '@angular/forms';
 
 import { TypeService } from '../../../../framework/services/type.service';
@@ -28,6 +28,7 @@ import { CmdbType } from '../../../../framework/models/cmdb-type';
     selector: 'cmdb-docapi-builder-type-step-object',
     templateUrl: './docapi-builder-type-step-object.component.html',
     styleUrls: ['./docapi-builder-type-step-object.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class DocapiBuilderTypeStepObjectComponent extends DocapiBuilderTypeStepBaseComponent implements OnInit {

@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, OnInit, Input } from '@angular/core';
+import { Component, OnInit, Input, ChangeDetectionStrategy } from '@angular/core';
 import { UntypedFormControl, UntypedFormGroup, Validators } from '@angular/forms';
 import { Subscription } from 'rxjs';
 
@@ -28,6 +28,7 @@ import { CmdbMode } from '../../../../framework/modes.enum';
     selector: 'cmdb-docapi-builder-settings-step',
     templateUrl: './docapi-builder-settings-step.component.html',
     styleUrls: ['./docapi-builder-settings-step.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class DocapiBuilderSettingsStepComponent implements OnInit {

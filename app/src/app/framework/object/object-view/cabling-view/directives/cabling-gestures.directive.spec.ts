@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component } from '@angular/core';
+import { Component, ChangeDetectionStrategy } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { CablingCanvasStore } from '../services/cabling-canvas.store';
@@ -25,6 +25,7 @@ import { CablingGesturesDirective } from './cabling-gestures.directive';
     standalone: true,
     imports: [CablingGesturesDirective],
     providers: [CablingCanvasStore],
+    changeDetection: ChangeDetectionStrategy.Eager,
     template: `
         <div class="frame" cmdbCablingGestures style="position: fixed; top: 0; left: 0; width: 400px; height: 300px;">
             <div class="card" data-object-id="7" style="width: 50px; height: 50px;"></div>

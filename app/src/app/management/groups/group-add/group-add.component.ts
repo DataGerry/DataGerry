@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, OnDestroy, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { GroupService } from '../../services/group.service';
 import { ActivatedRoute, Router } from '@angular/router';
 import { Right } from '../../models/right';
@@ -30,6 +30,7 @@ import { LoaderService } from 'src/app/core/services/loader.service';
     selector: 'cmdb-group-add',
     templateUrl: './group-add.component.html',
     styleUrls: ['./group-add.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class GroupAddComponent implements OnDestroy {

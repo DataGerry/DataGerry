@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, EventEmitter, Input, Output } from '@angular/core';
+import { Component, EventEmitter, Input, Output, ChangeDetectionStrategy } from '@angular/core';
 
 import { SearchBarTag } from './search-bar-tag';
 
@@ -23,6 +23,7 @@ import { SearchBarTag } from './search-bar-tag';
     selector: 'cmdb-search-bar-tags',
     templateUrl: './search-bar-tag.component.html',
     styleUrls: ['./search-bar-tag.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class SearchBarTagComponent {

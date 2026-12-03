@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, ChangeDetectionStrategy } from '@angular/core';
 import { UntypedFormControl, UntypedFormGroup, Validators } from '@angular/forms';
 import { finalize } from 'rxjs';
 import { LoaderService } from 'src/app/core/services/loader.service';
@@ -10,6 +10,7 @@ import { ImportSummaryModalComponent } from '../import-summary-dialog/import-sum
 @Component({
     selector: 'cmdb-control-measure-import',
     templateUrl: './control-measure-import.component.html',
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ImportControlMeasureComponent {

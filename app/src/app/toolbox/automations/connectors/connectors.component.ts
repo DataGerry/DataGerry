@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, inject, OnInit } from '@angular/core';
+import { Component, inject, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { ConnectorsService } from './services/connectors.service';
 import { LoaderService } from 'src/app/core/services/loader.service';
 
@@ -23,6 +23,7 @@ import { LoaderService } from 'src/app/core/services/loader.service';
   selector: 'app-connectors',
   templateUrl: './connectors.component.html',
   styleUrls: ['./connectors.component.scss'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class ConnectorsComponent implements OnInit {

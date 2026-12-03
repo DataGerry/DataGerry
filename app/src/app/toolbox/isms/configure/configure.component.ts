@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, OnInit, ViewChild, ChangeDetectorRef, ElementRef, AfterViewInit } from '@angular/core';
+import { Component, OnInit, ViewChild, ChangeDetectorRef, ElementRef, AfterViewInit, ChangeDetectionStrategy } from '@angular/core';
 import { WizardComponent } from '@rg-software/angular-archwizard';
 import { IsmsConfig } from '../models/isms-config.model';
 import { ISMSService } from '../services/isms.service';
@@ -26,6 +26,7 @@ import { RiskCalculationComponent } from './steps/risk-calculation/risk-calculat
     selector: 'app-isms-configure',
     templateUrl: './configure.component.html',
     styleUrls: ['./configure.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ConfigureComponent implements OnInit, AfterViewInit {

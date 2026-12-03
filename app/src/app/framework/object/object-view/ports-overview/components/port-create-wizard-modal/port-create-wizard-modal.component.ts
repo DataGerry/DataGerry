@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { ChangeDetectorRef, Component, Input, OnDestroy, OnInit, ViewChild, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, Input, OnDestroy, OnInit, ViewChild, inject, ChangeDetectionStrategy } from '@angular/core';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { MovingDirection, WizardComponent } from '@rg-software/angular-archwizard';
 
@@ -52,6 +52,7 @@ const TYPE_STEP = 0;
     selector: 'cmdb-port-create-wizard-modal',
     templateUrl: './port-create-wizard-modal.component.html',
     styleUrls: ['./port-create-wizard-modal.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class PortCreateWizardModalComponent implements OnInit, OnDestroy {

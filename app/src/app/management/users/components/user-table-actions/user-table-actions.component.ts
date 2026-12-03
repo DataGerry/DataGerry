@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, EventEmitter, Input, Output } from '@angular/core';
+import { Component, EventEmitter, Input, Output, ChangeDetectionStrategy } from '@angular/core';
 import { User } from '../../../models/user';
 import { environment } from 'src/environments/environment';
 
@@ -24,6 +24,7 @@ import { environment } from 'src/environments/environment';
     selector: 'cmdb-user-table-actions',
     templateUrl: './user-table-actions.component.html',
     styleUrls: ['./user-table-actions.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class UserTableActionsComponent {

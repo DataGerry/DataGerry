@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, inject } from '@angular/core';
+import { Component, inject, ChangeDetectionStrategy } from '@angular/core';
 import { catchError, debounceTime, Observable, of, Subject, Subscription, takeUntil } from 'rxjs';
 import { ObjectService } from 'src/app/framework/services/object.service';
 import { environment } from 'src/environments/environment';
@@ -24,6 +24,7 @@ import { environment } from 'src/environments/environment';
     selector: 'cmdb-import',
     templateUrl: './import.component.html',
     styleUrls: ['./import.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ImportComponent {

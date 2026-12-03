@@ -16,7 +16,7 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, DestroyRef, inject } from '@angular/core';
+import { Component, DestroyRef, inject, ChangeDetectionStrategy } from '@angular/core';
 import { FormGroup, FormControl, ValidatorFn } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
@@ -39,6 +39,7 @@ const NEW_PROFILES: ReadonlySet<string> = new Set([RACK_PROFILE, IPAM_PROFILE]);
   selector: 'cmdb-profile-info-modal',
   templateUrl: './profile-info-modal.component.html',
   styleUrls: ['./profile-info-modal.component.scss'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class ProfileInfoModalComponent {

@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, EventEmitter, Input, Output } from '@angular/core';
+import { Component, EventEmitter, Input, Output, ChangeDetectionStrategy } from '@angular/core';
 import { CmdbMode } from '../../../modes.enum';
 import { UntypedFormGroup } from '@angular/forms';
 import { RenderResult } from '../../../models/cmdb-render';
@@ -26,6 +26,7 @@ import { CmdbType } from '../../../models/cmdb-type';
     selector: 'cmdb-object-bulk-change-editor',
     templateUrl: './object-bulk-change-editor.component.html',
     styleUrls: ['./object-bulk-change-editor.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ObjectBulkChangeEditorComponent {

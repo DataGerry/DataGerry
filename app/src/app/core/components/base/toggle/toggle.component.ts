@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, Input } from '@angular/core';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 import { ControlContainer, FormGroupDirective } from '@angular/forms';
 
 @Component({
@@ -24,6 +24,7 @@ import { ControlContainer, FormGroupDirective } from '@angular/forms';
     templateUrl: './toggle.component.html',
     styleUrls: ['./toggle.component.scss'],
     viewProviders: [{ provide: ControlContainer, useExisting: FormGroupDirective }],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ToggleComponent {

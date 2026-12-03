@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, inject, OnInit, TemplateRef, ViewChild } from '@angular/core';
+import { Component, inject, OnInit, TemplateRef, ViewChild, ChangeDetectionStrategy } from '@angular/core';
 import { ToastService } from 'src/app/layout/toast/toast.service';
 import { WebhookLogService } from '../../services/webhookLog.service';
 import { DeleteModalService } from 'src/app/core/services/delete-modal.service';
@@ -31,6 +31,7 @@ import { PermissionService } from 'src/app/modules/auth/services/permission.serv
     selector: 'app-webhook-log-viewer',
     templateUrl: './webhook-log-viewer.component.html',
     styleUrls: ['./webhook-log-viewer.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class WebhookLogViewerComponent implements OnInit {

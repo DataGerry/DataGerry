@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, inject, OnDestroy, OnInit, TemplateRef, ViewChild } from '@angular/core';
+import { Component, inject, OnDestroy, OnInit, TemplateRef, ViewChild, ChangeDetectionStrategy } from '@angular/core';
 import { TableRowLinkService } from '../services/table-row-link.service';
 import { ReplaySubject, Subject } from 'rxjs';
 import { ObjectService } from '../services/object.service';
@@ -33,6 +33,7 @@ import { LoaderService } from 'src/app/core/services/loader.service';
     selector: 'cmdb-object',
     templateUrl: './object.component.html',
     styleUrls: ['./object.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ObjectComponent implements OnInit, OnDestroy {

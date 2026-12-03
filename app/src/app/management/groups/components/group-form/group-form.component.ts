@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges, ChangeDetectionStrategy } from '@angular/core';
 import { Group } from '../../../models/group';
 import { UntypedFormControl, UntypedFormGroup, Validators } from '@angular/forms';
 import { Subject } from 'rxjs';
@@ -32,6 +32,7 @@ import { PermissionService } from '../../../../modules/auth/services/permission.
     selector: 'cmdb-group-form',
     templateUrl: './group-form.component.html',
     styleUrls: ['./group-form.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class GroupFormComponent implements OnInit, OnChanges, OnDestroy {

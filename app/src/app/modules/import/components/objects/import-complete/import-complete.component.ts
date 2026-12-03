@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, ChangeDetectionStrategy } from '@angular/core';
 import { Router } from '@angular/router';
 
 import { CmdbType } from 'src/app/framework/models/cmdb-type';
@@ -28,6 +28,7 @@ type ImportOutcome = 'success' | 'partial' | 'failed' | 'empty';
     selector: 'cmdb-import-complete',
     templateUrl: './import-complete.component.html',
     styleUrls: ['./import-complete.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ImportCompleteComponent implements OnInit, OnChanges {

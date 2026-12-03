@@ -17,7 +17,8 @@
 */
 import {
   Component, Input,
-  ViewChild
+  ViewChild,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { FormGroup } from '@angular/forms';
 import { PersonOption } from 'src/app/core/components/person-picker/person-picker.component';
@@ -27,6 +28,7 @@ import { RaCmAssignmentInlineComponent } from './ control-measure-assignment-inl
     selector: 'app-risk-assessment-treatment',
     templateUrl: './risk-assessment-treatment.component.html',
     styleUrls: ['./risk-assessment-treatment.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class RiskAssessmentTreatmentComponent {

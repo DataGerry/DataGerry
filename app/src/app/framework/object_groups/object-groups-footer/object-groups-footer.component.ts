@@ -16,12 +16,13 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, Input, OnInit} from '@angular/core';
+import { Component, Input, OnInit, ChangeDetectionStrategy } from '@angular/core';
 
 @Component({
     selector: 'cmdb-object-groups-footer',
     templateUrl: './object-groups-footer.component.html',
     styleUrls: ['./object-groups-footer.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ObjectGroupsFooterComponent implements OnInit {

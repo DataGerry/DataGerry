@@ -1,4 +1,4 @@
-import { Component, inject, Input } from '@angular/core';
+import { Component, inject, Input, ChangeDetectionStrategy } from '@angular/core';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 
 import { RelationLog } from 'src/app/framework/services/relation-log.service';
@@ -7,6 +7,7 @@ import { RelationLog } from 'src/app/framework/services/relation-log.service';
     selector: 'app-changes-modal',
     templateUrl: './changes-modal.component.html',
     styleUrls: ['./changes-modal.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ChangesModalComponent {

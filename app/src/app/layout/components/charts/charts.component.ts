@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, Input, AfterViewInit, AfterViewChecked, ViewChild } from '@angular/core';
+import { Component, Input, AfterViewInit, AfterViewChecked, ViewChild, ChangeDetectionStrategy } from '@angular/core';
 
 import { BehaviorSubject } from 'rxjs';
 // IMPORTANT
@@ -29,6 +29,7 @@ Chart.register(...registerables);
     selector: 'cmdb-charts',
     templateUrl: './charts.component.html',
     styleUrls: ['./charts.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ChartsComponent implements AfterViewInit, AfterViewChecked {

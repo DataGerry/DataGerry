@@ -1,5 +1,5 @@
 import { Location } from '@angular/common';
-import { Component, inject, Input, OnInit } from '@angular/core';
+import { Component, inject, Input, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import {
     FormBuilder,
     FormGroup,
@@ -21,6 +21,7 @@ import { nonZeroValidator, numericOrDecimalValidator, uniqueCalculationBasisVali
     selector: 'app-impact-modal',
     templateUrl: './impact-modal.component.html',
     styleUrls: ['./impact-modal.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ImpactModalComponent implements OnInit {

@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, inject, OnChanges, Input, SimpleChanges } from '@angular/core';
+import { Component, inject, OnChanges, Input, SimpleChanges, ChangeDetectionStrategy } from '@angular/core';
 import { MatDialog } from '@angular/material/dialog';
 
 import { Observable } from 'rxjs';
@@ -37,6 +37,7 @@ import { ExportKind } from 'src/app/core/models/export-download.model';
     selector: 'cmdb-object-docs',
     templateUrl: './object-docs.component.html',
     styleUrls: ['./object-docs.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ObjectDocsComponent implements OnChanges {

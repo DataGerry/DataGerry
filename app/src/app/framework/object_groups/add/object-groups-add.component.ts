@@ -1,4 +1,4 @@
-import { Component, inject, OnInit } from '@angular/core';
+import { Component, inject, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { finalize } from 'rxjs/operators';
 import { Observable } from 'rxjs';
@@ -25,6 +25,7 @@ interface SelectOption {
     selector: 'app-object-groups-add',
     templateUrl: './object-groups-add.component.html',
     styleUrls: ['./object-groups-add.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ObjectGroupsAddComponent implements OnInit {

@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, Input, OnDestroy, OnInit, TemplateRef, ViewChild, ChangeDetectorRef, inject } from '@angular/core';
+import { Component, Input, OnDestroy, OnInit, TemplateRef, ViewChild, ChangeDetectorRef, inject, ChangeDetectionStrategy } from '@angular/core';
 import { HttpResponse } from '@angular/common/http';
 import { ActivatedRoute, Data, Router } from '@angular/router';
 
@@ -44,6 +44,7 @@ import { DateSettingsService } from 'src/app/settings/services/date-settings.ser
     selector: 'cmdb-object-references-by-type',
     templateUrl: './object-references-by-type.component.html',
     styleUrls: ['./object-references-by-type.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ObjectReferencesByTypeComponent implements OnInit, OnDestroy {

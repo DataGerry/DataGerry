@@ -16,9 +16,10 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 import {
-    Component,
-    HostBinding,
-    Input,
+  Component,
+  HostBinding,
+  Input,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { Column } from '../../table.types';
 import { getColumnClasses } from '../../table-column-layout';
@@ -27,6 +28,7 @@ import { getColumnClasses } from '../../table-column-layout';
     selector: 'td[table-cell]',
     templateUrl: './table-cell.component.html',
     styleUrls: ['./table-cell.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class TableCellComponent<T> {

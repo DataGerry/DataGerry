@@ -16,7 +16,7 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, Input } from '@angular/core';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 import { RenderResult } from '../../../models/cmdb-render';
 
 
@@ -43,6 +43,7 @@ class MetaView {
     selector: 'cmdb-object-view-meta',
     templateUrl: './object-view-meta.component.html',
     styleUrls: ['./object-view-meta.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ObjectViewMetaComponent {

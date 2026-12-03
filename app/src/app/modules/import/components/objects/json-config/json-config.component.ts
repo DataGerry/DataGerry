@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { UntypedFormControl } from '@angular/forms';
 
 import { FileConfig } from '../file-config/file-config';
@@ -25,6 +25,7 @@ import { FileConfig } from '../file-config/file-config';
     selector: 'cmdb-json-config',
     templateUrl: './json-config.component.html',
     styleUrls: ['./json-config.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class JsonConfigComponent extends FileConfig implements OnInit {

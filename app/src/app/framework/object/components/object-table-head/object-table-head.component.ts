@@ -16,7 +16,7 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, inject, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges } from '@angular/core';
+import { Component, inject, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges, ChangeDetectionStrategy } from '@angular/core';
 import { CmdbType } from '../../../models/cmdb-type';
 import { SupportedExporterExtension } from '../../../../export/export-objects/model/supported-exporter-extension';
 import { RenderResult } from '../../../models/cmdb-render';
@@ -32,6 +32,7 @@ import { SYNCED_DELETE_REASON, isSyncDeleteBlocked } from '../../../utils/synced
     selector: 'cmdb-object-table-head',
     templateUrl: './object-table-head.component.html',
     styleUrls: ['./object-table-head.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ObjectTableHeadComponent implements OnInit, OnDestroy, OnChanges {

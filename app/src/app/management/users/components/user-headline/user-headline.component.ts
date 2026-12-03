@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, Input } from '@angular/core';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 import { User } from '../../../models/user';
 import { Group } from '../../../models/group';
 
@@ -24,6 +24,7 @@ import { Group } from '../../../models/group';
     selector: 'cmdb-user-headline',
     templateUrl: './user-headline.component.html',
     styleUrls: ['./user-headline.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class UserHeadlineComponent {

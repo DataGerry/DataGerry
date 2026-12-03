@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import {Component, inject, Input, OnDestroy, TemplateRef, ViewChild, ChangeDetectorRef} from '@angular/core';
+import {Component, inject, Input, OnDestroy, TemplateRef, ViewChild, ChangeDetectorRef, ChangeDetectionStrategy} from '@angular/core';
 import { TableRowLinkService } from '../../../../services/table-row-link.service';
 import {BehaviorSubject, ReplaySubject} from 'rxjs';
 import { ObjectService } from '../../../../services/object.service';
@@ -46,6 +46,7 @@ import { DateSettingsService } from 'src/app/settings/services/date-settings.ser
     selector: 'cmdb-object-references-table',
     templateUrl: './object-references-table.component.html',
     styleUrls: ['./object-references-table.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ObjectReferencesTableComponent implements OnDestroy {

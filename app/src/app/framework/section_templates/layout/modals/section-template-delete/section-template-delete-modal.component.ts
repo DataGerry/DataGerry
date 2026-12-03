@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, inject, Input } from '@angular/core';
+import { Component, inject, Input, ChangeDetectionStrategy } from '@angular/core';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { CmdbSectionTemplate } from 'src/app/framework/models/cmdb-section-template';
 import { GlobalTemplateCounts } from '../../../section-template.component';
@@ -25,6 +25,7 @@ import { GlobalTemplateCounts } from '../../../section-template.component';
     selector: 'cmdb-section-template-delete-modal',
     templateUrl: './section-template-delete-modal.component.html',
     styleUrls: ['./section-template-delete-modal.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class SectionTemplateDeleteModalComponent {

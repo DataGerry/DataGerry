@@ -16,13 +16,14 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, Input } from '@angular/core';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 import { User } from '../../../models/user';
 
 @Component({
     selector: 'cmdb-user-display-name',
     templateUrl: './user-display-name.component.html',
     styleUrls: ['./user-display-name.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class UserDisplayNameComponent {

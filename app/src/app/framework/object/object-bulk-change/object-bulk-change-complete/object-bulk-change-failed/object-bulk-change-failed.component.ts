@@ -16,13 +16,14 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, Input, OnInit, TemplateRef, ViewChild } from '@angular/core';
+import { Component, Input, OnInit, TemplateRef, ViewChild, ChangeDetectionStrategy } from '@angular/core';
 import { Column } from '../../../../../layout/table/table.types';
 
 @Component({
     selector: 'cmdb-object-bulk-change-failed',
     templateUrl: './object-bulk-change-failed.component.html',
     styleUrls: ['./object-bulk-change-failed.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ObjectBulkChangeFailedComponent implements OnInit {

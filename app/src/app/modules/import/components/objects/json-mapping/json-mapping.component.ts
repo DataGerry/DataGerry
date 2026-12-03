@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component } from '@angular/core';
+import { Component, ChangeDetectionStrategy } from '@angular/core';
 
 import { TypeMappingBaseComponent } from '../type-mapping/type-mapping-base.component';
 /* ------------------------------------------------------------------------------------------------------------------ */
@@ -24,6 +24,7 @@ import { TypeMappingBaseComponent } from '../type-mapping/type-mapping-base.comp
     selector: 'cmdb-json-mapping',
     templateUrl: './json-mapping.component.html',
     styleUrls: ['./json-mapping.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class JsonMappingComponent extends TypeMappingBaseComponent {

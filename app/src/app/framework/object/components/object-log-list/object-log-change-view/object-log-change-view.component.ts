@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, Input } from '@angular/core';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 import { LogMode } from '../../../../modes.enum';
 import { FieldChangeRow } from './object-log-change-view.types';
 import { ObjectLogRuleChange } from '../../../../models/cmdb-log';
@@ -28,6 +28,7 @@ export const isArray = Array.isArray || (<T>(x: any): x is T[] => x && typeof x.
     selector: 'cmdb-object-log-change-view',
     templateUrl: './object-log-change-view.component.html',
     styleUrls: ['./object-log-change-view.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ObjectLogChangeViewComponent {

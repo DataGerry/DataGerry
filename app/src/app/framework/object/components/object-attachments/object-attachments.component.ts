@@ -16,7 +16,7 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { ChangeDetectorRef, Component, OnDestroy, OnInit } from '@angular/core';
+import { ChangeDetectorRef, Component, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { FileSaverService } from 'ngx-filesaver';
 import { ActivatedRoute } from '@angular/router';
 import { NgbModal, NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
@@ -31,6 +31,7 @@ import { LOCKED_DIALOG } from 'src/app/layout/components/file-explorer/model/fil
     selector: 'cmdb-object-attachments',
     templateUrl: './object-attachments.component.html',
     styleUrls: ['./object-attachments.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ObjectAttachmentsComponent implements OnInit, OnDestroy {

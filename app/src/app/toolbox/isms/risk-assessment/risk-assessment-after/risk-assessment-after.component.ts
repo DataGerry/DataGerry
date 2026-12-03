@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, Input, OnInit } from '@angular/core';
+import { Component, Input, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { FormArray, FormGroup } from '@angular/forms';
 import { RiskClass } from '../../models/risk-class.model';
 
@@ -25,6 +25,7 @@ const FALLBACK_GREY = '#f5f5f5';
     selector: 'app-risk-assessment-after',
     templateUrl: './risk-assessment-after.component.html',
     styleUrls: ['./risk-assessment-after.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class RiskAssessmentAfterComponent implements OnInit {

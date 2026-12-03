@@ -1,4 +1,4 @@
-import { Component, inject, Input, OnInit } from '@angular/core';
+import { Component, inject, Input, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { finalize } from 'rxjs/operators';
@@ -11,6 +11,7 @@ import { ProtectionGoalService } from 'src/app/toolbox/isms/services/protection-
     selector: 'app-protection-goal-modal',
     templateUrl: './protection-goal-modal.component.html',
     styleUrls: ['./protection-goal-modal.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ProtectionGoalModalComponent implements OnInit {

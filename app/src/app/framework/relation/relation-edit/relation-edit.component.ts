@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { CmdbMode } from '../../modes.enum';
 import { CmdbRelation, RelationSection } from '../../models/relation.model';
@@ -26,6 +26,7 @@ import { RelationService } from '../../services/relaion.service';
     selector: 'cmdb-relation-edit',
     templateUrl: './relation-edit.component.html',
     styleUrls: ['./relation-edit.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class RelationEditComponent {

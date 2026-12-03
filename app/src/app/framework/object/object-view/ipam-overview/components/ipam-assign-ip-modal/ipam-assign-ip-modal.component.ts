@@ -16,12 +16,13 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 import {
-    ChangeDetectorRef,
-    Component,
-    inject,
-    Input,
-    OnDestroy,
-    OnInit
+  ChangeDetectorRef,
+  Component,
+  inject,
+  Input,
+  OnDestroy,
+  OnInit,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { FormControl, UntypedFormGroup } from '@angular/forms';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
@@ -59,6 +60,7 @@ const ASSIGNABLE_PAGE_SIZE = 500;
     selector: 'cmdb-ipam-assign-ip-modal',
     templateUrl: './ipam-assign-ip-modal.component.html',
     styleUrls: ['./ipam-assign-ip-modal.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class IpamAssignIpModalComponent implements OnInit, OnDestroy {

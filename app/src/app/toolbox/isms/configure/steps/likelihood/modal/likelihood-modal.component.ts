@@ -16,7 +16,7 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, inject, Input, OnInit } from '@angular/core';
+import { Component, inject, Input, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { finalize } from 'rxjs/operators';
@@ -32,6 +32,7 @@ import { nonZeroValidator, numericOrDecimalValidator, uniqueCalculationBasisVali
     selector: 'app-likelihood-modal',
     templateUrl: './likelihood-modal.component.html',
     styleUrls: ['./likelihood-modal.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class LikelihoodModalComponent implements OnInit {
