@@ -36,6 +36,7 @@ import { ScopeBuilderComponent } from './scope-builder.component';
 class RelatedToStubComponent {
     public readonly row = input.required<ScopeRowForm>();
     public readonly disabled = input(false);
+    public readonly dropdownHost = input('');
 }
 
 const CATALOGUE: ScopeCatalogue = {

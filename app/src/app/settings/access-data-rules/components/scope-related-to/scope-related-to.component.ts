@@ -38,6 +38,8 @@ import { AccessRelationOptionsService } from '../../services/access-relation-opt
 export class ScopeRelatedToComponent implements OnInit {
     public readonly row = input.required<ScopeRowForm>();
     public readonly disabled = input(false);
+    /** Selector the relation list renders into; empty keeps it inline. */
+    public readonly dropdownHost = input('');
 
     public readonly relationItems = signal<ScopeOption[]>([]);
     public readonly selectedIds = signal<number[]>([]);

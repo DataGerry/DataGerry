@@ -1,4 +1,4 @@
-<app-form-select [ngModel]="row().controls.relation.value || null" [ngModelOptions]="{ standalone: true }"
+<app-form-select [appendTo]="dropdownHost()" [closeOnScroll]="!!dropdownHost()" [dropdownDirection]="dropdownHost() ? 'auto' : 'bottom'" [ngModel]="row().controls.relation.value || null" [ngModelOptions]="{ standalone: true }"
   [items]="relationItems()" bindLabel="label" bindValue="value" [disabled]="disabled()" ariaLabel="Relation, optional"
   placeholder="Any relation" (selectedItemChange)="onRelationChange($event)">
 </app-form-select>

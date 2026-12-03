@@ -86,6 +86,8 @@ export class ScopeBuilderComponent {
     public readonly fields = input.required<ScopeFieldOption[]>();
     public readonly catalogue = input.required<ScopeCatalogue>();
     public readonly disabled = input(false);
+    /** Selector the option lists render into; empty keeps them inline. */
+    public readonly dropdownHost = input('');
 
     /** Touch screens get the 44px button size. */
     private readonly isTouch = isTouchScreen();
