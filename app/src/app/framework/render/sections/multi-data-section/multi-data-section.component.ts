@@ -521,7 +521,7 @@ export class MultiDataSectionComponent extends BaseSectionComponent implements O
 
                 this.form.markAsDirty();
             }
-        });
+        }, () => undefined);
     }
 
 
@@ -534,6 +534,8 @@ export class MultiDataSectionComponent extends BaseSectionComponent implements O
         this.modalRef = this.openRowModal();
         this.modalRef.componentInstance.activateViewMode = true;
         this.modalRef.componentInstance.sections = [this.getModalSectionWithRowData(rowIndex)];
+        // A dismissed dialog rejects its result.
+        this.modalRef.result.catch(() => undefined);
     }
 
 
@@ -554,7 +556,7 @@ export class MultiDataSectionComponent extends BaseSectionComponent implements O
                 this.resolvePersonLabels();
                 this.form.markAsDirty();
             }
-        });
+        }, () => undefined);
     }
 
 
@@ -579,7 +581,7 @@ export class MultiDataSectionComponent extends BaseSectionComponent implements O
                 this.calculateCurrentPage("delete");
                 this.form.markAsDirty();
             }
-        });
+        }, () => undefined);
     }
 
 
