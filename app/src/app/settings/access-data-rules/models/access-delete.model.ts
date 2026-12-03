@@ -17,6 +17,9 @@
 */
 /* ------------------------------------------------------------------------------------------------------------------ */
 
+/** Ticked before a delete that opens Types to every user group. */
+export const OPENS_TYPES_ACKNOWLEDGE_LABEL = 'I understand that these Types open to every user group.';
+
 export interface AccessDeleteConfig {
     title: string;
     /** Lowercase, e.g. "field class" */
@@ -27,6 +30,8 @@ export interface AccessDeleteConfig {
     /** What the backend changes or deletes along with it. */
     consequencesTitle?: string;
     consequences?: string[];
+    /** Label of a checkbox that must be ticked before the delete, e.g. to accept opening Types. */
+    acknowledgeLabel?: string;
     /** Typed by the user and sent as `?confirm=`, where the route asks for it; exact, case included */
     confirmText?: string;
 }

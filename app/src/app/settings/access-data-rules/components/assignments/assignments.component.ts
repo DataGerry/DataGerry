@@ -40,6 +40,7 @@ import { ToastService } from 'src/app/layout/toast/toast.service';
 import { GroupService } from 'src/app/management/services/group.service';
 import { PermissionService } from 'src/app/modules/auth/services/permission.service';
 import { ASSIGNMENT_DELEGATE_RIGHT, ASSIGNMENT_EDIT_RIGHT } from '../../models/access-rights.model';
+import { OPENS_TYPES_ACKNOWLEDGE_LABEL } from '../../models/access-delete.model';
 import {
     ASSIGNMENT_DELETE_CONFIRM_WORD,
     Assignment,
@@ -49,6 +50,7 @@ import {
 import { AccessDeleteConfirmService } from '../../services/access-delete-confirm.service';
 import { AccessSafeguardService } from '../../services/access-safeguard.service';
 import { AssignmentService } from '../../services/assignment.service';
+import { accessErrorMessage } from '../../utils/access-error.utils';
 import { describeTypes, opensTypesMessage } from '../../utils/access-types.utils';
 import { describeScope } from '../../utils/scope-condition.utils';
 import { ScopeRoleService } from '../../services/scope-role.service';
@@ -382,6 +384,7 @@ export class AssignmentsComponent implements OnInit {
             itemName: this.describe(assignment),
             warningTitle: opensTypes ? 'Opens Types:' : undefined,
             warningMessage: opensTypes ? opensTypesMessage(openedTypeIds, this.typeLabels) : undefined,
+            acknowledgeLabel: opensTypes ? OPENS_TYPES_ACKNOWLEDGE_LABEL : undefined,
             confirmText: ASSIGNMENT_DELETE_CONFIRM_WORD
         }).then(confirmation => {
             if (confirmation) {
@@ -419,7 +422,7 @@ export class AssignmentsComponent implements OnInit {
 
                 this.loadAssignments();
             },
-            error: error => this.toastService.error(error?.error?.message || 'The assignment could not be deleted.')
+            error: error => this.toastService.error(accessErrorMessage(error, 'The assignment could not be deleted.'))
         });
     }
 
