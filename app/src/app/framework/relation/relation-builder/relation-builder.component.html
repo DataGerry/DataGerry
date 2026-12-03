@@ -83,8 +83,8 @@
                         <div class="node-header" [style.background]="'#bdc3c7'">
                             <!-- <i class="node-icon" [ngClass]="relationInstance?.relation_icon_parent || 'fas fa-cube'"></i> -->
                             <span class="node-type truncate-text" 
-                                  [title]="getTypeTooltipText(relationInstance?.parent_type_ids)">
-                                {{ getTypeDisplayText(relationInstance?.parent_type_ids) }}
+                                  [title]="getTypeTooltipText($safeNavigationMigration(relationInstance?.parent_type_ids))">
+                                {{ getTypeDisplayText($safeNavigationMigration(relationInstance?.parent_type_ids)) }}
                             </span>
                         </div>
                         <div class="node-body">
@@ -101,7 +101,7 @@
                     <div class="middle-section">
                         <div class="vertical-label left-side" 
                              [class.placeholder-text]="!relationInstance?.relation_name_parent"
-                             [title]="relationInstance?.relation_name_parent">
+                             [title]="$safeNavigationMigration(relationInstance?.relation_name_parent)">
                             {{ relationInstance?.relation_name_parent || 'Contains' }}
                         </div>
         
@@ -112,7 +112,7 @@
         
                         <div class="vertical-label right-side" 
                              [class.placeholder-text]="!relationInstance?.relation_name_child"
-                             [title]="relationInstance?.relation_name_child">
+                             [title]="$safeNavigationMigration(relationInstance?.relation_name_child)">
                             {{ relationInstance?.relation_name_child || 'Part Of' }}
                         </div>
                     </div>
@@ -122,8 +122,8 @@
                         <div class="node-header" [style.background]="'#5dade2'">
                             <!-- <i class="node-icon" [ngClass]="relationInstance?.relation_icon_child || 'fas fa-cube'"></i> -->
                             <span class="node-type truncate-text" 
-                                  [title]="getTypeTooltipText(relationInstance?.child_type_ids)">
-                                {{ getTypeDisplayText(relationInstance?.child_type_ids) }}
+                                  [title]="getTypeTooltipText($safeNavigationMigration(relationInstance?.child_type_ids))">
+                                {{ getTypeDisplayText($safeNavigationMigration(relationInstance?.child_type_ids)) }}
                             </span>
                         </div>
                         <div class="node-body">

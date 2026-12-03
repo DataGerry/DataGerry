@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, OnDestroy, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { ReplaySubject, Subject, Subscription } from 'rxjs';
 import { CategoryService } from '../../services/category.service';
 import { TypeService } from '../../services/type.service';
@@ -29,6 +29,7 @@ import { takeUntil } from 'rxjs/operators';
     selector: 'cmdb-category-view',
     templateUrl: './category-view.component.html',
     styleUrls: ['./category-view.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class CategoryViewComponent implements OnInit, OnDestroy {

@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { finalize } from 'rxjs';
 
@@ -31,6 +31,7 @@ import { ToastService } from 'src/app/layout/toast/toast.service';
     selector: 'cmdb-docapi-template-edit',
     templateUrl: './docapi-edit.component.html',
     styleUrls: ['./docapi-edit.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class DocapiEditComponent implements OnInit {

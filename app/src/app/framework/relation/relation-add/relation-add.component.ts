@@ -16,7 +16,7 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 import { v4 as uuidv4 } from 'uuid';
-import { Component } from '@angular/core';
+import { Component, ChangeDetectionStrategy } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 
 import { CmdbRelation } from '../../models/relation.model';
@@ -27,6 +27,7 @@ import { RelationService } from '../../services/relaion.service';
     selector: 'cmdb-relation-add',
     templateUrl: './relation-add.component.html',
     styleUrls: ['./relation-add.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class RelationAddComponent {

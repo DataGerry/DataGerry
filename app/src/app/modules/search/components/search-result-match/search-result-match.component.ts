@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, Input } from '@angular/core';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 
 import { CmdbMode } from '../../../../framework/modes.enum';
 /* ------------------------------------------------------------------------------------------------------------------ */
@@ -24,6 +24,7 @@ import { CmdbMode } from '../../../../framework/modes.enum';
     selector: 'cmdb-search-result-match',
     templateUrl: './search-result-match.component.html',
     styleUrls: ['./search-result-match.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class SearchResultMatchComponent {

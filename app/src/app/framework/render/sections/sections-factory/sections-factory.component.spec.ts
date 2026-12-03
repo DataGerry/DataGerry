@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, NO_ERRORS_SCHEMA } from '@angular/core';
+import { Component, NO_ERRORS_SCHEMA, ChangeDetectionStrategy } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ReactiveFormsModule, UntypedFormGroup } from '@angular/forms';
 
@@ -114,7 +114,8 @@ const HOST_TEMPLATE = `
 `;
 
 /** Marks the slot in the DOM so a test can read where it landed among the sections. */
-@Component({ template: '', standalone: false })
+@Component({ template: '', changeDetection: ChangeDetectionStrategy.Eager,
+ standalone: false })
 class SectionSlotHostComponent {
     public readonly mode = CmdbMode.View;
     public readonly form = new UntypedFormGroup({});

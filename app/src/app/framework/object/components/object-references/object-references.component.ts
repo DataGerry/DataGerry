@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, inject, Input, OnChanges, SimpleChanges } from '@angular/core';
+import { Component, inject, Input, OnChanges, SimpleChanges, ChangeDetectionStrategy } from '@angular/core';
 import { Location } from '@angular/common';
 
 import { Subject, Subscription } from 'rxjs';
@@ -40,6 +40,7 @@ interface TypeRef {
     selector: 'cmdb-object-references',
     templateUrl: './object-references.component.html',
     styleUrls: ['./object-references.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 

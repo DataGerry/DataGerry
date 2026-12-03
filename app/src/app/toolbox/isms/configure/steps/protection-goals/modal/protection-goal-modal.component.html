@@ -3,7 +3,7 @@
     icon="fas fa-shield-halved"
     eyebrow="ISMS"
     [title]="isViewMode
-      ? 'View Protection Goal: ' + form.get('name')?.value
+      ? 'View Protection Goal: ' + $safeNavigationMigration(form.get('name')?.value)
       : isEditMode
         ? (isCopyMode ? 'Copy Protection Goal' : 'Edit Protection Goal')
         : 'Add Protection Goal'"

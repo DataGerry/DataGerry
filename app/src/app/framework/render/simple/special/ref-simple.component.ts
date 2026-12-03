@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { RenderFieldComponent } from '../../fields/components.fields';
 import { ObjectService } from '../../../services/object.service';
 import { RenderResult } from '../../../models/cmdb-render';
@@ -31,6 +31,7 @@ type TypeReferenceTemplate = {
     selector: 'cmdb-ref-simple',
     templateUrl: './ref-simple.component.html',
     styleUrls: ['./ref-simple.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class RefSimpleComponent extends RenderFieldComponent implements OnInit {

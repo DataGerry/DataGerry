@@ -16,7 +16,7 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, Input } from '@angular/core';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 import { UntypedFormGroup } from '@angular/forms';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 
@@ -28,6 +28,7 @@ import { CmdbMode } from '../../../modes.enum';
     selector: 'cmdb-object-preview-modal',
     templateUrl: './object-preview-modal.component.html',
     styleUrls: ['./object-preview-modal.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ObjectPreviewModalComponent {

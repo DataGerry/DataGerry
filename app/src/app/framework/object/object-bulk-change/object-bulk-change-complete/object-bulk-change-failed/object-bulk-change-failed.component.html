@@ -1,6 +1,6 @@
 <cmdb-table [items]="failedChanges" [columns]="columns" [sortable]="false"
             [id]="'failed-bulk-changes-table'" [stateEnabled]="false" [searchEnabled]="false"
-            [totalItems]="failedChanges?.length" [selectEnabled]="false" [loading]="false"
+            [totalItems]="$safeNavigationMigration(failedChanges?.length)" [selectEnabled]="false" [loading]="false"
             [paginationEnabled]="true" [pageSizeEnabled]="true" [toggleable]="false">
 </cmdb-table>
 

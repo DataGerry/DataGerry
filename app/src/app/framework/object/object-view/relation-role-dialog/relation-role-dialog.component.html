@@ -1,6 +1,6 @@
 <dg-modal
   icon="fas fa-diagram-project"
-  [eyebrow]="relation?.relation_name"
+  [eyebrow]="$safeNavigationMigration(relation?.relation_name)"
   [title]="mode === CmdbMode.View ? 'View Relation' : mode === CmdbMode.Edit ? 'Edit Relation' : 'Create Relation'"
   [scrollBody]="false"
   (dismiss)="back()">
@@ -15,7 +15,7 @@
             <div class="mb-3">
               <label class="form-label">Parent Object</label>
               <input class="form-control parent-id" type="text" [disabled]="true"
-                [value]="'Object #' + form.get('parent')?.value" />
+                [value]="'Object #' + $safeNavigationMigration(form.get('parent')?.value)" />
             </div>
             <div class="mb-3">
               <label class="form-label">Child Selection</label>
@@ -36,7 +36,7 @@
             <div class="mb-3">
               <label class="form-label">Child Object</label>
               <input class="form-control child-id" type="text" [disabled]="true"
-                [value]="'Object #' + form.get('child')?.value" />
+                [value]="'Object #' + $safeNavigationMigration(form.get('child')?.value)" />
             </div>
             <div class="mb-3">
               <label class="form-label">Parent Selection</label>

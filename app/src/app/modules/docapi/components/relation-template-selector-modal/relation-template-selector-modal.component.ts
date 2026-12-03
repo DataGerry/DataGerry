@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, inject, EventEmitter, Input, Output, OnDestroy, OnInit } from '@angular/core';
+import { Component, inject, EventEmitter, Input, Output, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { finalize, Subject, takeUntil } from 'rxjs';
 import { CmdbRelation } from 'src/app/framework/models/relation.model';
@@ -59,6 +59,7 @@ interface RelationTemplateStep {
   selector: 'cmdb-relation-template-selector-modal',
   templateUrl: './relation-template-selector-modal.component.html',
   styleUrls: ['./relation-template-selector-modal.component.scss'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class RelationTemplateSelectorModalComponent implements OnInit, OnDestroy {

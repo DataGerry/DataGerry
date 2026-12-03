@@ -52,7 +52,12 @@ const routes: Routes = [
 
 @NgModule({
     imports: [
-        RouterModule.forRoot(routes, { preloadingStrategy: PreloadAllModules, enableTracing: false })
+        RouterModule.forRoot(routes, {
+            preloadingStrategy: PreloadAllModules,
+            enableTracing: false,
+            /** Child routes must not inherit a parent's `right` or resolved data (Angular 22 defaults to 'always'). */
+            paramsInheritanceStrategy: 'emptyOnly'
+        })
     ],
     exports: [
         RouterModule

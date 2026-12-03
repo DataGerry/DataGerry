@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, inject, Input, OnInit, TemplateRef, ViewChild } from '@angular/core';
+import { Component, inject, Input, OnInit, TemplateRef, ViewChild, ChangeDetectionStrategy } from '@angular/core';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 
 import { RightOverview } from '../../../models/right';
@@ -26,6 +26,7 @@ import { Column } from '../../../../layout/table/table.types';
     selector: 'cmdb-right-groups-modal',
     templateUrl: './right-groups-modal.component.html',
     styleUrls: ['./right-groups-modal.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class RightGroupsModalComponent implements OnInit {

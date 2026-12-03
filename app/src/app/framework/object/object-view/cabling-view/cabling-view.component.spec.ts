@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClient, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
@@ -56,7 +56,7 @@ const configureTestBed = (cablingService: CablingService): Promise<unknown> => T
     imports: [CablingViewComponent],
     providers: [
         provideRouter([]),
-        provideHttpClient(),
+        provideHttpClient(withXhr()),
         provideHttpClientTesting(),
         { provide: CablingService, useValue: cablingService },
         { provide: ToastService, useValue: jasmine.createSpyObj('ToastService', ['error', 'info']) }

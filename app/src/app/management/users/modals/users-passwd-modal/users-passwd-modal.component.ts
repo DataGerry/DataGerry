@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, ElementRef, Input, ViewChild } from '@angular/core';
+import { Component, ElementRef, Input, ViewChild, ChangeDetectionStrategy } from '@angular/core';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { User } from '../../../models/user';
 import { UntypedFormControl, UntypedFormGroup, Validators } from '@angular/forms';
@@ -26,6 +26,7 @@ import { ToastService } from '../../../../layout/toast/toast.service';
 @Component({
     templateUrl: './users-passwd-modal.component.html',
     styleUrls: ['./users-passwd-modal.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class UsersPasswdModalComponent {

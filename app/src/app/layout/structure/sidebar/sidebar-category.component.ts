@@ -16,7 +16,7 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, inject, Input, OnInit } from '@angular/core';
+import { Component, inject, Input, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { CmdbCategoryNode } from '../../../framework/models/cmdb-category';
 import { SidebarService } from '../../services/sidebar.service';
 
@@ -24,6 +24,7 @@ import { SidebarService } from '../../services/sidebar.service';
   selector: 'cmdb-sidebar-category',
   templateUrl: './sidebar-category.component.html',
   styleUrls: ['./sidebar-category.component.scss'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class SidebarCategoryComponent implements OnInit {

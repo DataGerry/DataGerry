@@ -16,15 +16,15 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 import {
-    Component,
-    ComponentFactoryResolver,
-    ComponentRef,
-    Inject,
-    Input,
-    OnInit,
-    Optional,
-    ViewChild,
-    ViewContainerRef
+  Component,
+  ComponentRef,
+  Inject,
+  Input,
+  OnInit,
+  Optional,
+  ViewChild,
+  ViewContainerRef,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { UntypedFormControl, Validators } from '@angular/forms';
 import { ToastService } from '../../../layout/toast/toast.service';
@@ -38,6 +38,7 @@ import { CmdbMode } from '../../modes.enum';
     selector: 'cmdb-render-element',
     templateUrl: './render-element.component.html',
     styleUrls: ['./render-element.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class RenderElementComponent extends RenderFieldComponent implements OnInit {
@@ -56,7 +57,6 @@ export class RenderElementComponent extends RenderFieldComponent implements OnIn
     /* ------------------------------------------------------------------------------------------------------------------ */
 
     constructor(
-        private resolver: ComponentFactoryResolver,
         public toast: ToastService,
         @Optional() @Inject(FIELD_COMPONENT_OVERRIDES)
         private fieldOverrides: ReadonlyArray<FieldComponentOverride> | null
@@ -74,8 +74,7 @@ export class RenderElementComponent extends RenderFieldComponent implements OnIn
             case CmdbMode.Bulk: {
                 this.simpleRender = false;
                 this.component = this.resolveFieldComponent();
-                const factory = this.resolver.resolveComponentFactory(this.component);
-                this.componentRef = this.containerField.createComponent(factory);
+                this.componentRef = this.containerField.createComponent(this.component);
                 this.componentRef.instance.parentFormGroup = this.parentFormGroup;
                 this.componentRef.instance.data = this.data;
                 this.componentRef.instance.mode = this.mode;
@@ -135,8 +134,7 @@ export class RenderElementComponent extends RenderFieldComponent implements OnIn
                 if (!this.data) break;
                 this.data.value = this.value;
                 this.component = simpleComponents[this.data.type];
-                const factory = this.resolver.resolveComponentFactory(this.component);
-                this.componentRef = this.containerField.createComponent(factory);
+                this.componentRef = this.containerField.createComponent(this.component);
                 this.componentRef.instance.mode = this.mode;
                 this.componentRef.instance.data = this.data;
                 this.componentRef.instance.toast = this.toast;

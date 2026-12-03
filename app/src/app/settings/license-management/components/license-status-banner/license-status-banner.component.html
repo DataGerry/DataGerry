@@ -21,7 +21,7 @@
       @case (LicenseEdition.SelfHosted) {
         <i class="fas fa-clock me-1" aria-hidden="true"></i>
         @if (entitlement?.endDate) {
-          Valid until {{ entitlement?.endDate | date: 'mediumDate' }} · {{ remainingLabel }}
+          Valid until {{ $safeNavigationMigration(entitlement?.endDate) | date: 'mediumDate' }} · {{ remainingLabel }}
         } @else {
           Perpetual license
         }

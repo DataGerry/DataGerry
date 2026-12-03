@@ -1,4 +1,4 @@
-import { Component, inject, EventEmitter, Input, OnChanges, Output, SimpleChanges } from '@angular/core';
+import { Component, inject, EventEmitter, Input, OnChanges, Output, SimpleChanges, ChangeDetectionStrategy } from '@angular/core';
 import { PasswordStrengthMeterService } from './password-strength-meter.service';
 
 @Component({
@@ -6,6 +6,7 @@ import { PasswordStrengthMeterService } from './password-strength-meter.service'
     templateUrl: './password-strength-meter.component.html',
     styleUrls: ['./password-strength-meter.component.scss'],
     providers: [PasswordStrengthMeterService],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class PasswordStrengthMeterComponent implements OnChanges {

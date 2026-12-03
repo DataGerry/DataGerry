@@ -7,6 +7,7 @@ import {
   Output,
   TemplateRef,
   ViewChild,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { debounceTime, distinctUntilChanged, finalize, switchMap } from 'rxjs/operators';
 
@@ -27,6 +28,7 @@ import { getTextColorBasedOnBackground } from 'src/app/core/utils/color-utils';
     selector: 'app-isms-risk-classes',
     templateUrl: './risk-classes.component.html',
     styleUrls: ['./risk-classes.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class RiskClassesComponent implements OnInit {

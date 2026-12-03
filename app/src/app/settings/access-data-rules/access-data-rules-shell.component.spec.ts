@@ -25,6 +25,7 @@ import { PERSON_SYNC_EDIT_RIGHT } from 'src/app/management/models/person-sync';
 import { PermissionService } from 'src/app/modules/auth/services/permission.service';
 import { AccessDataRulesShellComponent } from './access-data-rules-shell.component';
 import { AccessInfoMenuComponent } from './components/access-info-menu/access-info-menu.component';
+import { RuleWizardLauncherService } from './services/rule-wizard-launcher.service';
 import { ScopeCatalogueService } from './services/scope-catalogue.service';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
@@ -61,6 +62,7 @@ describe('AccessDataRulesShellComponent', () => {
                 { provide: NgbOffcanvas, useValue: offcanvas },
                 { provide: PermissionService, useValue: permissions },
                 { provide: ScopeCatalogueService, useValue: catalogue },
+                { provide: RuleWizardLauncherService, useValue: jasmine.createSpyObj('RuleWizardLauncherService', ['open']) },
                 { provide: LoaderService, useValue: jasmine.createSpyObj('LoaderService', ['show', 'hide']) }
             ]
         }).overrideComponent(AccessDataRulesShellComponent, { set: { template: '', imports: [] } });

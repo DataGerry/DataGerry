@@ -125,6 +125,7 @@
                     <th scope="row">{{i + 1}}</th>
                     <td>
                         <ng-select
+                            class="summary-select"
                             [items]="filteredTypeList"
                             bindLabel="label"
                             bindValue="public_id"
@@ -164,6 +165,7 @@
                     </td>
                     <td>
                         <ng-select
+                            class="summary-select"
                             [items]="summaryFieldFilter(summary.type_id)"
                             [multiple]="true"
                             bindLabel="label"

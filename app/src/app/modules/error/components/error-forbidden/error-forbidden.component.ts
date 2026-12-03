@@ -15,12 +15,13 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component } from '@angular/core';
+import { Component, ChangeDetectionStrategy } from '@angular/core';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Component({
     templateUrl: './error-forbidden.component.html',
     styleUrls: ['./error-forbidden.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ErrorForbiddenComponent {}

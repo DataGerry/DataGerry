@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, inject, Input, OnInit } from '@angular/core';
+import { Component, inject, Input, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { finalize } from 'rxjs/operators';
 
 import { IsmsConfig } from '../../../models/isms-config.model';
@@ -34,6 +34,7 @@ import { getTextColorBasedOnBackground } from 'src/app/core/utils/color-utils';
     selector: 'app-isms-risk-calculation',
     templateUrl: './risk-calculation.component.html',
     styleUrls: ['./risk-calculation.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class RiskCalculationComponent implements OnInit {

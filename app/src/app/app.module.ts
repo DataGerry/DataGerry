@@ -17,11 +17,12 @@
 */
 import { BrowserModule } from '@angular/platform-browser';
 import { NgModule, inject, provideAppInitializer } from '@angular/core';
-import { CommonModule, DatePipe } from '@angular/common';
-import { HTTP_INTERCEPTORS, provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
+import { CommonModule, DatePipe, DOCUMENT } from '@angular/common';
+import { HTTP_INTERCEPTORS, provideHttpClient, withInterceptorsFromDi, withXhr } from '@angular/common/http';
 import { BrowserAnimationsModule } from '@angular/platform-browser/animations';
 
 import { FontAwesomeModule } from '@fortawesome/angular-fontawesome';
+import { NgSelectConfig } from '@ng-select/ng-select';
 
 import { LayoutModule } from './layout/layout.module';
 import { ToastModule } from './layout/toast/toast.module';
@@ -43,6 +44,7 @@ import { BasicAuthInterceptor } from './modules/auth/interceptors/basic-auth.int
 import { APICachingInterceptor } from './services/api-cache.interceptor';
 
 import { DateFormatterPipe } from './layout/pipes/date-formatter.pipe';
+import { dialogAwareNgSelectConfig } from './core/utils/select-panel.util';
 
 import { AppComponent } from './app.component';
 import { DashboardComponent } from './components/dashboard/dashboard.component';
@@ -84,7 +86,8 @@ import { OnboardingTourComponent } from './layout/onboarding-tour/onboarding-tou
         { provide: HTTP_INTERCEPTORS, useClass: BasicAuthInterceptor, multi: true },
         { provide: HTTP_INTERCEPTORS, useClass: HttpErrorInterceptor, multi: true },
         { provide: HTTP_INTERCEPTORS, useClass: APICachingInterceptor, multi: true },
-        provideHttpClient(withInterceptorsFromDi()),
+        { provide: NgSelectConfig, useFactory: dialogAwareNgSelectConfig, deps: [DOCUMENT] },
+        provideHttpClient(withXhr(), withInterceptorsFromDi()),
         provideAppInitializer(() => inject(RuntimeConfigService).load())
     ] })
 export class AppModule {}

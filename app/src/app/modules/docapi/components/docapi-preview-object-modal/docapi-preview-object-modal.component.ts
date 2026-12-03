@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, inject, Input, OnInit } from '@angular/core';
+import { Component, inject, Input, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { RenderResult } from 'src/app/framework/models/cmdb-render';
 /* ------------------------------------------------------------------------------------------------------------------ */
@@ -24,6 +24,7 @@ import { RenderResult } from 'src/app/framework/models/cmdb-render';
     selector: 'cmdb-docapi-preview-object-modal',
     templateUrl: './docapi-preview-object-modal.component.html',
     styleUrls: ['./docapi-preview-object-modal.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class DocapiPreviewObjectModalComponent implements OnInit {

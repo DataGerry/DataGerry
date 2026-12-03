@@ -1,7 +1,7 @@
 @if (fields && fields.length > 0 && showQueryBuilder) {
 <div class="filter-builder">
     <query-builder [(ngModel)]="query" [config]="config" [classNames]="classNames"
-        (ngModelChange)="onQueryChange($event)">
+        [ngModelOptions]="{ standalone: true }" (ngModelChange)="onQueryChange($event)">
 
         <ng-container *querySwitchGroup="let ruleset; let onChange=onChange">
             <div class="filter-builder__switch" role="group" aria-label="Combine the rules of this set with">
@@ -43,7 +43,7 @@
             <div class="filter-builder__field">
                 <ng-select [items]="ruleFields" bindLabel="name" bindValue="value" ariaLabel="Field"
                     placeholder="Choose a field" [clearable]="false" [(ngModel)]="rule.field"
-                    (ngModelChange)="onChange($event, rule)">
+                    [ngModelOptions]="{ standalone: true }" (ngModelChange)="onChange($event, rule)">
                     <ng-template ng-label-tmp let-item="item">
                         <ng-container *ngTemplateOutlet="fieldOption; context: { $implicit: item }"></ng-container>
                     </ng-template>
@@ -57,7 +57,7 @@
         <ng-container *queryOperator="let rule; let operators=operators; let onChange=onChange">
             <div class="filter-builder__operator">
                 <ng-select [items]="operators" ariaLabel="Condition" [clearable]="false" [searchable]="false"
-                    [(ngModel)]="rule.operator" (ngModelChange)="onChange(rule)">
+                    [(ngModel)]="rule.operator" [ngModelOptions]="{ standalone: true }" (ngModelChange)="onChange(rule)">
                     <ng-template ng-label-tmp let-item="item">
                         <ng-container
                             *ngTemplateOutlet="operatorOption; context: { $implicit: item, field: rule.field }"></ng-container>
@@ -73,19 +73,19 @@
         <!-- Same bindings as the library's default inputs, plus a label and the app's input styling. -->
         <ng-container *queryInput="let rule; let onChange=onChange; type: 'string'">
             <input class="form-control filter-builder__value" type="text" [attr.aria-label]="valueLabel(rule)"
-                placeholder="Enter a value" [(ngModel)]="rule.value" (ngModelChange)="onChange()">
+                placeholder="Enter a value" [(ngModel)]="rule.value" [ngModelOptions]="{ standalone: true }" (ngModelChange)="onChange()">
         </ng-container>
         <ng-container *queryInput="let rule; let onChange=onChange; type: 'number'">
             <input class="form-control filter-builder__value" type="number" [attr.aria-label]="valueLabel(rule)"
-                placeholder="Enter a number" [(ngModel)]="rule.value" (ngModelChange)="onChange()">
+                placeholder="Enter a number" [(ngModel)]="rule.value" [ngModelOptions]="{ standalone: true }" (ngModelChange)="onChange()">
         </ng-container>
         <ng-container *queryInput="let rule; let onChange=onChange; type: 'date'">
             <input class="form-control filter-builder__value" type="date" [attr.aria-label]="valueLabel(rule)"
-                [(ngModel)]="rule.value" (ngModelChange)="onChange()">
+                [(ngModel)]="rule.value" [ngModelOptions]="{ standalone: true }" (ngModelChange)="onChange()">
         </ng-container>
         <ng-container *queryInput="let rule; let options=options; let onChange=onChange; type: 'category'">
             <select class="form-select filter-builder__value" [attr.aria-label]="valueLabel(rule)"
-                [(ngModel)]="rule.value" (ngModelChange)="onChange()">
+                [(ngModel)]="rule.value" [ngModelOptions]="{ standalone: true }" (ngModelChange)="onChange()">
                 @for (option of options; track $index) {
                 <option [ngValue]="option.value">{{ option.name }}</option>
                 }
@@ -93,7 +93,7 @@
         </ng-container>
         <ng-container *queryInput="let rule; let options=options; let onChange=onChange; type: 'multiselect'">
             <select class="form-select filter-builder__value" multiple [attr.aria-label]="valueLabel(rule)"
-                [(ngModel)]="rule.value" (ngModelChange)="onChange()">
+                [(ngModel)]="rule.value" [ngModelOptions]="{ standalone: true }" (ngModelChange)="onChange()">
                 @for (option of options; track $index) {
                 <option [ngValue]="option.value">{{ option.name }}</option>
                 }
@@ -101,7 +101,7 @@
         </ng-container>
         <ng-container *queryInput="let rule; let onChange=onChange; type: 'boolean'">
             <label class="form-check filter-builder__check">
-                <input class="form-check-input" type="checkbox" [attr.aria-label]="valueLabel(rule)" [(ngModel)]="rule.value" (ngModelChange)="onChange()">
+                <input class="form-check-input" type="checkbox" [attr.aria-label]="valueLabel(rule)" [(ngModel)]="rule.value" [ngModelOptions]="{ standalone: true }" (ngModelChange)="onChange()">
                 <span class="form-check-label">Checked</span>
             </label>
         </ng-container>
@@ -115,7 +115,7 @@
 
 <ng-template #fieldOption let-field>
     <span class="filter-builder__option">
-        <i class="filter-builder__type-icon" [class]="fieldTypeIcon(field?.type)" aria-hidden="true"></i>
+        <i class="filter-builder__type-icon" [class]="fieldTypeIcon($safeNavigationMigration(field?.type))" aria-hidden="true"></i>
         <span>{{ field?.name }}</span>
     </span>
 </ng-template>

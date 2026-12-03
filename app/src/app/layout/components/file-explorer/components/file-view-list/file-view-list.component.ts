@@ -16,7 +16,7 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, EventEmitter, Input, OnChanges, Output, SimpleChanges } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, Output, SimpleChanges, ChangeDetectionStrategy } from '@angular/core';
 import { FileElement, SelectedFileArray } from '../../model/file-element';
 import { BehaviorSubject } from 'rxjs';
 import { FileService } from '../../service/file.service';
@@ -33,6 +33,7 @@ import { LOCKED_DIALOG } from '../../model/file-dialog-options';
     selector: 'cmdb-file-view-list',
     templateUrl: './file-view-list.component.html',
     styleUrls: ['./file-view-list.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class FileViewListComponent implements OnChanges {

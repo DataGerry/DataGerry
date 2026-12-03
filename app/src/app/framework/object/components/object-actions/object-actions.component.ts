@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import {Component, inject, Input, OnDestroy} from '@angular/core';
+import {Component, inject, Input, OnDestroy, ChangeDetectionStrategy} from '@angular/core';
 import { Router } from '@angular/router';
 
 import { finalize, ReplaySubject, takeUntil } from 'rxjs';
@@ -43,6 +43,7 @@ import {
     selector: 'cmdb-object-actions',
     templateUrl: './object-actions.component.html',
     styleUrls: ['./object-actions.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ObjectActionsComponent implements OnDestroy {

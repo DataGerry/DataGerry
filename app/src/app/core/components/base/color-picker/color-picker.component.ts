@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, ElementRef, Input, OnDestroy, ViewChild, forwardRef } from '@angular/core';
+import { Component, ElementRef, Input, OnDestroy, ViewChild, forwardRef, ChangeDetectionStrategy } from '@angular/core';
 import { ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms';
 import { NgbDropdown } from '@ng-bootstrap/ng-bootstrap';
 
@@ -49,6 +49,7 @@ let uniqueColorPickerId = 0;
             multi: true
         }
     ],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ColorPickerComponent implements ControlValueAccessor, OnDestroy {

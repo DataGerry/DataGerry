@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, inject, EventEmitter, Input, OnDestroy, Output } from '@angular/core';
+import { Component, inject, EventEmitter, Input, OnDestroy, Output, ChangeDetectionStrategy } from '@angular/core';
 import { NgbModal, NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 
 import { ReplaySubject, takeUntil } from 'rxjs';
@@ -35,6 +35,7 @@ import { syncDeleteReason } from '../../../utils/synced-object.util';
     selector: 'cmdb-object-table-actions',
     templateUrl: './object-table-actions.component.html',
     styleUrls: ['./object-table-actions.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ObjectTableActionsComponent implements OnDestroy {

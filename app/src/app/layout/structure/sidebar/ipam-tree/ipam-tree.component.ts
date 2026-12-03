@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { ChangeDetectorRef, Component, EventEmitter, inject, Input, OnDestroy, OnInit, Output } from '@angular/core';
+import { ChangeDetectorRef, Component, EventEmitter, inject, Input, OnDestroy, OnInit, Output, ChangeDetectionStrategy } from '@angular/core';
 import { MatTreeNestedDataSource } from '@angular/material/tree';
 import { Router } from '@angular/router';
 
@@ -33,6 +33,7 @@ import { IpamSupernetChildrenResponse, IpamTreeNode, IpamTreeResponse } from './
     selector: 'ipam-tree',
     templateUrl: './ipam-tree.component.html',
     styleUrls: ['./ipam-tree.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class IpamTreeComponent implements OnInit, OnDestroy {

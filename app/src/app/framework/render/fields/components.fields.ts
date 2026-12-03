@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, Input } from '@angular/core';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 import { AbstractControl, UntypedFormGroup } from '@angular/forms';
 
 import { ToastService } from '../../../layout/toast/toast.service';
@@ -25,6 +25,7 @@ import { CmdbMultiDataSection, CmdbTypeSection } from '../../models/cmdb-type';
 /* ------------------------------------------------------------------------------------------------------------------ */
 @Component({
     template: '',
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class RenderFieldComponent {

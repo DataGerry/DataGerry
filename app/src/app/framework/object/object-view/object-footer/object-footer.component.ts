@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, inject, Input, OnChanges, ChangeDetectorRef } from '@angular/core';
+import { Component, inject, Input, OnChanges, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
 
 import { RenderResult } from '../../../models/cmdb-render';
 import { LicenseFeature } from 'src/app/settings/license-management/models/license.model';
@@ -36,6 +36,7 @@ type ObjectFooterTab =
   selector: 'cmdb-object-footer',
   templateUrl: './object-footer.component.html',
   styleUrls: ['./object-footer.component.scss'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class ObjectFooterComponent implements OnChanges {

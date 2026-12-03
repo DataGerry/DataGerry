@@ -9,7 +9,7 @@ import { NO_ERRORS_SCHEMA, Renderer2 } from "@angular/core";
 import { Router } from "@angular/router";
 import { of } from "rxjs";
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { provideHttpClient, withInterceptorsFromDi } from "@angular/common/http";
+import { provideHttpClient, withInterceptorsFromDi, withXhr } from "@angular/common/http";
 
 
 
@@ -57,7 +57,7 @@ describe('LoginComponent', () => {
         { provide: 'PLATFORM_ID', useValue: mockPlatformId },
         { provide: Router, useValue: jasmine.createSpyObj('Router', ['navigate']) },
         Renderer2,
-        provideHttpClient(withInterceptorsFromDi()),
+        provideHttpClient(withXhr(), withInterceptorsFromDi()),
         provideHttpClientTesting()
     ],
     schemas: [NO_ERRORS_SCHEMA]

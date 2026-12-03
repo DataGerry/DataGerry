@@ -5,6 +5,7 @@ import {
   OnInit,
   ViewChild,
   TemplateRef,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { Observable } from 'rxjs';
 import { finalize, map } from 'rxjs/operators';
@@ -31,6 +32,7 @@ type ViewRow = Record<string, any>; // flattened for table / export
 @Component({
     selector: 'app-risk-treatment-plan',
     templateUrl: './risk-treatment-plan.component.html',
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class RiskTreatmentPlanComponent implements OnInit {

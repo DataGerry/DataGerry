@@ -62,7 +62,7 @@
               size="sm"
               title="delete"
               ariaLabel="Delete object"
-              (clicked)="handleDelete(renderResult?.object_information?.object_id)">
+              (clicked)="handleDelete($safeNavigationMigration(renderResult?.object_information?.object_id))">
           </app-button>
         }
 

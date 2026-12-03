@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { ChangeDetectorRef, Component, Input, OnDestroy, OnInit, ViewChild, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, Input, OnDestroy, OnInit, ViewChild, inject, ChangeDetectionStrategy } from '@angular/core';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { MovingDirection, WizardComponent } from '@rg-software/angular-archwizard';
 
@@ -79,6 +79,7 @@ const MANAGEMENT_CHOICES: readonly ChoiceCard<CableManagementMode>[] = [
     selector: 'cmdb-connection-form-modal',
     templateUrl: './connection-form-modal.component.html',
     styleUrls: ['./connection-form-modal.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ConnectionFormModalComponent implements OnInit, OnDestroy {

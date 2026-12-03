@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, EventEmitter, Input, Output } from '@angular/core';
+import { Component, EventEmitter, Input, Output, ChangeDetectionStrategy } from '@angular/core';
 import { CmdbCategoryNode, CmdbCategoryTree } from '../../../models/cmdb-category';
 import { DndDropEvent, DropEffect } from 'ngx-drag-drop';
 import { CmdbMode } from '../../../modes.enum';
@@ -25,6 +25,7 @@ import { CmdbMode } from '../../../modes.enum';
     selector: 'cmdb-category-tree',
     templateUrl: './category-tree.component.html',
     styleUrls: ['./category-tree.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class CategoryTreeComponent {

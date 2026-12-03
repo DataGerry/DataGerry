@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, Input, OnInit } from '@angular/core';
+import { Component, Input, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 
@@ -26,6 +26,7 @@ type CronFrequency = 'everyMinutes' | 'hourly' | 'daily' | 'weekly' | 'monthly';
   selector: 'app-cron-expression-modal',
   templateUrl: './cron-expression-modal.component.html',
   styleUrls: ['./cron-expression-modal.component.scss'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class CronExpressionModalComponent implements OnInit {

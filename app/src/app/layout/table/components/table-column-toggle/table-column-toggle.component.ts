@@ -16,13 +16,14 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, EventEmitter, Input, Output } from '@angular/core';
+import { Component, EventEmitter, Input, Output, ChangeDetectionStrategy } from '@angular/core';
 import { Column } from '../../table.types';
 
 @Component({
     selector: 'table-column-toggle',
     templateUrl: './table-column-toggle.component.html',
     styleUrls: ['./table-column-toggle.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class TableColumnToggleComponent {

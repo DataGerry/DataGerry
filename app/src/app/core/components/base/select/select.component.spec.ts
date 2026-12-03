@@ -16,7 +16,7 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { Component, Input, NO_ERRORS_SCHEMA, forwardRef } from '@angular/core';
+import { Component, Input, NO_ERRORS_SCHEMA, forwardRef, ChangeDetectionStrategy } from '@angular/core';
 import { ControlValueAccessor, FormsModule, NG_VALUE_ACCESSOR } from '@angular/forms';
 import { By } from '@angular/platform-browser';
 
@@ -27,6 +27,7 @@ import { SelectComponent } from './select.component';
     selector: 'ng-select',
     template: '',
     standalone: false,
+    changeDetection: ChangeDetectionStrategy.Eager,
     providers: [{ provide: NG_VALUE_ACCESSOR, useExisting: forwardRef(() => NgSelectStubComponent), multi: true }]
 })
 class NgSelectStubComponent implements ControlValueAccessor {

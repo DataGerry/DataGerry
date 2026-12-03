@@ -18,7 +18,7 @@
 
 import moment from 'moment';
 import 'moment-timezone';
-import { Component, OnDestroy, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { AbstractControl, UntypedFormControl, UntypedFormGroup, Validators } from '@angular/forms';
 import { DateSettingsService } from '../services/date-settings.service';
 import { finalize, takeUntil } from 'rxjs/operators';
@@ -30,6 +30,7 @@ import { LoaderService } from 'src/app/core/services/loader.service';
     selector: 'cmdb-date-settings',
     templateUrl: './date-settings.component.html',
     styleUrls: ['./date-settings.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class DateSettingsComponent implements OnInit, OnDestroy {

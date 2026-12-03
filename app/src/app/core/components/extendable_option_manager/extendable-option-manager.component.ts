@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, inject, Input, OnInit } from '@angular/core';
+import { Component, inject, Input, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { finalize } from 'rxjs/operators';
 
 import { ExtendableOptionService } from 'src/app/toolbox/isms/services/extendable-option.service';
@@ -32,6 +32,7 @@ const DEFAULT_MODAL_TITLE = 'Manage Options';
     selector: 'app-extendable-option-manager',
     templateUrl: './extendable-option-manager.component.html',
     styleUrls: ['./extendable-option-manager.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ExtendableOptionManagerComponent implements OnInit {

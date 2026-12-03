@@ -16,7 +16,7 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, Input } from '@angular/core';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 import { RenderResult } from '../../../models/cmdb-render';
 import { toSafeExternalUrl } from 'src/app/core/utils/safe-url.util';
 
@@ -24,6 +24,7 @@ import { toSafeExternalUrl } from 'src/app/core/utils/safe-url.util';
     selector: 'cmdb-object-externals',
     templateUrl: './object-externals.component.html',
     styleUrls: ['./object-externals.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ObjectExternalsComponent {

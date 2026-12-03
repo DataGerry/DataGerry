@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, Input, OnChanges, TemplateRef } from '@angular/core';
+import { Component, Input, OnChanges, TemplateRef, ChangeDetectionStrategy } from '@angular/core';
 
 import { CmdbType, CmdbTypeSection } from '../../../models/cmdb-type';
 import { BaseSectionComponent } from '../base-section/base-section.component';
@@ -26,6 +26,7 @@ import { RenderResult } from 'src/app/framework/models/cmdb-render';
     selector: 'cmdb-sections-factory',
     templateUrl: './sections-factory.component.html',
     styleUrls: ['./sections-factory.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class SectionsFactoryComponent extends BaseSectionComponent implements OnChanges {

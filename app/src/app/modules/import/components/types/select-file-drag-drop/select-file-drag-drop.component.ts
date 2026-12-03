@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, EventEmitter, OnDestroy, Output } from '@angular/core';
+import { Component, EventEmitter, OnDestroy, Output, ChangeDetectionStrategy } from '@angular/core';
 import { UntypedFormControl, UntypedFormGroup, Validators } from '@angular/forms';
 
 import { ImportTypeEntry } from '../../../models/import-type.models';
@@ -30,6 +30,7 @@ export interface ParsedTypeFile {
     selector: 'cmdb-select-file-drag-drop',
     templateUrl: './select-file-drag-drop.component.html',
     styleUrls: ['./select-file-drag-drop.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class SelectFileDragDropComponent implements OnDestroy {

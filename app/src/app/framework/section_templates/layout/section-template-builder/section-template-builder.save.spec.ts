@@ -18,7 +18,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ReactiveFormsModule } from '@angular/forms';
 import { RouterTestingModule } from '@angular/router/testing';
-import { provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
+import { provideHttpClient, withInterceptorsFromDi, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 
 import { of } from 'rxjs';
@@ -70,7 +70,7 @@ describe('SectionTemplateBuilderComponent (save payload)', () => {
                 { provide: SectionTemplateService, useValue: sectionTemplateService },
                 { provide: ToastService, useValue: jasmine.createSpyObj('ToastService', ['error', 'success']) },
                 ValidationService,
-                provideHttpClient(withInterceptorsFromDi()),
+                provideHttpClient(withXhr(), withInterceptorsFromDi()),
                 provideHttpClientTesting()
             ]
         }).compileComponents();

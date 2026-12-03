@@ -30,21 +30,20 @@
     td {
         vertical-align: middle;
     }
+}
 
-    /*
-     * ng-select sizes its panel to the control, which here is narrower than the type labels it lists.
-     * Let the panel grow past the cell up to a readable width and wrap what still does not fit.
-     */
-    ::ng-deep .ng-dropdown-panel {
-        width: max-content;
-        min-width: 100%;
-        max-width: 18rem;
-        z-index: 1100;
+/*
+ * ng-select sizes its panel to the control, which here is narrower than the type labels it lists.
+ * Let the panel grow past the cell up to a readable width and wrap what still does not fit.
+ */
+::ng-deep .ng-dropdown-panel.summary-select {
+    width: max-content;
+    min-width: var(--ng-select-width);
+    max-width: 18rem;
 
-        .ng-option {
-            white-space: normal;
-            overflow: visible;
-            text-overflow: clip;
-        }
+    .ng-option {
+        white-space: normal;
+        overflow: visible;
+        text-overflow: clip;
     }
 }

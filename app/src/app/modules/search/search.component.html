@@ -51,7 +51,7 @@
             </div>
             <div class="col-md-10">
                 <table-pagination [currentPage]="currentPage" [pageSize]="limit"
-                    [totalItems]="searchResultList?.total_results" (pageChange)="onChangePage($event)" />
+                    [totalItems]="$safeNavigationMigration(searchResultList?.total_results)" (pageChange)="onChangePage($event)" />
             </div>
         </div>
     </div>

@@ -61,7 +61,7 @@
               <div class="cell">
                 <div class="key">Monthly Period</div>
                 <div class="val">
-                  {{ lic.monthPeriod?.startDate | date:'dd MMM' }} – {{ lic.monthPeriod?.endDate | date:'dd MMM' }}
+                  {{ $safeNavigationMigration(lic.monthPeriod?.startDate) | date:'dd MMM' }} – {{ $safeNavigationMigration(lic.monthPeriod?.endDate) | date:'dd MMM' }}
                 </div>
               </div>
               }

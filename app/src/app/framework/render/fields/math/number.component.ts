@@ -16,13 +16,14 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component } from '@angular/core';
+import { Component, ChangeDetectionStrategy } from '@angular/core';
 import { RenderFieldComponent } from '../components.fields';
 
 @Component({
     selector: 'cmdb-number',
     templateUrl: './number.component.html',
     styleUrls: ['./number.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class NumberComponent extends RenderFieldComponent {

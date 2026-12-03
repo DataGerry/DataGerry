@@ -21,8 +21,8 @@
             }
             @if (selectedReportId) {
             <div class="table-scroll-wrapper">
-                <app-run-report [reportId]="selectedReportId" [typeId]="selectedReport?.type_id"
-                    [selectedFields]="selectedReport?.selected_fields" [mdsMode]="selectedReport?.mds_mode"
+                <app-run-report [reportId]="selectedReportId" [typeId]="$safeNavigationMigration(selectedReport?.type_id)"
+                    [selectedFields]="$safeNavigationMigration(selectedReport?.selected_fields)" [mdsMode]="$safeNavigationMigration(selectedReport?.mds_mode)"
                     [previewMode]="true" [showHeader]="false" [showActions]="false" [showGoBack]="false"
                     [showExport]="false" [enablePagination]="false" [enableSearch]="false" [enableSorting]="false"
                     [enablePageSize]="false" [enableInfo]="false">

@@ -17,7 +17,7 @@
 */
 
 
-import { Component, inject, Input, OnInit } from '@angular/core';
+import { Component, inject, Input, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { FileMetadata } from '../../model/metadata';
 import { checkFolderExistsValidator, FileService } from '../../service/file.service';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
@@ -29,6 +29,7 @@ import { ToastService } from '../../../../toast/toast.service';
     selector: 'cmdb-new-folder-dialog',
     templateUrl: './new-folder-dialog.component.html',
     styleUrls: ['./new-folder-dialog.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class NewFolderDialogComponent implements OnInit {

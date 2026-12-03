@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, Input } from '@angular/core';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 import { FormControl, FormGroup, Validators } from '@angular/forms';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { CmdbSectionTemplate } from 'src/app/framework/models/cmdb-section-template';
@@ -25,6 +25,7 @@ import { CmdbSectionTemplate } from 'src/app/framework/models/cmdb-section-templ
     selector: 'cmdb-section-template-clone-modal',
     templateUrl: './section-template-clone-modal.component.html',
     styleUrls: ['./section-template-clone-modal.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class SectionTemplateCloneModalComponent {

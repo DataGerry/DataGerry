@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, EventEmitter, forwardRef, inject, Input, Output } from '@angular/core';
+import { Component, EventEmitter, forwardRef, inject, Input, Output, ChangeDetectionStrategy } from '@angular/core';
 import { ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms';
 
 import { LocationPickerService } from './location-picker.service';
@@ -28,6 +28,7 @@ import { LocationSelection } from './location-tree-select.model';
     templateUrl: './location-tree-select.component.html',
     styleUrls: ['./location-tree-select.component.scss'],
     standalone: false,
+    changeDetection: ChangeDetectionStrategy.Eager,
     providers: [
         {
             provide: NG_VALUE_ACCESSOR,

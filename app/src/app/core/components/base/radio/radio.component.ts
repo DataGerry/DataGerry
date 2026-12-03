@@ -17,8 +17,9 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 import {
-    Component, Input, forwardRef
-  } from '@angular/core';
+  Component, Input, forwardRef,
+  ChangeDetectionStrategy
+} from '@angular/core';
   import {
     ControlValueAccessor, NG_VALUE_ACCESSOR
   } from '@angular/forms';
@@ -34,6 +35,7 @@ import {
             multi: true
         }
     ],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
   export class RadioComponent implements ControlValueAccessor {

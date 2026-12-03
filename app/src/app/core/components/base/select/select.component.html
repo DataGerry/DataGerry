@@ -10,9 +10,9 @@
 
   <ng-select [labelForId]="controlId" [inputAttrs]="inputAttrs" [ariaLabel]="ariaLabel || undefined" [items]="items" [bindLabel]="bindLabel" [bindValue]="bindValue"
     [multiple]="multiple"
-    [placeholder]="placeholder" [disabled]="disabled" [clearable]="clearable" [(ngModel)]="value"
-    [dropdownPosition]="dropdownDirection" [appendTo]="appendTo" (change)="onValueChange($event)" (blur)="onTouched()"
-    [groupBy]="groupBy" [loading]="loading" [typeahead]="typeahead" [searchFn]="searchFn" (open)="onOpen()" (scrollToEnd)="scrolledToEnd.emit()">
+    [placeholder]="placeholder" [disabled]="disabled" [clearable]="clearable" [(ngModel)]="value" [ngModelOptions]="{ standalone: true }"
+    [dropdownPosition]="dropdownDirection" [appendTo]="appendTo || undefined" (change)="onValueChange($event)" (blur)="onTouched()"
+    [groupBy]="groupBy" [loading]="loading" dgCloseOnScrollOut dgTypeaheadReset [typeahead]="typeahead" [searchFn]="searchFn" (open)="onOpen()" (scrollToEnd)="scrolledToEnd.emit()">
     @if (optionTemplate) {
       <ng-template ng-option-tmp let-item="item">
         <ng-container [ngTemplateOutlet]="optionTemplate" [ngTemplateOutletContext]="{ $implicit: item }"></ng-container>

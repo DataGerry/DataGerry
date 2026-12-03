@@ -17,7 +17,7 @@
 */
 import { v4 as uuidv4 } from 'uuid';
 
-import { Component } from '@angular/core';
+import { Component, ChangeDetectionStrategy } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 
 import { TypeService } from '../../services/type.service';
@@ -31,6 +31,7 @@ import { withoutFieldProtection } from 'src/app/core/utils/field-protection.util
     selector: 'cmdb-type-add',
     templateUrl: './type-add.component.html',
     styleUrls: ['./type-add.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class TypeAddComponent {

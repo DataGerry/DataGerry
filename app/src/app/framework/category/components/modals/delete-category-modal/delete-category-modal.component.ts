@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import {Component, Input, OnDestroy} from '@angular/core';
+import {Component, Input, OnDestroy, ChangeDetectionStrategy} from '@angular/core';
 import {NgbActiveModal, NgbModalRef} from '@ng-bootstrap/ng-bootstrap';
 import { CmdbCategory } from '../../../../models/cmdb-category';
 import { AbstractControl, UntypedFormControl, UntypedFormGroup, ValidatorFn, Validators } from '@angular/forms';
@@ -25,6 +25,7 @@ import { AbstractControl, UntypedFormControl, UntypedFormGroup, ValidatorFn, Val
     selector: 'cmdb-category-delete',
     templateUrl: './delete-category-modal.component.html',
     styleUrls: ['./delete-category-modal.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class DeleteCategoryModalComponent implements OnDestroy {

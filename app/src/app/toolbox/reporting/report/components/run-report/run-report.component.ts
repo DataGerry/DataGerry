@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, inject, Input, OnChanges, OnInit, SimpleChanges } from '@angular/core';
+import { Component, inject, Input, OnChanges, OnInit, SimpleChanges, ChangeDetectionStrategy } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { ToastService } from 'src/app/layout/toast/toast.service';
 import { catchError, Observable, tap, throwError, forkJoin, switchMap, of, finalize } from 'rxjs';
@@ -35,6 +35,7 @@ import { describeConditionParts, FilterRuleNode, ReportSentencePart, sentenceTex
     selector: 'app-run-report',
     templateUrl: './run-report.component.html',
     styleUrls: ['./run-report.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class RunReportComponent implements OnInit, OnChanges {

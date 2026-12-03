@@ -1,0 +1,4 @@
+/* The dropdown is anchored to the inner container, so the wrapping frame carries no padding. */
+ng-select.form-control {
+  padding: 0;
+}

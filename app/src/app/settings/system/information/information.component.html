@@ -8,7 +8,7 @@
   <dt class="col-sm-3">Database Version</dt>
   <dd class="col-sm-9">{{systemInfos?.db_version}}</dd>
   <dt class="col-sm-3">Program uptime</dt>
-  <dd class="col-sm-9">{{convertToDate(systemInfos?.runtime)}}</dd>
+  <dd class="col-sm-9">{{convertToDate($safeNavigationMigration(systemInfos?.runtime))}}</dd>
   <dt class="col-sm-3">Parameters</dt>
   <dd class="col-sm-9">{{systemInfos?.starting_parameters}}</dd>
 </dl>

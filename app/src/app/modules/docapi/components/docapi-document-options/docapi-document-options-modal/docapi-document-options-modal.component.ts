@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, inject, Input, OnInit } from '@angular/core';
+import { Component, inject, Input, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { UntypedFormControl, UntypedFormGroup, Validators } from '@angular/forms';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import type { Editor as TinyMceEditor } from 'tinymce';
@@ -69,6 +69,7 @@ export interface DocumentOptionsModalResult {
     selector: 'cmdb-docapi-document-options-modal',
     templateUrl: './docapi-document-options-modal.component.html',
     styleUrls: ['./docapi-document-options-modal.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class DocapiDocumentOptionsModalComponent implements OnInit {

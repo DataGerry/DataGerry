@@ -16,7 +16,7 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component } from '@angular/core';
+import { Component, ChangeDetectionStrategy } from '@angular/core';
 import { RenderFieldComponent } from '../../fields/components.fields';
 import { toUtcDateString } from 'src/app/core/utils/date.utils';
 
@@ -24,6 +24,7 @@ import { toUtcDateString } from 'src/app/core/utils/date.utils';
     selector: 'cmdb-input-appends',
     templateUrl: './input-appends.component.html',
     styleUrls: ['./input-appends.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class InputAppendsComponent extends RenderFieldComponent {

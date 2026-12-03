@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, inject, OnDestroy, OnInit } from '@angular/core';
+import { Component, inject, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 
 import { finalize, map, switchMap, takeUntil } from 'rxjs/operators';
 import { Observable, ReplaySubject, forkJoin, of } from 'rxjs';
@@ -53,6 +53,7 @@ export interface GlobalTemplateCounts {
     selector: 'cmdb-section-template',
     templateUrl: './section-template.component.html',
     styleUrls: ['./section-template.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class SectionTemplateComponent implements OnInit, OnDestroy {

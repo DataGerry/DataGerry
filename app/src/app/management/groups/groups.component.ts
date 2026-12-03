@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, OnDestroy, OnInit, TemplateRef, ViewChild, inject } from '@angular/core';
+import { Component, OnDestroy, OnInit, TemplateRef, ViewChild, inject, ChangeDetectionStrategy } from '@angular/core';
 import { GroupService } from '../services/group.service';
 import { BehaviorSubject, ReplaySubject } from 'rxjs';
 import { Group } from '../models/group';
@@ -37,6 +37,7 @@ import { GroupSyncStore } from './services/group-sync.store';
     templateUrl: './groups.component.html',
     styleUrls: ['./groups.component.scss'],
     standalone: false,
+    changeDetection: ChangeDetectionStrategy.Eager,
     providers: [GroupSyncStore]
 })
 export class GroupsComponent implements OnInit, OnDestroy {

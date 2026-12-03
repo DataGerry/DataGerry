@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, Input } from '@angular/core';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 import { UntypedFormArray, UntypedFormControl, UntypedFormGroup } from '@angular/forms';
 
 import { AuthProvider } from '../../../../modules/auth/models/providers';
@@ -26,6 +26,7 @@ import { Group } from '../../../../management/models/group';
     selector: 'cmdb-ldap-authentication-provider-form',
     templateUrl: './ldap-authentication-provider-form.component.html',
     styleUrls: ['./ldap-authentication-provider-form.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class LdapAuthenticationProviderFormComponent {

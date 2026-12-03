@@ -35,7 +35,7 @@ function normalise(v: unknown): unknown {
     selector: 'app-node-details-modal',
     templateUrl: './node-details-modal.component.html',
     styleUrls: ['./node-details-modal.component.scss'],
-    changeDetection: ChangeDetectionStrategy.Default,
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class NodeDetailsModalComponent implements AfterViewInit {

@@ -22,7 +22,7 @@
             <div class="form-group">
               <label class="input-label">Type</label>
               <div class="type-display">
-                <i class="node-type-icon {{ getNodeTypeIcon(node?.type) }}"></i>
+                <i class="node-type-icon {{ getNodeTypeIcon($safeNavigationMigration(node?.type)) }}"></i>
                 <span>{{ node?.type || 'N/A' }}</span>
               </div>
             </div>

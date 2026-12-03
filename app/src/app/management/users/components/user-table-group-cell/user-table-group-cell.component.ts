@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, inject, Input, OnDestroy } from '@angular/core';
+import { Component, inject, Input, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { Group } from '../../../models/group';
 import { GroupService } from '../../../services/group.service';
 import { ReplaySubject } from 'rxjs';
@@ -26,6 +26,7 @@ import { takeUntil } from 'rxjs/operators';
     selector: 'cmdb-user-table-group-cell',
     templateUrl: './user-table-group-cell.component.html',
     styleUrls: ['./user-table-group-cell.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class UserTableGroupCellComponent implements OnDestroy {

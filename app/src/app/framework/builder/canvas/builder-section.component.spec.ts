@@ -15,9 +15,9 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component } from '@angular/core';
+import { Component, ChangeDetectionStrategy } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
+import { provideHttpClient, withInterceptorsFromDi, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 
 import { BuilderKernelModule } from '../builder-kernel.module';
@@ -33,6 +33,7 @@ import { SingleSectionBuilderHost } from './single-section-builder.host';
 @Component({
     standalone: true,
     imports: [BuilderKernelModule],
+    changeDetection: ChangeDetectionStrategy.Eager,
     template: `<section><dg-builder-section [section]="section" [host]="host"><hr></dg-builder-section></section>`
 })
 class FixedSectionHostComponent {
@@ -51,7 +52,7 @@ describe('BuilderSectionComponent (fixed single section)', () => {
         await TestBed.configureTestingModule({
             imports: [FixedSectionHostComponent],
             providers: [
-                provideHttpClient(withInterceptorsFromDi()),
+                provideHttpClient(withXhr(), withInterceptorsFromDi()),
                 provideHttpClientTesting()
             ]
         }).compileComponents();
@@ -179,6 +180,7 @@ describe('BuilderSectionComponent (fixed single section)', () => {
 @Component({
     standalone: true,
     imports: [BuilderKernelModule],
+    changeDetection: ChangeDetectionStrategy.Eager,
     template: `<section><dg-builder-section [section]="section" [host]="host" /></section>`
 })
 class PopulatedSectionHostComponent {
@@ -205,7 +207,7 @@ describe('BuilderSectionComponent (fixed section with fields)', () => {
         await TestBed.configureTestingModule({
             imports: [PopulatedSectionHostComponent],
             providers: [
-                provideHttpClient(withInterceptorsFromDi()),
+                provideHttpClient(withXhr(), withInterceptorsFromDi()),
                 provideHttpClientTesting()
             ]
         }).compileComponents();

@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, inject, OnInit } from '@angular/core';
+import { Component, inject, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { Router } from '@angular/router';
 import { FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { finalize } from 'rxjs/operators';
@@ -40,6 +40,7 @@ export const IMPLEMENTATION_STATE = 'IMPLEMENTATION_STATE';
     selector: 'app-control-measures-add',
     templateUrl: './control-measures-add.component.html',
     styleUrls: ['./control-measures-add.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ControlMeasuresAddComponent implements OnInit {

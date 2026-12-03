@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, Input, OnDestroy } from '@angular/core';
+import { Component, Input, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { BaseSectionComponent } from '../base-section/base-section.component';
 import { TypeService } from '../../../services/type.service';
 import { CmdbMode } from '../../../modes.enum';
@@ -29,6 +29,7 @@ import { ToastService } from '../../../../layout/toast/toast.service';
     selector: 'cmdb-reference-section',
     templateUrl: './reference-section.component.html',
     styleUrls: ['./reference-section.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ReferenceSectionComponent extends BaseSectionComponent implements OnDestroy {

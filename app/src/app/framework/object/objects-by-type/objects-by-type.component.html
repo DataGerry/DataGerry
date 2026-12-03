@@ -5,7 +5,7 @@
      class="fas fa-info-circle text-muted ml-2" 
      data-bs-toggle="tooltip" 
      data-bs-placement="top"
-     [title]="type?.description"
+     [title]="$safeNavigationMigration(type?.description)"
      style="cursor: help; font-size: 0.4em; ">
   </i>
 }

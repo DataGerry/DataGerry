@@ -62,7 +62,7 @@
     <div class="form-group mt-3">
       <label>Is Applicable?</label>
       <app-checkbox [id]="'is_applicable'" [label]="'Yes, it is applicable'"
-        [checked]="controlMeasureForm.get('is_applicable')?.value"
+        [checked]="$safeNavigationMigration(controlMeasureForm.get('is_applicable')?.value)"
         (checkedChange)="controlMeasureForm.get('is_applicable')?.setValue($event)"
         [disabled]="isViewMode"></app-checkbox>
     </div>

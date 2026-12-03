@@ -24,6 +24,7 @@ import {
   SimpleChanges,
   TemplateRef,
   ViewChild,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { ActivatedRoute, Router }    from '@angular/router';
 import { finalize, forkJoin }        from 'rxjs';
@@ -49,6 +50,7 @@ import { ControlMeasureAssignmentService } from '../../services/control‑measur
     selector: 'app-control-measure-assignment-list',
     templateUrl: './control-measure-assignment-list.component.html',
     styleUrls: ['./control-measure-assignment-list.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ControlMeasureAssignmentListComponent

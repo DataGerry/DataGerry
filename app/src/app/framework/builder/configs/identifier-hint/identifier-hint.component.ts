@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, input } from '@angular/core';
+import { Component, input, ChangeDetectionStrategy } from '@angular/core';
 import { AbstractControl } from '@angular/forms';
 
 /**
@@ -32,6 +32,7 @@ import { AbstractControl } from '@angular/forms';
 @Component({
     selector: 'cmdb-identifier-hint',
     standalone: true,
+    changeDetection: ChangeDetectionStrategy.Eager,
     template: `
         <div class="d-flex justify-content-between align-items-center">
             <small class="form-text text-muted text-start">{{ hint() }}</small>

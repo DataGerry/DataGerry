@@ -4,7 +4,7 @@
   <dl class="history-summary">
     <div class="history-summary__item">
       <dt>When</dt>
-      <dd>{{ entry.time?.$date | date: 'medium' }}</dd>
+      <dd>{{ $safeNavigationMigration(entry.time?.$date) | date: 'medium' }}</dd>
     </div>
     <div class="history-summary__item">
       <dt>Who</dt>

@@ -16,21 +16,20 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 import {
-    ChangeDetectorRef,
-    Component,
-    ComponentFactory,
-    ComponentFactoryResolver,
-    ComponentRef,
-    EventEmitter,
-    forwardRef,
-    Input,
-    OnChanges,
-    OnDestroy,
-    OnInit,
-    Output,
-    SimpleChanges,
-    ViewChild,
-    ViewContainerRef
+  ChangeDetectorRef,
+  Component,
+  ComponentRef,
+  EventEmitter,
+  forwardRef,
+  Input,
+  OnChanges,
+  OnDestroy,
+  OnInit,
+  Output,
+  SimpleChanges,
+  ViewChild,
+  ViewContainerRef,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { UntypedFormControl, UntypedFormGroup, Validators } from '@angular/forms';
 
@@ -63,6 +62,7 @@ export const unsupportedImportFieldTypes: { [type: string]: string } = {
     templateUrl: './type-mapping.component.html',
     styleUrls: ['./type-mapping.component.scss'],
     providers: [{ provide: TypeMappingBaseComponent, useExisting: forwardRef(() => TypeMappingComponent) }],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class TypeMappingComponent extends TypeMappingBaseComponent implements OnInit, OnChanges, OnDestroy {
@@ -98,7 +98,6 @@ export class TypeMappingComponent extends TypeMappingBaseComponent implements On
 
     private component: any;
     public componentRef: ComponentRef<any>;
-    private currentFactory: ComponentFactory<any>;
     public isLoading$ = this.loaderService.isLoading$;
 
 
@@ -113,7 +112,6 @@ export class TypeMappingComponent extends TypeMappingBaseComponent implements On
     constructor(
         private typeService: TypeService,
         private ref: ChangeDetectorRef,
-        private resolver: ComponentFactoryResolver,
         private loaderService: LoaderService
     ) {
         super();
@@ -228,13 +226,12 @@ export class TypeMappingComponent extends TypeMappingBaseComponent implements On
     private resetMappingComponent(): void {
         this.mappingContainer.clear();
         this.component = mappingComponents[this.fileFormat];
-        this.currentFactory = this.resolver.resolveComponentFactory(this.component);
     }
 
 
     private loadMappingComponent(): void {
         this.resetMappingComponent();
-        this.componentRef = this.mappingContainer.createComponent(this.currentFactory);
+        this.componentRef = this.mappingContainer.createComponent(this.component);
         this.componentRef.instance.parserConfig = this.parserConfig;
         this.componentRef.instance.parsedData = this.parsedData;
         this.componentRef.instance.mappingControls = this.mappingControls;

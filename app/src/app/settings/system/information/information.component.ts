@@ -1,10 +1,11 @@
-import { Component, inject, OnInit } from '@angular/core';
+import { Component, inject, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { SystemService } from '../system.service';
 
 @Component({
     selector: 'cmdb-information',
     templateUrl: './information.component.html',
     styleUrls: ['./information.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class InformationComponent implements OnInit {

@@ -1,7 +1,7 @@
 <dg-modal
     icon="fas fa-users"
     eyebrow="Group"
-    [title]="group?.label"
+    [title]="$safeNavigationMigration(group?.label)"
     subtitle="Users assigned to this group"
     (dismiss)="activeModal.dismiss('Cross click')">
 

@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, inject, OnDestroy, OnInit } from '@angular/core';
+import { Component, inject, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { MatTreeNestedDataSource } from '@angular/material/tree';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 
@@ -33,6 +33,7 @@ import { DropCheck, evaluateDrop } from './location-move-rules';
     selector: 'app-location-tree-organizer-modal',
     templateUrl: './location-tree-organizer-modal.component.html',
     styleUrls: ['./location-tree-organizer-modal.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class LocationTreeOrganizerModalComponent implements OnInit, OnDestroy {

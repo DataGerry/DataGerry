@@ -16,7 +16,7 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, inject, Input } from "@angular/core";
+import { Component, inject, Input, ChangeDetectionStrategy } from "@angular/core";
 import { ToastService } from "../../../../layout/toast/toast.service";
 import { RenderResult } from "../../../models/cmdb-render";
 import { CmdbMode } from "../../../modes.enum";
@@ -27,6 +27,7 @@ import { DateFormatterPipe } from "src/app/layout/pipes/date-formatter.pipe";
     selector: "cmdb-object-summary",
     templateUrl: "./object-summary.component.html",
     styleUrls: ["./object-summary.component.scss"],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ObjectSummaryComponent {

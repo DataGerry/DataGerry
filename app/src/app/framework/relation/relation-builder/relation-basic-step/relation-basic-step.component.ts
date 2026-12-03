@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, Input, OnDestroy, OnInit, Output, EventEmitter } from '@angular/core';
+import { Component, Input, OnDestroy, OnInit, Output, EventEmitter, ChangeDetectionStrategy } from '@angular/core';
 import {
   AbstractControl,
   FormControl,
@@ -37,6 +37,7 @@ import { hexColorErrorMessage, hexColorValidator } from 'src/app/core/utils/hex-
     selector: 'cmdb-relation-basic-step',
     templateUrl: './relation-basic-step.component.html',
     styleUrls: ['./relation-basic-step.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class RelationBasicStepComponent

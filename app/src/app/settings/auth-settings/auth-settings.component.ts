@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, OnDestroy, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { UntypedFormArray, UntypedFormControl, UntypedFormGroup } from '@angular/forms';
 import { ActivatedRoute, Data } from '@angular/router';
 
@@ -36,6 +36,7 @@ import { CollectionParameters } from '../../services/models/api-parameter';
     selector: 'cmdb-auth-settings',
     templateUrl: './auth-settings.component.html',
     styleUrls: ['./auth-settings.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class AuthSettingsComponent implements OnInit, OnDestroy {

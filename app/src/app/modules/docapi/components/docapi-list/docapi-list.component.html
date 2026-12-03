@@ -24,13 +24,13 @@
 
 <ng-template #actionsTemplate let-item="item">
     <div class="d-flex justify-content-center">
-        <a *permissionLink="['base.docapi.template.edit']" [routerLink]="['/docapi/edit/', item?.public_id]"
+        <a *permissionLink="['base.docapi.template.edit']" [routerLink]="['/docapi/edit/', $safeNavigationMigration(item?.public_id)]"
             title="Edit Template">
             <i class="far fa-edit spacing-right icon-edit"></i>
         </a>
         <app-button *permissionLink="['base.docapi.template.delete']" variant="link" tone="danger" size="xs"
             icon="far fa-trash-alt icon-delete" ariaLabel="Delete Template" title="Delete Template"
-            (clicked)="delDocTemplate(item?.public_id)"></app-button>
+            (clicked)="delDocTemplate($safeNavigationMigration(item?.public_id))"></app-button>
     </div>
 </ng-template>
 
