@@ -28,6 +28,10 @@ describe('field-warnings.util', () => {
         expect(parseFieldWarnings({ field: 'x' })).toEqual([]);
     });
 
+    it('keeps a repeated warning once', () => {
+        expect(parseFieldWarnings([warning, { ...warning }, warning])).toEqual([warning]);
+    });
+
     it('reads the header and ignores a broken one', () => {
         expect(readFieldWarningsHeader(new HttpHeaders({ 'X-Field-Warnings': JSON.stringify([warning]) })))
             .toEqual([warning]);

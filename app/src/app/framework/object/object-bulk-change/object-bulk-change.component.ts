@@ -31,6 +31,7 @@ import { RenderResult } from '../../models/cmdb-render';
 import { CmdbType } from '../../models/cmdb-type';
 import { ObjectBulkPatchPayload } from '../../models/cmdb-object';
 import { APIUpdateMultiResponse } from '../../../services/models/api-response';
+import { parseFieldWarnings } from '../../utils/field-warnings.util';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Component({
@@ -54,6 +55,9 @@ export class ObjectBulkChangeComponent implements OnDestroy {
     public renderForm: UntypedFormGroup = new UntypedFormGroup({});
 
     public activeState: boolean | undefined = undefined;
+
+    /** The preview renders each value once, so it is built only while its step is open. */
+    public isPreviewOpen = false;
 
     // List of to change selected items.
     public renderResults: Array<RenderResult> = [];
@@ -111,11 +115,27 @@ export class ObjectBulkChangeComponent implements OnDestroy {
             )
             .subscribe({
                 next: (response: APIUpdateMultiResponse) => {
+                    parseFieldWarnings(response?.field_warnings)
+                        .forEach(warning => this.toastService.warning(warning.message));
                     this.apiResponse = response;
+                    this.showSavedToast(response?.results?.length ?? 0, response?.failed?.length ?? 0);
                     this.goToNextStepIndex(2);
                 },
                 error: e => this.toastService.error(e?.error?.message || 'The bulk change could not be saved. Reload the objects and try again.')
             });
+    }
+
+
+    /** A partly refused change is a warning; the Complete step lists which objects failed. */
+    private showSavedToast(changedCount: number, failedCount: number): void {
+        const changed = changedCount === 1 ? 'One object was changed' : `${changedCount} objects were changed`;
+
+        if (failedCount) {
+            this.toastService.warning(`${changed}; ${failedCount} could not be changed.`);
+            return;
+        }
+
+        this.toastService.success(`${changed}.`);
     }
 
 
