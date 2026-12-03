@@ -16,7 +16,51 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 import { Component, Input, OnInit, OnChanges, SimpleChanges, EventEmitter, Output } from '@angular/core';
-import { QueryBuilderConfig, QueryBuilderClassNames } from 'shout-angular-query-builder';
+import { QueryBuilderConfig, QueryBuilderClassNames, Rule } from 'shout-angular-query-builder';
+import { operatorLabel } from './report-filter-labels';
+
+/** Own class names for every slot, so the library's default look does not apply. */
+const QUERY_CLASS_NAMES: QueryBuilderClassNames = {
+    arrowIconButton: 'qb-arrow-button',
+    arrowIcon: 'qb-arrow-icon',
+    removeIcon: 'qb-icon',
+    addIcon: 'qb-icon',
+    button: 'qb-button',
+    buttonGroup: 'qb-button-group',
+    removeButton: 'qb-remove-button',
+    removeButtonSize: 'qb-remove-button',
+    switchRow: 'qb-switch-row',
+    switchGroup: 'qb-switch-group',
+    switchLabel: 'qb-switch-label',
+    switchRadio: 'qb-switch-radio',
+    switchControl: 'qb-switch-control',
+    rightAlign: 'qb-end',
+    transition: 'qb-transition',
+    collapsed: 'qb-collapsed',
+    treeContainer: 'qb-tree-container',
+    tree: 'qb-tree',
+    row: 'qb-row',
+    connector: 'qb-connector',
+    rule: 'qb-rule',
+    ruleSet: 'qb-ruleset',
+    invalidRuleSet: 'qb-ruleset--invalid',
+    emptyWarning: 'qb-empty-warning',
+    fieldControl: 'qb-control',
+    fieldControlSize: 'qb-control-size',
+    entityControl: 'qb-control',
+    entityControlSize: 'qb-control-size',
+    operatorControl: 'qb-control',
+    operatorControlSize: 'qb-control-size',
+    inputControl: 'qb-control',
+    inputControlSize: 'qb-control-size'
+};
+
+const FIELD_TYPE_ICONS: Record<string, string> = {
+    number: 'fas fa-hashtag',
+    date: 'far fa-calendar',
+    category: 'fas fa-list-ul',
+    boolean: 'far fa-check-square'
+};
 
 @Component({
     selector: 'app-filter-builder',
@@ -33,8 +77,11 @@ export class FilterBuilderComponent implements OnInit, OnChanges {
 
 
     public query = { condition: 'and', rules: [] };
-    public config: QueryBuilderConfig = { fields: {} };
-    public classNames: QueryBuilderClassNames = {};
+    public config: QueryBuilderConfig = {
+        fields: {},
+        coerceValueForOperator: (operator, value, rule) => this.coerceValueForOperator(operator, value, rule)
+    };
+    public classNames: QueryBuilderClassNames = QUERY_CLASS_NAMES;
     public showQueryBuilder = true;
 
     /* --------------------------------------------------- LIFECYCLE METHODS -------------------------------------------------- */
@@ -87,6 +134,11 @@ export class FilterBuilderComponent implements OnInit, OnChanges {
                     fieldType = 'number';
                     operators = ['=', '!=', 'in', 'not in', 'is null', 'is not null'];
                   }
+                // Objects store the location's public ID as a number
+                else if (fieldType === 'location') {
+                    fieldType = 'number';
+                    operators = ['=', '!=', 'is null', 'is not null'];
+                }
                else if (fieldType === 'number' || fieldType === 'date') {
                     operators = ['=', '!=', '<', '>', '<=', '>='];
                 }
@@ -143,6 +195,33 @@ export class FilterBuilderComponent implements OnInit, OnChanges {
 
 
     /**
+     * Keeps the value shape in line with the operator: a list for "is any of" / "is none of", one value otherwise.
+     * A list of several values cannot become one value, so it is cleared.
+     */
+    private coerceValueForOperator(operator: string, value: unknown, rule: Rule): unknown {
+        const takesList = this.takesList(operator, rule.field);
+
+        if (takesList && !Array.isArray(value)) {
+            return value === '' || value === null || value === undefined ? [] : [value];
+        }
+
+        if (!takesList && Array.isArray(value)) {
+            return value.length === 1 ? value[0] : '';
+        }
+
+        return value;
+    }
+
+
+    /** Mirrors the library, which only shows a multi-select for these field types. */
+    private takesList(operator: string, fieldName: string): boolean {
+        const fieldType = this.config.fields[fieldName]?.type;
+
+        return (operator === 'in' || operator === 'not in') && (fieldType === 'category' || fieldType === 'boolean');
+    }
+
+
+    /**
      * Emits an updated query when conditions change.
      */
     onQueryChange(): void {
@@ -152,6 +231,23 @@ export class FilterBuilderComponent implements OnInit, OnChanges {
 
 
     /* --------------------------------------------------- TEMPLATE HELPER -------------------------------------------------- */
+
+
+    operatorLabel(operator: string, fieldName: string): string {
+        const fieldType = this.config.fields[fieldName]?.type;
+
+        return operatorLabel(operator, fieldType);
+    }
+
+
+    fieldTypeIcon(fieldType: string | undefined): string {
+        return FIELD_TYPE_ICONS[fieldType] ?? 'fas fa-font';
+    }
+
+
+    valueLabel(rule: { field: string }): string {
+        return `Value for ${ this.config.fields[rule.field]?.name ?? 'this rule' }`;
+    }
 
 
     /**
@@ -181,7 +277,8 @@ export class FilterBuilderComponent implements OnInit, OnChanges {
                         rule.value === '' ||
                         rule.value === undefined ||
                         rule.value === null ||
-                        (Array.isArray(rule.value) && rule.value.length === 0)
+                        (Array.isArray(rule.value) && rule.value.length === 0) ||
+                        (Array.isArray(rule.value) && !this.takesList(rule.operator, rule.field))
                     )
                 ) {
                     // If the value is empty and the operator is not null checks, return true

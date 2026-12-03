@@ -28,6 +28,7 @@ describe('SidebarComponent', () => {
     beforeEach(async () => {
         const sidebarServiceMock = {
             loadCategoryTree: jasmine.createSpy('loadCategoryTree'),
+            clearCache: jasmine.createSpy('clearCache'),
             categoryTree: new ReplaySubject<CmdbCategoryTree>(1),
             selectedMenu: 'categories'
         };

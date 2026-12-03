@@ -27,6 +27,8 @@ import { ApiCallService, ApiServicePrefix, httpObserveOptions, resp } from '../.
 
 import { CmdbObject, ObjectBulkPatchPayload, ObjectPatchPayload } from '../models/cmdb-object';
 import { RenderResult } from '../models/cmdb-render';
+import { ObjectCreateResult } from '../models/object-write.model';
+import { readFieldWarningsHeader } from '../utils/field-warnings.util';
 import { GeneralModalComponent } from '../../layout/helpers/modals/general-modal/general-modal.component';
 import { CollectionParameters } from '../../services/models/api-parameter';
 import { APIGetMultiResponse, APIUpdateMultiResponse, APIUpdateSingleResponse } from '../../services/models/api-response';
@@ -104,7 +106,7 @@ export class ObjectService<T = CmdbObject | RenderResult> implements ApiServiceP
     /* -------------------------------------------------- CRUD - CREATE ------------------------------------------------- */
 
     /** `clonePortsFrom` copies the ports of that object onto the new one. */
-    public postObject(objectInstance: CmdbObject, clonePortsFrom?: number): Observable<any> {
+    public postObject(objectInstance: CmdbObject, clonePortsFrom?: number): Observable<ObjectCreateResult> {
         let params = new HttpParams();
 
         if (clonePortsFrom != null) {
@@ -114,9 +116,10 @@ export class ObjectService<T = CmdbObject | RenderResult> implements ApiServiceP
         // Own copy, so the flag never rides along on the next call through the shared options.
         const options = { ...this.options, params };
         return this.api.callPost<CmdbObject>(this.servicePrefix + '/', objectInstance, options).pipe(
-            map((apiResponse) => {
-                return apiResponse.body;
-            }),
+            map((apiResponse: HttpResponse<number>) => ({
+                publicId: apiResponse.body,
+                fieldWarnings: readFieldWarningsHeader(apiResponse.headers)
+            })),
             finalize(() => this.executedAction('create'))
         );
     }
@@ -144,6 +147,10 @@ export class ObjectService<T = CmdbObject | RenderResult> implements ApiServiceP
         if (params.projection !== undefined) {
             const projection = JSON.stringify(params.projection);
             httpParams = httpParams.set('projection', projection);
+        }
+
+        if (params.search) {
+            httpParams = httpParams.set('search', params.search);
         }
 
         httpParams = httpParams.set('limit', params.limit.toString());

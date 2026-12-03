@@ -1,0 +1,46 @@
+<section aria-labelledby="assignments-title">
+  <h2 id="assignments-title" class="h5">Assignments</h2>
+  <p class="text-muted">Which user group holds which scope role.</p>
+
+  <div class="assignments-filter">
+    <app-form-select label="User group" [items]="groupOptions()" bindLabel="label" bindValue="public_id"
+      placeholder="All user groups" (selectedItemChange)="onGroupFilterChange($event)">
+    </app-form-select>
+  </div>
+
+  <cmdb-table [items]="assignments()" [columns]="columns" [totalItems]="totalAssignments()" [page]="page()"
+    [pageSize]="limit()" [sort]="sort()" [loading]="loading()" [customButtons]="canEdit ? [addTemplate] : []"
+    emptyMessage="No assignments were found."
+    (pageChange)="onPageChange($event)" (pageSizeChange)="onPageSizeChange($event)"
+    (sortChange)="onSortChange($event)" (searchChange)="onSearchChange($event)">
+  </cmdb-table>
+</section>
+
+<ng-template #addTemplate>
+  <app-button variant="solid" tone="brand" size="sm" icon="fas fa-plus" label="Add assignment" (clicked)="onAdd()">
+  </app-button>
+</ng-template>
+
+<ng-template #groupTemplate let-data="data">{{ groupLabel(data) }}</ng-template>
+
+<ng-template #roleTemplate let-data="data">{{ roleName(data) }}</ng-template>
+
+<ng-template #scopeTemplate let-item="item">{{ scopeText(item) }}</ng-template>
+
+<ng-template #actionsTemplate let-item="item">
+  <app-button variant="link" size="xs" icon="fas fa-magnifying-glass icon-view"
+    [title]="'Explain assignment ' + item.public_id" [ariaLabel]="'Explain assignment ' + item.public_id"
+    (clicked)="onExplain(item)">
+  </app-button>
+  @if (canWrite(item)) {
+    <app-button variant="link" size="xs" icon="far fa-edit icon-edit" [title]="'Edit assignment ' + item.public_id"
+      [ariaLabel]="'Edit assignment ' + item.public_id" (clicked)="onEdit(item)">
+    </app-button>
+    <app-button variant="link" tone="danger" size="xs" icon="far fa-trash-alt icon-delete"
+      [title]="'Delete assignment ' + item.public_id" [ariaLabel]="'Delete assignment ' + item.public_id"
+      (clicked)="onDelete(item)">
+    </app-button>
+  }
+</ng-template>
+
+<app-loading-popup [isVisible]="isLoading$ | async" message="We're Processing the Data..."></app-loading-popup>

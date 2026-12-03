@@ -1,0 +1,90 @@
+@use '../../styles/rule-wizard' as wizard;
+
+:host {
+    @include wizard.step-host;
+}
+
+.access-step__field + .access-step__field {
+    @include wizard.field-gap;
+}
+
+.access-step__ops {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.65rem;
+
+    @media (max-width: wizard.$small-screen) {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.access-step__op {
+    @include wizard.selectable-card;
+
+    display: flex;
+    gap: 0.75rem;
+    align-items: center;
+    min-height: 4rem;
+    padding: 0.75rem 1rem;
+
+    &--selected {
+        @include wizard.selected-card;
+    }
+}
+
+.access-step__op-icon {
+    @include wizard.icon-tile;
+}
+
+.access-step__op--selected .access-step__op-icon {
+    background: #fff;
+    color: var(--dg-brand-ink);
+}
+
+.access-step__op-text {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.access-step__op-title {
+    @include wizard.card-title;
+}
+
+.access-step__op-hint {
+    @include wizard.card-hint;
+}
+
+// The box sits at the card's end; its label covers the card and is read, not shown.
+.access-step__op-check {
+    flex: 0 0 auto;
+
+    ::ng-deep .form-check {
+        min-height: 0;
+        margin: 0 !important;
+        padding: 0;
+    }
+
+    ::ng-deep .form-check-input {
+        float: none;
+        margin: 0;
+    }
+
+    ::ng-deep .form-check-label {
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+        white-space: nowrap;
+        text-indent: -9999px;
+        cursor: pointer;
+    }
+}
+
+.access-step__error {
+    @include wizard.error;
+}
+
+.access-step__picker {
+    @include wizard.narrow;
+
+    margin-top: 1.25rem;
+}

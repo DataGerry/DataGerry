@@ -10,7 +10,7 @@
     <cmdb-object-table-actions
         [publicID]="item.object_information.object_id"
         [result]="item"
-        [acl]="item.type_information.acl"
+        [allowedOperations]="item.type_information.allowed_operations"
         (deleteEmitter)="onObjectDelete(item)"
     />
 </ng-template>

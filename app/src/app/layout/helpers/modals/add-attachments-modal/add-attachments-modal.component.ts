@@ -28,6 +28,7 @@ import { FileMetadata } from '../../../components/file-explorer/model/metadata';
 import { FileElement } from '../../../components/file-explorer/model/file-element';
 import { FileService } from '../../../components/file-explorer/service/file.service';
 import { LoaderService } from 'src/app/core/services/loader.service';
+import { LOCKED_DIALOG } from '../../../components/file-explorer/model/file-dialog-options';
 
 @Component({
     selector: 'cmdb-add-attachments-modal',
@@ -168,6 +169,7 @@ export class AddAttachmentsModalComponent implements OnInit, OnDestroy {
 
   private replaceFileModal(filename: string) {
     const modalComponent = this.modalService.open(GeneralModalComponent, {
+      ...LOCKED_DIALOG,
       windowClass: 'dg-modal-window',
       backdropClass: 'dg-modal-window-backdrop'
     });

@@ -16,7 +16,7 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, OnDestroy, OnInit, ViewChild } from '@angular/core';
+import { Component, OnDestroy, OnInit, ViewChild, inject } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { User } from '../../models/user';
 import { UserService } from '../../services/user.service';
@@ -30,6 +30,7 @@ import { ToastService } from '../../../layout/toast/toast.service';
 import { NgbModal, NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { UsersPasswdModalComponent } from '../modals/users-passwd-modal/users-passwd-modal.component';
 import { environment } from 'src/environments/environment';
+import { LoaderService } from 'src/app/core/services/loader.service';
 
 @Component({
     selector: 'cmdb-user-view',
@@ -45,13 +46,18 @@ export class UserViewComponent implements OnInit, OnDestroy {
 
   public userID: number;
   public user: User;
-  public group: Group;
+  public groups: Group[] = [];
   isCloudMode = environment.cloudMode;
+  public isLoading$ = inject(LoaderService).isLoading$;
+
+  public get groupLabels(): string {
+    return this.groups.map(group => group.label ?? group.name).join(', ');
+  }
 
   constructor(private route: ActivatedRoute, public userService: UserService, public groupService: GroupService,
     private toastService: ToastService, private modalService: NgbModal) {
     this.user = this.route.snapshot.data.user as User;
-    this.group = this.route.snapshot.data.group as Group;
+    this.groups = this.route.snapshot.data.groups as Group[] ?? [];
   }
 
   /**
@@ -80,7 +86,7 @@ export class UserViewComponent implements OnInit, OnDestroy {
     this.userFormComponent.usernameControl.disable();
     this.userFormComponent.form.removeControl('password');
     this.userFormComponent.form.removeControl('authenticator');
-    this.userFormComponent.form.removeControl('group_id');
+    this.userFormComponent.form.removeControl('group_ids');
   }
 
   public ngOnDestroy(): void {

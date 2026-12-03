@@ -1,0 +1,13 @@
+.history-filters {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(14rem, 320px));
+    gap: 0 1rem;
+}
+
+.history-comment {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}

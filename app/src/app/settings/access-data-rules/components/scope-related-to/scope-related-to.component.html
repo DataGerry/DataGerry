@@ -1,0 +1,12 @@
+<app-form-select [appendTo]="dropdownHost()" [closeOnScroll]="!!dropdownHost()" [dropdownDirection]="dropdownHost() ? 'auto' : 'bottom'" [ngModel]="row().controls.relation.value || null" [ngModelOptions]="{ standalone: true }"
+  [items]="relationItems()" bindLabel="label" bindValue="value" [disabled]="disabled()" ariaLabel="Relation, optional"
+  placeholder="Any relation" (selectedItemChange)="onRelationChange($event)">
+</app-form-select>
+
+<div>
+  <label class="visually-hidden" [for]="objectInputId">Object</label>
+  <app-object-selector [allObjects]="true" [multiple]="false" [useInlineLoader]="true" [closeOnSelect]="true"
+    [selectedIds]="selectedIds()" [isViewMode]="disabled()" [labelForId]="objectInputId"
+    (selectionChange)="onObjectChange($event)">
+  </app-object-selector>
+</div>

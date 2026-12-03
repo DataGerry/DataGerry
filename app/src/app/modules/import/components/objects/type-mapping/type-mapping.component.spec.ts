@@ -70,10 +70,10 @@ describe('TypeMappingComponent (object import - type mapping step)', () => {
     });
 
     describe('selectable types', () => {
-        it('only offers types the user may read, create and update', () => {
+        it('only offers types the user may view, create and edit', () => {
             component.ngOnInit();
 
-            expect(typeService.getTypeList).toHaveBeenCalledWith(['READ', 'CREATE', 'UPDATE'] as any);
+            expect(typeService.getTypeList).toHaveBeenCalledWith(['view', 'create', 'edit']);
         });
 
         it('keeps the returned types for the selection', () => {

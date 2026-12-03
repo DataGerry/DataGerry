@@ -1,0 +1,56 @@
+<section>
+  <div class="history-filters">
+    <app-form-select label="User group" [items]="groupOptions()" bindLabel="label" bindValue="public_id"
+      placeholder="All user groups" (selectedItemChange)="onGroupFilterChange($event)">
+    </app-form-select>
+    <app-form-select label="Kind" [items]="kindOptions" bindLabel="label" bindValue="value"
+      placeholder="All kinds" (selectedItemChange)="onKindFilterChange($event)">
+    </app-form-select>
+  </div>
+
+  <cmdb-table [items]="entries()" [columns]="columns" [totalItems]="totalEntries()" [page]="page()"
+    [pageSize]="limit()" [sort]="sort()" [loading]="loading()"
+    [customButtons]="canExport ? [exportJsonTemplate, exportCsvTemplate, retentionTemplate] : []"
+    emptyMessage="No changes were recorded."
+    (pageChange)="onPageChange($event)" (pageSizeChange)="onPageSizeChange($event)"
+    (sortChange)="onSortChange($event)" (searchChange)="onSearchChange($event)">
+  </cmdb-table>
+</section>
+
+<ng-template #exportJsonTemplate>
+  <app-button variant="outline" tone="neutral" size="sm" icon="fas fa-file-code" label="Export JSON"
+    (clicked)="onExport('json')">
+  </app-button>
+</ng-template>
+
+<ng-template #exportCsvTemplate>
+  <app-button variant="outline" tone="neutral" size="sm" icon="fas fa-file-csv" label="Export CSV"
+    (clicked)="onExport('csv')">
+  </app-button>
+</ng-template>
+
+<ng-template #retentionTemplate>
+  <app-button variant="outline" tone="neutral" size="sm" icon="fas fa-clock" label="Retention"
+    (clicked)="onRetention()">
+  </app-button>
+</ng-template>
+
+<ng-template #timeTemplate let-data="data">{{ data?.$date | date: 'medium' }}</ng-template>
+
+<ng-template #documentTemplate let-item="item">{{ documentText(item) }}</ng-template>
+
+<ng-template #commentTemplate let-data="data">
+  @if (data) {
+    <span class="history-comment">{{ data }}</span>
+  } @else {
+    <span class="text-muted">None</span>
+  }
+</ng-template>
+
+<ng-template #actionsTemplate let-item="item">
+  <app-button variant="link" size="xs" icon="far fa-eye icon-view" [title]="'View change ' + item.public_id"
+    [ariaLabel]="'View change ' + item.public_id" (clicked)="onView(item)">
+  </app-button>
+</ng-template>
+
+<app-loading-popup [isVisible]="isLoading$ | async" message="We're Processing the Data..."></app-loading-popup>

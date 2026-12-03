@@ -29,6 +29,7 @@ import { ToastService } from '../../../layout/toast/toast.service';
 import { SidebarService } from 'src/app/layout/services/sidebar.service';
 import { LoaderService } from 'src/app/core/services/loader.service';
 import { CmdbObject, MultiDataSectionEntry } from '../../models/cmdb-object';
+import { HttpErrorResponse } from '@angular/common/http';
 
 /* ------------------------------------------------------------------------------------------------------------------ */
 
@@ -177,7 +178,9 @@ describe('ObjectEditComponent (PATCH flow)', () => {
     });
 
     it('shows an error toast and routes to the type list when the PATCH fails', () => {
-        objectService.patchObject.and.returnValue(throwError(() => ({ error: { message: 'boom' } })));
+        objectService.patchObject.and.returnValue(
+            throwError(() => new HttpErrorResponse({ status: 400, error: { message: 'boom' } }))
+        );
         const form = new UntypedFormGroup({ hostname: new UntypedFormControl('new-host') });
         seed({ fields: [{ name: 'hostname', value: 'old-host' }] }, form);
 

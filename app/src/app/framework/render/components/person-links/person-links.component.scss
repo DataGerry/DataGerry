@@ -1,0 +1,31 @@
+:host {
+    display: inline-block;
+    max-width: 100%;
+}
+
+.person-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.125rem 0.75rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.person-links__item {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.person-links__link {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.375rem;
+}
+
+@media (pointer: coarse) {
+    .person-links__link {
+        min-height: 2.75rem;
+        align-items: center;
+    }
+}

@@ -1,0 +1,17 @@
+<dg-modal icon="fas fa-link" [title]="isMapped() ? 'Use another person group' : 'Map user group'"
+    titleId="group-map-title" [subtitle]="groupLabel()" (dismiss)="activeModal.dismiss()">
+
+    <span class="form-label d-block">Person group</span>
+    <app-person-picker ariaLabel="Person group" appendTo="body" [kinds]="personGroupKinds" [formControl]="personGroupControl"></app-person-picker>
+
+    @if (isMapped()) {
+        <app-warning-alert class="d-block mt-3" title="Note:"
+            [message]="'Person group #' + currentPersonGroupId() + ' stays, unlinked and unlocked.'">
+        </app-warning-alert>
+    }
+
+    <app-button dgModalFooter variant="outline" tone="neutral" label="Cancel"
+        (clicked)="activeModal.dismiss()"></app-button>
+    <app-button dgModalFooter variant="solid" tone="brand" label="Map" [disabled]="!canSubmit()"
+        (clicked)="onSubmit()"></app-button>
+</dg-modal>

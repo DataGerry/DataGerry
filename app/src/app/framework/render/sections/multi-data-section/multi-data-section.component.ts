@@ -15,11 +15,12 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { ChangeDetectorRef, Component, Inject, Input, OnDestroy, OnInit, Optional, TemplateRef, ViewChild } from '@angular/core';
+import { ChangeDetectorRef, Component, DestroyRef, Inject, Input, OnDestroy, OnInit, Optional, TemplateRef, ViewChild, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { displayPassword, maskPassword, PasswordVisibilityMap, togglePasswordVisibility as toggleVis, ensureVisibilityBucket as ensureBucket, refreshItemsReference, getRawValueForFieldFromMds } from './password-cell.util';
 import { UntypedFormControl } from '@angular/forms';
 import { Observable, combineLatest, of } from 'rxjs';
-import { map } from 'rxjs/operators';
+import { finalize, map } from 'rxjs/operators';
 
 import { NgbModal, NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 
@@ -43,6 +44,12 @@ import {
 } from '../multi-data-section/mds-row-validator';
 import { getNextMultiDataId } from './mds-id.util';
 import { FullscreenModalService } from 'src/app/core/services/fullscreen-modal.service';
+import { LoaderService } from 'src/app/core/services/loader.service';
+import { ToastService } from 'src/app/layout/toast/toast.service';
+import { PersonSelectorService } from 'src/app/framework/services/person-selector.service';
+import { PersonSelection } from 'src/app/framework/models/person-selector';
+import { personValueIds } from 'src/app/framework/utils/person-selector.util';
+import { toUtcDateString } from 'src/app/core/utils/date.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Component({
@@ -103,6 +110,18 @@ export class MultiDataSectionComponent extends BaseSectionComponent implements O
     @ViewChild('passwordTemplate', { static: true }) passwordTemplate: TemplateRef<any>;
     // Table Template: Reference cell rendered as a navigable link (view mode)
     @ViewChild('refTemplate', { static: true }) refTemplate: TemplateRef<any>;
+    @ViewChild('personTemplate', { static: true }) personTemplate: TemplateRef<any>;
+
+    private readonly personSelectorService = inject(PersonSelectorService);
+    private readonly loaderService = inject(LoaderService);
+    private readonly toastService = inject(ToastService);
+    private readonly destroyRef = inject(DestroyRef);
+
+    /** Rows only hold the ids of a person field, so their selections are looked up and kept here. */
+    private personSelections = new Map<number, PersonSelection>();
+
+    /** Cell lists by their ids, so every view check binds the same list. */
+    private personCellEntries = new Map<string, Array<PersonSelection | number>>();
 
     /**
      * Validator handles for every {@link MdsRowValidator} that opted in for this section.
@@ -132,6 +151,8 @@ export class MultiDataSectionComponent extends BaseSectionComponent implements O
 
         //Init 'formatedDataSection' and fill Values if they exist
         this.initFormatedDataSection();
+
+        this.resolvePersonLabels();
 
         //Init all controls + form + patchValues
         this.initFieldControlsAndForm();
@@ -343,6 +364,10 @@ export class MultiDataSectionComponent extends BaseSectionComponent implements O
                 fieldColumn.template = this.refTemplate;
             }
 
+            if (aField.type === 'person' && this.personTemplate) {
+                fieldColumn.template = this.personTemplate;
+            }
+
             this.multiDataColumns.push(fieldColumn);
         }
 
@@ -492,10 +517,11 @@ export class MultiDataSectionComponent extends BaseSectionComponent implements O
                 this.setValuesForPagination();
                 this.formatedDataSection.highest_id = newMultiDataID;
                 this.calculateCurrentPage("create");
+                this.resolvePersonLabels();
 
                 this.form.markAsDirty();
             }
-        });
+        }, () => undefined);
     }
 
 
@@ -508,6 +534,8 @@ export class MultiDataSectionComponent extends BaseSectionComponent implements O
         this.modalRef = this.openRowModal();
         this.modalRef.componentInstance.activateViewMode = true;
         this.modalRef.componentInstance.sections = [this.getModalSectionWithRowData(rowIndex)];
+        // A dismissed dialog rejects its result.
+        this.modalRef.result.catch(() => undefined);
     }
 
 
@@ -525,9 +553,10 @@ export class MultiDataSectionComponent extends BaseSectionComponent implements O
         this.modalRef.result.then((values: any) => {
             if (values){
                 this.updateNewValues(values, rowIndex);
+                this.resolvePersonLabels();
                 this.form.markAsDirty();
             }
-        });
+        }, () => undefined);
     }
 
 
@@ -552,7 +581,7 @@ export class MultiDataSectionComponent extends BaseSectionComponent implements O
                 this.calculateCurrentPage("delete");
                 this.form.markAsDirty();
             }
-        });
+        }, () => undefined);
     }
 
 
@@ -682,47 +711,9 @@ export class MultiDataSectionComponent extends BaseSectionComponent implements O
         let fieldType = this.getTypeOfField(fieldID);
 
         switch (fieldType) {
-            // case "date": {
-            //     console.log("Formatting date for field:", fieldID);
-            //     if(newValues[fieldID]) {
-            //         const newDate = new Date(newValues[fieldID]["$date"]);
-
-            //         const year = newDate.getFullYear();
-            //         const month = (newDate.getMonth() + 1).toString().padStart(2, '0');
-            //         const day = newDate.getDate().toString().padStart(2, '0');
-
-            //         return `${year}-${month}-${day}`;
-            //     }
-            //     break;
-            // }
-
             case "date": {
                 if (newValues[fieldID]) {
-                    let date: Date;
-                    
-                    // Handle MongoDB date format
-                    if (newValues[fieldID].$date) {
-                        date = new Date(newValues[fieldID].$date);
-                    }
-                    // Handle string dates
-                    else if (typeof newValues[fieldID] === 'string') {
-                        date = new Date(newValues[fieldID]);
-                    }
-                    // Handle Date objects
-                    else if (newValues[fieldID] instanceof Date) {
-                        date = newValues[fieldID];
-                    }
-                    else {
-                        return newValues[fieldID];
-                    }
-    
-                    // Validate date and format
-                    if (!isNaN(date.getTime())) {
-                        const year = date.getFullYear();
-                        const month = String(date.getMonth() + 1).padStart(2, '0');
-                        const day = String(date.getDate()).padStart(2, '0');
-                        return `${year}-${month}-${day}`;
-                    }
+                    return toUtcDateString(newValues[fieldID]) ?? newValues[fieldID];
                 }
                 break;
             }
@@ -845,6 +836,21 @@ export class MultiDataSectionComponent extends BaseSectionComponent implements O
         const rowId = row?.['dg-multiDataRowIndex'];
         const rawValue = getRawValueForFieldFromMds(this.formatedDataSection, rowId, fieldName);
         return rawValue ? rawValue : undefined;
+    }
+
+
+    /** Persons a row's person field holds; an id not looked up or not readable stays a bare id. */
+    getPersonCellEntries(row: any, fieldName: string): Array<PersonSelection | number> {
+        const rawValue = getRawValueForFieldFromMds(this.formatedDataSection, row?.['dg-multiDataRowIndex'], fieldName);
+
+        const ids = personValueIds(rawValue);
+        const key = ids.join(',');
+
+        if (!this.personCellEntries.has(key)) {
+            this.personCellEntries.set(key, ids.map(id => this.personSelections.get(id) ?? id));
+        }
+
+        return this.personCellEntries.get(key);
     }
 
 
@@ -1038,6 +1044,41 @@ export class MultiDataSectionComponent extends BaseSectionComponent implements O
         setTimeout(() => {
             this.updateRequired = false
         }, 0);
+    }
+
+/* ---------------------------------------------- PERSON LABEL HELPER ----------------------------------------------- */
+
+    /** Looks up the labels of every person id in the rows that is not known yet, in one request. */
+    private resolvePersonLabels(): void {
+        const personFields = new Set(
+            (this.fields ?? []).filter(field => field?.type === 'person').map(field => field.name)
+        );
+        const missingIds = this.formatedDataSection.values
+            .flatMap(dataSet => dataSet.data ?? [])
+            .filter(entry => personFields.has(entry.name))
+            .flatMap(entry => personValueIds(entry.value))
+            .filter(id => !this.personSelections.has(id));
+
+        if (!missingIds.length) {
+            return;
+        }
+
+        this.loaderService.show();
+
+        this.personSelectorService.resolvePersons(missingIds)
+            .pipe(
+                takeUntilDestroyed(this.destroyRef),
+                finalize(() => this.loaderService.hide())
+            )
+            .subscribe({
+                next: (resolved) => {
+                    resolved.forEach((selection, id) => this.personSelections.set(id, selection));
+                    this.personCellEntries.clear();
+                    this.currentMultiDataValues = refreshItemsReference(this.currentMultiDataValues);
+                    this.cdr.markForCheck();
+                },
+                error: () => this.toastService.error('Persons could not be loaded.')
+            });
     }
 
 /* --------------------------------------------- DELETE TABLE ROW HELPER -------------------------------------------- */

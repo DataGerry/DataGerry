@@ -2,7 +2,7 @@
 <div class="d-flex justify-content-between align-items-center mb-3">
   <h3>Assigned Controls</h3>
   @if (createMode) {
-  <app-button variant="solid" tone="brand" size="sm" label="Add" icon="fas fa-plus" (clicked)="openModal()"></app-button>
+  <app-button variant="soft" tone="brand" size="sm" label="Add" icon="fas fa-plus" (clicked)="openModal()"></app-button>
   }
 </div>
 
@@ -73,9 +73,9 @@
 
         <div class="col-md-6">
           <label class="mb-1">Responsible</label>
-          <app-form-select class="w-100" [items]="responsibleOptions" bindLabel="display_name" bindValue="public_id"
-            groupBy="group" formControlName="responsible_for_implementation_id">
-          </app-form-select>
+          <app-person-picker formControlName="responsible_for_implementation_id"
+            (selectionChange)="onResponsibleSelected($event)">
+          </app-person-picker>
         </div>
 
       </div>

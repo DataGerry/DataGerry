@@ -1,0 +1,27 @@
+// A form between the modal frame and dg-modal must pass the height down, or the body cannot scroll.
+:host,
+form {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.filter-conditions {
+    &__title {
+        margin: 0 0 0.25rem;
+        font-size: 0.95rem;
+        font-weight: 600;
+    }
+
+    &__text {
+        margin: 0 0 0.75rem;
+        font-size: 0.9rem;
+        overflow-wrap: anywhere;
+
+        &--new {
+            margin-top: 0.5rem;
+            color: var(--dg-muted);
+        }
+    }
+}

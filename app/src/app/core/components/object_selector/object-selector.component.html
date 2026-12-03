@@ -12,7 +12,8 @@
       (search)="onSearch($event.term)" [multiple]="multiple" [compareWith]="compareObjects" [groupBy]="groupByFn"
       [groupValue]="groupValueFn"
       placeholder="Select objects..." [closeOnSelect]="closeOnSelect" [searchable]="true" [clearable]="true"
-      [disabled]="isViewMode" [loading]="isLoading$ | async" [typeahead]="searchSubject" class="w-100">
+      [disabled]="isViewMode" [loading]="isLoading$ | async" [typeahead]="searchSubject" [labelForId]="labelForId"
+      class="w-100">
       <ng-template ng-optgroup-tmp let-item="item">
         <span>{{ item.name }} [{{ item.total }}]</span>
       </ng-template>

@@ -75,7 +75,7 @@ export class ObjectSummaryComponent {
 
 
     formatDate(date: any): string {
-        return this.dateFormatterPipe.transform(date);
+        return this.dateFormatterPipe.transform(date, 'utc');
     }
 
     clipBoardFormattedSummary(value: any) {

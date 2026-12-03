@@ -18,7 +18,7 @@
 
 import { Component, HostListener, Input, OnDestroy, OnInit } from '@angular/core';
 import { FileService } from './service/file.service';
-import { NgbModal, NgbModalConfig, NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
+import { NgbModal, NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { NewFolderDialogComponent } from './modal/new-folder-dialog/new-folder-dialog.component';
 import { BehaviorSubject, finalize } from 'rxjs';
 import { FileElement, SelectedFileArray} from './model/file-element';
@@ -34,6 +34,7 @@ import { MoveDialogComponent } from './modal/move-dialog/move-dialog.component';
 import { GeneralModalComponent } from '../../helpers/modals/general-modal/general-modal.component';
 import { MetadataInfoComponent } from './modal/metadata-info/metadata-info.component';
 import { LoaderService } from '../../../core/services/loader.service';
+import { LOCKED_DIALOG } from './model/file-dialog-options';
 
 @Component({
     selector: 'cmdb-fileexplorer',
@@ -43,10 +44,8 @@ import { LoaderService } from '../../../core/services/loader.service';
 })
 export class FileExplorerComponent implements OnInit, OnDestroy {
 
-  constructor(private fileService: FileService, private modalService: NgbModal, private config: NgbModalConfig,
+  constructor(private fileService: FileService, private modalService: NgbModal,
               private scrollService: InfiniteScrollService, private toast: ToastService, private loaderService: LoaderService) {
-    config.backdrop = 'static';
-    config.keyboard = false;
   }
 
   /**
@@ -192,6 +191,7 @@ export class FileExplorerComponent implements OnInit, OnDestroy {
 
   public addFolder() {
     this.modalRef = this.modalService.open(NewFolderDialogComponent, {
+      ...LOCKED_DIALOG,
       windowClass: 'dg-modal-window',
       backdropClass: 'dg-modal-window-backdrop'
     });
@@ -205,6 +205,7 @@ export class FileExplorerComponent implements OnInit, OnDestroy {
 
   public showMetadataInfo(value: FileElement) {
     this.modalRef = this.modalService.open(MetadataInfoComponent, {
+      ...LOCKED_DIALOG,
       size: 'lg',
       windowClass: 'dg-modal-window',
       backdropClass: 'dg-modal-window-backdrop'
@@ -234,6 +235,7 @@ export class FileExplorerComponent implements OnInit, OnDestroy {
   public uploadFile() {
     const metadata = this.generateMetadata();
     this.modalRef = this.modalService.open(AddAttachmentsModalComponent, {
+      ...LOCKED_DIALOG,
       windowClass: 'dg-modal-window',
       backdropClass: 'dg-modal-window-backdrop'
     });
@@ -246,6 +248,7 @@ export class FileExplorerComponent implements OnInit, OnDestroy {
   public renameFile(value?: FileElement) {
     if (value) { this.selectedFolderElement.next(value); }
     this.modalRef = this.modalService.open(RenameDialogComponent, {
+      ...LOCKED_DIALOG,
       windowClass: 'dg-modal-window',
       backdropClass: 'dg-modal-window-backdrop'
     });
@@ -259,6 +262,7 @@ export class FileExplorerComponent implements OnInit, OnDestroy {
 
   public moveFiles(value: FileElement[]) {
     this.modalRef = this.modalService.open(MoveDialogComponent, {
+      ...LOCKED_DIALOG,
       windowClass: 'dg-modal-window',
       backdropClass: 'dg-modal-window-backdrop'
     });
@@ -267,8 +271,9 @@ export class FileExplorerComponent implements OnInit, OnDestroy {
         for (const file of value) {
           const fileElement = file;
           fileElement.metadata.parent = result.parent;
-          this.fileService.putFile(fileElement).subscribe(() => {
-            this.toast.info(`File was successfully moved: ${fileElement.filename}`);
+          this.fileService.putFile(fileElement).subscribe({
+            next: () => this.toast.info(`File was successfully moved: ${fileElement.filename}`),
+            error: error => this.toast.error(error?.error?.message || `${fileElement.filename} could not be moved.`)
           });
         }
         this.loadFiles(this.apiViewListParameter);
@@ -277,6 +282,7 @@ export class FileExplorerComponent implements OnInit, OnDestroy {
   }
   public moveFile() {
     this.modalRef = this.modalService.open(MoveDialogComponent, {
+      ...LOCKED_DIALOG,
       windowClass: 'dg-modal-window',
       backdropClass: 'dg-modal-window-backdrop'
     });
@@ -289,8 +295,9 @@ export class FileExplorerComponent implements OnInit, OnDestroy {
 
   public deleteFiles(value: FileElement[]) {
     for (const file of value) {
-      this.fileService.deleteFile(file.public_id, {}).subscribe(() => {
-        this.loadFiles(this.apiViewListParameter);
+      this.fileService.deleteFile(file.public_id, {}).subscribe({
+        next: () => this.loadFiles(this.apiViewListParameter),
+        error: error => this.toast.error(error?.error?.message || `${file.filename} could not be deleted.`)
       });
     }
   }
@@ -301,17 +308,20 @@ export class FileExplorerComponent implements OnInit, OnDestroy {
     this.deleteFileModal(value.filename).then(result => {
       if (result) {
         this.loaderService.show();
-        this.fileService.deleteFile(value.public_id, metadata).pipe(finalize(() =>  this.loaderService.hide())).subscribe(() => {
+        this.fileService.deleteFile(value.public_id, metadata).pipe(finalize(() =>  this.loaderService.hide())).subscribe({
+          next: () => {
             this.reorderFolderTree(value);
             this.selectedFolderElement = new BehaviorSubject<any>(null);
-          }
-        );
+          },
+          error: error => this.toast.error(error?.error?.message || `${value.filename} could not be deleted.`)
+        });
       }
     });
   }
 
   private deleteFileModal(filename: string) {
     this.modalRef = this.modalService.open(GeneralModalComponent, {
+      ...LOCKED_DIALOG,
       windowClass: 'dg-modal-window',
       backdropClass: 'dg-modal-window-backdrop'
     });
@@ -342,9 +352,12 @@ export class FileExplorerComponent implements OnInit, OnDestroy {
     const fileType = fileElement.metadata.folder ? 'Folder' : 'File';
     fileElement.filename = changes.filename !== undefined ? changes.filename : fileElement.filename;
     fileElement.metadata.parent = changes.parent !== undefined ? changes.parent : fileElement.metadata.parent;
-    this.fileService.putFile(fileElement).pipe(finalize(() => this.loaderService.hide())).subscribe((resp: FileElement) => {
-      this.reorderFolderTree(resp);
-      this.toast.info(`${fileType} was successfully ${action}: ${fileElement.filename}`);
+    this.fileService.putFile(fileElement).pipe(finalize(() => this.loaderService.hide())).subscribe({
+      next: (resp: FileElement) => {
+        this.reorderFolderTree(resp);
+        this.toast.info(`${fileType} was successfully ${action}: ${fileElement.filename}`);
+      },
+      error: error => this.toast.error(error?.error?.message || `The ${fileType.toLowerCase()} could not be saved.`)
     });
   }
 }

@@ -18,6 +18,7 @@
 
 import { Component } from '@angular/core';
 import { RenderFieldComponent } from '../../fields/components.fields';
+import { toUtcDateString } from 'src/app/core/utils/date.utils';
 
 @Component({
     selector: 'cmdb-input-appends',
@@ -32,10 +33,9 @@ export class InputAppendsComponent extends RenderFieldComponent {
   }
 
   public changeValueToDefault() {
-    if (this.data.default && this.data.type === 'date' && !this.data.default.hasOwnProperty('$date')) {
-      const d = new Date(this.data.default);
-      d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
-      this.controller.setValue({$date: d.getTime()});
+    if (this.data.default && this.data.type === 'date') {
+      // The date input reads YYYY-MM-DD; a stored default is a UTC calendar day.
+      this.controller.setValue(toUtcDateString(this.data.default));
     } else {
       this.controller.setValue(this.data.default ? this.data.default : null);
     }

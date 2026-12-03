@@ -2,3 +2,36 @@
     pointer-events: none;
     opacity: 0.6;
   }
+.config-protection {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.75rem;
+    margin-bottom: 0.75rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: 0.5rem;
+    background: var(--bs-tertiary-bg);
+    font-size: 0.85rem;
+
+    &__badge {
+        padding: 0.05rem 0.5rem;
+        border-radius: 0.6rem;
+        background: var(--bs-secondary-bg);
+        font-weight: 600;
+    }
+
+    &__hint {
+        flex-basis: 100%;
+        color: var(--bs-secondary-color);
+    }
+
+    a#{&}__hint {
+        text-decoration: underline;
+
+        &:hover,
+        &:focus-visible {
+            color: var(--bs-body-color);
+        }
+    }
+}

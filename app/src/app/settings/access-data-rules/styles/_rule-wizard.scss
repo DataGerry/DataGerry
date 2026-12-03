@@ -1,0 +1,79 @@
+// Shared look of the rule wizard steps: selectable cards, hints and errors.
+
+$narrow-width: 36rem;
+$card-border-hover: #cfd4dc;
+$small-screen: 575.98px;
+
+@mixin step-host {
+    display: block;
+}
+
+@mixin narrow {
+    max-width: $narrow-width;
+}
+
+@mixin field-gap {
+    margin-top: 1.5rem;
+}
+
+@mixin hint {
+    margin: 0.15rem 0 0.75rem;
+    font-size: 0.85rem;
+    color: var(--dg-muted);
+}
+
+@mixin card-hint {
+    display: block;
+    margin: 0.15rem 0 0;
+    font-size: 0.82rem;
+    color: var(--dg-muted);
+}
+
+@mixin error {
+    margin: 0.5rem 0 0;
+    font-size: 0.85rem;
+    color: var(--dg-danger);
+}
+
+@mixin card-title {
+    display: block;
+    font-weight: 600;
+    color: var(--dg-ink);
+}
+
+// A bordered card whose core control's label covers it, so the whole card is clickable.
+@mixin selectable-card {
+    position: relative;
+    min-height: 44px;
+    border: 1px solid var(--dg-border);
+    border-radius: var(--dg-radius-md);
+    background: #fff;
+    transition: border-color 0.15s, background-color 0.15s;
+
+    &:hover {
+        border-color: $card-border-hover;
+    }
+
+    &:has(input:focus-visible) {
+        outline: 2px solid var(--dg-brand-ink);
+        outline-offset: 2px;
+    }
+}
+
+@mixin selected-card {
+    border-color: var(--dg-brand);
+    background: rgba(var(--dg-brand-rgb), 0.05);
+    box-shadow: inset 0 0 0 1px var(--dg-brand);
+}
+
+@mixin icon-tile {
+    flex: 0 0 auto;
+    display: grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: var(--dg-radius-sm);
+    background: var(--dg-surface);
+    font-size: 0.9rem;
+    color: var(--dg-label);
+}

@@ -36,7 +36,8 @@ import {
   APIUpdateSingleResponse
 } from '../../services/models/api-response';
 import { CollectionParameters } from '../../services/models/api-parameter';
-import { AccessControlPermission } from 'src/app/modules/acl/acl.types';
+import { AccessOperation } from 'src/app/core/models/access-operation.model';
+import { isOperationAllowed } from 'src/app/modules/auth/utils/allowed-operations.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
     export const checkTypeExistsValidator = (typeService: TypeService, time: number = 500) => {
@@ -207,24 +208,19 @@ export class TypeService<T = CmdbType> implements ApiServicePrefix {
 
 
     /**
-     * Get the complete type list
+     * Get the complete type list, optionally only the Types allowing every given operation.
      */
-    public getTypeList(aclRequirement?: AccessControlPermission | AccessControlPermission[]): Observable<Array<T>> {
+    public getTypeList(requiredOperations?: AccessOperation | AccessOperation[]): Observable<Array<T>> {
         const options = this.options;
-        let params = new HttpParams();
-        params = params.set('limit', '0');
-
-        // READ is applied server-side by default, only stricter requirements are sent.
-        if (aclRequirement) {
-            const requirements = Array.isArray(aclRequirement) ? aclRequirement : [aclRequirement];
-            params = params.set('acl', requirements.join(','));
-        }
-
-        options.params = params;
+        options.params = new HttpParams().set('limit', '0');
 
         return this.api.callGet<Array<T>>(this.servicePrefix + '/', options).pipe(
             map((apiResponse: HttpResponse<APIGetMultiResponse<T>>) => {
-                return apiResponse.body.results as Array<T>;
+                const types = apiResponse.body.results as Array<T>;
+
+                return requiredOperations
+                    ? types.filter(type => isOperationAllowed((type as CmdbType).allowed_operations, requiredOperations))
+                    : types;
             })
         );
     }
@@ -284,7 +280,7 @@ export class TypeService<T = CmdbType> implements ApiServicePrefix {
         const options = this.options;
         options.params = new HttpParams();
 
-        return this.api.callPost<T>(this.servicePrefix + '/', type, options).pipe(
+        return this.api.callPost<T>(this.servicePrefix + '/', this.toWriteBody(type), options).pipe(
             map((apiResponse: HttpResponse<APIInsertSingleResponse<T>>) => {
                 return apiResponse.body.raw as T;
             })
@@ -299,7 +295,7 @@ export class TypeService<T = CmdbType> implements ApiServicePrefix {
         const options = this.options;
         options.params = new HttpParams();
 
-        return this.api.callPut<T>(this.servicePrefix + '/' + type.public_id, type, options).pipe(
+        return this.api.callPut<T>(this.servicePrefix + '/' + type.public_id, this.toWriteBody(type), options).pipe(
             map((apiResponse: HttpResponse<APIUpdateSingleResponse<T>>) => {
                 return apiResponse.body.result as T;
             })
@@ -390,5 +386,16 @@ export class TypeService<T = CmdbType> implements ApiServicePrefix {
                 return apiResponse.body;
             })
         );
+    }
+
+/* ------------------------------------------------ PRIVATE FUNCTIONS ----------------------------------------------- */
+
+    /** The server computes `allowed_operations` and refuses any type write that sends an `acl`. */
+    private toWriteBody(type: CmdbType): Partial<CmdbType> {
+        const body: Record<string, unknown> = { ...type };
+        delete body['acl'];
+        delete body['allowed_operations'];
+
+        return body as Partial<CmdbType>;
     }
 }

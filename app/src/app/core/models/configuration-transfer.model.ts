@@ -48,6 +48,13 @@ export interface ConfigurationTransferInformation {
     counts: ConfigurationTransferCounts;
 }
 
+/** Answer of `POST /import/configuration`; documents imported per component. */
+export interface ConfigurationImportResult {
+    imported: Record<string, number>;
+    /** Types of the file whose access rules were not imported. */
+    access_not_imported?: number;
+}
+
 /** Answer of `POST /import/configuration/preview`; `information` is null when that section is invalid. */
 export interface ConfigurationImportPreview {
     information: ConfigurationTransferInformation | null;

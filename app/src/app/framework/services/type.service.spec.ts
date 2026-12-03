@@ -109,7 +109,7 @@ describe('TypeService (type CRUD)', () => {
         sidebar = jasmine.createSpyObj<SidebarService>('SidebarService', ['loadCategoryTree']);
 
         const userService = {
-            getCurrentUser: () => ({ public_id: 1, group_id: 1 })
+            getCurrentUser: () => ({ public_id: 1, group_ids: [1] })
         } as unknown as UserService;
 
         TestBed.configureTestingModule({
@@ -130,6 +130,19 @@ describe('TypeService (type CRUD)', () => {
 
         service.getType(7).subscribe((result) => {
             expect(result).toEqual(type);
+            done();
+        });
+    });
+
+    it('getTypeList keeps only the Types allowing every required operation', (done) => {
+        const editable = buildType({ public_id: 1, allowed_operations: ['view', 'create', 'edit'] });
+        const viewOnly = buildType({ public_id: 2, allowed_operations: ['view'] });
+        const withoutOperations = buildType({ public_id: 3 });
+        api.callGet.and.returnValue(of(new HttpResponse({ body: { results: [editable, viewOnly, withoutOperations] } })));
+
+        service.getTypeList(['view', 'create']).subscribe((types) => {
+            expect(types.map(type => type.public_id)).toEqual([1]);
+            expect(api.callGet.calls.mostRecent().args[1].params.has('acl')).toBeFalse();
             done();
         });
     });
@@ -161,10 +174,26 @@ describe('TypeService (type CRUD)', () => {
             expect(api.callPost).toHaveBeenCalled();
             const [url, payload] = api.callPost.calls.mostRecent().args;
             expect(url).toBe('types/');
-            expect(payload).toBe(created);
+            expect(payload).toEqual(created);
             expect(result).toEqual(created);
             done();
         });
+    });
+
+    it('postType and putType send neither acl nor allowed_operations', () => {
+        const loaded = { ...buildType({ public_id: 5, allowed_operations: ['view', 'edit'] }), acl: { activated: false } } as unknown as CmdbType;
+        api.callPost.and.returnValue(of(new HttpResponse({ body: { raw: loaded } })));
+        api.callPut.and.returnValue(of(new HttpResponse({ body: { result: loaded } })));
+
+        service.postType(loaded).subscribe();
+        service.putType(loaded).subscribe();
+
+        for (const body of [api.callPost.calls.mostRecent().args[1], api.callPut.calls.mostRecent().args[1]]) {
+            expect('acl' in body).toBeFalse();
+            expect('allowed_operations' in body).toBeFalse();
+            expect(body.name).toBe('server');
+        }
+        expect(loaded.allowed_operations).toEqual(['view', 'edit']);
     });
 
     it('putType targets the type public_id and unwraps the result', (done) => {

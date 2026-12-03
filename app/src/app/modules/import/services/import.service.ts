@@ -23,7 +23,7 @@ import { Observable, map } from 'rxjs';
 import { ApiCallService, ApiServicePrefix } from '../../../services/api-call.service';
 
 import { ImporterConfig } from '../models/import-object.models';
-import { ConfigurationImportPreview } from '../../../core/models/configuration-transfer.model';
+import { ConfigurationImportPreview, ConfigurationImportResult } from '../../../core/models/configuration-transfer.model';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 declare type HttpObserve = 'body' | 'events' | 'response';
@@ -89,11 +89,11 @@ export class ImportService implements ApiServicePrefix {
 
 
     /** Needs the right `base.*`; the workspace must be reset first. */
-    public importDataModel(file: File): Observable<unknown> {
+    public importDataModel(file: File): Observable<ConfigurationImportResult> {
         const formData = new FormData();
         formData.append('file', file, file.name);
 
-        return this.api.callPost<unknown>(this.dataModelPrefix, formData, httpImportFileOptions).pipe(
+        return this.api.callPost<ConfigurationImportResult>(this.dataModelPrefix, formData, httpImportFileOptions).pipe(
             map(response => response.body)
         );
     }

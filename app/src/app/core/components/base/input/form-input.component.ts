@@ -45,9 +45,21 @@ export class FormInputComponent implements ControlValueAccessor {
   @Input() type: string = 'text';
   @Input() disabled: boolean = false;
   @Input() errorMessage: string = '';
+  /** Short guidance shown under the control. */
+  @Input() hint: string = '';
   @Input() readonly: boolean = false;
   /** Strips every non-digit character, typed or pasted. */
   @Input() digitsOnly: boolean = false;
+
+  /** Ids of the hint and error, or null when neither is shown. */
+  get describedBy(): string | null {
+    const ids = [
+      this.hint ? `${ this.controlId }-hint` : '',
+      this.errorMessage ? `${ this.controlId }-error` : ''
+    ].filter(Boolean);
+
+    return ids.length ? ids.join(' ') : null;
+  }
 
   private innerValue: any = '';
 

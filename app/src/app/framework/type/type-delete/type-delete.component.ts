@@ -30,6 +30,7 @@ import { Location } from '@angular/common';
 import { ReportService } from 'src/app/toolbox/reporting/services/report.service';
 
 
+export const SYSTEM_TYPE_MESSAGE = 'DATAGerry relies on this Type, so it cannot be deleted.';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 //TODO: Extract this component in its own component folder
@@ -148,6 +149,7 @@ export class TypeDeleteConfirmModalComponent {
     standalone: false
 })
 export class TypeDeleteComponent implements OnInit {
+    public readonly systemTypeMessage = SYSTEM_TYPE_MESSAGE;
     public typeID: number;
     public typeInstance: CmdbType;
     public numberOfObjects: number;
@@ -201,6 +203,11 @@ export class TypeDeleteComponent implements OnInit {
 
     public open(): void {
 
+        if (this.typeInstance?.system_type) {
+            this.toast.error(SYSTEM_TYPE_MESSAGE);
+            return;
+        }
+
         if (this.numberOfObjects > 0 || this.reportCount > 0) {
             this.toast.error('Cannot delete this type as it is being used in reports.');
             return;
@@ -231,11 +238,11 @@ export class TypeDeleteComponent implements OnInit {
             });
     }
     /**
-     * Checks if a type can be deleted (allowed when there are no objects and no reports).
+     * Checks if a type can be deleted (allowed for a non-system type without objects and reports).
      * @returns `true` if deletable, otherwise `false`.
      */
     public canDeleteType(): boolean {
-        return this.numberOfObjects === 0 && this.reportCount === 0;
+        return !this.typeInstance?.system_type && this.numberOfObjects === 0 && this.reportCount === 0;
     }
 
 

@@ -1,0 +1,19 @@
+.delete-consequences {
+    margin-bottom: 1rem;
+
+    &__title {
+        font-size: 0.95rem;
+        font-weight: 600;
+    }
+
+    &__list {
+        margin: 0;
+        max-height: 12rem;
+        overflow-y: auto;
+        overflow-wrap: anywhere;
+    }
+}
+
+.delete-acknowledge {
+    margin-bottom: 1rem;
+}

@@ -1,0 +1,24 @@
+<div class="values-box form-control" [class.values-box--disabled]="isDisabled()" (mousedown)="onBoxMouseDown($event)">
+  @if (values().length) {
+    <ul class="values-box__chips" [attr.aria-label]="ariaLabel()">
+      @for (value of values(); track value; let index = $index) {
+        <li class="values-box__chip">
+          <span class="values-box__label">{{ value }}</span>
+          <app-button [variant]="removeButtonVariant" tone="neutral" [size]="removeButtonSize" icon="fas fa-times" [ariaLabel]="'Remove ' + value"
+            [title]="'Remove ' + value" [disabled]="isDisabled()" (clicked)="onRemove(index)">
+          </app-button>
+        </li>
+      }
+    </ul>
+  }
+
+  <!-- Bare input: app-form-input brings its own label and border. -->
+  <input #field class="values-box__field" type="text" [attr.aria-label]="ariaLabel()"
+    [attr.aria-invalid]="errorMessage() ? true : null" [attr.aria-describedby]="errorMessage() ? errorId : null"
+    [placeholder]="values().length ? '' : placeholder()" [disabled]="isDisabled()" (keydown.enter)="onEnter($event)"
+    (keydown.backspace)="onBackspace()" (paste)="onPaste($event)" (blur)="onBlur()">
+</div>
+
+@if (errorMessage()) {
+  <div class="invalid-feedback d-block" [id]="errorId">{{ errorMessage() }}</div>
+}

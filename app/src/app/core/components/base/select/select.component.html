@@ -8,11 +8,16 @@
   </label>
 }
 
-  <ng-select [labelForId]="controlId" [items]="items" [bindLabel]="bindLabel" [bindValue]="bindValue"
+  <ng-select [labelForId]="controlId" [inputAttrs]="inputAttrs" [ariaLabel]="ariaLabel || undefined" [items]="items" [bindLabel]="bindLabel" [bindValue]="bindValue"
     [multiple]="multiple"
-    [placeholder]="placeholder" [disabled]="disabled" [clearable]="true" [(ngModel)]="value"
+    [placeholder]="placeholder" [disabled]="disabled" [clearable]="clearable" [(ngModel)]="value"
     [dropdownPosition]="dropdownDirection" [appendTo]="appendTo" (change)="onValueChange($event)" (blur)="onTouched()"
-    [groupBy]="groupBy" [loading]="loading" [typeahead]="typeahead" (scrollToEnd)="scrolledToEnd.emit()">
+    [groupBy]="groupBy" [loading]="loading" [typeahead]="typeahead" [searchFn]="searchFn" (open)="onOpen()" (scrollToEnd)="scrolledToEnd.emit()">
+    @if (optionTemplate) {
+      <ng-template ng-option-tmp let-item="item">
+        <ng-container [ngTemplateOutlet]="optionTemplate" [ngTemplateOutletContext]="{ $implicit: item }"></ng-container>
+      </ng-template>
+    }
     @if (showSelectAllToggle) {
 
       <ng-template ng-header-tmp>
@@ -29,6 +34,10 @@
     
 }
   </ng-select>
+
+  @if (hint) {
+    <div class="form-text" [id]="controlId + '-hint'">{{ hint }}</div>
+  }
 
   @if (errorMessage) {
     <div class="invalid-feedback d-block" [id]="controlId + '-error'">

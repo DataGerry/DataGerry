@@ -1,0 +1,33 @@
+<form [formGroup]="form" novalidate (ngSubmit)="onSubmit()">
+  <dg-modal icon="fas fa-layer-group" eyebrow="Field class" titleId="field-class-modal-title"
+    [title]="isEditMode ? 'Edit field class' : 'New field class'" [dismissDisabled]="isSaving()"
+    subtitle="Protect sensitive fields: only roles you allow can edit fields in this class."
+    (dismiss)="activeModal.dismiss()">
+
+    <app-form-input label="Name" formControlName="name" [required]="!isEditMode" [readonly]="isEditMode"
+      placeholder="e.g. compliance" [errorMessage]="nameError()"
+      [hint]="isEditMode ? 'The ID cannot be changed.' : 'A short ID in lowercase.'">
+    </app-form-input>
+
+    <app-form-input label="Label" formControlName="label" [required]="true" placeholder="e.g. Compliance"
+      hint="The name people see in lists and when giving a role access." [errorMessage]="labelError()">
+    </app-form-input>
+
+    <app-form-textarea label="Description" formControlName="description" [rows]="3"
+      hint="Optional. Note which fields belong here, e.g. purchase price and cost center."
+      [errorMessage]="descriptionError()">
+    </app-form-textarea>
+
+    <app-form-textarea label="Comment" formControlName="comment" [rows]="2" [hint]="commentHint"
+      [errorMessage]="commentError()">
+    </app-form-textarea>
+
+    <app-button dgModalFooter variant="outline" tone="neutral" label="Cancel" type="button" [disabled]="isSaving()"
+      (clicked)="activeModal.dismiss()">
+    </app-button>
+    <app-button dgModalFooter variant="solid" tone="brand" type="submit"
+      [label]="isEditMode ? 'Save' : 'Create'">
+    </app-button>
+  </dg-modal>
+</form>
+<!-- The opening page's loading popup sits above this dialog. -->

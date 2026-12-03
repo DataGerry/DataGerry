@@ -1,0 +1,59 @@
+@let checkState = check.current();
+
+<div class="review-step">
+  <div>
+    <dl class="review-step__summary">
+      @for (row of rows(); track row.label) {
+        <div class="review-step__row">
+          <dt>{{ row.label }}</dt>
+          <dd>{{ row.value }}</dd>
+          <app-button class="review-step__change" [variant]="changeButtonVariant" tone="brand" [size]="changeButtonSize"
+            label="Change" [ariaLabel]="'Change ' + row.label.toLowerCase()" [disabled]="isSaving()"
+            (clicked)="onChange(row.step)">
+          </app-button>
+        </div>
+      }
+      @if (checkState.result?.simulation; as simulation) {
+        <div class="review-step__row">
+          <dt>Reaches</dt>
+          <dd>
+            {{ simulation.total }} {{ simulation.total === 1 ? 'object' : 'objects' }} for
+            {{ simulation.members.member_count }} {{ simulation.members.member_count === 1 ? 'member' : 'members' }}
+          </dd>
+        </div>
+      }
+    </dl>
+
+    @if (checkState.result?.role_reused) {
+      <div class="review-step__callout" role="status">
+        <i class="fas fa-circle-info" aria-hidden="true"></i>
+        <p>
+          The existing scope role <strong>{{ check.reusedRoleName() }}</strong> grants exactly this. The rule uses it
+          instead of creating a new role.
+        </p>
+      </div>
+    }
+
+    @if (checkState.status === 'invalid') {
+      <p class="review-step__error" role="alert">
+        The rule cannot be saved like this. The preview says why; go back and change it.
+      </p>
+    }
+
+    @if (checkState.status === 'failed') {
+      <app-button variant="soft" tone="brand" [size]="inlineButtonSize" icon="fas fa-rotate-right" label="Check again"
+        (clicked)="onRetryCheck()">
+      </app-button>
+    }
+
+    @if (check.saveBlockedReason()) {
+      <p class="review-step__error" role="alert">{{ check.saveBlockedReason() }}</p>
+    }
+  </div>
+
+  <div class="review-step__preview">
+    <app-assignment-simulation [state]="check.simulationState()" [typeLabels]="typeLabels"
+      [idleMessage]="idleMessage()">
+    </app-assignment-simulation>
+  </div>
+</div>

@@ -35,10 +35,10 @@ import { CmdbMode } from '../../modes.enum';
 import { RenderComponent } from '../../render/render.component';
 import { CmdbObject } from '../../models/cmdb-object';
 import { SpecialType } from '../../models/special-type';
-import { AccessControlPermission } from 'src/app/modules/acl/acl.types';
 import { finalize, take } from 'rxjs/operators';
 import { LoaderService } from 'src/app/core/services/loader.service';
 import { PORT_VIEW_RIGHT } from '../object-view/ports-overview/models/ports-overview.types';
+import { objectWriteErrorMessage } from '../../utils/object-write-error.util';
 
 /* ------------------------------------------------------------------------------------------------------------------ */
 
@@ -113,14 +113,14 @@ export class ObjectAddComponent implements OnInit, OnDestroy {
 
     public ngOnInit(): void {
         this.loaderService.show();
-        this.typeService.getTypeList(AccessControlPermission.CREATE).pipe(takeUntil(this.subscriber),
+        this.typeService.getTypeList('create').pipe(takeUntil(this.subscriber),
              finalize(() => this.loaderService.hide()))
             .subscribe({
                 next: (typeList: CmdbType[]) => {
                     this.typeList = typeList;
                 },
                 error: (error) => {
-                    this.toastService.error(error?.error?.message);
+                    this.toastService.error(error?.error?.message || 'The Types could not be loaded.');
                 }
             });
 
@@ -256,11 +256,12 @@ export class ObjectAddComponent implements OnInit, OnDestroy {
                 this.isSaving = false;
             }))
                 .subscribe({
-                    next: newObjectID => {
-                        newID = newObjectID;
+                    next: ({ publicId, fieldWarnings }) => {
+                        newID = publicId;
+                        fieldWarnings.forEach(warning => this.toastService.warning(warning.message));
                     },
                     error: (e) => {
-                        this.toastService.error(e?.error?.message)
+                        this.toastService.error(objectWriteErrorMessage(e, 'The object could not be created.'));
                     },
                     complete: () => {
                         this.locationService.locationTreeName = "";

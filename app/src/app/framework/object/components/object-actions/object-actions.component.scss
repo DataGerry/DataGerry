@@ -7,3 +7,12 @@
     --dgb-icon: 14px;
   }
 }
+
+// A disabled button swallows hover in some browsers, so the host carrying the tooltip takes it.
+.object-actions__locked {
+  display: inline-block;
+
+  ::ng-deep .dg-button:disabled {
+    pointer-events: none;
+  }
+}

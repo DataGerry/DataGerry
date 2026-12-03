@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, OnDestroy, OnInit, ViewChild } from '@angular/core';
+import { Component, OnDestroy, OnInit, ViewChild, inject } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 
 import { ReplaySubject, takeUntil } from 'rxjs';
@@ -27,6 +27,8 @@ import { PermissionService } from '../../../modules/auth/services/permission.ser
 import { UserFormComponent } from '../components/user-form/user-form.component';
 import { Group } from '../../models/group';
 import { User } from '../../models/user';
+import { LoaderService } from 'src/app/core/services/loader.service';
+import { ACCESS_VIEW_RIGHT } from 'src/app/settings/access-data-rules/models/access-rights.model';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Component({
@@ -47,15 +49,16 @@ export class UserEditComponent implements OnInit, OnDestroy {
     // List of possible groups
     public groups: Array<Group> = [];
 
-    // Group of user while loaded
-    public userGroup: Group;
+    // Groups of user while loaded
+    public userGroups: Array<Group> = [];
 
     // List of possible auth providers
     public providers: Array<any> = [];
 
-    private typeEditRightName = 'base.framework.type.edit';
-    public typeEditRight = this.permissionService.hasRight(this.typeEditRightName) ||
-                           this.permissionService.hasExtendedRight(this.typeEditRightName);
+    public canViewAssignments = this.permissionService.hasRight(ACCESS_VIEW_RIGHT) ||
+                                this.permissionService.hasExtendedRight(ACCESS_VIEW_RIGHT);
+
+    public isLoading$ = inject(LoaderService).isLoading$;
 
 /* ------------------------------------------------------------------------------------------------------------------ */
 /*                                                     LIFE CYCLE                                                     */
@@ -70,7 +73,7 @@ export class UserEditComponent implements OnInit, OnDestroy {
     ) {
         this.user = this.route.snapshot.data.user as User;
         this.groups = this.route.snapshot.data.groups as Array<Group>;
-        this.userGroup = this.groups.find(group => group.public_id === this.user.group_id);
+        this.userGroups = this.groups.filter(group => this.user.group_ids?.includes(group.public_id));
         this.providers = this.route.snapshot.data.providers as Array<any>;
     }
 

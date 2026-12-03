@@ -1,0 +1,89 @@
+@use '../../styles/rule-wizard' as wizard;
+
+$preview-height: 22rem;
+
+:host {
+    @include wizard.step-host;
+}
+
+.review-step {
+    display: grid;
+    gap: 1.5rem;
+}
+
+.review-step__summary {
+    margin: 0 0 1rem;
+    border: 1px solid var(--dg-border);
+    border-radius: var(--dg-radius-md);
+    overflow: hidden;
+}
+
+.review-step__row {
+    display: grid;
+    grid-template-columns: 9rem minmax(0, 1fr) auto;
+    grid-template-areas: 'label value change';
+    gap: 0.25rem 0.75rem;
+    align-items: baseline;
+    padding: 0.6rem 0.9rem;
+    border-top: 1px solid var(--dg-hairline);
+
+    &:first-child {
+        border-top: 0;
+    }
+
+    dt {
+        grid-area: label;
+        font-size: 0.82rem;
+        font-weight: 500;
+        color: var(--dg-muted);
+    }
+
+    dd {
+        grid-area: value;
+        margin: 0;
+        font-size: 0.9rem;
+        color: var(--dg-ink);
+        overflow-wrap: anywhere;
+    }
+
+    @media (max-width: wizard.$small-screen) {
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas:
+            'label change'
+            'value value';
+    }
+}
+
+.review-step__change {
+    grid-area: change;
+}
+
+.review-step__callout {
+    display: flex;
+    gap: 0.6rem;
+    margin-bottom: 1rem;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--dg-hairline);
+    border-radius: var(--dg-radius-sm);
+    background: var(--dg-surface);
+    font-size: 0.85rem;
+    color: var(--dg-label);
+
+    i {
+        margin-top: 0.15rem;
+        color: var(--dg-brand-ink);
+    }
+
+    p {
+        margin: 0;
+    }
+}
+
+.review-step__error {
+    @include wizard.error;
+}
+
+// The preview card fills its box and scrolls its details inside it.
+.review-step__preview {
+    height: $preview-height;
+}

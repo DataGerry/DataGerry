@@ -42,8 +42,7 @@ import { TypeEditComponent } from './type-edit/type-edit.component';
 import { TypeMetaStepComponent } from './type-builder/type-meta-step/type-meta-step.component';
 import { TypeDeleteComponent, TypeDeleteConfirmModalComponent } from './type-delete/type-delete.component';
 import { TypeComponent } from './type.component';
-import { TypeAclStepComponent } from './type-builder/type-acl-step/type-acl-step.component';
-import { GroupsAclTabsComponent } from './type-builder/type-acl-step/groups-acl-tabs/groups-acl-tabs.component';
+import { TypeAccessStatusComponent } from './components/type-access-status/type-access-status.component';
 import { TypeTableActionsComponent } from './components/type-table-actions/type-table-actions.component';
 import { CoreModule } from 'src/app/core/core.module';
 /* ------------------------------------------------------------------------------------------------------------------ */
@@ -59,8 +58,6 @@ import { CoreModule } from 'src/app/core/core.module';
         TypeDeleteComponent,
         TypeDeleteConfirmModalComponent,
         TypeComponent,
-        TypeAclStepComponent,
-        GroupsAclTabsComponent,
         TypeTableActionsComponent
     ],
     imports: [
@@ -80,7 +77,8 @@ import { CoreModule } from 'src/app/core/core.module';
         TableModule,
         IconPickerModule,
         UsersModule,
-        CoreModule
+        CoreModule,
+        TypeAccessStatusComponent
     ]
 })
 export class TypeModule {}

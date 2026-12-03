@@ -68,6 +68,14 @@ const routes: Routes = [
         component: DateSettingsComponent
     },
     {
+        path: 'access-data-rules',
+        data: {
+            breadcrumb: 'Access & Data Rules'
+        },
+        loadChildren: () => import('./access-data-rules/access-data-rules.routes')
+            .then(m => m.ACCESS_DATA_RULES_ROUTES)
+    },
+    {
         path: 'license',
         canActivateChild: [PermissionGuard, cloudModeChildGuard],
         data: {

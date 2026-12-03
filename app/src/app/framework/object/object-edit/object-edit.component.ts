@@ -34,6 +34,12 @@ import { LoaderService } from 'src/app/core/services/loader.service';
 import { PORT_VIEW_RIGHT } from '../object-view/ports-overview/models/ports-overview.types';
 import { finalize } from 'rxjs';
 import { buildObjectPatchPayload } from './object-patch.util';
+import { applySyncLocks, isSyncedPerson, syncLockNote } from '../../utils/synced-object.util';
+import { isFieldRefusedError, isOutsideAccessError, objectWriteErrorMessage } from '../../utils/object-write-error.util';
+import { applyFieldAccessLocks, fieldAccessNote } from '../../utils/field-access.util';
+import { parseFieldWarnings } from '../../utils/field-warnings.util';
+import { PERSON_INACTIVE_ERROR } from '../../models/person-selector';
+import { inactiveSelectorField } from '../../utils/person-selector.util';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Component({
@@ -51,6 +57,10 @@ export class ObjectEditComponent implements OnInit {
     public commitForm: UntypedFormGroup;
     private objectID: number;
     public activeState: boolean;
+    /** A synced person is active exactly while its user is. */
+    public activeLocked = false;
+    public syncLockNote: string | null = null;
+    public fieldAccessNote: string | null = null;
 
     // Object state as loaded from the backend, used to diff the PATCH payload
     private originalSnapshot: CmdbObject;
@@ -97,11 +107,15 @@ export class ObjectEditComponent implements OnInit {
         this.loaderService.show();
         this.objectService.getObject(this.objectID).pipe(finalize(() => this.loaderService.hide())).subscribe({
             next: (rr: RenderResult) => {
+                applySyncLocks(rr);
+                this.fieldAccessNote = fieldAccessNote(applyFieldAccessLocks(rr));
                 this.renderResult = rr;
                 this.activeState = this.renderResult.object_information.active;
+                this.activeLocked = isSyncedPerson(rr);
+                this.syncLockNote = syncLockNote(rr);
             },
             error: e => {
-                this.toastService.error(e?.error?.message)
+                this.toastService.error(e?.error?.message || 'The object could not be loaded.');
             },
             complete: () => {
                 this.objectService.getObject<CmdbObject>(this.objectID, true).subscribe(ob => {
@@ -199,10 +213,18 @@ export class ObjectEditComponent implements OnInit {
         this.objectService.patchObject(this.objectID, payload)
             .pipe(finalize(() => this.loaderService.hide()))
             .subscribe({
-                next: () => this.finalizeObjectUpdate(),
+                next: response => {
+                    parseFieldWarnings(response?.field_warnings)
+                        .forEach(warning => this.toastService.warning(warning.message));
+                    this.finalizeObjectUpdate();
+                },
                 error: e => {
-                    this.toastService.error(e?.error?.message);
-                    this.router.navigate(['/framework/object/type/' + this.objectInstance.type_id]);
+                    this.toastService.error(objectWriteErrorMessage(e, 'The object could not be updated.'));
+
+                    // A refused field or a state outside the user's access keeps the form, so it can be corrected.
+                    if (!isOutsideAccessError(e) && !isFieldRefusedError(e) && !this.markInactiveSelection(e?.error?.message)) {
+                        this.router.navigate(['/framework/object/type/' + this.objectInstance.type_id]);
+                    }
                 }
             });
     }
@@ -281,6 +303,22 @@ export class ObjectEditComponent implements OnInit {
     }
 
 
+    /** Puts a refused deactivated selection on its field and keeps the form open to fix it. */
+    private markInactiveSelection(message: unknown): boolean {
+        const fieldName = inactiveSelectorField(message);
+        const control = fieldName ? this.renderForm.get(fieldName) : null;
+
+        if (!control) {
+            return false;
+        }
+
+        control.setErrors({ ...control.errors, [PERSON_INACTIVE_ERROR]: message });
+        control.markAsTouched();
+
+        return true;
+    }
+
+
     /**
      * Persists the active state and routes to the object view once the update is done.
      */
@@ -295,7 +333,7 @@ export class ObjectEditComponent implements OnInit {
                     this.router.navigate(['/framework/object/view/' + this.objectID]);
                 },
                 error: e => {
-                    this.toastService.error(e?.error?.message);
+                    this.toastService.error(e?.error?.message || 'The object could not be updated.');
                 }
             });
     }

@@ -1,0 +1,311 @@
+$card-shadow: 0 12px 30px -18px rgba(15, 23, 42, 0.28);
+$brand-soft: rgba(var(--dg-brand-rgb), 0.1);
+$warning-ink: #92400e;
+$warning-bg: #fffbeb;
+$warning-border: #fde68a;
+// The details take the space left in the card; this is their height when the card sizes itself.
+$details-height: 10.5rem;
+$details-min-height: 6rem;
+
+:host {
+    display: block;
+}
+
+.sim {
+    box-sizing: border-box;
+    height: 100%;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+    padding: 1.1rem 1.15rem 1.15rem;
+    background: #fff;
+    border: 1px solid var(--dg-border);
+    border-radius: 1rem;
+    box-shadow: $card-shadow;
+
+    // Only the details give way when the card is short.
+    > *:not(.sim__details) {
+        flex-shrink: 0;
+    }
+
+    &__head {
+        display: flex;
+        align-items: flex-start;
+        gap: 0.65rem;
+    }
+
+    &__chip {
+        flex: none;
+        display: grid;
+        place-items: center;
+        width: 2rem;
+        height: 2rem;
+        border-radius: 0.6rem;
+        background: $brand-soft;
+        color: var(--dg-brand);
+        font-size: 0.85rem;
+    }
+
+    &__titles {
+        flex: 1 1 auto;
+        min-width: 0;
+    }
+
+    &__title {
+        margin: 0;
+        font-size: 1rem;
+        font-weight: 600;
+        color: var(--dg-ink);
+    }
+
+    &__subtitle {
+        margin: 0.1rem 0 0;
+        font-size: 0.8rem;
+        color: var(--dg-muted);
+    }
+
+    &__pill {
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        padding: 0.2rem 0.55rem;
+        border-radius: 999px;
+        background: var(--dg-surface);
+        color: var(--dg-label);
+        font-size: 0.75rem;
+        font-weight: 600;
+    }
+
+    &__status:empty {
+        display: none;
+    }
+
+    &__note {
+        display: flex;
+        gap: 0.45rem;
+        margin: 0;
+        padding: 0.55rem 0.7rem;
+        border-radius: 0.6rem;
+        font-size: 0.85rem;
+
+        i {
+            margin-top: 0.15rem;
+        }
+
+        &--muted {
+            background: var(--dg-surface);
+            color: var(--dg-label);
+        }
+
+        &--danger {
+            background: rgba(var(--dg-danger-rgb), 0.07);
+            color: var(--dg-danger);
+        }
+    }
+
+    &__total {
+        display: flex;
+        align-items: baseline;
+        gap: 0.45rem;
+        transition: opacity 180ms ease;
+    }
+
+    &--counting &__total,
+    &--counting &__details {
+        opacity: 0.55;
+    }
+
+    &__number {
+        font-size: 2rem;
+        font-weight: 700;
+        line-height: 1;
+        letter-spacing: -0.02em;
+        color: var(--dg-ink);
+    }
+
+    &__unit {
+        font-size: 0.9rem;
+        color: var(--dg-label);
+    }
+
+    &__stats {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem;
+        margin: -0.25rem 0 0;
+        padding: 0;
+        list-style: none;
+    }
+
+    &__stat {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        padding: 0.2rem 0.55rem;
+        border-radius: 999px;
+        background: var(--dg-surface);
+        border: 1px solid var(--dg-hairline);
+        color: var(--dg-label);
+        font-size: 0.75rem;
+        font-weight: 600;
+
+        i {
+            color: var(--dg-faint);
+        }
+
+        &--gain {
+            background: rgba(var(--dg-success-rgb), 0.08);
+            border-color: rgba(var(--dg-success-rgb), 0.18);
+            color: var(--dg-success);
+        }
+
+        &--loss {
+            background: rgba(var(--dg-danger-rgb), 0.06);
+            border-color: rgba(var(--dg-danger-rgb), 0.16);
+            color: var(--dg-danger);
+        }
+    }
+
+    &__warnings {
+        padding: 0.6rem 0.75rem;
+        border: 1px solid $warning-border;
+        border-radius: 0.6rem;
+        background: $warning-bg;
+        color: $warning-ink;
+        font-size: 0.85rem;
+
+        ul {
+            margin: 0.3rem 0 0;
+            padding-left: 1.1rem;
+        }
+
+        li + li {
+            margin-top: 0.2rem;
+        }
+    }
+
+    &__warnings-title {
+        margin: 0;
+        font-weight: 600;
+    }
+
+    &__tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.25rem;
+        padding-top: 0.75rem;
+        border-top: 1px solid var(--dg-hairline);
+    }
+
+    &__details {
+        // Overridable where the card sizes itself.
+        flex: 1 1 var(--sim-details-height, #{$details-height});
+        min-height: $details-min-height;
+        overflow-y: auto;
+        margin-top: -0.35rem;
+        border-radius: 0.6rem;
+        background: var(--dg-surface-tint);
+        border: 1px solid var(--dg-hairline);
+        transition: opacity 180ms ease;
+        scrollbar-width: thin;
+        scrollbar-color: rgba(15, 23, 42, 0.15) transparent;
+
+        &:focus-visible {
+            outline: none;
+            box-shadow: var(--dg-focus-ring);
+        }
+    }
+
+    &__list {
+        margin: 0;
+        padding: 0.25rem 0;
+        list-style: none;
+    }
+
+    &__row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        column-gap: 0.75rem;
+        padding: 0.4rem 0.75rem;
+        font-size: 0.85rem;
+        color: var(--dg-label);
+
+        & + & {
+            border-top: 1px solid var(--dg-hairline);
+        }
+
+        &--bar {
+            row-gap: 0.3rem;
+        }
+    }
+
+    &__row-label {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    &__row-count {
+        font-weight: 600;
+        color: var(--dg-ink);
+        font-variant-numeric: tabular-nums;
+    }
+
+    &__row-meta {
+        font-size: 0.75rem;
+        color: var(--dg-muted);
+    }
+
+    &__bar {
+        grid-column: 1 / -1;
+        height: 4px;
+        border-radius: 2px;
+        background: var(--dg-hairline);
+        overflow: hidden;
+
+        span {
+            display: block;
+            height: 100%;
+            border-radius: 2px;
+            background: rgba(var(--dg-brand-rgb), 0.6);
+        }
+    }
+
+    &__empty {
+        padding: 0.75rem;
+        font-size: 0.85rem;
+        color: var(--dg-muted);
+    }
+
+    &__placeholder {
+        flex: 1 1 auto;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 0.5rem;
+        padding: 1.5rem 1rem;
+        text-align: center;
+        color: var(--dg-muted);
+        font-size: 0.85rem;
+
+        i {
+            display: grid;
+            place-items: center;
+            width: 2.5rem;
+            height: 2.5rem;
+            border-radius: 50%;
+            background: var(--dg-surface);
+            color: var(--dg-faint);
+            font-size: 1rem;
+        }
+
+        p {
+            max-width: 16rem;
+            margin: 0;
+        }
+    }
+}

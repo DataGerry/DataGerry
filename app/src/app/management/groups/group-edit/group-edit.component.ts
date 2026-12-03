@@ -27,6 +27,7 @@ import { Group } from '../../models/group';
 import { GroupFormComponent } from '../components/group-form/group-form.component';
 import { Right } from '../../models/right';
 import { LoaderService } from 'src/app/core/services/loader.service';
+import { ACCESS_VIEW_RIGHT } from 'src/app/settings/access-data-rules/models/access-rights.model';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Component({
@@ -40,15 +41,14 @@ export class GroupEditComponent implements OnInit, OnDestroy {
     @ViewChild(GroupFormComponent, { static: true }) private groupForm: GroupFormComponent;
 
     private subscriber: ReplaySubject<void> = new ReplaySubject<void>();
-    private typeEditRightName = 'base.framework.type.edit';
 
     public rights: Array<Right> = [];
     public valid: boolean = false;
     public group: Group;
     public isLoading$ = this.loaderService.isLoading$;
 
-    public typeEditRight = this.permissionService.hasRight(this.typeEditRightName) ||
-        this.permissionService.hasExtendedRight(this.typeEditRightName);
+    public canViewAssignments = this.permissionService.hasRight(ACCESS_VIEW_RIGHT) ||
+        this.permissionService.hasExtendedRight(ACCESS_VIEW_RIGHT);
 
     /* --------------------------------------------------- LIFE CYCLE --------------------------------------------------- */
 
@@ -90,7 +90,7 @@ export class GroupEditComponent implements OnInit, OnDestroy {
                     this.router.navigate(['/', 'management', 'groups']);
                 },
                     (error) => {
-                        this.toastService.error(error?.error?.message);
+                        this.toastService.error(error?.error?.message || 'The group could not be updated.');
                     }
                 );
         }

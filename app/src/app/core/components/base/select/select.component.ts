@@ -17,18 +17,27 @@
 */
 import {
     Component,
+    ElementRef,
     forwardRef,
+    inject,
     Input,
+    OnDestroy,
     OnInit,
     EventEmitter,
-    Output
+    Output,
+    TemplateRef,
+    ViewChild
   } from '@angular/core';
+  import { DOCUMENT } from '@angular/common';
   import {
     ControlValueAccessor,
     NG_VALUE_ACCESSOR
   } from '@angular/forms';
+  import { NgSelectComponent } from '@ng-select/ng-select';
   import { Subject } from 'rxjs';
   
+  const OPEN_SETTLE_MS = 200;
+
   @Component({
     selector: 'app-form-select',
     templateUrl: './select.component.html',
@@ -42,7 +51,7 @@ import {
     ],
     standalone: false
 })
-  export class SelectComponent implements ControlValueAccessor, OnInit {
+  export class SelectComponent implements ControlValueAccessor, OnInit, OnDestroy {
     /** Ties the label to the ng-select input; unique per instance. */
     public readonly controlId = `form-select-${ ++SelectComponent.instances }`;
 
@@ -52,6 +61,9 @@ import {
      * The label to be displayed above or alongside the select component
      */
     @Input() label: string = '';
+
+    /** Accessible name for a select shown without a visible label. */
+    @Input() ariaLabel: string = '';
   
     /**
      * The array of objects for the dropdown
@@ -93,6 +105,9 @@ import {
      * string keeps the message row out of the layout entirely.
      */
     @Input() errorMessage = '';
+
+    /** Short guidance shown under the control. */
+    @Input() hint = '';
   
     /** The internal data model */
     value: any = null;
@@ -106,7 +121,25 @@ import {
      */
     @Input() appendTo = '';
 
+    /** Optional custom option row; the template receives the item as `$implicit`. Leave unset for the plain label. */
+    @Input() optionTemplate: TemplateRef<{ $implicit: any }> | null = null;
+
+    /** Optional matcher for typed search; leave unset to match the label. */
+    @Input() searchFn: ((term: string, item: any) => boolean) | null = null;
+
+    /** Closes the open list when a container around the select scrolls; useful with `appendTo`, whose list stays put. */
+    @Input() closeOnScroll = false;
+
+    @ViewChild(NgSelectComponent) private ngSelect?: NgSelectComponent;
+    /** Opening can scroll the control into view; that scroll must not close the list again. */
+    private openedAt = 0;
+    private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+    private readonly document = inject(DOCUMENT);
+
     @Input() groupBy?: string;
+
+    /** Shows the clear (×) button. */
+    @Input() clearable = true;
 
     /**
      * Show a "Select All / Deselect All" toggle inside the dropdown.
@@ -134,6 +167,24 @@ import {
      */
     @Output() scrolledToEnd = new EventEmitter<void>();
 
+
+    /** Kept between checks so ng-select only re-applies the attributes when they change. */
+    private searchInputAttrs: Record<string, string> = {};
+
+    /** ARIA state for the input inside ng-select; it sets these attributes but never removes them. */
+    public get inputAttrs(): Record<string, string> {
+        const describedBy = [
+            this.hint ? `${ this.controlId }-hint` : '',
+            this.errorMessage ? `${ this.controlId }-error` : ''
+        ].filter(Boolean).join(' ');
+        const invalid = this.errorMessage ? 'true' : 'false';
+
+        if (this.searchInputAttrs['aria-describedby'] !== describedBy || this.searchInputAttrs['aria-invalid'] !== invalid) {
+            this.searchInputAttrs = { 'aria-describedby': describedBy, 'aria-invalid': invalid };
+        }
+
+        return this.searchInputAttrs;
+    }
   
     /**
      * These are callbacks for ControlValueAccessor
@@ -143,7 +194,30 @@ import {
   
     constructor() {}
   
-    ngOnInit(): void {}
+    ngOnInit(): void {
+        if (this.closeOnScroll) {
+            this.document.addEventListener('scroll', this.onAncestorScroll, { capture: true, passive: true });
+        }
+    }
+
+    public onOpen(): void {
+        this.openedAt = performance.now();
+    }
+
+    ngOnDestroy(): void {
+        this.document.removeEventListener('scroll', this.onAncestorScroll, { capture: true });
+    }
+
+    /** Scrolling inside the list itself never reaches here: the list is not inside the scrolled element. */
+    private readonly onAncestorScroll = (event: Event): void => {
+        const target = event.target;
+
+        const isSettling = performance.now() - this.openedAt < OPEN_SETTLE_MS;
+
+        if (!isSettling && this.ngSelect?.isOpen() && target instanceof Node && target.contains(this.host.nativeElement)) {
+            this.ngSelect.close();
+        }
+    };
   
     /**
      * 1) Called by the forms API to write to the view when programmatic

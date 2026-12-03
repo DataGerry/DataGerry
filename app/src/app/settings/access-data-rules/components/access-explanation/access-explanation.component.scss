@@ -1,0 +1,512 @@
+$allowed-ink: #146c43;
+$neutral-ink: #4b5563;
+$neutral-bg: #eef0f3;
+
+:host {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+    max-width: 1100px;
+    // The sidebar leaves the page less room than the viewport suggests, so the page's own width decides.
+    container: explanation / inline-size;
+}
+
+.explain-form {
+    padding: 1.25rem 1.5rem 0.25rem;
+    border: 1px solid var(--dg-border);
+    border-radius: var(--dg-radius-md);
+    background: #fff;
+
+    &__title {
+        margin: 0 0 1rem;
+        font-size: 1.15rem;
+        font-weight: 600;
+        color: var(--dg-ink);
+    }
+
+    // User and object side by side, the button lined up with the fields; stacked when the page is narrow.
+    &__row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) auto;
+        gap: 0 1rem;
+        align-items: end;
+
+        @container explanation (max-width: 44rem) {
+            grid-template-columns: minmax(0, 1fr);
+        }
+    }
+
+    &__field {
+        min-width: 0;
+    }
+
+    // Matches the fields' Bootstrap mb-3, so the button sits on their baseline.
+    &__action {
+        margin-bottom: 1rem;
+    }
+}
+
+.explain-section-title {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 700;
+    color: var(--dg-ink);
+}
+
+/* ---------------------------------------------------- ANSWER ------------------------------------------------------- */
+
+.explain-answer {
+    display: flex;
+    align-items: flex-start;
+    gap: 1rem;
+    padding: 1.25rem 1.5rem;
+    border: 1px solid var(--dg-border);
+    border-radius: var(--dg-radius-md);
+    background: #fff;
+
+    &__icon {
+        flex: none;
+        width: 2.5rem;
+        height: 2.5rem;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 50%;
+        background: $neutral-bg;
+        color: $neutral-ink;
+        font-size: 1.1rem;
+    }
+
+    &--allowed &__icon,
+    &--partial &__icon {
+        background: rgba(var(--dg-success-rgb), 0.12);
+        color: $allowed-ink;
+    }
+
+    &__text {
+        display: flex;
+        flex-direction: column;
+        gap: 0.35rem;
+        min-width: 0;
+    }
+
+    &__headline {
+        margin: 0;
+        font-size: 1.25rem;
+        font-weight: 600;
+        line-height: 1.4;
+        color: var(--dg-ink);
+        overflow-wrap: anywhere;
+    }
+
+    &__detail {
+        margin: 0;
+        color: var(--dg-muted);
+    }
+}
+
+/* ----------------------------------------------------- PATH -------------------------------------------------------- */
+
+.explain-path {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+// One panel: four columns split by dividers, an arrow badge on each divider; stacked when the page is narrow.
+.explain-panel {
+    border: 1px solid var(--dg-border);
+    border-radius: 0.875rem;
+    background: #fff;
+    box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 8px 24px -12px rgba(16, 24, 40, 0.12);
+
+    &__columns {
+        display: grid;
+        grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 0.9fr);
+        margin: 0;
+        padding: 0;
+        list-style: none;
+
+        @container explanation (max-width: 56rem) {
+            grid-template-columns: minmax(0, 1fr);
+        }
+    }
+
+    &__footer {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.5rem 0.875rem;
+        padding: 0.75rem 1.375rem;
+        border-top: 1px solid var(--dg-hairline);
+        border-radius: 0 0 0.875rem 0.875rem;
+        background: #fbfbfc;
+    }
+
+    &__total {
+        font-size: 0.85rem;
+        font-weight: 600;
+        color: var(--dg-ink);
+    }
+
+    &__meter {
+        display: inline-flex;
+        gap: 0.25rem;
+    }
+
+    &__segment {
+        width: 1.75rem;
+        height: 0.375rem;
+        border-radius: 999px;
+        background: #e3e6eb;
+
+        &--allowed {
+            background: var(--dg-success, #198754);
+        }
+    }
+}
+
+.explain-column {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    min-width: 0;
+    padding: 1.25rem 1.375rem;
+
+    & + & {
+        border-left: 1px solid var(--dg-hairline);
+
+        @container explanation (max-width: 56rem) {
+            border-top: 1px solid var(--dg-hairline);
+            border-left: 0;
+        }
+    }
+
+    // The arrow badge sits on the divider before each column: pointing right, or down when stacked.
+    & + &::before {
+        content: "\f054";
+        // Empty alt text keeps screen readers from reading the icon glyph.
+        content: "\f054" / "";
+        position: absolute;
+        top: 50%;
+        left: -0.8125rem;
+        width: 1.625rem;
+        height: 1.625rem;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border: 1px solid #e3e6eb;
+        border-radius: 50%;
+        background: #fff;
+        color: #9ca3af;
+        font-family: "Font Awesome 6 Free", "Font Awesome 5 Free", sans-serif;
+        font-size: 0.6rem;
+        font-weight: 900;
+        transform: translateY(-50%);
+
+        @container explanation (max-width: 56rem) {
+            top: -0.8125rem;
+            left: 50%;
+            transform: translateX(-50%) rotate(90deg);
+        }
+    }
+
+    &--result {
+        border-radius: 0 0.875rem 0 0;
+        background: #fbfcfb;
+
+        @container explanation (max-width: 56rem) {
+            border-radius: 0;
+        }
+    }
+
+    &__label {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        font-size: 0.6875rem;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--dg-muted);
+    }
+
+    &__count {
+        min-width: 1.125rem;
+        height: 1.125rem;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0 0.3rem;
+        border-radius: 999px;
+        background: #f1f3f5;
+        color: var(--dg-label);
+        font-size: 0.625rem;
+        letter-spacing: 0;
+    }
+
+    &__list {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+
+        &--spaced {
+            gap: 0.875rem;
+        }
+    }
+
+    &__empty {
+        color: var(--dg-muted);
+        font-size: 0.85rem;
+    }
+}
+
+.explain-user {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    min-width: 0;
+
+    &__avatar {
+        flex: none;
+        width: 2rem;
+        height: 2rem;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 50%;
+        background: rgba(var(--dg-brand-rgb), 0.1);
+        color: var(--dg-brand-ink);
+        font-size: 0.75rem;
+        font-weight: 700;
+    }
+
+    &__text {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+    }
+
+    &__name {
+        font-size: 0.95rem;
+        overflow-wrap: anywhere;
+    }
+
+    &__status {
+        font-size: 0.75rem;
+        font-weight: 600;
+        color: $allowed-ink;
+
+        &--inactive {
+            color: $neutral-ink;
+        }
+    }
+}
+
+.explain-group {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.875rem;
+    color: var(--dg-label);
+    overflow-wrap: anywhere;
+
+    &__dot {
+        flex: none;
+        width: 0.5rem;
+        height: 0.5rem;
+        border-radius: 50%;
+        background: #d1d5db;
+    }
+
+    &--grants {
+        font-weight: 600;
+        color: var(--dg-ink);
+    }
+
+    &--grants &__dot {
+        background: var(--dg-brand);
+    }
+}
+
+.explain-assignment {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+
+    & + & {
+        padding-top: 0.875rem;
+        border-top: 1px dashed var(--dg-hairline);
+    }
+
+    &__head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 0.5rem;
+    }
+
+    &__role {
+        font-size: 0.9rem;
+        font-weight: 600;
+        color: var(--dg-ink);
+        overflow-wrap: anywhere;
+    }
+
+    &__id {
+        flex: none;
+        font-size: 0.75rem;
+        color: var(--dg-muted);
+    }
+
+    &__facts {
+        display: grid;
+        grid-template-columns: max-content minmax(0, 1fr);
+        gap: 0.25rem 0.75rem;
+        margin: 0;
+        font-size: 0.8125rem;
+
+        dt {
+            font-weight: 400;
+            color: var(--dg-muted);
+        }
+
+        dd {
+            margin: 0;
+            color: var(--dg-label);
+            overflow-wrap: anywhere;
+        }
+    }
+
+    &__facts &__grants {
+        font-weight: 600;
+        color: $allowed-ink;
+    }
+
+    &--off &__role {
+        color: var(--dg-label);
+    }
+}
+
+.explain-outcome {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.875rem;
+    color: var(--dg-muted);
+
+    &__icon {
+        flex: none;
+        width: 1.125rem;
+        height: 1.125rem;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 0.3125rem;
+        background: $neutral-bg;
+        font-size: 0.6rem;
+    }
+
+    &--allowed {
+        font-weight: 600;
+        color: $allowed-ink;
+    }
+
+    &--allowed &__icon {
+        background: var(--dg-success, #198754);
+        color: #fff;
+    }
+}
+
+.explain-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.125rem 0.5rem;
+    border-radius: 0.375rem;
+    background: $neutral-bg;
+    color: $neutral-ink;
+    font-size: 0.8rem;
+    font-weight: 600;
+    white-space: nowrap;
+
+    &--allowed {
+        background: rgba(var(--dg-success-rgb), 0.12);
+        color: $allowed-ink;
+    }
+}
+
+/* ---------------------------------------------------- FIELDS ------------------------------------------------------- */
+
+.explain-fields {
+    border: 1px solid var(--dg-border);
+    border-radius: var(--dg-radius-md);
+    background: #fff;
+
+    &__head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 0.25rem 1rem;
+        padding: 0.875rem 1rem;
+    }
+
+    &__count {
+        font-size: 0.8rem;
+        color: var(--dg-muted);
+    }
+
+    &__scroll {
+        overflow-x: auto;
+        border-radius: 0 0 var(--dg-radius-md) var(--dg-radius-md);
+
+        &:focus-visible {
+            outline: none;
+            box-shadow: var(--dg-focus-ring);
+        }
+    }
+
+    &__table {
+        width: 100%;
+        min-width: 18rem;
+        border-collapse: collapse;
+        font-size: 0.875rem;
+        color: var(--dg-label);
+
+        th,
+        td {
+            padding: 0.625rem 1rem;
+            border-top: 1px solid #f1f3f5;
+            text-align: left;
+            vertical-align: middle;
+        }
+
+        thead th {
+            font-size: 0.6875rem;
+            font-weight: 700;
+            letter-spacing: 0.05em;
+            text-transform: uppercase;
+            color: var(--dg-muted);
+            white-space: nowrap;
+        }
+    }
+
+    &__label {
+        display: block;
+        font-weight: 600;
+        color: var(--dg-ink);
+    }
+
+    &__name {
+        display: block;
+        font-size: 0.8rem;
+        font-weight: 400;
+        color: var(--dg-muted);
+        overflow-wrap: anywhere;
+    }
+}

@@ -25,7 +25,6 @@ import { APIGetMultiResponse } from '../../../../../services/models/api-response
 import {Column, Sort, SortDirection, TableState, TableStatePayload} from '../../../../../layout/table/table.types';
 import { CollectionParameters } from '../../../../../services/models/api-parameter';
 import { finalize, takeUntil } from 'rxjs/operators';
-import { DatePipe } from '@angular/common';
 import { HttpResponse } from '@angular/common/http';
 import { SupportedExporterExtension } from '../../../../../export/export-objects/model/supported-exporter-extension';
 import { FileService } from '../../../../../export/export.service';
@@ -40,6 +39,8 @@ import {
   UserSettingsService
 } from '../../../../../management/user-settings/services/user-settings.service';
 import {UserSettingsDBService} from '../../../../../management/user-settings/services/user-settings-db.service';
+import { DateFormatterPipe } from 'src/app/layout/pipes/date-formatter.pipe';
+import { DateSettingsService } from 'src/app/settings/services/date-settings.service';
 
 @Component({
     selector: 'cmdb-object-references-table',
@@ -48,6 +49,9 @@ import {UserSettingsDBService} from '../../../../../management/user-settings/ser
     standalone: false
 })
 export class ObjectReferencesTableComponent implements OnDestroy {
+  /** Follows the timezone and format of the date settings. */
+  private readonly dateFormatter = new DateFormatterPipe(inject(DateSettingsService));
+
 
   /**
    * The Id of the table
@@ -233,10 +237,7 @@ export class ObjectReferencesTableComponent implements OnDestroy {
         data: 'object_information.creation_time',
         sortable: true,
         searchable: false,
-        render(data: any) {
-          const date = new Date(data);
-          return new DatePipe('en-US').transform(date, 'dd/MM/yyyy - hh:mm:ss').toString();
-        }
+        render: (data: unknown) => this.dateFormatter.transform(data)
       },
       {
         display: 'Actions',

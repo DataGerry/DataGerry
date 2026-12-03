@@ -53,4 +53,8 @@
     }
 </ng-template>
 
+<ng-template #personTemplate let-item="item" let-column="column">
+    <cmdb-person-links [persons]="getPersonCellEntries(item, column.name)" />
+</ng-template>
+
 <hr />

@@ -1,0 +1,90 @@
+$compact-below: 991.98px;
+
+// A form between the modal frame and dg-modal must pass the height down, or the body cannot scroll.
+:host,
+form {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+}
+
+// One height for every step, so the dialog does not jump while stepping through.
+:host {
+    height: min(44rem, calc(100vh - 3.5rem));
+}
+
+// The rail runs edge to edge; the step pane carries its own padding.
+:host ::ng-deep dg-modal .dg-modal__body {
+    padding: 0;
+}
+
+.rule-wizard {
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 0;
+
+    @media (max-width: $compact-below) {
+        flex-direction: column;
+    }
+
+    &__rail {
+        display: flex;
+        flex-direction: column;
+        flex: 0 0 14rem;
+        min-height: 0;
+        border-right: 1px solid var(--dg-hairline);
+        background: var(--dg-surface);
+
+        @media (max-width: $compact-below) {
+            flex: 0 0 auto;
+            border-right: 0;
+            border-bottom: 1px solid var(--dg-hairline);
+        }
+    }
+
+    &__pane {
+        flex: 1 1 auto;
+        min-width: 0;
+        min-height: 0;
+        padding: 1.5rem 1.75rem 1.75rem;
+        overflow-y: auto;
+        scrollbar-width: thin;
+
+        @media (max-width: 575.98px) {
+            padding: 1.1rem 1.15rem 1.25rem;
+        }
+    }
+
+    &__step-head {
+        margin-bottom: 1.25rem;
+
+        h3 {
+            margin: 0 0 0.25rem;
+            font-size: 1.1rem;
+            font-weight: 700;
+            color: var(--dg-ink);
+
+            &:focus {
+                outline: none;
+            }
+        }
+
+        p {
+            max-width: 74ch;
+            margin: 0;
+            font-size: 0.85rem;
+            color: var(--dg-muted);
+        }
+    }
+
+    &__step-count {
+        margin-right: auto;
+        font-size: 0.85rem;
+        color: var(--dg-muted);
+
+        @media (max-width: $compact-below) {
+            display: none;
+        }
+    }
+}

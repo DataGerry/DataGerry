@@ -97,7 +97,7 @@ export class ImportObjectsComponent implements OnInit, OnDestroy {
                 next: (defaultConfig: any) => {
                     this.defaultImporterConfig = defaultConfig;
                 },
-                error: (e) => this.toastService.error(e?.error?.message),
+                error: (e) => this.toastService.error(e?.error?.message || 'The importer settings could not be loaded.'),
                 complete: () => defaultImporterConfig.unsubscribe()
             })
     }
@@ -146,7 +146,7 @@ export class ImportObjectsComponent implements OnInit, OnDestroy {
                     this.parsedData = parsedData;
                     // this.cdr.detectChanges();
                 },
-                error: (e) => this.toastService.error(e?.error?.message),
+                error: (e) => this.toastService.error(e?.error?.message || 'The file could not be parsed.'),
             });
     }
 
@@ -176,7 +176,7 @@ export class ImportObjectsComponent implements OnInit, OnDestroy {
                     this.importResponse = importResponse;
                 },
                 error: (e) => {
-                    this.toastService.error(e?.error?.message)
+                    this.toastService.error(e?.error?.message || 'The objects could not be imported.');
                 },
                 complete: () => {
                     this.sidebarService.updateTypeCounter(this.typeInstance.public_id);

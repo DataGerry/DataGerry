@@ -19,12 +19,13 @@
 import { ChangeDetectorRef, Component, OnDestroy, OnInit } from '@angular/core';
 import { FileSaverService } from 'ngx-filesaver';
 import { ActivatedRoute } from '@angular/router';
-import { NgbModal, NgbModalConfig, NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
+import { NgbModal, NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { APIGetMultiResponse } from '../../../../services/models/api-response';
 import { FileMetadata } from '../../../../layout/components/file-explorer/model/metadata';
 import { FileService } from '../../../../layout/components/file-explorer/service/file.service';
 import { FileElement } from '../../../../layout/components/file-explorer/model/file-element';
 import { AttachmentsListModalComponent } from '../../../../layout/helpers/modals/attachments-list-modal/attachments-list-modal.component';
+import { LOCKED_DIALOG } from 'src/app/layout/components/file-explorer/model/file-dialog-options';
 
 @Component({
     selector: 'cmdb-object-attachments',
@@ -40,13 +41,11 @@ export class ObjectAttachmentsComponent implements OnInit, OnDestroy {
   private modalRef: NgbModalRef;
 
   constructor(private fileService: FileService, private fileSaverService: FileSaverService,
-              private route: ActivatedRoute, private modalService: NgbModal, private config: NgbModalConfig, private cdr: ChangeDetectorRef) {
+              private route: ActivatedRoute, private modalService: NgbModal, private cdr: ChangeDetectorRef) {
     this.route.params.subscribe((params) => {
       this.metadata.reference = Number(params.publicID);
       this.metadata.reference_type = 'object';
     });
-    config.backdrop = 'static';
-    config.keyboard = false;
   }
 
 
@@ -64,6 +63,7 @@ export class ObjectAttachmentsComponent implements OnInit, OnDestroy {
 
   public showAttachments(): void {
     this.modalRef = this.modalService.open(AttachmentsListModalComponent, {
+      ...LOCKED_DIALOG,
       windowClass: 'dg-modal-window',
       backdropClass: 'dg-modal-window-backdrop'
     });

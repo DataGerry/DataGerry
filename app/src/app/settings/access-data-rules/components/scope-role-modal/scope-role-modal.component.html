@@ -1,0 +1,118 @@
+<form [formGroup]="form" novalidate (ngSubmit)="onSubmit()">
+  <dg-modal icon="fas fa-user-tag" eyebrow="Scope role" titleId="scope-role-modal-title"
+    [title]="isEditMode ? 'Edit scope role' : 'New scope role'" [dismissDisabled]="isSaving()"
+    (dismiss)="activeModal.dismiss()">
+
+    <div class="role-grid">
+      <section class="role-section" aria-labelledby="scope-role-basics-title">
+        <div class="role-section__head">
+          <span class="role-section__step" aria-hidden="true">1</span>
+          <div>
+            <h3 id="scope-role-basics-title" class="role-section__title">Basics</h3>
+            <p class="role-section__subtitle">What is this role?</p>
+          </div>
+        </div>
+
+        <app-form-input label="Name" formControlName="name" [required]="true" placeholder="e.g. Security Auditor"
+          [errorMessage]="nameError()">
+        </app-form-input>
+
+        <app-form-textarea label="Description" formControlName="description" [rows]="2"
+          [errorMessage]="descriptionError()">
+        </app-form-textarea>
+      </section>
+
+      <section class="role-section" aria-labelledby="scope-role-types-title">
+        <div class="role-section__head">
+          <span class="role-section__step" aria-hidden="true">2</span>
+          <div>
+            <h3 id="scope-role-types-title" class="role-section__title">Types</h3>
+            <p class="role-section__subtitle">Which Types does it cover?</p>
+          </div>
+        </div>
+
+        <div class="mb-3">
+          <span id="scope-role-coverage-label" class="form-label d-block">Coverage</span>
+          <div class="role-segment" role="group" aria-labelledby="scope-role-coverage-label">
+            @for (option of typeCoverageOptions; track option.label) {
+              @let isActive = form.controls.allTypes.value === option.allTypes;
+              <app-button size="sm" [label]="option.label" [variant]="isActive ? 'soft' : 'outline'"
+                [tone]="isActive ? 'brand' : 'neutral'" [ariaPressed]="isActive"
+                (clicked)="onTypeCoverageChange(option.allTypes)">
+              </app-button>
+            }
+          </div>
+        </div>
+
+        @if (form.controls.allTypes.value) {
+          <div class="role-note mb-3">
+            <p class="role-note__title">Every Type, now and later</p>
+            <p class="role-note__text">
+              The role covers all current Types and any Type created later. Use it for broad roles such as
+              administrators or auditors.
+            </p>
+          </div>
+        } @else {
+          <app-form-select label="Types" formControlName="types" [items]="selectableTypes" bindLabel="label"
+            bindValue="public_id" [multiple]="true" [enableSelectAll]="true" placeholder="Select Types...">
+          </app-form-select>
+        }
+      </section>
+
+      <section class="role-section" aria-labelledby="scope-role-operations-title">
+        <div class="role-section__head">
+          <span class="role-section__step" aria-hidden="true">3</span>
+          <div>
+            <h3 id="scope-role-operations-title" class="role-section__title">Operations</h3>
+            <p class="role-section__subtitle">What may it do with objects of these Types?</p>
+          </div>
+        </div>
+
+        <div class="role-operations mb-3" role="group" aria-labelledby="scope-role-operations-title">
+          @for (operation of operations; track operation) {
+            <div class="role-operation">
+              <app-checkbox [id]="'scope-role-operation-' + operation" [label]="operationLabels[operation]"
+                [checked]="isOperationSelected(operation)" (checkedChange)="onOperationChange(operation, $event)">
+              </app-checkbox>
+              <p class="role-hint">{{ operationHints[operation] }}</p>
+            </div>
+          }
+        </div>
+      </section>
+
+      <section class="role-section" aria-labelledby="scope-role-fields-title">
+        <div class="role-section__head">
+          <span class="role-section__step" aria-hidden="true">4</span>
+          <div>
+            <h3 id="scope-role-fields-title" class="role-section__title">Field access</h3>
+            <p class="role-section__subtitle">Which fields may it change? Regular fields have no field class.</p>
+          </div>
+        </div>
+
+        <div class="mb-3">
+          <span class="form-label d-block" aria-hidden="true">Regular fields</span>
+          <app-toggle controlName="write_regular_fields" [id]="'scope-role-write-regular-fields'"
+            label="Write all regular fields">
+          </app-toggle>
+        </div>
+
+        <app-form-select label="Field classes it may write" formControlName="field_classes" [items]="fieldClasses"
+          bindLabel="label" bindValue="name" [multiple]="true" [enableSelectAll]="true" placeholder="Select field classes...">
+        </app-form-select>
+      </section>
+    </div>
+
+    <div class="role-comment">
+      <app-form-textarea label="Comment" formControlName="comment" [rows]="2" [hint]="commentHint"
+        [errorMessage]="commentError()">
+      </app-form-textarea>
+    </div>
+
+    <app-button dgModalFooter variant="outline" tone="neutral" label="Cancel" type="button" [disabled]="isSaving()"
+      (clicked)="activeModal.dismiss()">
+    </app-button>
+    <app-button dgModalFooter variant="solid" tone="brand" type="submit" [label]="isEditMode ? 'Save' : 'Create'">
+    </app-button>
+  </dg-modal>
+</form>
+<!-- The opening page's loading popup sits above this dialog. -->

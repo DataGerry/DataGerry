@@ -1,0 +1,66 @@
+:host {
+    display: block;
+    min-width: 0;
+}
+
+// ng-select multi-select chip colours.
+.values-box {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem;
+    min-height: 38px;
+    height: auto;
+    padding: 0.3rem 0.5rem;
+    cursor: text;
+
+    &:focus-within {
+        border-color: rgba(var(--dg-brand-rgb), 0.55);
+        box-shadow: 0 0 0 0.25rem rgba(var(--dg-brand-rgb), 0.25);
+    }
+
+    &--disabled {
+        background-color: var(--bs-secondary-bg);
+        cursor: not-allowed;
+    }
+
+    // Lets the chips and the field wrap together.
+    &__chips {
+        display: contents;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+
+    &__chip {
+        display: inline-flex;
+        align-items: center;
+        max-width: 100%;
+        padding-left: 0.4rem;
+        border-radius: 2px;
+        background-color: #f6b7a2;
+        color: #333;
+        font-size: 0.9em;
+    }
+
+    &__label {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    &__field {
+        flex: 1 1 4rem;
+        min-width: 4rem;
+        padding: 0.1rem 0.15rem;
+        border: 0;
+        outline: 0;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+
+        &::placeholder {
+            color: var(--bs-secondary-color);
+        }
+    }
+}

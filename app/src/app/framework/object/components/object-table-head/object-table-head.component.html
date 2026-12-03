@@ -5,7 +5,7 @@
 
         <div class="dg-button-row">
           <app-button
-                  *permissionLink="['base.framework.object.add'];acl:type.acl;requirements:'CREATE'"
+                  *permissionLink="['base.framework.object.add'];allowed:type.allowed_operations;requirements:'create'"
                   label="Add"
                   icon="fas fa-plus"
                   size="sm"
@@ -15,7 +15,7 @@
                   [ngbTooltip]="getButtonTooltip()"
                   (clicked)="onAdd()"></app-button>
           <app-button
-                  *permissionLink="['base.framework.object.edit'];acl:type.acl;requirements:'UPDATE'"
+                  *permissionLink="['base.framework.object.edit'];allowed:type.allowed_operations;requirements:'edit'"
                   label="Bulk Change" [badge]="selectedObjects.length"
                   icon="fas fa-tasks"
                   size="sm"
@@ -23,13 +23,13 @@
                   [ngbTooltip]="getBulkChangeTooltip()"
                   (clicked)="onBulkChange()"></app-button>
           <app-button
-                  *permissionLink="['base.framework.object.delete'];acl:type.acl;requirements:'DELETE'"
+                  *permissionLink="['base.framework.object.delete'];allowed:type.allowed_operations;requirements:'delete'"
                   label="Delete Selected" [badge]="selectedObjects.length"
                   icon="far fa-trash-alt"
                   variant="solid"
                   tone="danger"
                   size="sm"
-                  [disabled]="selectedObjects.length<=0"
+                  [disabled]="selectedObjects.length<=0 || selectionHasSyncedObjects()"
                   [ngbTooltip]="getDeleteSelectedTooltip()"
                   (clicked)="onDeleteSelected()"></app-button>
         </div>

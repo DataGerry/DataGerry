@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 import { CmdbDao } from './cmdb-dao';
-import { AccessControlList } from 'src/app/modules/acl/acl.types';
+import { AccessOperation } from 'src/app/core/models/access-operation.model';
 import { SpecialType } from './special-type';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
@@ -93,7 +93,9 @@ export class CmdbType implements CmdbDao {
     public ci_explorer_label?: string = null; 
     public ci_explorer_color?: string = null;
     public special_type?: SpecialType;
-    public acl?: AccessControlList;
+    /** Created and needed by the system; the backend refuses to delete it. */
+    public system_type?: boolean;
+    public allowed_operations?: AccessOperation[];
 
 
     public has_references(): boolean {

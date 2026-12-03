@@ -16,10 +16,12 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges, inject } from '@angular/core';
 import { User } from '../../../models/user';
 import { UntypedFormControl, UntypedFormGroup, Validators } from '@angular/forms';
-import { Group } from '../../../models/group';
+import { Group, GroupSelectOption } from '../../../models/group';
+import { PermissionService } from 'src/app/modules/auth/services/permission.service';
+import { groupHoldsUnheldRight } from '../../../utils/group-rights.util';
 import { takeUntil } from 'rxjs/operators';
 import { ReplaySubject } from 'rxjs';
 import { Right } from '../../../models/right';
@@ -74,6 +76,11 @@ export class UserFormComponent implements OnInit, OnChanges, OnDestroy {
 
   public preview: any = undefined;
 
+  /** The groups with those holding more than the caller greyed out; the backend refuses adding them. */
+  public groupOptions: GroupSelectOption[] = [];
+
+  private readonly permissionService = inject(PermissionService);
+
   constructor() {
 
     this.isCloudMode = environment.cloudMode;
@@ -86,7 +93,7 @@ export class UserFormComponent implements OnInit, OnChanges, OnDestroy {
       first_name: new UntypedFormControl(null),
       last_name: new UntypedFormControl(null),
       authenticator: new UntypedFormControl('LocalAuthenticationProvider', Validators.required),
-      group_id: new UntypedFormControl(2, Validators.required),
+      group_ids: new UntypedFormControl([2], Validators.required),
       image: new UntypedFormControl(null)
     });
   }
@@ -127,7 +134,7 @@ export class UserFormComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   public get groupControl() {
-    return this.form.get('group_id') as UntypedFormControl;
+    return this.form.get('group_ids') as UntypedFormControl;
   }
 
   public get imageControl() {
@@ -169,6 +176,10 @@ export class UserFormComponent implements OnInit, OnChanges, OnDestroy {
       this.preview = this.user.image;
       this.form.markAllAsTouched();
     }
+
+    if (changes.groups || changes.user) {
+      this.buildGroupOptions();
+    }
   }
 
   /**
@@ -179,4 +190,27 @@ export class UserFormComponent implements OnInit, OnChanges, OnDestroy {
     this.subscriber?.complete();
   }
 
+
+  /** A group the user already holds stays selectable, since only added groups are judged. */
+  private buildGroupOptions(): void {
+    const heldGroupIds = new Set<number>(this.user?.group_ids ?? []);
+
+    this.groupOptions = (this.groups ?? []).map(group => ({
+      public_id: group.public_id,
+      label: group.label,
+      disabled: !heldGroupIds.has(group.public_id) && groupHoldsUnheldRight(group, name => this.callerHolds(name))
+    }));
+
+    if (!this.user && this.groupControl) {
+      const disabledIds = new Set(this.groupOptions.filter(option => option.disabled).map(option => option.public_id));
+      const selected: number[] = this.groupControl.value ?? [];
+
+      this.groupControl.setValue(selected.filter(groupId => !disabledIds.has(groupId)));
+    }
+  }
+
+
+  private callerHolds(rightName: string): boolean {
+    return this.permissionService.hasRight(rightName) || this.permissionService.hasExtendedRight(rightName);
+  }
 }

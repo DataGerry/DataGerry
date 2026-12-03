@@ -38,11 +38,25 @@ export class FormTextareaComponent implements ControlValueAccessor {
   private static instances = 0;
 
   @Input() label: string;
+  /** Names the textarea when there is no visible label. */
+  @Input() ariaLabel: string = '';
   @Input() placeholder: string = '';
   @Input() required: boolean = false;
   @Input() disabled: boolean = false;
   @Input() rows: number = 4;  // default number of rows
   @Input() errorMessage: string = '';
+  /** Short guidance shown under the control. */
+  @Input() hint: string = '';
+
+  /** Ids of the hint and error, or null when neither is shown. */
+  get describedBy(): string | null {
+    const ids = [
+      this.hint ? `${ this.controlId }-hint` : '',
+      this.errorMessage ? `${ this.controlId }-error` : ''
+    ].filter(Boolean);
+
+    return ids.length ? ids.join(' ') : null;
+  }
 
   private innerValue: string = '';
 
