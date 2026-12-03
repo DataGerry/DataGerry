@@ -122,6 +122,6 @@ export class PermissionService {
             return hasRights;
         }
 
-        return isOperationAllowed(allowedOperations, requirements) ?? true;
+        return isOperationAllowed(allowedOperations, requirements);
     }
 }

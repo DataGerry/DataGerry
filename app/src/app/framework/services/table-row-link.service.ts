@@ -65,6 +65,6 @@ export class TableRowLinkService {
             return hasRights;
         }
 
-        return isOperationAllowed(allowedOperations, requirement) ?? true;
+        return isOperationAllowed(allowedOperations, requirement);
     }
 }

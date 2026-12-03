@@ -59,10 +59,10 @@ describe('PermissionService.canAccess', () => {
         expect(service.canAccess(['base.framework.object.delete'], ['view', 'edit'], 'delete')).toBeFalse();
     });
 
-    it('lets the rights decide alone when the Type answers no operations', () => {
+    it('denies an operation when the Type answers no operations', () => {
         grant('base.*');
 
-        expect(service.canAccess(['base.framework.object.delete'], undefined, 'delete')).toBeTrue();
+        expect(service.canAccess(['base.framework.object.delete'], undefined, 'delete')).toBeFalse();
     });
 
     it('never grants an operation without the right', () => {
