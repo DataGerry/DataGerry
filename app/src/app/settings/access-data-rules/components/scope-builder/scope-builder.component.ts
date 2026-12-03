@@ -60,6 +60,7 @@ import {
     tokensFor,
     valueShapeOf
 } from '../../utils/scope-condition.utils';
+import { ScopeRelatedToComponent } from '../scope-related-to/scope-related-to.component';
 import { ScopeValuesInputComponent } from '../scope-values-input/scope-values-input.component';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
@@ -73,7 +74,7 @@ function emptyRowValues(): Partial<ScopeRowValue> {
 /** Edits the condition rows of an assignment scope; the parent owns the form array. */
 @Component({
     selector: 'app-scope-builder',
-    imports: [CoreModule, FormsModule, ReactiveFormsModule, ScopeValuesInputComponent],
+    imports: [CoreModule, FormsModule, ReactiveFormsModule, ScopeRelatedToComponent, ScopeValuesInputComponent],
     templateUrl: './scope-builder.component.html',
     styleUrls: ['./scope-builder.component.scss'],
     changeDetection: ChangeDetectionStrategy.OnPush

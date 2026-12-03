@@ -15,6 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
+import { Component, input } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FormArray } from '@angular/forms';
 
@@ -26,8 +27,16 @@ import {
     ScopeRowKind
 } from '../../models/scope-condition.model';
 import { createScopeRowForm } from '../../utils/scope-condition.utils';
+import { ScopeRelatedToComponent } from '../scope-related-to/scope-related-to.component';
 import { ScopeBuilderComponent } from './scope-builder.component';
 /* ------------------------------------------------------------------------------------------------------------------ */
+
+/** Stands in for the picker, which loads objects and relations. */
+@Component({ selector: 'app-scope-related-to', template: '' })
+class RelatedToStubComponent {
+    public readonly row = input.required<ScopeRowForm>();
+    public readonly disabled = input(false);
+}
 
 const CATALOGUE: ScopeCatalogue = {
     operators: ['equals', 'not_equals', 'in', 'exists', 'is_empty'],
@@ -74,6 +83,10 @@ describe('ScopeBuilderComponent', () => {
 
     beforeEach(() => {
         TestBed.configureTestingModule({ imports: [ScopeBuilderComponent] });
+        TestBed.overrideComponent(ScopeBuilderComponent, {
+            remove: { imports: [ScopeRelatedToComponent] },
+            add: { imports: [RelatedToStubComponent] }
+        });
         fixture = TestBed.createComponent(ScopeBuilderComponent);
     });
 
@@ -152,14 +165,13 @@ describe('ScopeBuilderComponent', () => {
     });
 
 
-    it('spans a location across Operator and Value, and splits a related object into relation and object', () => {
+    it('spans a location and the related object picker across Operator and Value', () => {
         render(['within', 'related_to']);
 
         const [within, related] = Array.from(element().querySelectorAll('fieldset.scope-line'));
 
         expect(within.querySelector('.scope-line__wide input').getAttribute('aria-label')).toBe('Location object ID');
-        expect(related.querySelector('.scope-line__operator input').getAttribute('aria-label')).toBe('Relation ID, optional');
-        expect(related.querySelector('.scope-line__target input').getAttribute('aria-label')).toBe('Object ID');
+        expect(related.querySelector('app-scope-related-to.scope-line__wide')).not.toBeNull();
     });
 
 

@@ -29,12 +29,8 @@
           </app-form-input>
         }
         @case ('related_to') {
-          <app-form-input class="scope-line__operator" formControlName="relation" type="number"
-            ariaLabel="Relation ID, optional" placeholder="Any relation">
-          </app-form-input>
-          <app-form-input class="scope-line__target" formControlName="target" type="number" [required]="true"
-            ariaLabel="Object ID" placeholder="Object ID">
-          </app-form-input>
+          <app-scope-related-to class="scope-line__wide" [row]="row" [disabled]="disabled()">
+          </app-scope-related-to>
         }
         @default {
           @let shape = shapeOf(row);

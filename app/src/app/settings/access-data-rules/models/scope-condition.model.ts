@@ -98,6 +98,9 @@ export const SCOPE_VALUE_MESSAGES = {
     idTooLarge: 'This ID is too large to exist.'
 } as const;
 
+/** Lists relations to narrow a related_to condition. */
+export const RELATION_VIEW_RIGHT = 'base.framework.relation.view';
+
 /** Tells field options apart from block kinds in the condition dropdown. */
 export const SCOPE_FIELD_OPTION_PREFIX = 'field:';
 
