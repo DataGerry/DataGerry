@@ -38,6 +38,8 @@ import { ManageableOptionType } from 'src/app/core/components/extendable_option_
 import { CmdbType } from '../../models/cmdb-type';
 import { CmdbMode } from '../../modes.enum';
 import { ConfigEditBaseComponent } from './config.edit';
+import { PermissionService } from 'src/app/modules/auth/services/permission.service';
+import { ACCESS_VIEW_RIGHT } from 'src/app/settings/access-data-rules/models/access-rights.model';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Component({
@@ -68,6 +70,12 @@ export class ConfigEditComponent implements OnInit, AfterViewInit, OnDestroy {
     @Input() public isReadOnly: boolean = false;
 
     private readonly optionManager = inject(ExtendableOptionManagerService);
+    private readonly permissionService = inject(PermissionService);
+
+    public readonly fieldProtectionLink = '/settings/access-data-rules/field-protection';
+
+    public readonly canOpenFieldProtection = this.permissionService.hasRight(ACCESS_VIEW_RIGHT)
+        || this.permissionService.hasExtendedRight(ACCESS_VIEW_RIGHT);
 
     @ViewChild('configContainer', { read: ViewContainerRef, static: true }) container: ViewContainerRef;
 
