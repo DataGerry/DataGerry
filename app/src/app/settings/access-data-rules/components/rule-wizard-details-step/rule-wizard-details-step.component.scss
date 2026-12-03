@@ -1,0 +1,28 @@
+@use '../../styles/rule-wizard' as wizard;
+
+:host {
+    @include wizard.step-host;
+}
+
+.details-step {
+    @include wizard.narrow;
+}
+
+.details-step__section + .details-step__section {
+    margin-top: 1.25rem;
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--dg-hairline);
+}
+
+.details-step__title {
+    margin: 0 0 0.15rem;
+    font-size: 0.95rem;
+    font-weight: 700;
+    color: var(--dg-ink);
+}
+
+.details-step__hint {
+    margin: 0 0 0.85rem;
+    font-size: 0.82rem;
+    color: var(--dg-muted);
+}

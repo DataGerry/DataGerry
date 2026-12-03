@@ -272,7 +272,11 @@ export class AssignmentsComponent implements OnInit {
             })
         }).pipe(
             map(({ groups, scopeRoles, reachableRoles, types }) => ({
-                groups: (groups?.results ?? []).map(group => ({ public_id: group.public_id, label: group.label })),
+                groups: (groups?.results ?? []).map(group => ({
+                    public_id: group.public_id,
+                    label: group.label,
+                    name: group.name
+                })),
                 allScopeRoles: scopeRoles.results,
                 scopeRoles: reachableRoles ?? scopeRoles.results,
                 typeOptions: (types?.results ?? []).map(type => ({ public_id: type.public_id, label: type.label }))
@@ -384,7 +388,7 @@ export class AssignmentsComponent implements OnInit {
             RuleWizardModalComponent,
             this.fullscreenModalService.withFullscreenContainer({
                 ...MODAL_OPTIONS,
-                modalDialogClass: 'dg-modal-dialog-wide',
+                modalDialogClass: 'dg-modal-dialog-medium',
                 ariaLabelledBy: 'rule-wizard-title'
             })
         );

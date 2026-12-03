@@ -1,0 +1,30 @@
+<div class="details-step" [formGroup]="form">
+  <section class="details-step__section" aria-labelledby="rule-wizard-role-heading">
+    <h4 id="rule-wizard-role-heading" class="details-step__title">Scope role</h4>
+    <p class="details-step__hint">The set of rights this rule hands out. Other rules can reuse it.</p>
+
+    <app-form-input label="Name" formControlName="role_name" [errorMessage]="nameError()"
+      placeholder="Leave empty for a suggested name"
+      hint="Optional. Left empty, a name is built from your answers and shown in the review.">
+    </app-form-input>
+
+    <app-form-textarea label="Role description" formControlName="role_description" [rows]="2"
+      hint="Optional. What the role is for, e.g. the data center team maintains its servers."
+      [errorMessage]="lengthError(form.controls.role_description)">
+    </app-form-textarea>
+  </section>
+
+  <section class="details-step__section" aria-labelledby="rule-wizard-rule-heading">
+    <h4 id="rule-wizard-rule-heading" class="details-step__title">This rule</h4>
+    <p class="details-step__hint">Shown with the rule in the assignment list and the change history.</p>
+
+    <app-form-textarea label="Rule description" formControlName="description" [rows]="2"
+      hint="Optional. Why this group needs the access, e.g. the finance team edits prices."
+      [errorMessage]="lengthError(form.controls.description)">
+    </app-form-textarea>
+
+    <app-form-textarea label="Comment" formControlName="comment" [rows]="2" [hint]="commentHint"
+      [errorMessage]="commentError()">
+    </app-form-textarea>
+  </section>
+</div>
