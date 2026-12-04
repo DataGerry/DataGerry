@@ -34,7 +34,7 @@ describe('ObjectService', () => {
     const sentParams = (): HttpParams => api.callPost.calls.mostRecent().args[2].params;
 
     beforeEach(() => {
-        api = jasmine.createSpyObj<ApiCallService>('ApiCallService', ['callGet', 'callPost']);
+        api = jasmine.createSpyObj<ApiCallService>('ApiCallService', ['callGet', 'callPost', 'readCookies']);
         api.callPost.and.returnValue(of(new HttpResponse({ body: 42, status: 200 })));
         api.callGet.and.returnValue(of(new HttpResponse({ body: 0, status: 200 })));
 
@@ -91,6 +91,25 @@ describe('ObjectService', () => {
             service.postObject(new CmdbObject(), 98312).subscribe();
 
             expect(api.callPost.calls.mostRecent().args[2]).not.toBe(service.options);
+        });
+    });
+
+    describe('getObjectReferences()', () => {
+        const sentGetParams = (): HttpParams => api.callGet.calls.mostRecent().args[1].params;
+        const params = { filter: undefined, limit: 10, sort: 'public_id', order: 1, page: 1 };
+
+        it('sends the search term', () => {
+            service.getObjectReferences(7, { ...params, search: 'fulda' }).subscribe();
+
+            expect(api.callGet.calls.mostRecent().args[0]).toBe('objects/references/7');
+            expect(sentGetParams().get('search')).toBe('fulda');
+        });
+
+
+        it('sends no search without a term', () => {
+            service.getObjectReferences(7, { ...params, search: '' }).subscribe();
+
+            expect(sentGetParams().has('search')).toBeFalse();
         });
     });
 });

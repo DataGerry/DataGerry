@@ -99,7 +99,8 @@ export interface AccessHistorySettings {
     retention_days: number;
 }
 
-export const MAX_RETENTION_DAYS = 36500;
+/** The backend stores the retention in seconds, which caps it at about 68 years. */
+export const MAX_RETENTION_DAYS = 24855;
 
 /** One changed key of an entry, as the diff view shows it. */
 export interface AccessHistoryDiffRow {

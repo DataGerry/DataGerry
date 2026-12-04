@@ -29,6 +29,8 @@ export const FIELD_RULE_EDIT_RIGHT = 'base.access.fieldrule.edit';
 export const HISTORY_EXPORT_RIGHT = 'base.access.history.export';
 /** Explaining a user's access also needs this right. */
 export const USER_VIEW_RIGHT = 'base.user-management.user.view';
+/** Explaining an object's access lists every group, so it also needs this right. */
+export const GROUP_VIEW_RIGHT = 'base.user-management.group.view';
 
 /** How a refusal names a missing right to the user. */
 export const ACCESS_RIGHT_LABELS: Readonly<Record<string, string>> = {
@@ -40,5 +42,6 @@ export const ACCESS_RIGHT_LABELS: Readonly<Record<string, string>> = {
     [FIELD_PROTECTION_EDIT_RIGHT]: 'the right to edit field protection',
     [FIELD_RULE_EDIT_RIGHT]: 'the right to edit Field Rules',
     [HISTORY_EXPORT_RIGHT]: 'the right to export the access history',
-    [USER_VIEW_RIGHT]: 'the right to view users'
+    [USER_VIEW_RIGHT]: 'the right to view users',
+    [GROUP_VIEW_RIGHT]: 'the right to view user groups'
 };

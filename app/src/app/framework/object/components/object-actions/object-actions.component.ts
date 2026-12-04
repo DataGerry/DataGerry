@@ -33,7 +33,7 @@ import { CableDeleteGuardService } from '../../object-view/ports-overview/servic
 import { syncDeleteReason } from '../../../utils/synced-object.util';
 import { FullscreenModalService } from 'src/app/core/services/fullscreen-modal.service';
 import { PermissionService } from 'src/app/modules/auth/services/permission.service';
-import { ACCESS_VIEW_RIGHT } from 'src/app/settings/access-data-rules/models/access-rights.model';
+import { ACCESS_VIEW_RIGHT, GROUP_VIEW_RIGHT } from 'src/app/settings/access-data-rules/models/access-rights.model';
 import {
     ObjectAccessExplainModalComponent
 } from 'src/app/settings/access-data-rules/components/object-access-explain/object-access-explain-modal.component';
@@ -61,9 +61,8 @@ export class ObjectActionsComponent implements OnDestroy {
     private readonly fullscreenModalService = inject(FullscreenModalService);
     private readonly permissionService = inject(PermissionService);
 
-    /** Frontend visibility only; the explain route checks the right itself. */
-    public readonly canExplainAccess = this.permissionService.hasRight(ACCESS_VIEW_RIGHT)
-        || this.permissionService.hasExtendedRight(ACCESS_VIEW_RIGHT);
+    /** Frontend visibility only; the explain route checks the rights itself. */
+    public readonly canExplainAccess = this.permissionService.canAccess([ACCESS_VIEW_RIGHT, GROUP_VIEW_RIGHT]);
 
     public get deleteBlockedReason(): string | null {
         return syncDeleteReason(this.renderResult);

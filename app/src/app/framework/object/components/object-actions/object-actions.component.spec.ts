@@ -34,6 +34,7 @@ import { PermissionService } from 'src/app/modules/auth/services/permission.serv
 import {
     ObjectAccessExplainModalComponent
 } from 'src/app/settings/access-data-rules/components/object-access-explain/object-access-explain-modal.component';
+import { ACCESS_VIEW_RIGHT, GROUP_VIEW_RIGHT } from 'src/app/settings/access-data-rules/models/access-rights.model';
 
 import { ConnectionEndpointService } from '../../object-view/ports-overview/services/connection-endpoint.service';
 import { PortConnectionService } from '../../object-view/ports-overview/services/port-connection.service';
@@ -56,8 +57,10 @@ describe('ObjectActionsComponent delete', () => {
     let objectService: jasmine.SpyObj<ObjectService>;
     let modalService: jasmine.SpyObj<NgbModal>;
     let connectionService: jasmine.SpyObj<PortConnectionService>;
+    let grantedRights: Set<string>;
 
     beforeEach(() => {
+        grantedRights = new Set([ACCESS_VIEW_RIGHT, GROUP_VIEW_RIGHT]);
         locationService = jasmine.createSpyObj<LocationService>('LocationService', ['getChildren']);
         objectService = jasmine.createSpyObj<ObjectService>(
             'ObjectService', ['openModalComponent', 'deleteObject']);
@@ -91,10 +94,11 @@ describe('ObjectActionsComponent delete', () => {
                 { provide: FullscreenModalService, useValue: new FullscreenModalService() },
                 {
                     provide: PermissionService,
-                    useValue: jasmine.createSpyObj<PermissionService>('PermissionService', {
-                        hasRight: true,
-                        hasExtendedRight: false
-                    })
+                    useValue: {
+                        hasRight: () => true,
+                        hasExtendedRight: () => false,
+                        canAccess: (rights: string[]) => rights.every(right => grantedRights.has(right))
+                    }
                 }
             ]
         }).overrideComponent(ObjectActionsComponent, { set: { template: '' } });
@@ -152,5 +156,11 @@ describe('ObjectActionsComponent delete', () => {
         expect(component.canExplainAccess).toBeTrue();
         expect(modalService.open).toHaveBeenCalledWith(ObjectAccessExplainModalComponent, jasmine.anything());
         expect(modalRef.componentInstance.objectId).toBe(9513);
+    });
+
+    it('hides the access explanation without the right to view user groups', () => {
+        grantedRights.delete(GROUP_VIEW_RIGHT);
+
+        expect(TestBed.createComponent(ObjectActionsComponent).componentInstance.canExplainAccess).toBeFalse();
     });
 });

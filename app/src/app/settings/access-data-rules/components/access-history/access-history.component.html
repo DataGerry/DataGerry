@@ -10,29 +10,25 @@
 
   <cmdb-table [items]="entries()" [columns]="columns" [totalItems]="totalEntries()" [page]="page()"
     [pageSize]="limit()" [sort]="sort()" [loading]="loading()"
-    [customButtons]="canExport ? [exportJsonTemplate, exportCsvTemplate, retentionTemplate] : []"
+    [customButtons]="canExport ? [toolbarTemplate] : []"
     emptyMessage="No changes were recorded."
     (pageChange)="onPageChange($event)" (pageSizeChange)="onPageSizeChange($event)"
     (sortChange)="onSortChange($event)" (searchChange)="onSearchChange($event)">
   </cmdb-table>
 </section>
 
-<ng-template #exportJsonTemplate>
-  <app-button variant="outline" tone="neutral" size="sm" icon="fas fa-file-code" label="Export JSON"
-    (clicked)="onExport('json')">
-  </app-button>
-</ng-template>
-
-<ng-template #exportCsvTemplate>
-  <app-button variant="outline" tone="neutral" size="sm" icon="fas fa-file-csv" label="Export CSV"
-    (clicked)="onExport('csv')">
-  </app-button>
-</ng-template>
-
-<ng-template #retentionTemplate>
-  <app-button variant="outline" tone="neutral" size="sm" icon="fas fa-clock" label="Retention"
-    (clicked)="onRetention()">
-  </app-button>
+<ng-template #toolbarTemplate>
+  <div class="history-toolbar">
+    <app-button variant="outline" tone="neutral" size="sm" icon="fas fa-file-code" label="Export JSON"
+      (clicked)="onExport('json')">
+    </app-button>
+    <app-button variant="outline" tone="neutral" size="sm" icon="fas fa-file-csv" label="Export CSV"
+      (clicked)="onExport('csv')">
+    </app-button>
+    <app-button variant="outline" tone="neutral" size="sm" icon="fas fa-clock" label="Retention"
+      (clicked)="onRetention()">
+    </app-button>
+  </div>
 </ng-template>
 
 <ng-template #timeTemplate let-data="data">{{ $safeNavigationMigration(data?.$date) | date: 'medium' }}</ng-template>

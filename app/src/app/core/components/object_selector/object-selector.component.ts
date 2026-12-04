@@ -279,13 +279,9 @@ export class ObjectSelectorComponent implements OnInit, OnChanges, OnDestroy {
     }
 
     const effectiveTypeIds = this.allObjects ? undefined : this.typeIds;
-    const filters = this.objectSearchFilterService.buildSearchPipeline(
-      this.isSearching ? this.searchTerm : '',
-      effectiveTypeIds
-    );
-
     const params: CollectionParameters = {
-      filter: filters,
+      filter: this.objectSearchFilterService.buildTypeMatch(effectiveTypeIds),
+      search: this.isSearching ? this.searchTerm.trim() : undefined,
       projection: this.buildProjection(),
       limit: this.isSearching ? 0 : this.pageSize, // In search mode, get all results
       sort: 'type_id',
