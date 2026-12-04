@@ -105,6 +105,9 @@ CLASS_BEYOND_REACH_MESSAGE: str = (
 FIELD_BEYOND_REACH_MESSAGE: str = (
     "You may not change the field '{field}': you may not write it on Type(s) {type_ids}!"
 )
+SYSTEM_FIELD_ADMIN_ONLY_MESSAGE: str = (
+    "Only an administrator changes the system field '{field}' or moves a field into or out of system!"
+)
 REGULAR_FIELD_LABEL: str = 'no field class'
 SAMPLE_FIELD_NAME: str = 'sample'
 _TYPE_PROJECTION: dict[str, int] = {'_id': 0, TypeSchemaKey.PUBLIC_ID.value: 1, TypeSchemaKey.NAME.value: 1,
@@ -310,11 +313,15 @@ def abort_unless_field_change_within_reach(request_user: CmdbUser, type_ids: lis
         new_class (str | None): Its class as it would be stored
 
     Raises:
-        HTTPException: 403 naming the field, the classes when they change, and the Types refused
+        HTTPException: 403 for a non-administrator touching ``system`` (before any read); else naming the field,
+            the classes when they change, and the Types refused
         AccessAssignmentsManagerGetError | ScopeRolesManagerGetError: When the caller's grants could not be read
     """
     if in_administrator_group(request_user.group_ids):
         return
+
+    if SYSTEM_FIELD_CLASS in (old_class, new_class):
+        abort(403, SYSTEM_FIELD_ADMIN_ONLY_MESSAGE.format(field=name))
 
     grants: AccessGrants = load_grants(request_user)
     judged_classes: tuple[str | None, ...] = (old_class,) if old_class == new_class else (old_class, new_class)
@@ -574,7 +581,8 @@ def test_pattern(regex: str, samples: list[str]) -> list[dict[str, Any]]:
         HTTPException: 400 when the pattern breaks the field pattern rule
 
     Returns:
-        list[dict[str, Any]]: ``{value, verdict}`` per sample - ``match`` / ``mismatch`` / ``timed_out``
+        list[dict[str, Any]]: ``{value, verdict}`` per sample - ``match`` / ``mismatch`` / ``timed-out``
+            (``PatternVerdict``)
     """
     field: dict[str, Any] = {FieldKey.NAME.value: SAMPLE_FIELD_NAME, FieldKey.TYPE.value: FieldType.TEXT.value,
                              FieldKey.REGEX.value: regex}

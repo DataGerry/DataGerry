@@ -118,11 +118,11 @@ class TestJudgeRule:
         monkeypatch.setattr(access_rule_helper, 'assignment_payload', lambda *args, **_kwargs: dict(args[3]))
         monkeypatch.setattr(access_rule_helper, 'guard_scope_rule_fields', lambda *_args: None)
         monkeypatch.setattr(access_delegation, 'abort_if_beyond_own_reach',
-                            lambda _user, role_id, _role, _groups: asked['beyond'].append(role_id))
+                            lambda _user, role_id, _role, _groups, scope: asked['beyond'].append((role_id, scope)))
         # An empty list is judged by nobody - the real check returns before reading anything
         monkeypatch.setattr(access_delegation, 'abort_unless_delegable',
-                            lambda _user, role_ids, _roles=None: role_ids and asked['beyond'].append(
-                                ('delegate', *role_ids)))
+                            lambda _user, delegated, _roles=None: delegated and asked['beyond'].append(
+                                ('delegate', *delegated)))
 
         return asked
 
@@ -146,13 +146,13 @@ class TestJudgeRule:
 
         assert judged['rights'] == []
         assert (rule.reused, rule.role_id, rule.role['name']) == (True, STORED_ROLE_ID, 'stored')
-        assert judged['beyond'] == [('delegate', STORED_ROLE_ID)]
+        assert judged['beyond'] == [('delegate', (STORED_ROLE_ID, '*'))]
 
     def test_the_callers_own_group_names_a_new_role_by_its_name(self, judged: dict[str, Any]) -> None:
         """Its id is not one yet"""
         judge_rule(MagicMock(group_ids=[GROUP_ID]), self._body())
 
-        assert judged['beyond'] == ["'new'"]
+        assert judged['beyond'] == [("'new'", '*')]
 
     def test_the_dry_run_judges_no_right(self, judged: dict[str, Any]) -> None:
         """Only the 400s"""

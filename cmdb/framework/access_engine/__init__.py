@@ -52,6 +52,7 @@ from .access_grants import (
     restricted_types,
     grant_entries,
     build_grants,
+    grants_within_scope,
 )
 from .access_grants_reads import (
     GRANTS_CACHE_KEY,
@@ -177,6 +178,7 @@ __all__: list[str] = [
     'restricted_types',
     'grant_entries',
     'build_grants',
+    'grants_within_scope',
     'GRANTS_CACHE_KEY',
     'read_grants',
     'grants_cache_key',

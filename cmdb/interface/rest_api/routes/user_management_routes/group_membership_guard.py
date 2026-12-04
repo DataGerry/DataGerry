@@ -19,7 +19,8 @@ Nobody puts a user into a user group that holds more than they do
 Three writes add groups to users: a user create, a user update and a group delete moving its members (``MOVE``). Each
 judges only the groups it ADDS - a group a user keeps, and every removal, is never escalation. A group is beyond the
 caller when it holds a functional right the caller does not (``groups_helper.unheld_rights``) or one of its
-assignments grants beyond the caller's access (``escalation_rules.beyond_reach``, as for an assignment write). Judged
+assignments grants beyond the caller's access within that assignment's scope (``escalation_rules.beyond_reach`` on
+``grants_within_scope``, as for an assignment write). Judged
 for every target account - limiting it to the caller's own would be undone by creating a second account.
 Administrators are exempt, as for the access rule writes: they must always be able to administer every group
 """
@@ -30,10 +31,10 @@ from flask import abort
 
 from cmdb.manager import AccessAssignmentsManager, GroupsManager, ScopeRolesManager
 from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
-from cmdb.models.access_model import AccessAssignmentKey, ScopeRoleKey
+from cmdb.models.access_model import UNCONDITIONAL_SCOPE, AccessAssignmentKey, ScopeRoleKey
 from cmdb.models.group_model import CmdbUserGroup, EffectiveRights, in_administrator_group
 from cmdb.models.user_model import CmdbUser
-from cmdb.framework.access_engine import AccessGrants, load_grants
+from cmdb.framework.access_engine import AccessGrants, grants_within_scope, load_grants
 from cmdb.framework.access_rules import beyond_reach
 from cmdb.interface.route_utils import request_groups
 from cmdb.interface.rest_api.routes.user_management_routes.cmdb_groups.groups_helper import unheld_rights
@@ -68,7 +69,7 @@ def added_group_ids(before: Iterable[int], after: Iterable[int]) -> list[int]:
 
 
 def group_beyond_caller(held: EffectiveRights, grants: AccessGrants | None, rights: list[str],
-                        roles: list[dict[str, Any]]) -> list[str]:
+                        roles: list[tuple[dict[str, Any], Any]]) -> list[str]:
     """
     What one group holds beyond the caller
 
@@ -76,7 +77,7 @@ def group_beyond_caller(held: EffectiveRights, grants: AccessGrants | None, righ
         held (EffectiveRights): The caller's functional rights
         grants (AccessGrants | None): The caller's access grants - None when the group holds no assignment
         rights (list[str]): The group's right names
-        roles (list[dict[str, Any]]): The scope roles of the group's assignments
+        roles (list[tuple[dict[str, Any], Any]]): The scope role and scope of each of the group's assignments
 
     Returns:
         list[str]: The rights part (when it holds rights the caller lacks), then each role's reach beyond the caller,
@@ -89,8 +90,8 @@ def group_beyond_caller(held: EffectiveRights, grants: AccessGrants | None, righ
         parts.append(MEMBERSHIP_RIGHTS_PART.format(names=unheld))
 
     if grants is not None:
-        for role in roles:
-            parts.extend(part for part in beyond_reach(grants, role) if part not in parts)
+        for role, scope in roles:
+            parts.extend(part for part in beyond_reach(grants_within_scope(grants, scope), role) if part not in parts)
 
     return parts
 
@@ -118,7 +119,7 @@ def abort_if_adding_groups_beyond(request_user: CmdbUser, group_ids: Iterable[in
 
     groups_manager: GroupsManager = ManagerProvider.get_manager(ManagerType.GROUPS, request_user)
     groups: list[CmdbUserGroup] = groups_manager.get_groups(added)
-    roles_by_group: dict[int, list[dict[str, Any]]] = _roles_by_group(request_user, added)
+    roles_by_group: dict[int, list[tuple[dict[str, Any], Any]]] = _roles_by_group(request_user, added)
     grants: AccessGrants | None = load_grants(request_user) if roles_by_group else None
     held: EffectiveRights = request_groups(request_user)
     details: list[str] = []
@@ -135,9 +136,9 @@ def abort_if_adding_groups_beyond(request_user: CmdbUser, group_ids: Iterable[in
         abort(403, MEMBERSHIP_BEYOND_MSG.format(details=MEMBERSHIP_GROUP_SEPARATOR.join(details)))
 
 
-def _roles_by_group(request_user: CmdbUser, group_ids: list[int]) -> dict[int, list[dict[str, Any]]]:
+def _roles_by_group(request_user: CmdbUser, group_ids: list[int]) -> dict[int, list[tuple[dict[str, Any], Any]]]:
     """
-    The scope roles each group holds through its assignments
+    The scope roles each group holds through its assignments, each with the assignment's scope
 
     Args:
         request_user (CmdbUser): The caller - whose database is read
@@ -147,8 +148,8 @@ def _roles_by_group(request_user: CmdbUser, group_ids: list[int]) -> dict[int, l
         AccessAssignmentsManagerGetError | ScopeRolesManagerGetError: When a read fails
 
     Returns:
-        dict[int, list[dict[str, Any]]]: Per group holding assignments, its roles in assignment order; a group without
-            one is absent
+        dict[int, list[tuple[dict[str, Any], Any]]]: Per group holding assignments, its roles and their scopes in
+            assignment order; a group without one is absent
     """
     assignments_manager: AccessAssignmentsManager = ManagerProvider.get_manager(ManagerType.ACCESS_ASSIGNMENTS,
                                                                                 request_user)
@@ -161,12 +162,13 @@ def _roles_by_group(request_user: CmdbUser, group_ids: list[int]) -> dict[int, l
     role_ids: list[int] = sorted({assignment[AccessAssignmentKey.ROLE_ID.value] for assignment in assignments})
     roles: dict[int, dict[str, Any]] = {role[ScopeRoleKey.PUBLIC_ID.value]: role
                                         for role in roles_manager.roles_by_ids(role_ids)}
-    by_group: dict[int, list[dict[str, Any]]] = {}
+    by_group: dict[int, list[tuple[dict[str, Any], Any]]] = {}
 
     for assignment in assignments:
         role: dict[str, Any] | None = roles.get(assignment[AccessAssignmentKey.ROLE_ID.value])
 
         if role is not None:
-            by_group.setdefault(assignment[AccessAssignmentKey.GROUP_ID.value], []).append(role)
+            by_group.setdefault(assignment[AccessAssignmentKey.GROUP_ID.value], []).append(
+                (role, assignment.get(AccessAssignmentKey.SCOPE.value, UNCONDITIONAL_SCOPE)))
 
     return by_group

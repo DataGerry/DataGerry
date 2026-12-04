@@ -19,7 +19,9 @@ Functional tests: nobody puts a user into a user group holding more than they do
 A user manager (not an administrator) creates and edits users and deletes groups. A group holding a right the manager
 lacks (STRONG), or an assignment reaching a Type the manager may not view (REACHING), is refused (403) on a user
 create, on a user update adding it, and as the MOVE target of a group delete with sole members. A group within the
-manager's reach (WEAK) passes; a group the user keeps, and a removal, are never judged; an administrator passes
+manager's reach (WEAK) passes; a group the user keeps, and a removal, are never judged; an administrator passes. A
+manager viewing the Type only where the status is active may add users to a group viewing it within that condition,
+never to one viewing it wider
 """
 from datetime import datetime, timezone
 from http import HTTPStatus
@@ -189,3 +191,26 @@ class TestGroupDeleteMove:
             'action': GroupDeleteMode.MOVE.value, 'group_id': STRONG_GROUP_ID}, **_manager())
 
         assert response.status_code == HTTPStatus.ACCEPTED
+
+
+ACTIVE: dict[str, Any] = {'field': 'status', 'op': 'equals', 'value': 'active'}
+
+
+@pytest.fixture(name='scoped_manager')
+def fixture_scoped_manager(database: Any) -> None:
+    """The manager views the Type only where the status is active"""
+    database[CmdbType.COLLECTION].update_one({'public_id': TYPE_ID},
+                                             {'$set': {'fields': [{'name': 'status', 'label': 'S', 'type': 'text'}]}})
+    database[CmdbAccessAssignment.COLLECTION].insert_one({'public_id': 9902, 'group_id': MANAGER_GROUP_ID,
+                                                          'role_id': ROLE_ID, 'scope': [ACTIVE], 'description': ''})
+
+
+@pytest.mark.usefixtures('scoped_manager')
+@pytest.mark.parametrize('scope, expected', [([ACTIVE], HTTPStatus.CREATED), ('*', HTTPStatus.FORBIDDEN)],
+                         ids=['within-the-condition', 'wider'])
+def test_a_group_is_measured_within_its_assignments_scope(rest_api, database: Any, scope: Any,
+                                                          expected: HTTPStatus) -> None:
+    """The group's assignment carrying the manager's condition is within reach"""
+    database[CmdbAccessAssignment.COLLECTION].update_one({'public_id': 9901}, {'$set': {'scope': scope}})
+
+    assert _create(rest_api, [REACHING_GROUP_ID], **_manager()).status_code == expected

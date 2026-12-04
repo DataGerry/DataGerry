@@ -79,6 +79,7 @@ from cmdb.interface.rest_api.routes.routes_helper import (
     request_wants_body,
 )
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_field_warnings import with_field_warnings
+from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_access_helper import abort_access_denied
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_person_selector_helper import (
     build_person_picker_payload,
     selectable_target_ids,
@@ -230,8 +231,7 @@ def insert_cmdb_object(data: dict[str, Any], request_user: CmdbUser) -> Response
         LOGGER.error("[insert_cmdb_object] ObjectsManagerGetError: %s", err, exc_info=True)
         abort_on_manager_error(err, "Failed to retrieve Object related data from the database!")
     except AccessDeniedError as err:
-        LOGGER.error("[insert_cmdb_object] AccessDeniedError: %s", err, exc_info=True)
-        abort(403, "No permission to insert the Object!")
+        abort_access_denied("insert_cmdb_object", err)
 
 # ---------------------------------------------------- CRUD - READ --------------------------------------------------- #
 
@@ -347,8 +347,7 @@ def get_cmdb_object(public_id: int, request_user: CmdbUser) -> Response:
         LOGGER.error("[get_cmdb_object] ObjectsManagerGetError: %s", err, exc_info=True)
         abort_on_manager_error(err, f"Failed to retrieve the Object with ID: {public_id} from the database!")
     except AccessDeniedError as err:
-        LOGGER.error("[get_cmdb_object] AccessDeniedError: %s", err, exc_info=True)
-        abort(403, "No permission to retrieve the object!")
+        abort_access_denied("get_cmdb_object", err)
 
 
 @objects_blueprint.route('/', methods=['GET', 'HEAD'])
@@ -528,8 +527,7 @@ def get_native_cmdb_object(public_id: int, request_user: CmdbUser) -> Response:
         LOGGER.error("[get_native_cmdb_object] ObjectsManagerGetError: %s", err, exc_info=True)
         abort_on_manager_error(err, f"Failed to retrieve the Object with ID: {public_id} from the database!")
     except AccessDeniedError as err:
-        LOGGER.error("[get_native_cmdb_object] AccessDeniedError: %s", err, exc_info=True)
-        abort(403, "No permission to retrieve the object!")
+        abort_access_denied("get_native_cmdb_object", err)
 
 
 @objects_blueprint.route('/group/<string:value>', methods=['GET'])
@@ -625,8 +623,7 @@ def get_cmdb_object_mds_reference(public_id: int, request_user: CmdbUser) -> Res
         LOGGER.error("[get_cmdb_object_mds_reference] ObjectsManagerGetError: %s", err, exc_info=True)
         abort_on_manager_error(err, "Failed to retrieve the requested Object from the database!")
     except AccessDeniedError as err:
-        LOGGER.error("[get_cmdb_object_mds_reference] AccessDeniedError: %s", err, exc_info=True)
-        abort(403, "No permission for this action!")
+        abort_access_denied("get_cmdb_object_mds_reference", err)
 
 
 @objects_blueprint.route('/references/<int:public_id>', methods=['GET', 'HEAD'])
@@ -708,8 +705,7 @@ def get_cmdb_object_references(public_id: int, params: CollectionParameters, req
         LOGGER.error("[get_cmdb_object_references] %s: %s", type(err).__name__, err, exc_info=True)
         abort_on_iteration_error(err, "Failed to retrieve Objects from the database!")
     except AccessDeniedError as err:
-        LOGGER.error("[get_cmdb_object_references] AccessDeniedError: %s", err, exc_info=True)
-        abort(403, "No permission for this action!")
+        abort_access_denied("get_cmdb_object_references", err)
 
 
 @objects_blueprint.route('/state/<int:public_id>', methods=['GET'])
@@ -748,8 +744,8 @@ def get_cmdb_object_state(public_id: int, request_user: CmdbUser) -> Response:
     except ObjectsManagerGetError as err:
         LOGGER.error("[get_cmdb_object_state] ObjectsManagerGetError: %s", err, exc_info=True)
         abort_on_manager_error(err, "Failed to retrieve the requested Object from the database!")
-    except AccessDeniedError:
-        abort(403, "Access denied: You do not have sufficient permissions to perform this action!")
+    except AccessDeniedError as err:
+        abort_access_denied("get_cmdb_object_state", err)
 
 
 # --------------------------------------------------- CRUD - UPDATE -------------------------------------------------- #
@@ -824,8 +820,8 @@ def update_cmdb_object(public_id: int, data: dict[str, Any], request_user: CmdbU
         abort_if_too_large(err)
         LOGGER.error("[update_cmdb_object] ObjectsManagerUpdateError: %s", err, exc_info=True)
         abort(400, "Failed to update the requested Object in the database!")
-    except AccessDeniedError:
-        abort(403, "Access denied: You do not have sufficient permissions to perform this action!")
+    except AccessDeniedError as err:
+        abort_access_denied("update_cmdb_object", err)
 
 
 @objects_blueprint.route('/<int:public_id>', methods=['PATCH'])
@@ -891,8 +887,8 @@ def patch_cmdb_object(public_id: int, request_user: CmdbUser) -> Response:
         abort_if_too_large(err)
         LOGGER.error("[patch_cmdb_object] ObjectsManagerUpdateError: %s", err, exc_info=True)
         abort(400, "Failed to update the requested Object in the database!")
-    except AccessDeniedError:
-        abort(403, "Access denied: You do not have sufficient permissions to perform this action!")
+    except AccessDeniedError as err:
+        abort_access_denied("patch_cmdb_object", err)
 
 
 @objects_blueprint.route('/', methods=['PATCH'])
@@ -941,8 +937,8 @@ def patch_cmdb_objects(request_user: CmdbUser) -> Response:
         abort_if_too_large(err)
         LOGGER.error("[patch_cmdb_objects] ObjectsManagerUpdateError: %s", err, exc_info=True)
         abort(400, "Failed to update the requested Objects in the database!")
-    except AccessDeniedError:
-        abort(403, "Access denied: You do not have sufficient permissions to perform this action!")
+    except AccessDeniedError as err:
+        abort_access_denied("patch_cmdb_objects", err)
 
 
 @objects_blueprint.route('/state/<int:public_id>', methods=['PUT'])
@@ -1044,8 +1040,8 @@ def update_cmdb_object_state(public_id: int, request_user: CmdbUser) -> Response
         abort_if_too_large(err)
         LOGGER.error("[update_cmdb_object_state] ObjectsManagerUpdateError: %s", err, exc_info=True)
         abort(400, "Failed to update the Object in the database!")
-    except AccessDeniedError:
-        abort(403, "Access denied: You do not have sufficient permissions to perform this action!")
+    except AccessDeniedError as err:
+        abort_access_denied("update_cmdb_object_state", err)
 
 
 # --------------------------------------------------- CRUD - DELETE -------------------------------------------------- #
@@ -1094,8 +1090,8 @@ def delete_cmdb_object(public_id: int, request_user: CmdbUser) -> Response:
     except ObjectsManagerDeleteError as err:
         LOGGER.error("[delete_cmdb_object] ObjectsManagerDeleteError: %s", err, exc_info=True)
         abort(500, "Failed to delete the Object in the database!")
-    except AccessDeniedError:
-        abort(403, "Access denied: You do not have sufficient permissions to perform this action!")
+    except AccessDeniedError as err:
+        abort_access_denied("delete_cmdb_object", err)
 
 
 @objects_blueprint.route('/delete/<string:public_ids>', methods=['DELETE'])
@@ -1183,5 +1179,5 @@ def delete_many_cmdb_objects(public_ids: str, request_user: CmdbUser) -> Respons
     except ObjectsManagerDeleteError as err:
         LOGGER.error("[delete_many_cmdb_objects] ObjectsManagerDeleteError: %s", err, exc_info=True)
         abort(500, "Failed to delete the Object in the database!")
-    except AccessDeniedError:
-        abort(403, "Access denied: You do not have sufficient permissions to perform this action!")
+    except AccessDeniedError as err:
+        abort_access_denied("delete_many_cmdb_objects", err)

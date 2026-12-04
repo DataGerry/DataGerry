@@ -17,12 +17,12 @@
 The release check of the Field Rules: a review rule on a server Type through the real routes
 
 A server Type with a regular field (``host``), a ``system`` field stamped by the rule (``reviewed_at``, a date) and a
-second ``system`` field carrying a default (``origin``); the operators edit regular fields. Pinned: the CRUD routes
-(the ``set`` stored cast; every problem in one 400; the name fixed; the check answering the reach per Type; the list
-narrowed to a user group); an object write changing ``host`` gets ``reviewed_at`` stamped by the server and the log
-entry names the rule; an untriggered write stays as it was; an invalid rule value refuses the write naming the rule; a
-create fills the ``system`` default after the check; a Type change removing the rule's field is refused; a scope may
-not compare a field a rule sets
+second ``system`` field carrying a default (``origin``); the operators edit regular fields. Pinned: the CRUD routes (the
+``set`` stored cast; every problem in one 400; the name fixed; the check answering the reach per Type, its name not
+judged; the list narrowed to a user group); an object write changing ``host`` gets ``reviewed_at`` stamped by the server
+and the log entry names the rule; an untriggered write stays as it was; an invalid rule value refuses the write naming
+the rule; a create fills the ``system`` default after the check; a Type change removing the rule's field is refused; a
+scope may not compare a field a rule sets
 """
 from datetime import datetime, timezone
 from http import HTTPStatus
@@ -176,6 +176,15 @@ class TestRoutes:
         assert response.status_code == HTTPStatus.OK, response.get_json()
         result: dict[str, Any] = response.get_json()['result']
         assert (result['types'], result['objects']) == ([{'type_id': SERVER, 'objects': 1}], 1)
+        assert rest_api.get(FIELD_RULES).get_json()['total'] == 0
+
+    @pytest.mark.parametrize('name', ['', None, 'Not A Slug'], ids=['empty', 'null', 'no-slug'])
+    def test_the_check_does_not_judge_the_name(self, rest_api, name: str | None) -> None:
+        """The dialog checks a rule before its name is typed - the reach answers, nothing stored"""
+        response = rest_api.post(f'{FIELD_RULES}/check', json={**RULE_BODY, 'name': name})
+
+        assert response.status_code == HTTPStatus.OK, response.get_json()
+        assert response.get_json()['result']['objects'] == 1
         assert rest_api.get(FIELD_RULES).get_json()['total'] == 0
 
     def test_the_check_asks_what_the_other_dry_runs_ask(self, rest_api, db) -> None:

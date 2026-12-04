@@ -41,7 +41,7 @@ from cmdb.interface.rest_api.routes.access_routes.access_delete_cascade import (
 )
 from cmdb.interface.rest_api.routes.access_routes.access_delegation import (
     abort_unless_assigned_role_within_reach,
-    delegable_role_ids,
+    delegable_role_scopes,
 )
 from cmdb.interface.rest_api.routes.access_routes.access_scope_guard import guard_role_scope_change
 from cmdb.interface.rest_api.routes.access_routes.field_rule_guard import guard_role_rule_change
@@ -65,6 +65,7 @@ from cmdb.interface.rest_api.routes.access_routes.access_route_constants import 
     SCOPE_ROLE_CREATE_SCHEMA,
     SCOPE_ROLE_SEARCHABLE_FIELDS,
     SCOPE_ROLE_UPDATE_SCHEMA,
+    DELEGABLE_SCOPES_KEY,
     WITHIN_REACH_PARAM,
     AccessRightName,
     AccessUsageKey,
@@ -174,7 +175,8 @@ def get_scope_roles(params: CollectionParameters, request_user: CmdbUser) -> Res
     """
     HTTP `GET`/`HEAD` route for one page of the scope roles - ``?filter=``, ``?search=``, ``?sort=``, paging, and
     ``?within_reach=true`` for only the roles the caller may hand out as a delegate (every role for an
-    administrator) - ahead of the client's filter
+    administrator) - ahead of the client's filter - each with ``delegable_scopes``: ``["*"]``, or the condition lists
+    one of which the assignment's scope must carry (a role the caller holds only within a condition)
 
     Args:
         params (CollectionParameters): The collection parameters
@@ -188,11 +190,14 @@ def get_scope_roles(params: CollectionParameters, request_user: CmdbUser) -> Res
     """
     manager: ScopeRolesManager = _manager(request_user)
     condition: dict[str, Any] | None = None
+    extras: dict[int, dict[str, Any]] | None = None
 
     if read_boolean_query_param(WITHIN_REACH_PARAM, False):
-        condition = {ScopeRoleKey.PUBLIC_ID.value: {'$in': delegable_role_ids(request_user, manager.all_roles())}}
+        scopes: dict[int, list[Any]] = delegable_role_scopes(request_user, manager.all_roles())
+        condition = {ScopeRoleKey.PUBLIC_ID.value: {'$in': list(scopes)}}
+        extras = {role_id: {DELEGABLE_SCOPES_KEY: within} for role_id, within in scopes.items()}
 
-    return list_response(manager, CmdbScopeRole, params, SCOPE_ROLE_SEARCHABLE_FIELDS, condition)
+    return list_response(manager, CmdbScopeRole, params, SCOPE_ROLE_SEARCHABLE_FIELDS, condition, extras)
 
 
 @scope_roles_blueprint.route('/<int:public_id>', methods=['GET', 'HEAD'])

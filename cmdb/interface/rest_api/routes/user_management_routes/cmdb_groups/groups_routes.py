@@ -492,7 +492,7 @@ def delete_cmdb_user_group(public_id: int, params: GroupDeletionParameters, requ
     mapping row). The access assignments granting to the group are deleted (counted in the answer's
     ``assignments_deleted``), inside the same ledger - refused (400) when that leaves a Type viewable by no group, or
     opens a restricted Type to every group without ``unrestrict=true``. ``GET /groups/<id>/usage`` answers the same
-    census beforehand. The stored type ACLs are not edited - they decide nothing since the access engine does
+    census beforehand
 
     Every refusal runs before anything is written. The writes - the redistribution
     (``redistribute_members``), then the group delete - are recorded in a WriteLedger first, so a failure

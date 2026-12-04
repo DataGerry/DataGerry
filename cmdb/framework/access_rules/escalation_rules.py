@@ -22,17 +22,24 @@ assigned to one - may grant only what the caller's own grants already allow: eac
 and writing fields wherever it grants a writing operation with ``write_regular_fields``, and each field class it
 grants wherever it grants a writing operation. A role on every Type needs the operation on every
 restricted Type. Judged against the caller's grants before the write
+
+An assignment is judged with its scope: inside it, the caller's conditional assignments whose every condition the
+scope carries grant in full (``grants_within_scope``). So a role held only within a condition can be handed on
+with a scope carrying that condition - never wider. ``delegable_scopes`` answers the smallest such scopes
 """
+import json
 from collections.abc import Collection, Mapping
 from typing import Any
 
-from cmdb.models.access_model import ScopeOperation, ScopeRoleKey
+from cmdb.models.access_model import UNCONDITIONAL_SCOPE, ScopeOperation, ScopeRoleKey
 from cmdb.framework.access_engine import (
     FIELD_WRITING_OPERATIONS,
     AccessGrants,
     TypeSet,
+    grants_within_scope,
     role_operations,
 )
+from cmdb.framework.scope_compiler import scope_holds_conditions
 from cmdb.framework.access_rules.access_rule_constants import AccessRuleMessage, ReachPart
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -119,7 +126,7 @@ def class_types(grants: AccessGrants, operation: ScopeOperation, field_class: st
 
 
 def own_reach_problem(grants: AccessGrants, role_id: int | str, role: Mapping[str, Any], group_ids: Collection[int],
-                      caller_group_ids: Collection[int]) -> str | None:
+                      caller_group_ids: Collection[int], scope: Any = UNCONDITIONAL_SCOPE) -> str | None:
     """
     Refuses a scope role reaching one of the caller's own groups with more than the caller holds
 
@@ -129,6 +136,8 @@ def own_reach_problem(grants: AccessGrants, role_id: int | str, role: Mapping[st
         role (Mapping[str, Any]): The role as it would be stored
         group_ids (Collection[int]): The groups the role is (to be) assigned to
         caller_group_ids (Collection[int]): The caller's groups
+        scope (Any): The scope the role is (to be) assigned with - measured within it (``grants_within_scope``).
+            Defaults to the unconditional scope
 
     Returns:
         str | None: The problem, or None when no own group is reached or the role stays within reach
@@ -136,7 +145,7 @@ def own_reach_problem(grants: AccessGrants, role_id: int | str, role: Mapping[st
     if not set(group_ids) & set(caller_group_ids):
         return None
 
-    beyond: list[str] = beyond_reach(grants, role)
+    beyond: list[str] = beyond_reach(grants_within_scope(grants, scope), role)
 
     if not beyond:
         return None
@@ -146,26 +155,62 @@ def own_reach_problem(grants: AccessGrants, role_id: int | str, role: Mapping[st
     return AccessRuleMessage.BEYOND_OWN_REACH.value.format(role_id=role_id, beyond=beyond_text)
 
 
-def delegation_problem(grants: AccessGrants, role_id: int, role: Mapping[str, Any]) -> str | None:
+def delegation_problem(grants: AccessGrants, role_id: int, role: Mapping[str, Any],
+                       scope: Any = UNCONDITIONAL_SCOPE) -> str | None:
     """
-    Refuses a scope role a delegate may not hand out: it grants beyond the delegate's own access - measured against
-    everything the delegate's assignments grant together, for any user group
+    Refuses a scope role a delegate may not hand out with a scope: it grants beyond the delegate's own access inside
+    that scope - measured against everything the delegate's assignments grant together there, for any user group
 
     Args:
         grants (AccessGrants): The delegate's grants
         role_id (int): The role's public_id
         role (Mapping[str, Any]): The role as stored
+        scope (Any): The scope the assignment carries (``grants_within_scope``). Defaults to the unconditional scope
 
     Returns:
         str | None: The problem, or None when the role stays within the delegate's access
     """
-    beyond: list[str] = beyond_reach(grants, role)
+    beyond: list[str] = beyond_reach(grants_within_scope(grants, scope), role)
 
     if not beyond:
         return None
 
     return AccessRuleMessage.BEYOND_DELEGATION.value.format(role_id=role_id,
                                                             beyond=ReachPart.SEPARATOR.value.join(beyond))
+
+
+def delegable_scopes(grants: AccessGrants, role: Mapping[str, Any]) -> list[Any]:
+    """
+    The smallest scopes the caller may hand a scope role on with: the unconditional scope when the role stays within
+    the caller's unconditional grants; else each distinct condition list of the caller's conditional assignments
+    within which the role stays (``grants_within_scope``) and that carries no other such list. A scope carrying all
+    conditions of one of them is within reach as well - combining several lists may reach further than any of them,
+    which the write judges
+
+    Args:
+        grants (AccessGrants): The caller's grants
+        role (Mapping[str, Any]): The scope role as stored
+
+    Returns:
+        list[Any]: ``["*"]``, or the condition lists in the order of the caller's assignments; empty when the role is
+            beyond the caller in every scope
+    """
+    if not beyond_reach(grants, role):
+        return [UNCONDITIONAL_SCOPE]
+
+    candidates: dict[str, list[dict[str, Any]]] = {}
+
+    for entry in grants.entries:
+        conditions: list[dict[str, Any]] = list(entry.scope or [])
+
+        if scope_holds_conditions(conditions, conditions):
+            candidates.setdefault(json.dumps(conditions, sort_keys=True, default=str), conditions)
+
+    within: list[list[dict[str, Any]]] = [conditions for conditions in candidates.values()
+                                          if not beyond_reach(grants_within_scope(grants, conditions), role)]
+
+    return [conditions for conditions in within
+            if not any(other is not conditions and scope_holds_conditions(conditions, other) for other in within)]
 
 
 def _types_text(type_set: TypeSet) -> str:

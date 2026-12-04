@@ -26,7 +26,7 @@ from typing import Any
 
 from werkzeug import Response
 
-from cmdb.manager import AccessAssignmentsManager, GroupsManager, ScopeRolesManager, TypesManager
+from cmdb.manager import AccessAssignmentsManager, GroupsManager, LocationsManager, ScopeRolesManager, TypesManager
 from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
 from cmdb.framework.access_rules import AccessRuleMessage, RoleReader
 from cmdb.models.user_model import CmdbUser
@@ -37,6 +37,7 @@ from cmdb.interface.rest_api.routes.access_routes.access_change_guard import (
     guard_assignment_write,
 )
 from cmdb.interface.rest_api.routes.access_routes.access_delegation import (
+    DelegatedRole,
     abort_if_assignment_beyond_caller,
     abort_unless_delegable,
 )
@@ -101,7 +102,7 @@ def _manager(request_user: CmdbUser) -> AccessAssignmentsManager:
 
 def _judged(manager: AccessAssignmentsManager, request_user: CmdbUser, assignment: dict[str, Any],
             own_id: int | None = None, sent: dict[str, Any] | None = None,
-            stored_role_id: int | None = None) -> dict[str, Any]:
+            stored: dict[str, Any] | None = None) -> dict[str, Any]:
     """
     Judges an assignment as it would be stored against the caller's user groups and scope roles - and against the
     caller (``abort_if_assignment_beyond_caller``): their own reach for a group they are in, a delegate's access
@@ -112,7 +113,8 @@ def _judged(manager: AccessAssignmentsManager, request_user: CmdbUser, assignmen
         assignment (dict[str, Any]): The assignment as it would be stored
         own_id (int | None): The assignment being updated; None for a create
         sent (dict[str, Any] | None): An update's body - only its references are judged
-        stored_role_id (int | None): An update's role as stored - a delegate's write is judged on it too
+        stored (dict[str, Any] | None): An update's assignment as stored - a delegate's write is judged on its role
+            and scope too
 
     Raises:
         HTTPException: 400 naming every problem; 403 when the role would give the caller's own group more than the
@@ -124,16 +126,33 @@ def _judged(manager: AccessAssignmentsManager, request_user: CmdbUser, assignmen
     groups: GroupsManager = ManagerProvider.get_manager(ManagerType.GROUPS, request_user)
     stored_roles: ScopeRolesManager = ManagerProvider.get_manager(ManagerType.SCOPE_ROLES, request_user)
     types: TypesManager = ManagerProvider.get_manager(ManagerType.TYPES, request_user)
+    locations: LocationsManager = ManagerProvider.get_manager(ManagerType.LOCATIONS, request_user)
     role_id: int = assignment[AccessAssignmentKey.ROLE_ID.value]
     # The assignment's role read once - the payload, the Field Rule guard and the own-reach check all judge it
     roles: RoleReader = RoleReader(stored_roles, {role_id: stored_roles.get_item(role_id, as_dict=True)})
-    payload: dict[str, Any] = assignment_payload(manager, groups, roles, assignment, own_id, sent, types)
+    payload: dict[str, Any] = assignment_payload(manager, groups, roles, assignment, own_id, sent, types, locations)
     guard_scope_rule_fields(request_user, roles, role_id, payload[AccessAssignmentKey.SCOPE.value])
-    delegated: list[int] = [role_id] if stored_role_id is None else [stored_role_id, role_id]
-    abort_if_assignment_beyond_caller(request_user, payload[AccessAssignmentKey.GROUP_ID.value], role_id,
-                                      roles.get_item(role_id) or {}, delegated, roles)
+    delegated: list[DelegatedRole] = [(role_id, payload[AccessAssignmentKey.SCOPE.value])]
+
+    if stored is not None:
+        delegated.insert(0, _delegated(stored))
+
+    abort_if_assignment_beyond_caller(request_user, payload, role_id, roles.get_item(role_id) or {}, delegated, roles)
 
     return payload
+
+
+def _delegated(assignment: dict[str, Any]) -> DelegatedRole:
+    """
+    The role and scope a delegate's write on a stored assignment is judged on
+
+    Args:
+        assignment (dict[str, Any]): The stored assignment
+
+    Returns:
+        DelegatedRole: Its role's public_id and its scope
+    """
+    return assignment[AccessAssignmentKey.ROLE_ID.value], assignment[AccessAssignmentKey.SCOPE.value]
 
 
 def _taken(assignment: dict[str, Any]) -> str:
@@ -202,8 +221,9 @@ def check_assignment_scope(data: dict[str, Any], request_user: CmdbUser) -> Resp
     """
     roles: ScopeRolesManager = ManagerProvider.get_manager(ManagerType.SCOPE_ROLES, request_user)
     types: TypesManager = ManagerProvider.get_manager(ManagerType.TYPES, request_user)
+    locations: LocationsManager = ManagerProvider.get_manager(ManagerType.LOCATIONS, request_user)
     role_id: int = data[AccessAssignmentKey.ROLE_ID.value]
-    scope: Any = checked_scope(roles, types, role_id, data[AccessAssignmentKey.SCOPE.value])
+    scope: Any = checked_scope(roles, types, role_id, data[AccessAssignmentKey.SCOPE.value], locations)
     guard_scope_rule_fields(request_user, roles, role_id, scope)
 
     return GetSingleResponse({AccessAssignmentKey.ROLE_ID.value: role_id, AccessAssignmentKey.SCOPE.value: scope},
@@ -307,8 +327,7 @@ def update_assignment(public_id: int, data: dict[str, Any], request_user: CmdbUs
     change: ChangeContext = ChangeContext(request_user, HistoryKind.ASSIGNMENT, take_comment(data))
     manager: AccessAssignmentsManager = _manager(request_user)
     stored: dict[str, Any] = load_or_404(manager, public_id, LABEL)
-    payload: dict[str, Any] = _judged(manager, request_user, keep_omitted_keys(data, stored), public_id, data,
-                                      stored[AccessAssignmentKey.ROLE_ID.value])
+    payload: dict[str, Any] = _judged(manager, request_user, keep_omitted_keys(data, stored), public_id, data, stored)
     guard_assignment_write(request_user, stored, payload)
 
     return update_response(manager, CmdbAccessAssignment, public_id, payload, _taken(payload), change, stored)
@@ -340,7 +359,7 @@ def delete_assignment(public_id: int, request_user: CmdbUser) -> Response:
     manager: AccessAssignmentsManager = _manager(request_user)
     stored: dict[str, Any] = load_or_404(manager, public_id, LABEL)
     abort_unless_assignment_confirmed(LABEL, public_id)
-    abort_unless_delegable(request_user, [stored[AccessAssignmentKey.ROLE_ID.value]])
+    abort_unless_delegable(request_user, [_delegated(stored)])
     guard_assignment_write(request_user, stored, None)
 
     return delete_response(manager, stored, change)

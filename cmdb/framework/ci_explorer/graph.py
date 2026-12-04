@@ -826,7 +826,7 @@ def assert_target_readable(
     """
     if is_denied(root_object, hidden_object_ids):
         raise CiExplorerTargetNotFoundError(
-            f"The ACL denies read access to the CmdbObject with ID:{request.target_id}!"
+            f"The access rules deny read access to the CmdbObject with ID:{request.target_id}!"
         )
 
 

@@ -290,6 +290,36 @@ class LocationsManager(BaseManager):
             raise LocationsManagerGetError(err) from err
 
 
+    def get_located_object_ids(self, object_ids: list[int]) -> set[int]:
+        """
+        Which of the given CmdbObjects are locations - carry a node in the location tree
+
+        One projected '$in' query over the unique object_id index; only the object ids leave the database
+
+        Args:
+            object_ids (list[int]): public_ids of the CmdbObjects to look up; an empty selection queries nothing
+
+        Raises:
+            LocationsManagerGetError: If the CmdbLocations could not be retrieved
+
+        Returns:
+            set[int]: The given ids that are locations
+        """
+        if not object_ids:
+            return set()
+
+        try:
+            documents: list[dict[str, Any]] = self.find(
+                criteria={LocationKey.OBJECT_ID.value: {'$in': list(object_ids)}},
+                projection={'_id': 0, LocationKey.OBJECT_ID.value: 1},
+            )
+        except BaseManagerGetError as err:
+            LOGGER.error("[get_located_object_ids] BaseManagerGetError: %s", err)
+            raise LocationsManagerGetError(err) from err
+
+        return {document[LocationKey.OBJECT_ID.value] for document in documents}
+
+
     def get_location_names(self, public_ids: list[int]) -> dict[int, str]:
         """
         Retrieves the display name of every given CmdbLocation, keyed by public_id

@@ -36,7 +36,9 @@ from cmdb.models.user_model import CmdbUser
 from cmdb.utils import BaseStrEnum, Builder, is_strict_int
 from cmdb.framework.access_rules import csv_lines, json_chunks
 from cmdb.interface.route_utils import abort_if_query_too_slow
+from cmdb.framework.search.list_search import build_list_search_stages
 from cmdb.interface.rest_api.routes.routes_helper import read_id_query_param, undone_on_failure
+from cmdb.interface.rest_api.routes.access_routes.access_route_constants import HISTORY_SEARCHABLE_FIELDS
 from cmdb.interface.rest_api.routes.access_routes.access_history_helper import ChangeContext, record_change
 from cmdb.errors.manager import BaseManagerIterationError
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -47,6 +49,7 @@ __all__: list[str] = [
     'EXPORT_LIMIT',
     'NEWEST_FIRST',
     'history_condition',
+    'history_search_stages',
     'parse_document_id',
     'MAX_DOCUMENT_ID',
     'export_entries',
@@ -71,6 +74,7 @@ class HistoryQuery(BaseStrEnum):
     GROUP_ID = 'group_id'
     KIND = 'kind'
     DOCUMENT_ID = 'document_id'
+    SEARCH = 'search'
     FORMAT = 'format'
 
 
@@ -110,6 +114,17 @@ def history_condition() -> dict[str, Any]:
     return condition
 
 
+def history_search_stages() -> list[dict[str, Any]]:
+    """
+    The stages of ``?search=`` over the history's searchable columns - the very stages the list runs, so an export
+    holds exactly the entries the searched list shows
+
+    Returns:
+        list[dict[str, Any]]: The stages; empty without a search term
+    """
+    return build_list_search_stages(request.args.get(HistoryQuery.SEARCH.value), HISTORY_SEARCHABLE_FIELDS)
+
+
 def parse_document_id(raw: str) -> int | str:
     """
     The stored form of a ``?document_id=`` - a number for the access documents' public_ids, text for the ids that
@@ -131,13 +146,16 @@ def parse_document_id(raw: str) -> int | str:
     return raw
 
 
-def export_entries(request_user: CmdbUser, condition: dict[str, Any]) -> list[dict[str, Any]]:
+def export_entries(request_user: CmdbUser, condition: dict[str, Any],
+                   search_stages: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     """
     The entries an export answers, newest first, at most ``EXPORT_LIMIT``
 
     Args:
         request_user (CmdbUser): The caller - names the tenant
         condition (dict[str, Any]): The filter (``history_condition``)
+        search_stages (list[dict[str, Any]] | None): The search's stages (``history_search_stages``), run after the
+            filter. Defaults to None (no search)
 
     Raises:
         HTTPException: 503 when the read ran past its time budget
@@ -149,6 +167,7 @@ def export_entries(request_user: CmdbUser, condition: dict[str, Any]) -> list[di
     history: AccessHistoryManager = ManagerProvider.get_manager(ManagerType.ACCESS_HISTORY, request_user)
     pipeline: list[dict[str, Any]] = [
         Builder.match_(condition),
+        *(search_stages or []),
         Builder.sort_({AccessHistoryKey.TIME.value: NEWEST_FIRST, AccessHistoryKey.PUBLIC_ID.value: NEWEST_FIRST}),
         Builder.limit_(EXPORT_LIMIT),
         Builder.project_({_MONGO_ID: 0}),

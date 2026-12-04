@@ -38,7 +38,9 @@ from .scope_grammar import (
     is_relative_date,
     is_user_token,
     network_value,
+    scope_holds_conditions,
     scope_shape_problems,
+    within_location_ids,
 )
 from .scope_fields import ScopeField, field_views, field_views_of_document, resolve_scope_fields
 from .scope_casting import cast_scope, cast_value
@@ -83,6 +85,8 @@ __all__: list[str] = [
     'canonical_blocks',
     'is_relative_date',
     'scope_shape_problems',
+    'within_location_ids',
+    'scope_holds_conditions',
     'ScopeField',
     'field_views',
     'field_views_of_document',

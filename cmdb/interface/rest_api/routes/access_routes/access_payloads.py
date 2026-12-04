@@ -27,13 +27,15 @@ from cmdb.manager import (
     AccessAssignmentsManager,
     FieldClassesManager,
     GroupsManager,
+    LocationsManager,
     ScopeRolesManager,
     TypesManager,
 )
-from cmdb.models.access_model import AccessAssignmentKey, FieldClassKey, ScopeRoleKey
+from cmdb.models.access_model import UNCONDITIONAL_SCOPE, AccessAssignmentKey, FieldClassKey, ScopeRoleKey
 from cmdb.models.group_model import in_administrator_group
 from cmdb.models.user_model import CmdbUser
 from cmdb.framework.access_engine import load_grants
+from cmdb.framework.scope_compiler import ScopeMessage, within_location_ids
 from cmdb.framework.access_rules import (
     AccessRuleMessage,
     RoleReader,
@@ -120,10 +122,38 @@ def scope_role_payload(roles: ScopeRolesManager, types: TypesManager, classes: F
     return dict(role)
 
 
+def scope_location_problems(locations: LocationsManager | None, scope: Any) -> list[str]:
+    """
+    The ``within`` blocks of a scope naming an object that is no location - such a block would match nothing, so the
+    save refuses it instead of storing an assignment that silently grants nothing. One read for every block
+
+    Args:
+        locations (LocationsManager | None): The location tree of the request's database; None checks nothing (an
+            internal caller)
+        scope (Any): The scope as sent
+
+    Raises:
+        LocationsManagerGetError: When the location tree could not be read
+
+    Returns:
+        list[str]: One problem per such block
+    """
+    named: list[tuple[int, int]] = within_location_ids(scope)
+
+    if locations is None or not named:
+        return []
+
+    located: set[int] = locations.get_located_object_ids(sorted({object_id for _, object_id in named}))
+
+    return [ScopeMessage.NOT_A_LOCATION.value.format(position=position, object_id=object_id)
+            for position, object_id in named if object_id not in located]
+
+
 def assignment_payload(assignments: AccessAssignmentsManager, groups: GroupsManager,
                        roles: ScopeRolesManager | RoleReader,
                        assignment: dict[str, Any], own_id: int | None = None,
-                       sent: dict[str, Any] | None = None, types: TypesManager | None = None) -> dict[str, Any]:
+                       sent: dict[str, Any] | None = None, types: TypesManager | None = None,
+                       locations: LocationsManager | None = None) -> dict[str, Any]:
     """
     Judges an assignment as it would be stored: its scope canonical, its group and role stored ones, no other
     assignment the same - and a scope condition list judged against the role's Types whenever the role or the scope
@@ -139,6 +169,8 @@ def assignment_payload(assignments: AccessAssignmentsManager, groups: GroupsMana
             assignment
         types (TypesManager | None): The Types of the request's database - the scope is judged with them; None
             judges no scope (an internal caller)
+        locations (LocationsManager | None): Its location tree - every ``within`` must name a location; None
+            checks no location
 
     Raises:
         HTTPException: 400 naming every problem
@@ -156,6 +188,8 @@ def assignment_payload(assignments: AccessAssignmentsManager, groups: GroupsMana
         if role:
             scope, scope_problems = judge_scope(scope, role_type_documents(role, types))
 
+        scope_problems += scope_location_problems(locations, assignment[AccessAssignmentKey.SCOPE.value])
+
     payload: dict[str, Any] = {**assignment, AccessAssignmentKey.SCOPE.value: canonical_scope(scope)}
     problems: list[str] = [*assignment_reference_problems(payload if sent is None else sent, groups, roles),
                            *scope_problems]
@@ -167,7 +201,7 @@ def assignment_payload(assignments: AccessAssignmentsManager, groups: GroupsMana
 
 
 def abort_if_beyond_own_reach(request_user: CmdbUser, role_id: int | str, role: dict[str, Any],
-                              group_ids: Collection[int]) -> None:
+                              group_ids: Collection[int], scope: Any = UNCONDITIONAL_SCOPE) -> None:
     """
     Refuses a scope role reaching one of the caller's own user groups with more than the caller holds - nobody
     assigns themselves beyond their own rights, not through a group they are in either. The caller's grants are read
@@ -179,6 +213,8 @@ def abort_if_beyond_own_reach(request_user: CmdbUser, role_id: int | str, role: 
         role_id (int | str): The role's public_id - a role not stored yet by its quoted name
         role (dict[str, Any]): The role as it would be stored
         group_ids (Collection[int]): The groups the role is (to be) assigned to
+        scope (Any): The scope it is (to be) assigned with - the caller's reach is measured within it. Defaults to
+            the unconditional scope (a role update, held by assignments of any scope)
 
     Raises:
         HTTPException: 403 naming what the role grants beyond the caller's reach
@@ -188,13 +224,14 @@ def abort_if_beyond_own_reach(request_user: CmdbUser, role_id: int | str, role: 
         return
 
     problem: str | None = own_reach_problem(load_grants(request_user), role_id, role, group_ids,
-                                            request_user.group_ids)
+                                            request_user.group_ids, scope)
 
     if problem:
         abort(403, problem)
 
 
-def checked_scope(roles: ScopeRolesManager, types: TypesManager, role_id: int, scope: Any) -> Any:
+def checked_scope(roles: ScopeRolesManager, types: TypesManager, role_id: int, scope: Any,
+                  locations: LocationsManager | None = None) -> Any:
     """
     The dry run of a scope against a role's Types - nothing written
 
@@ -203,9 +240,12 @@ def checked_scope(roles: ScopeRolesManager, types: TypesManager, role_id: int, s
         types (TypesManager): Its Types
         role_id (int): The scope role the assignment would grant
         scope (Any): The scope as sent
+        locations (LocationsManager | None): The location tree - every ``within`` must name a location; None
+            checks no location
 
     Raises:
-        HTTPException: 400 naming every problem - the role missing, the scope's shape, fields, values
+        HTTPException: 400 naming every problem - the role missing, the scope's shape, fields, values, a ``within``
+            naming no location
 
     Returns:
         Any: The scope as it would be stored - cast and canonical
@@ -216,6 +256,6 @@ def checked_scope(roles: ScopeRolesManager, types: TypesManager, role_id: int, s
         abort_on_problems([AccessRuleMessage.UNKNOWN_ROLE.value.format(role_id=role_id)])
 
     judged, problems = judge_scope(scope, role_type_documents(role, types))
-    abort_on_problems(problems)
+    abort_on_problems([*problems, *scope_location_problems(locations, scope)])
 
     return canonical_scope(judged)

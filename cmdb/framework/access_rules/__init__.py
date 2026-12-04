@@ -33,7 +33,7 @@ from .scope_role_rules import (
     scope_role_name_taken,
 )
 from .assignment_rules import canonical_scope, assignment_reference_problems, assignment_taken, conditional_only
-from .escalation_rules import types_beyond, beyond_reach, own_reach_problem, delegation_problem
+from .escalation_rules import types_beyond, beyond_reach, own_reach_problem, delegation_problem, delegable_scopes
 from .type_access_states import (
     TypeAccessState,
     assigned_roles,
@@ -109,6 +109,7 @@ __all__: list[str] = [
     'beyond_reach',
     'own_reach_problem',
     'delegation_problem',
+    'delegable_scopes',
     'TypeAccessState',
     'assigned_roles',
     'viewable_types',

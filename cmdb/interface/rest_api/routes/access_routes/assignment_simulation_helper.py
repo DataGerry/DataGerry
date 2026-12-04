@@ -31,6 +31,7 @@ from cmdb.database.database_constants import QUERY_TIME_LIMIT_MS
 from cmdb.manager import (
     AccessAssignmentsManager,
     GroupsManager,
+    LocationsManager,
     ObjectsManager,
     ScopeRolesManager,
     TypesManager,
@@ -79,6 +80,7 @@ from cmdb.framework.scope_compiler import (
 from cmdb.interface.route_utils import user_has_right
 from cmdb.interface.rest_api.routes.routes_helper import abort_on_problems
 from cmdb.interface.rest_api.routes.access_routes.access_change_guard import assignment_change, change_states
+from cmdb.interface.rest_api.routes.access_routes.access_payloads import scope_location_problems
 from cmdb.interface.rest_api.routes.access_routes.access_route_constants import SIMULATION_ASSIGNMENT_ID
 from cmdb.interface.rest_api.routes.user_management_routes.users_constants import UserAccessRight
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -239,7 +241,9 @@ def _judged(request_user: CmdbUser, data: dict[str, Any], role_reader: ScopeRole
 
     type_documents: list[dict[str, Any]] = role_type_documents(role, types)
     judged, problems = judge_scope(data[AccessAssignmentKey.SCOPE.value], type_documents)
-    abort_on_problems([*group_problems, *problems])
+    locations: LocationsManager = ManagerProvider.get_manager(ManagerType.LOCATIONS, request_user)
+    abort_on_problems([*group_problems, *problems,
+                       *scope_location_problems(locations, data[AccessAssignmentKey.SCOPE.value])])
 
     return _Simulated(group_id, role, canonical_scope(judged), type_documents, stored)
 

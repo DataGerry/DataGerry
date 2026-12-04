@@ -51,6 +51,8 @@ STRONG_GROUP_ID: int = 31
 WEAK_GROUP_ID: int = 32
 ROLE: dict[str, Any] = {'public_id': 41, 'types': [5], 'operations': ['edit']}
 REACH_PART: str = 'edit on Types [5]'
+EVERY: str = '*'
+WITHIN_SITE: list[dict[str, Any]] = [{'within': 107}]
 
 
 def _held(*names: str) -> MagicMock:
@@ -79,13 +81,14 @@ class TestGroupBeyondCaller:
         """Held rights, a role within reach"""
         monkeypatch.setattr(guard, 'beyond_reach', MagicMock(return_value=[]))
 
-        assert not group_beyond_caller(_held(HELD_RIGHT), MagicMock(), [HELD_RIGHT], [ROLE])
+        assert not group_beyond_caller(_held(HELD_RIGHT), MagicMock(), [HELD_RIGHT], [(ROLE, EVERY)])
 
     def test_the_rights_part_then_each_reach_part_once(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Two roles reaching the same way name it once"""
         monkeypatch.setattr(guard, 'beyond_reach', MagicMock(return_value=[REACH_PART]))
 
-        assert group_beyond_caller(_held(HELD_RIGHT), MagicMock(), [HELD_RIGHT, UNHELD_RIGHT], [ROLE, ROLE]) == [
+        assert group_beyond_caller(_held(HELD_RIGHT), MagicMock(), [HELD_RIGHT, UNHELD_RIGHT],
+                                   [(ROLE, EVERY), (ROLE, EVERY)]) == [
             MEMBERSHIP_RIGHTS_PART.format(names=[UNHELD_RIGHT]), REACH_PART]
 
     def test_no_grants_judges_no_role(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -93,8 +96,19 @@ class TestGroupBeyondCaller:
         reach = MagicMock(return_value=[REACH_PART])
         monkeypatch.setattr(guard, 'beyond_reach', reach)
 
-        assert not group_beyond_caller(_held(HELD_RIGHT), None, [HELD_RIGHT], [ROLE])
+        assert not group_beyond_caller(_held(HELD_RIGHT), None, [HELD_RIGHT], [(ROLE, EVERY)])
         reach.assert_not_called()
+
+    def test_each_role_is_measured_within_its_assignments_scope(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A role held only within a condition, assigned with that condition, is within reach"""
+        within = MagicMock(return_value='scoped grants')
+        reach = MagicMock(side_effect=lambda grants, _role: [] if grants == 'scoped grants' else [REACH_PART])
+        monkeypatch.setattr(guard, 'grants_within_scope', within)
+        monkeypatch.setattr(guard, 'beyond_reach', reach)
+
+        assert not group_beyond_caller(_held(HELD_RIGHT), 'grants', [HELD_RIGHT], [(ROLE, WITHIN_SITE)])
+        within.assert_called_once_with('grants', WITHIN_SITE)
+        reach.assert_called_once_with('scoped grants', ROLE)
 
 
 @pytest.fixture(name='reads')

@@ -99,9 +99,11 @@ FIELD_RULE_UPDATE_SCHEMA: dict[str, Any] = {
     **build_update_schema(CmdbFieldRule.SCHEMA, all_optional=True),
     **HISTORY_COMMENT_RULE,
 }
-# The check of a rule before it is stored: the rule, and the stored rule an edit is checked as (left out of the overlap)
+# The check of a rule before it is stored: the rule, and the stored rule an edit is checked as (left out of the
+# overlap). The name is not judged - the dialog checks a rule before its name is typed
 FIELD_RULE_CHECK_SCHEMA: dict[str, Any] = {
     **FIELD_RULE_CREATE_SCHEMA,
+    FieldRuleKey.NAME.value: {'type': 'string', 'required': False, 'nullable': True},
     FieldRuleKey.PUBLIC_ID.value: {'type': 'integer', 'required': False, 'min': 1},
 }
 # The Field Rules list narrowed to the rules a user group's own changes can trigger
@@ -229,6 +231,8 @@ UNRESTRICT_PARAM: str = 'unrestrict'
 
 # The scope role list's flag answering only the roles the caller may hand out
 WITHIN_REACH_PARAM: str = 'within_reach'
+# The key that flag answers beside each role: the smallest scopes the caller may hand it on with
+DELEGABLE_SCOPES_KEY: str = 'delegable_scopes'
 
 
 # The text a delete of the access rules is confirmed with: ``?confirm=`` carries the field class's or the scope role's

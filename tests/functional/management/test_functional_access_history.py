@@ -19,8 +19,9 @@ The release check of the access change history through the real routes
 Pinned: every access write records one entry with its diff, comment and the groups it concerns - a create, an update,
 a delete with ``?comment=``, a Field Protection update; the cascades of a user group delete and a Type delete record
 theirs under their source; the list filters by group and kind (400 for an unknown kind), one entry reads back, a missing
-one is a 404; the export answers JSON and CSV with ``base.access.history.export`` and 403 without; the retention sets,
-changes and drops the TTL index and records its own change; an entry that cannot be written undoes the change
+one is a 404; the export answers JSON and CSV with ``base.access.history.export`` and 403 without, narrowed by
+``?search=`` exactly like the list; the retention sets, changes and drops the TTL index and records its own change; an
+entry that cannot be written undoes the change
 """
 import csv
 import io
@@ -58,6 +59,7 @@ CLASSES: str = '/access/field_classes'
 ROLES: str = '/access/scope_roles'
 ASSIGNMENTS: str = '/access/assignments'
 COMMENT: str = 'ISO change 42'
+SEARCHED_COMMENT: str = 'quarterly review'
 SECONDS_PER_DAY: int = 86400
 RETENTION_DAYS: int = 30
 UNRESTRICT: dict[str, str] = {'unrestrict': 'true'}
@@ -270,6 +272,22 @@ class TestReading:
         assert rest_api.get(HISTORY, **viewer).status_code == HTTPStatus.OK
         assert rest_api.get(f'{HISTORY}/export', query_string={'format': 'xml'}).status_code == \
             HTTPStatus.BAD_REQUEST
+
+    def test_the_export_holds_exactly_the_searched_entries(self, rest_api) -> None:
+        """``?search=`` narrows the export like the list - the searched-then-exported file is what the screen showed"""
+        rest_api.post(CLASSES, json={'name': 'history-searched', 'label': 'S', 'comment': SEARCHED_COMMENT})
+        rest_api.post(CLASSES, json={'name': 'history-other', 'label': 'O', 'comment': COMMENT})
+        search: dict[str, str] = {'search': SEARCHED_COMMENT}
+
+        listed = rest_api.get(HISTORY, query_string=search).get_json()['results']
+        exported = rest_api.get(f'{HISTORY}/export', query_string=search).get_json()
+        as_csv = rest_api.get(f'{HISTORY}/export', query_string={**search, 'format': 'csv'})
+
+        assert [entry['comment'] for entry in listed] == [SEARCHED_COMMENT]
+        assert [entry['public_id'] for entry in exported] == [entry['public_id'] for entry in listed]
+        assert [row['comment'] for row in csv.DictReader(io.StringIO(as_csv.get_data(as_text=True)))] == \
+            [SEARCHED_COMMENT]
+        assert len(rest_api.get(f'{HISTORY}/export').get_json()) == 2
 
     @pytest.mark.parametrize('document_id', ['²', '9' * 20, '9' * 5000], ids=['non-ascii-digit', 'beyond-long', 'huge'])
     def test_a_document_id_that_is_no_storable_number_matches_nothing(self, rest_api, document_id: str) -> None:

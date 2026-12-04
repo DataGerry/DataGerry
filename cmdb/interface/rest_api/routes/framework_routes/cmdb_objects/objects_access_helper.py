@@ -23,8 +23,12 @@ Whether a missing object is refused is the caller's choice - the object's logs o
 The write check (``abort_unless_write_allowed``) is the access engine's decision on the object itself: the Type of
 each state the operation touches, and every field the write changes. The Field Rules run right after it
 (``apply_object_field_rules``) - as the server, so nothing they write is judged against the writer
+
+A refusal the manager raises (``AccessDeniedError``) answers its own text (``abort_access_denied``): the access
+engine's, or the deactivated Type's. It is an ordinary answer, so it is logged at INFO, without a traceback
 """
-from typing import Any
+from logging import Logger, getLogger
+from typing import Any, NoReturn
 
 from flask import abort
 
@@ -37,6 +41,24 @@ from cmdb.models.user_model import CmdbUser
 
 from cmdb.errors.security import AccessDeniedError
 # -------------------------------------------------------------------------------------------------------------------- #
+
+LOGGER: Logger = getLogger(__name__)
+
+
+def abort_access_denied(route: str, err: AccessDeniedError) -> NoReturn:
+    """
+    Answers a refused object access with the refusal's own text - one wording for every object route - and logs it
+    at INFO without a traceback, since a refusal is an ordinary answer, not a fault
+
+    Args:
+        route (str): The route's function name, for the log line
+        err (AccessDeniedError): The refusal the manager raised
+
+    Raises:
+        HTTPException: 403 with the refusal's text
+    """
+    LOGGER.info("[%s] Refused: %s", route, err)
+    abort(403, str(err))
 
 def read_object_or_abort(
     object_id: int,
