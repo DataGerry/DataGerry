@@ -36,7 +36,6 @@ from logging import Logger, getLogger
 from typing import Any
 from datetime import datetime, timezone
 
-from cmdb.security.acl.access_control_list import AccessControlList
 from cmdb.utils import coerce_document_dates
 from cmdb.models.cmdb_dao import CmdbDAO
 from cmdb.models.type_model.type_summary import TypeSummary
@@ -69,23 +68,6 @@ LOGGER: Logger = getLogger(__name__)
 # -------------------------------------------------------------------------------------------------------------------- #
 
 
-def _stored_acl_document(stored_acl: Any) -> dict[str, Any]:
-    """
-    The stored ``acl`` as the document ``AccessControlList.from_data`` reads
-
-    A null - or anything else that is no document - reads as no ACL, exactly as an absent key does, instead of
-    failing the whole type: the same reading ``AccessControlList.normalize_stored`` gives it
-
-    Args:
-        stored_acl (Any): The stored ``acl`` value, whatever its shape
-
-    Returns:
-        dict[str, Any]: The value itself when it is a document, otherwise an empty one
-    """
-    return stored_acl if isinstance(stored_acl, dict) else {}
-
-
-# pylint: disable=too-many-instance-attributes
 class CmdbType(CmdbDAO):
     """
     Represents a CmdbType in DataGerry
@@ -122,6 +104,15 @@ class CmdbType(CmdbDAO):
                 'special_type': {'$in': sorted(member.value for member in SpecialType.get_singleton_types())},
             },
         },
+        # One default Type per marker: of the system Types (the default PERSON and PERSON_GROUP Types) each marker is
+        # carried once, so the default a marker's reader looks up is one Type, and two processes seeding at once
+        # cannot both store one
+        {
+            'keys': [('special_type', CmdbDAO.DAO_ASCENDING)],
+            'name': 'special_type_system_default',
+            'unique': True,
+            'partialFilterExpression': {'system_type': True},
+        },
     ]
 
     # pylint: disable=too-many-arguments, too-many-locals
@@ -149,7 +140,6 @@ class CmdbType(CmdbDAO):
         description: str | None = None,
         ci_explorer_label: str | None = None,
         ci_explorer_color: str | None = None,
-        acl: AccessControlList | None = None
     ) -> None:
         """
         Initializes a CmdbType
@@ -188,7 +178,6 @@ class CmdbType(CmdbDAO):
             description (str | None): A description of the CmdbType
             ci_explorer_label (str): Label displayed in the CI Explorer
             ci_explorer_color (str): Color of the CmdbType in the CI Explorer
-            acl (AccessControlList | None): AccessControlList for the CmdbType. Defaults to none
 
         Raises:
             CmdbTypeInitError: If initialization fails due to an error
@@ -214,7 +203,6 @@ class CmdbType(CmdbDAO):
             self.fields: list[dict[str, Any]] = fields or []
             self.ci_explorer_label: str | None = ci_explorer_label
             self.ci_explorer_color: str | None = ci_explorer_color
-            self.acl: AccessControlList | None = acl
 
             super().__init__(public_id=public_id)
         except Exception as err:
@@ -270,7 +258,6 @@ class CmdbType(CmdbDAO):
                 fields=data.get(TypeSchemaKey.FIELDS.value) or [],
                 ci_explorer_label=data.get(TypeSchemaKey.CI_EXPLORER_LABEL.value),
                 ci_explorer_color=data.get(TypeSchemaKey.CI_EXPLORER_COLOR.value),
-                acl=AccessControlList.from_data(_stored_acl_document(data.get(TypeSchemaKey.ACL.value))),
             )
         except Exception as err:
             raise CmdbTypeInitFromDataError(err) from err
@@ -313,7 +300,6 @@ class CmdbType(CmdbDAO):
                 TypeSchemaKey.FIELDS.value: instance.fields,
                 TypeSchemaKey.CI_EXPLORER_LABEL.value: instance.ci_explorer_label,
                 TypeSchemaKey.CI_EXPLORER_COLOR.value: instance.ci_explorer_color,
-                TypeSchemaKey.ACL.value: AccessControlList.to_json(instance.acl),
             }
         except Exception as err:
             raise CmdbTypeToJsonError(err) from err

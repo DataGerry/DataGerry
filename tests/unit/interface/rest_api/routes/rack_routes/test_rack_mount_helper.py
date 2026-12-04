@@ -60,6 +60,7 @@ from cmdb.interface.rest_api.routes.rack_routes.rack_mount_helper import (
     validate_placement_or_abort,
     validate_shape_or_abort,
 )
+from cmdb.framework.ipam.reference_disclosure import NO_HIDDEN_OBJECTS, HiddenObjects, hidden_types_from
 # -------------------------------------------------------------------------------------------------------------------- #
 
 RACK_ID: int = 700
@@ -68,7 +69,7 @@ RACK_TYPE_ID: int = 70
 PLAIN_TYPE_ID: int = 71
 NO_LOCATION_TYPE_ID: int = 72
 # A caller whose group may read every CmdbType
-NO_DENIED_TYPES: tuple[int, ...] = ()
+NO_DENIED_TYPES: HiddenObjects = NO_HIDDEN_OBJECTS
 OBJECT_ID: int = 800
 MOUNT_ID: int = 900
 OTHER_MOUNT_ID: int = 901
@@ -999,7 +1000,7 @@ def test_a_rack_the_caller_may_not_read_keeps_its_id_and_loses_its_name() -> Non
         'fields': [{'name': RackField.NAME.value, 'value': 'Rack A', 'type': 'text'}],
     }]
 
-    denied_rack_type: tuple[int, ...] = (RACK_TYPE_ID,)
+    denied_rack_type: HiddenObjects = hidden_types_from([RACK_TYPE_ID])
 
     assigned = resolve_assigned_racks(objects_manager, rack_mounts_manager, [OBJECT_ID], denied_rack_type)
 
@@ -1018,7 +1019,7 @@ def test_the_overview_meta_of_an_unreadable_member_is_blank() -> None:
     }
 
     summary_lines, type_meta, object_types = resolve_mounted_object_meta(
-        objects_manager, types_manager, [{'public_id': 1, 'object_id': OBJECT_ID}], (PLAIN_TYPE_ID,),
+        objects_manager, types_manager, [{'public_id': 1, 'object_id': OBJECT_ID}], hidden_types_from([PLAIN_TYPE_ID]),
     )
 
     assert summary_lines == {}

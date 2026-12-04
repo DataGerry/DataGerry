@@ -52,7 +52,8 @@ LOGINS: int = 4
 SLOW_SETUP_SECONDS: float = 0.3
 HOLDER: str = 'holder@x.io'
 LOGIN_USER: str = 'login@x.io'
-LEGACY_TYPE_ID: int = 1
+# Above the ids of the default person Types the validator seeds into every database
+LEGACY_TYPE_ID: int = 900
 
 
 @pytest.fixture(name='tenant')
@@ -90,6 +91,8 @@ def test_a_new_database_is_stamped_at_the_newest_migration(database_manager: Mon
 
     run_updates.assert_not_called()
     assert _stamp(database_manager, tenant) == _highest(database_manager, tenant)
+    # A new database holds no Type - not even a default person Type: only the person migration stores those
+    assert database_manager.get_collection(CmdbType.COLLECTION, tenant).count_documents({}) == 0
 
 
 def test_a_setup_that_stopped_before_the_stamp_is_stamped_not_replayed(

@@ -75,6 +75,8 @@ from cmdb.framework.ipam.subnet_overview import (
 from cmdb.framework.ipam.subnet_options import build_subnet_options_page
 from cmdb.framework.ipam.subnet_unassign import unassign_ips_from_subnet
 from cmdb.framework.ipam.subnet_export import build_subnet_ips_csv
+from cmdb.framework.ipam.read_scope import IpamReadScope, resolve_read_scope
+from cmdb.framework.person_selector.selector_labeller import person_labeller
 from cmdb.framework.exporter.export_filename_helper import build_ipam_export_filename
 from cmdb.interface.rest_api.routes.ipam_routes.ipam_route_helper import (
     read_ipam_managers,
@@ -96,6 +98,8 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_side_e
     build_object_write_emitter,
 )
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_constants import ObjectLogComment
+
+from cmdb.errors.security import AccessDeniedError
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LOGGER: Logger = getLogger(__name__)
@@ -280,7 +284,7 @@ def get_subnet_sector_ips(public_id: int, request_user: CmdbUser) -> Response:
     Raises:
         HTTPException: 400 when 'sector_start' is missing, when the object is not a SUBNET or the
                        subnet is too small to expose a distribution grid; 404 when no object with
-                       this public_id exists
+                       this public_id exists or the caller may not see it
 
     Returns:
         Response: {'sector': {ip_start, ip_end}, 'ips': {page, page_size, total, rows}}
@@ -295,6 +299,7 @@ def get_subnet_sector_ips(public_id: int, request_user: CmdbUser) -> Response:
     page, page_size = read_pagination_params()
 
     objects_manager, types_manager = read_ipam_managers(request_user)
+    read_scope: IpamReadScope = resolve_read_scope(request_user)
 
     result: dict[str, Any] = build_subnet_sector_ips(
         objects_manager,
@@ -303,6 +308,8 @@ def get_subnet_sector_ips(public_id: int, request_user: CmdbUser) -> Response:
         sector_start,
         page=page,
         page_size=page_size,
+        labeller=person_labeller(objects_manager, types_manager, read_scope.hidden),
+        read_scope=read_scope,
     )
 
     return DefaultResponse(result).make_response()
@@ -490,14 +497,18 @@ def unassign_ips_route(public_id: int, request_user: CmdbUser) -> Response:
 
     objects_manager, types_manager = read_ipam_managers(request_user)
 
-    result: dict[str, Any] = unassign_ips_from_subnet(
-        objects_manager,
-        types_manager,
-        public_id,
-        payload.get(IpamUnassignKey.IPS),
-        request_user,
-        raw_mode=payload.get(IpamUnassignKey.MODE),
-        on_write=build_object_write_emitter(request_user, ObjectLogComment.IPS_UNASSIGNED_FROM_SUBNET.value),
-    )
+    try:
+        result: dict[str, Any] = unassign_ips_from_subnet(
+            objects_manager,
+            types_manager,
+            public_id,
+            payload.get(IpamUnassignKey.IPS),
+            request_user,
+            raw_mode=payload.get(IpamUnassignKey.MODE),
+            on_write=build_object_write_emitter(request_user, ObjectLogComment.IPS_UNASSIGNED_FROM_SUBNET.value),
+        )
+    except AccessDeniedError as err:
+        # An owner's Type the caller may not UPDATE - the 403 this route promises, not the catch-all's 500
+        abort(403, str(err))
 
     return DefaultResponse(result).make_response()

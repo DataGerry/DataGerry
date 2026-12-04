@@ -49,7 +49,7 @@ from cmdb.interface.route_utils import API_KEY_HEADER
 from cmdb.interface.rest_api.api_level_enum import ApiLevel
 from cmdb.interface.rest_api.routes.port_routes import port_object_hooks
 from cmdb.interface.rest_api.routes.port_routes.port_route_constants import PortCloneError, PortRight
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 from cmdb.security.license.license_constants import LicenseFeature
 from tests.utils.cloud_mode import enable_hosted_cloud_mode
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -344,7 +344,7 @@ def fixture_cloud(rest_api, monkeypatch: pytest.MonkeyPatch, database_manager: M
     users.delete_many({'public_id': CLOUD_USER_ID})
     users.insert_one({
         'public_id': CLOUD_USER_ID, 'user_name': 'cloud-port-clone', 'email': CLOUD_EMAIL, 'active': True,
-        'group_id': ADMIN_GROUP_ID, 'database': database_name, 'api_level': ApiLevel.ADMIN,
+        'group_ids': [ADMIN_GROUP_ID], 'database': database_name, 'api_level': ApiLevel.ADMIN,
         'registration_time': datetime.now(timezone.utc),
     })
     portal = {

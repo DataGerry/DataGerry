@@ -24,23 +24,39 @@ from typing import Any
 from flask import current_app
 
 from cmdb.manager import ObjectsManager
+from cmdb.manager.object_scope_blocks import ObjectScopeBlocks
+from cmdb.manager.objects_config_item_helper import config_item_criteria
 from cmdb.manager.types_manager import TypesManager
 from cmdb.manager.section_templates_manager import SectionTemplatesManager
 
+from cmdb.framework.access_engine import (
+    can,
+    classes_of_fields,
+    refusal_message,
+    unwritable_fields,
+    warm_scope_blocks,
+)
+from cmdb.framework.object_required_fields import build_missing_required_errors, collect_missing_required_values
+from cmdb.framework.field_rules import RuleApplication, run_field_rules
+from cmdb.framework.access_engine.field_class_lookup import system_field_names
+from cmdb.framework.object_field_defaults import fill_object_defaults
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.user_model import CmdbUser
 from cmdb.models.object_model.cmdb_object_key_enum import (
     CmdbObjectKey,
     CmdbObjectFieldKey,
     CmdbObjectMdsKey,
     CmdbObjectMdsRowKey,
+    CmdbObjectScopeKey,
 )
 from cmdb.models.object_model.object_constants import ObjectWriteVerb
 from cmdb.models.type_model.cmdb_type import CmdbType
 from cmdb.models.type_model.field_key_enum import FieldKey
 from cmdb.models.special_type_model.special_type_enum import SpecialType
 from cmdb.framework.importer.importers.base_importer import BaseImporter
-from cmdb.framework.ipam.reference_disclosure import HiddenTypeIds, hidden_types_of
+from cmdb.framework.ipam.reference_disclosure import HiddenObjects, hidden_types_of
 from cmdb.framework.person_selector.selector_write_rule import SelectorRefusal, check_person_selector_values
+from cmdb.framework.person_sync.sync_lock import enforce_sync_lock
 from cmdb.framework.importer.configs.object_importer_config import ObjectImporterConfig
 from cmdb.framework.importer.importer_constants import (
     UNEXPECTED_OBJECT_IMPORT_ERROR,
@@ -133,13 +149,15 @@ class ObjectImporter(BaseImporter):
         # `resolve_target_type` falls back to reading it for any other caller
         self.target_type: CmdbType | None = None
         # The importer's denied Types, read once - when a person selector's ids are first judged
-        self.hidden_types: HiddenTypeIds | None = None
+        self.hidden_types: HiddenObjects | None = None
         # How many CmdbObjects are stored, counted once when the ConfigItem limit is first checked
         # (cloud mode) and then kept current by this import's own deletes and inserts - see
         # `_stored_object_count`. None until that first check
         self._object_count: int | None = None
         # The types other than the target type this import read, by public_id - see `_known_type`
         self._types: dict[Any, CmdbType | None] = {}
+        # What the Field Rules changed on each candidate written, by the candidate's identity - see `_write_refusal`
+        self._rule_changes: dict[int, list[dict[str, Any]]] = {}
 
         super().__init__(file=file, file_type=file_type, config=config)
 
@@ -332,6 +350,8 @@ class ObjectImporter(BaseImporter):
             ImporterObjectResponse: The success and failure messages for the batch
         """
         run_config = self.get_config()
+        # The required sets of the target type - judged on each row's final state, after the write check and the rules
+        self._type_context = type_context
         selected: list[tuple[dict[str, Any], dict[str, Any]]] = candidates[run_config.start_element:]
 
         if run_config.max_elements > 0:
@@ -400,7 +420,44 @@ class ObjectImporter(BaseImporter):
             else:
                 ready[row] = field_names
 
+        # The rows' scope blocks computed at once - each row's judgement below and in the writes reads none of its own
+        self._warm_scope_blocks([selected[row][1] for row in ready])
+
+        # A row without an id to overwrite is a create - judged now; one keeping its id is judged once it is known
+        # whether it overwrites (an edit) or is inserted (a create)
+        for row in [row for row in ready if CmdbObjectKey.PUBLIC_ID.value not in selected[row][1]]:
+            provided, current_import_object = selected[row]
+
+            try:
+                write_refusal: str | None = self._write_refusal(ScopeOperation.CREATE, None, current_import_object)
+            except Exception as err:
+                LOGGER.error("[_import] Unexpected error while importing object: %s", err, exc_info=True)
+                outcomes[row] = (None, _unexpected_failure(provided, err))
+                del ready[row]
+                continue
+
+            if write_refusal:
+                outcomes[row] = (None, ImportFailedMessage(failed_object=provided, errors=[write_refusal]))
+                del ready[row]
+
         return ready
+
+
+    def _warm_scope_blocks(self, documents: list[dict[str, Any]]) -> None:
+        """
+        Computes the scope blocks of the import's objects at once, ahead of judging each row - best-effort: a failed
+        read is logged, and each row's own judgement then reports it as that row's failure
+
+        Args:
+            documents (list[dict[str, Any]]): The objects about to be judged
+        """
+        if self.request_user is None:
+            return
+
+        try:
+            warm_scope_blocks(self.request_user, documents)
+        except BaseManagerGetError as err:
+            LOGGER.warning("[_import] Could not compute the rows' scope blocks ahead: %s", err)
 
 
     def _prepare_candidate(
@@ -429,8 +486,11 @@ class ObjectImporter(BaseImporter):
         # against the existing object's type
         provided_field_names = self._provided_field_names(current_import_object)
 
+        # As the REST write: the required fields are judged on the final state (``_write_refusal``), and the classed and
+        # system fields' defaults are the server's to fill, past the write check
         errors = normalize_and_validate_object(
             current_import_object, special_type, self.request_user.get_public_id(), type_context,
+            check_required=False, deferred_defaults=self._server_defaulted_fields(),
         )
 
         if not errors and (selector_refusal := self._person_selector_refusal(current_import_object, type_context)):
@@ -443,6 +503,109 @@ class ObjectImporter(BaseImporter):
             current_import_object.pop(CmdbObjectKey.PUBLIC_ID.value, None)
 
         return None, provided_field_names
+
+
+    def _write_refusal(self, operation: ScopeOperation, before: dict[str, Any] | None,
+                       after: dict[str, Any]) -> str | None:
+        """
+        Why the access engine refuses the importer this object write - the Type, or a field it may not write. A write
+        it allows gets, as the server, the defaults of its system fields on a create, then the Field Rules; a value a
+        rule would write invalid refuses it too. What they changed is kept for the object log (``_rule_changes_of``)
+
+        Args:
+            operation (ScopeOperation): CREATE or EDIT
+            before (dict[str, Any] | None): The stored object; None for a create
+            after (dict[str, Any]): The object as it would be stored - the rules' values are written into it
+
+        Raises:
+            AccessAssignmentsManagerGetError | ScopeRolesManagerGetError: When the importer's grants could not be read
+            FieldRulesManagerGetError | ObjectsManagerGetTypeError: When the rules or the Type could not be read
+
+        Returns:
+            str | None: The refusal, or None when the write is allowed
+        """
+        if refusal := refusal_message(can(self.request_user, operation, before, after)):
+            return refusal
+
+        object_type: CmdbType | None = self._known_type(after.get(CmdbObjectKey.TYPE_ID.value))
+
+        if object_type is None:
+            return None
+
+        deferred: set[str] = self._server_defaulted_fields()
+
+        # A new object's system and classed fields take their defaults now - as the server, past the check
+        if operation == ScopeOperation.CREATE and deferred:
+            fill_object_defaults(after, object_type, names=deferred)
+
+        application: RuleApplication = run_field_rules(self.request_user, before, after, object_type.get_fields() or [],
+                                                       object_type.get_all_mds_fields())
+
+        if application.problems:
+            return ' '.join(application.problems)
+
+        self._rule_changes[id(after)] = application.changes
+
+        return self._required_refusal(operation, after, object_type)
+
+
+    def _server_defaulted_fields(self) -> set[str]:
+        """
+        The target type's fields whose defaults the server fills past the write check - the ``system`` and the classed
+        ones, which a writer may not write by a default
+
+        Returns:
+            set[str]: Their names; none without a target type
+        """
+        fields: list[dict[str, Any]] = (self.target_type.get_fields() or []) if self.target_type is not None else []
+
+        return system_field_names(fields) | set(classes_of_fields(fields))
+
+
+    def _required_refusal(self, operation: ScopeOperation, after: dict[str, Any], object_type: CmdbType) -> str | None:
+        """
+        Why a written object leaves a required field empty - judged as the REST write judges it: on the final state,
+        after the Field Rules, a classed field the importer may not write not required of it (``system`` never is)
+
+        Args:
+            operation (ScopeOperation): CREATE or EDIT
+            after (dict[str, Any]): The object as it would be stored
+            object_type (CmdbType): Its type
+
+        Raises:
+            BaseManagerGetError: When the importer's grants could not be read
+
+        Returns:
+            str | None: The missing required fields, or None when every one holds a value
+        """
+        context: ImportTypeContext | None = getattr(self, '_type_context', None)
+
+        if context is None:
+            return None
+
+        classes: dict[str, str] = classes_of_fields(object_type.get_fields())
+        required: set[str] = set(context.required_top_level).union(*context.required_mds_by_section.values())
+        classed: list[str] = sorted(name for name in required if name in classes)
+        exempt: set[str] = set(unwritable_fields(self.request_user, after, classed, operation, classes)) \
+            if classed else set()
+        missing = collect_missing_required_values(
+            after, set(context.required_top_level) - exempt,
+            {section: set(names) - exempt for section, names in context.required_mds_by_section.items()})
+
+        return ' '.join(build_missing_required_errors(*missing)) or None
+
+
+    def _rule_changes_of(self, candidate: dict[str, Any]) -> list[dict[str, Any]] | None:
+        """
+        What the Field Rules changed on a written candidate
+
+        Args:
+            candidate (dict[str, Any]): The candidate as written
+
+        Returns:
+            list[dict[str, Any]] | None: The changes, None when no rule ran on it
+        """
+        return self._rule_changes.get(id(candidate))
 
 
     def _person_selector_refusal(self, candidate: dict[str, Any], type_context: ImportTypeContext | None) -> str | None:
@@ -542,6 +705,9 @@ class ObjectImporter(BaseImporter):
                 outcomes[row] = (None, ImportFailedMessage(failed_object=selected[row][0], errors=[str(err)]))
             return
 
+        existing_ids: set[int] = set(stored)
+        self._warm_scope_blocks(list(stored.values()))
+
         for row in rows:
             provided, current_import_object = selected[row]
 
@@ -550,6 +716,26 @@ class ObjectImporter(BaseImporter):
             except Exception as err:
                 LOGGER.error("[_import] Unexpected error while importing object: %s", err, exc_info=True)
                 outcomes[row] = (None, _unexpected_failure(provided, err))
+
+        self._refresh_networks_naming(
+            [public_id for row, public_id in zip(rows, public_ids)
+             if public_id in existing_ids and outcomes[row][0] is not None])
+
+
+    def _refresh_networks_naming(self, overwritten: list[int]) -> None:
+        """
+        Refreshes the scope blocks of the objects whose networks name an overwritten object - once per import
+
+        An overwrite replaces the object's own block, but it may also detach a subnet from its supernet (the import
+        clears every reference value): the interface owners in that subnet still name the supernet among their
+        networks, and an ``in_network`` condition would keep reaching them. The same refresh ``update_object`` runs
+        per write. Best-effort: the rows are written, so a failure is logged as stale blocks, never raised over them
+
+        Args:
+            overwritten (list[int]): The public_ids of the objects overwritten; empty refreshes nothing
+        """
+        if overwritten:
+            ObjectScopeBlocks(self.objects_manager).try_refresh_naming(overwritten, (CmdbObjectScopeKey.NETWORKS,))
 
 
     def _write_row_with_id(
@@ -587,6 +773,10 @@ class ObjectImporter(BaseImporter):
                 if outcome is not None:
                     return outcome
 
+            # Not stored (or deleted since the import read it): a create, the importer's to make with every field
+            if write_refusal := self._write_refusal(ScopeOperation.CREATE, None, current_import_object):
+                return None, ImportFailedMessage(failed_object=provided, errors=[write_refusal])
+
             if current_app.cloud_mode and self.check_config_item_limit_reached(self.request_user):
                 raise ObjectsManagerInsertError(CONFIG_ITEM_LIMIT_REACHED_MESSAGE)
 
@@ -601,7 +791,8 @@ class ObjectImporter(BaseImporter):
 
         stored[imported_public_id] = current_import_object
 
-        return ImportSuccessMessage(public_id=imported_public_id, obj=current_import_object), None
+        return ImportSuccessMessage(public_id=imported_public_id, obj=current_import_object,
+                                    rule_changes=self._rule_changes_of(current_import_object)), None
 
 
     def _overwrite_row(
@@ -617,7 +808,8 @@ class ObjectImporter(BaseImporter):
         The existing object's type must define every provided field and be active, and so must the type the row
         is written as. The replacement is an edit of the stored object (``plan_overwrite``): its author and
         creation time are kept, the importer is its editor and its version is bumped by what changed; the
-        success carries the diff, so the route logs it as an EDIT. Nothing is deleted - the object's risk
+        success carries the diff, so the route logs it as an EDIT. A synced object keeps what user management
+        alone may change (``person_sync.sync_lock``) - otherwise the row fails. Nothing is deleted - the object's risk
         assessments, group memberships, relations and attachments still point at it
 
         Args:
@@ -656,14 +848,32 @@ class ObjectImporter(BaseImporter):
                 self._known_type(type_id),
             )
 
-        replacement, changes = plan_overwrite(existing, current_import_object, self.request_user)
+        # A field the file leaves out that the importer may not write keeps its stored value - a system field (nobody
+        # writes it) or a classed one the importer's grants do not write; it is not emptied either
+        target_type: CmdbType | None = self._known_type(target_type_id)
+        target_fields: list[dict[str, Any]] = target_type.get_fields() if target_type else []
+        classes: dict[str, str] = classes_of_fields(target_fields)
+        system: set[str] = system_field_names(target_fields)
+        in_file: set[str] = {name for name in provided_field_names if name is not None}
+        judged: list[str] = sorted(set(classes) - system - in_file)
+        unwritable: set[str] = set(unwritable_fields(self.request_user, existing, judged, ScopeOperation.EDIT,
+                                                     classes)) if judged else set()
+        kept: set[str] = (system | unwritable) - in_file
+        replacement, changes = plan_overwrite(existing, current_import_object, self.request_user, kept)
+
+        # A synced object keeps what user management alone may change; the importer may edit the stored object into
+        # the replacement, every changed field included
+        if refusal := (enforce_sync_lock(self.objects_manager, replacement, existing)
+                       or self._write_refusal(ScopeOperation.EDIT, existing, replacement)):
+            return None, ImportFailedMessage(failed_object=provided, errors=[refusal])
 
         if not replace_stored_object(self.objects_manager, replacement):
             return None
 
         stored[public_id] = replacement
 
-        return ImportSuccessMessage(public_id=public_id, obj=replacement, changes=changes), None
+        return ImportSuccessMessage(public_id=public_id, obj=replacement, changes=changes,
+                                    rule_changes=self._rule_changes_of(replacement)), None
 
 
     def _known_type(self, type_id: Any) -> CmdbType | None:
@@ -841,6 +1051,7 @@ class ObjectImporter(BaseImporter):
             else:
                 outcomes[row] = (ImportSuccessMessage(
                     public_id=current_import_object[CmdbObjectKey.PUBLIC_ID.value], obj=current_import_object,
+                    rule_changes=self._rule_changes_of(current_import_object),
                 ), None)
 
 
@@ -911,7 +1122,8 @@ class ObjectImporter(BaseImporter):
 
         current_import_object[CmdbObjectKey.PUBLIC_ID.value] = public_id
 
-        return ImportSuccessMessage(public_id=public_id, obj=current_import_object), None
+        return ImportSuccessMessage(public_id=public_id, obj=current_import_object,
+                                    rule_changes=self._rule_changes_of(current_import_object)), None
 
 
     def start_import(self) -> ImporterObjectResponse:
@@ -939,17 +1151,20 @@ class ObjectImporter(BaseImporter):
 
     def _stored_object_count(self) -> int:
         """
-        Answers how many CmdbObjects are stored, reading the database only the first time
+        Answers how many ConfigItems are stored, reading the database only the first time
+
+        A ConfigItem is an object ``config_item_criteria`` selects - an object the user sync links to user management
+        is none, so the limit leaves it out like the object route does
 
         Later calls answer the first count as adjusted by `_track_object_count_change` for every
         insert this import made. Writes by other requests during the import are not seen,
         which is the same window the object route has between its count and its insert
 
         Returns:
-            int: The number of stored CmdbObjects
+            int: The number of stored ConfigItems
         """
         if self._object_count is None:
-            self._object_count = self.objects_manager.count_documents()
+            self._object_count = self.objects_manager.count_documents(config_item_criteria())
 
         return self._object_count
 

@@ -95,7 +95,7 @@ from cmdb.interface.rest_api.routes.routes_helper import (
     request_wants_body,
 )
 
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 from cmdb.security.license.license_constants import LicenseFeature
 
 from cmdb.errors.security import AccessDeniedError
@@ -330,12 +330,12 @@ def render_object_template(public_id: int, object_id: int, request_user: CmdbUse
     reproduces in full - plus the licensed DOCUMENT_GENERATOR feature. A deactivated template is not
     rendered. The template is not checked against the object's type: a field the object's type lacks
     renders blank, and a ``DEFAULT`` template is bound to no type at all. The object is then read
-    through the caller's READ ACL, like ``GET /objects/<id>``: an object whose type the caller's group
+    through the caller's READ ACL, like ``GET /objects/<id>``: an object whose type the caller's groups
     may not read is a 403, and so is never rendered. The same ACL holds inside the document - every
     object it references, names by id, reaches through a relation or lists in a report table is read
     for the caller, and one they may not read renders blank
 
-    A failed read of the template or of the object (its type included) is a 400 with the read's own message.
+    A failed read of the template or of the object (its type included) is a 500 with the read's own message.
     A referenced object whose read fails renders blank like a hidden one, so only these two reads fail the route
 
     The attachment is named by ``build_document_export_filename`` - the same helper the object and type

@@ -28,12 +28,11 @@ import pytest
 from cmdb.database import MongoDatabaseManager
 from cmdb.database.database_constants import MONGO_AND_OPERATOR
 from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID, USER_GROUP_ID
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.isms_model import IsmsRisk, IsmsRiskAssessment
 from cmdb.models.object_group_model.cmdb_object_group import CmdbObjectGroup
 from cmdb.models.object_group_model.object_reference_type_enum import ObjectReferenceType
 from cmdb.models.object_model import CmdbObject
-from cmdb.models.person_group_model.cmdb_person_group import CmdbPersonGroup
-from cmdb.models.person_model.cmdb_person import CmdbPerson
 from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
 from cmdb.interface.rest_api.routes.isms_routes.risk_assessment_naming_helper import (
@@ -41,7 +40,9 @@ from cmdb.interface.rest_api.routes.isms_routes.risk_assessment_naming_helper im
     expand_object_scope_filter,
     fetch_naming_lookups,
 )
+from tests.utils.person_objects import purge_person_objects, seed_person_objects
 from tests.utils.ipam_doc_builders import make_type_doc
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 # Every test here reaches the database through ManagerProvider, which reads the REST app's context
@@ -81,8 +82,6 @@ SEEDED: dict[str, tuple[str, list[int]]] = {
     'objects': (CmdbObject.COLLECTION, [OBJECT_ID, HIDDEN_OBJECT_ID]),
     'groups': (CmdbObjectGroup.COLLECTION, [STATIC_GROUP_ID, DYNAMIC_GROUP_ID, FOREIGN_GROUP_ID]),
     'risks': (IsmsRisk.COLLECTION, [RISK_ID]),
-    'persons': (CmdbPerson.COLLECTION, [PERSON_ID, RESPONSIBLE_PERSON_ID]),
-    'person_groups': (CmdbPersonGroup.COLLECTION, [PERSON_GROUP_ID]),
     'assessments': (IsmsRiskAssessment.COLLECTION, ALL_RA_IDS),
 }
 
@@ -94,20 +93,24 @@ def _assessment(public_id: int, ref_type: ObjectReferenceType, object_id: int) -
 
 @pytest.fixture(autouse=True)
 def _seed(database_manager: MongoDatabaseManager, database_name: str):
-    """An open and a hidden Type, an object of each, its groups, the named documents and the assessments"""
+    """
+    An open and a hidden Type (only the administrators may view it), an object of each, its groups, the named
+    documents and the assessments
+    """
     def _purge() -> None:
         for collection, public_ids in SEEDED.values():
             database_manager.get_collection(collection, database_name).delete_many(
                 {'public_id': {'$in': public_ids}},
             )
 
+        purge_person_objects(database_manager, database_name, [PERSON_ID, RESPONSIBLE_PERSON_ID, PERSON_GROUP_ID])
+
     def _insert(collection: str, documents: list[dict[str, Any]]) -> None:
         database_manager.get_collection(collection, database_name).insert_many(documents)
 
     _purge()
-    hidden_type: dict[str, Any] = make_type_doc(HIDDEN_TYPE_ID, 'ra-naming-hidden')
-    hidden_type['acl'] = {'activated': True, 'groups': {'includes': {str(ADMIN_GROUP_ID): ['READ']}}}
-    _insert(CmdbType.COLLECTION, [make_type_doc(OPEN_TYPE_ID, 'ra-naming-open'), hidden_type])
+    _insert(CmdbType.COLLECTION, [make_type_doc(OPEN_TYPE_ID, 'ra-naming-open'),
+                                  make_type_doc(HIDDEN_TYPE_ID, 'ra-naming-hidden')])
     _insert(CmdbObject.COLLECTION, [
         {'public_id': object_id, 'type_id': type_id, 'active': True, 'author_id': 1, 'version': '1.0.0',
          'fields': [{'name': 'dg-name', 'value': f'host-{object_id}', 'type': 'text'}]}
@@ -121,11 +124,9 @@ def _seed(database_manager: MongoDatabaseManager, database_name: str):
          'assigned_ids': [HIDDEN_OBJECT_ID]},
     ])
     _insert(IsmsRisk.COLLECTION, [{'public_id': RISK_ID, 'name': RISK_NAME}])
-    _insert(CmdbPerson.COLLECTION, [
-        {'public_id': PERSON_ID, 'display_name': PERSON_NAME},
-        {'public_id': RESPONSIBLE_PERSON_ID, 'display_name': RESPONSIBLE_PERSON_NAME},
-    ])
-    _insert(CmdbPersonGroup.COLLECTION, [{'public_id': PERSON_GROUP_ID, 'name': PERSON_GROUP_NAME}])
+    seed_person_objects(database_manager, database_name,
+                        persons={PERSON_ID: PERSON_NAME, RESPONSIBLE_PERSON_ID: RESPONSIBLE_PERSON_NAME},
+                        groups={PERSON_GROUP_ID: PERSON_GROUP_NAME})
     _insert(IsmsRiskAssessment.COLLECTION, [
         _assessment(RA_DIRECT_ID, ObjectReferenceType.OBJECT, OBJECT_ID),
         _assessment(RA_STATIC_ID, ObjectReferenceType.OBJECT_GROUP, STATIC_GROUP_ID),
@@ -133,13 +134,16 @@ def _seed(database_manager: MongoDatabaseManager, database_name: str):
         _assessment(RA_FOREIGN_ID, ObjectReferenceType.OBJECT_GROUP, FOREIGN_GROUP_ID),
         _assessment(RA_OTHER_OBJECT_ID, ObjectReferenceType.OBJECT, HIDDEN_OBJECT_ID),
     ])
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
+                                            [HIDDEN_TYPE_ID], [ScopeOperation.VIEW])
     yield
+    remove_type_access(database_manager.connector.client[database_name], access)
     _purge()
 
 
 def _user(group_id: int) -> CmdbUser:
     """A request user of the given group"""
-    return CmdbUser(public_id=1, user_name='ra-naming', active=True, group_id=group_id)
+    return CmdbUser(public_id=1, user_name='ra-naming', active=True, group_ids=[group_id])
 
 
 def _matched(database_manager: MongoDatabaseManager, database_name: str, query_filter: dict[str, Any]) -> list[int]:

@@ -19,7 +19,7 @@ Implementation of all API routes for exporting CmdbTypes
 Exposes `POST /export/type/` (all types) and `POST /export/type/<ids>` (a comma-separated selection).
 Both serialize the types into a downloadable JSON attachment via
 `exporter_helper.build_types_json_export_response`, in ascending public_id order so two exports of the
-same system diff cleanly. Both export only what the caller's group may READ under the type ACL: the
+same system diff cleanly. Both export only what the caller's groups may READ under the type ACL: the
 whole-catalogue export leaves the other types out, a selection naming one is refused. NOTE: type export
 is JSON-only and lives on its own blueprint, separate from the object export engine.
 """
@@ -33,8 +33,8 @@ from cmdb.models.cmdb_dao import CmdbDAO
 from cmdb.models.type_model import CmdbType
 from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
 from cmdb.models.user_model import CmdbUser
-from cmdb.security.acl.builder import build_permitted_types_criteria
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.framework.access_engine import permitted_types_criteria
+from cmdb.models.access_model import ScopeOperation
 from cmdb.interface.rest_api.api_level_enum import ApiLevel
 from cmdb.interface.route_utils import handle_route_errors, insert_request_user, verify_api_access
 from cmdb.interface.blueprints import APIBlueprint
@@ -43,6 +43,7 @@ from cmdb.interface.rest_api.routes.exporter_routes.exporter_helper import build
 from cmdb.interface.rest_api.routes.exporter_routes.exporter_constants import ExporterRight
 from cmdb.interface.rest_api.routes.exporter_routes.exporter_type_constants import TYPE_EXPORT_ACCESS_DENIED_MESSAGE
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_helper import is_type_readable
+from cmdb.interface.iteration_error_answer import abort_on_manager_error
 
 from cmdb.errors.models.cmdb_type import CmdbTypeToJsonError
 from cmdb.errors.manager.types_manager import TypesManagerGetError
@@ -61,7 +62,7 @@ exporter_type_blueprint = APIBlueprint('exporter_type', __name__)
 @handle_route_errors("while exporting Types")
 def export_cmdb_types(request_user: CmdbUser) -> Response:
     """
-    Exports every CmdbType the caller's group may READ as a downloadable JSON file
+    Exports every CmdbType the caller's groups may READ as a downloadable JSON file
 
     The catalogue is serialized into a formatted JSON attachment, ordered by ascending public_id. A type
     whose ACL does not grant the group READ is left out, as the type listing leaves it out - the filter
@@ -77,7 +78,7 @@ def export_cmdb_types(request_user: CmdbUser) -> Response:
         request_user (CmdbUser): The user initiating the export request
 
     Raises:
-        HTTPException: 400 if the types could not be retrieved, 500 if a Type could not be serialized
+        HTTPException: 500 if the types could not be retrieved or a Type could not be serialized
                        or on an unexpected error
 
     Returns:
@@ -88,13 +89,13 @@ def export_cmdb_types(request_user: CmdbUser) -> Response:
         types: list[CmdbType] = types_manager.get_types_by(
             sort=TypeSchemaKey.PUBLIC_ID.value,
             direction=CmdbDAO.DAO_ASCENDING,
-            criteria=build_permitted_types_criteria(request_user.group_id, AccessControlPermission.READ),
+            criteria=permitted_types_criteria(request_user, ScopeOperation.VIEW),
         )
 
         return build_types_json_export_response(types)
     except TypesManagerGetError as err:
         LOGGER.error("[export_cmdb_types] TypesManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the Types to export!")
+        abort_on_manager_error(err, "Failed to retrieve the Types to export!")
     except CmdbTypeToJsonError as err:
         # A stored Type that cannot be serialized is a data-integrity problem, not a bad request -
         # and the whole export fails rather than silently shipping a short file
@@ -113,7 +114,7 @@ def export_cmdb_types_by_ids(public_ids: str, request_user: CmdbUser) -> Respons
 
     The requested types are serialized into a formatted JSON attachment, ordered by ascending
     public_id. public_ids that do not exist are skipped rather than reported, so a selection of
-    unknown ids exports an empty list. A selection naming a type the caller's group may not READ is
+    unknown ids exports an empty list. A selection naming a type the caller's groups may not READ is
     refused as a whole (403, naming those ids) - like every route that addresses a type by its id
 
     Every id must be a plain positive number (`extract_public_ids`); an EMPTY selection never reaches
@@ -126,7 +127,7 @@ def export_cmdb_types_by_ids(public_ids: str, request_user: CmdbUser) -> Respons
 
     Raises:
         HTTPException: 400 if an id is not a plain positive number or the types could not be
-                       retrieved, 403 if a selected Type may not be read by the caller's group,
+                       retrieved, 403 if a selected Type may not be read by the caller's groups,
                        500 if a Type could not be serialized or on an unexpected error
 
     Returns:
@@ -150,7 +151,7 @@ def export_cmdb_types_by_ids(public_ids: str, request_user: CmdbUser) -> Respons
         return build_types_json_export_response(types)
     except TypesManagerGetError as err:
         LOGGER.error("[export_cmdb_types_by_ids] TypesManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the Types to export!")
+        abort_on_manager_error(err, "Failed to retrieve the Types to export!")
     except CmdbTypeToJsonError as err:
         # A stored Type that cannot be serialized is a data-integrity problem, not a bad request -
         # and the whole export fails rather than silently shipping a short file

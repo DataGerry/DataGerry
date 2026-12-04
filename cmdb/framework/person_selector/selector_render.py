@@ -14,49 +14,57 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-The person selectors of rendered CmdbObjects: what the render user may see of a selection, and how it is labelled
+The person selections of rendered CmdbObjects: what the render user may see of a selection, and how it is labelled
 
-After a render, every person selector value - flat and in every multi-data row - keeps only the objects the render
-user may READ that still exist and carry PERSON or PERSON_GROUP; the others are withheld, as an unreadable reference
-is. A flat selector also gets the ``persons`` expansion: one entry per kept object with its id, type, kind and label
-(the base field ``display_name`` of a person, ``name`` of a group). The labels of a row's selections come from the
-picker route's id lookup.
+After a render, every surface showing a person selection keeps only the objects the render user may READ that still
+exist and carry PERSON or PERSON_GROUP; the others are withheld, as an unreadable reference is. A selector field - the
+object's own, or one pulled into a reference section - also gets the ``persons`` expansion: one entry per kept object
+with its id, type, kind, label (the base field ``display_name`` of a person, ``name`` of a group), active state and
+``system_ref`` (the user sync's link, null when there is none) - a deactivated person a selector still holds is shown,
+marked; a multi-data row keeps ids, labelled through the picker
+route's id lookup; summaries, reference lines and links show the labels as
+text or leave the link out (``selector_surfaces``).
 
 One pass for the whole render: one projected read of every selected object and one of their types, for every result
-at once - none when nothing is selected. ``resolve_person_selections`` is shared with the picker
+at once - none when nothing is selected. ``resolve_person_selections`` is shared with the picker and the CI Explorer
 """
 from typing import Any
 
 from cmdb.manager import ObjectsManager, TypesManager
-from cmdb.models.object_model.cmdb_object_key_enum import (
-    CmdbObjectKey,
-    CmdbObjectFieldKey,
-    CmdbObjectMdsKey,
-    CmdbObjectMdsRowKey,
-)
+from cmdb.models.object_model.cmdb_object_key_enum import CmdbObjectKey, CmdbObjectFieldKey
 from cmdb.models.type_model.cmdb_type import CmdbType
-from cmdb.models.type_model.field_key_enum import FieldKey
 from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
-from cmdb.models.type_model.person_selector_rules import is_multiple
 from cmdb.models.special_type_model.special_type_enum import SpecialType
-from cmdb.framework.ipam.reference_disclosure import HiddenTypeIds
-from cmdb.framework.rendering.render_constants import RenderedFieldKey
+from cmdb.framework.ipam.reference_disclosure import HiddenObjects
 from cmdb.framework.rendering.render_result import RenderResult
 from cmdb.framework.person_selector.person_selector_constants import LABEL_FIELD_BY_KIND, PersonSelectionKey
-from cmdb.framework.person_selector.selector_values import ids_of, selector_fields
+from cmdb.framework.person_selector.selector_surfaces import (
+    PersonSurfaces,
+    apply_to_reference,
+    collect_render_surfaces,
+    reference_person_ids,
+)
 # -------------------------------------------------------------------------------------------------------------------- #
 
-__all__: list[str] = ['apply_person_selector_render', 'resolve_person_selections', 'selection_entry']
+__all__: list[str] = [
+    'apply_person_selector_render',
+    'apply_person_selector_reference',
+    'resolve_person_selections',
+    'selection_entry',
+]
 
 MONGO_ID: str = '_id'
 
 
 def selection_entry(document: dict[str, Any], type_document: dict[str, Any]) -> dict[str, Any]:
     """
-    One rendered selection: the object, its type, its kind and its label
+    One rendered selection: the object, its type, its kind, its label, whether it is active and its sync link
+
+    An object stored without the flag counts as active, as the object model reads it; one without a ``system_ref`` is
+    not synced
 
     Args:
-        document (dict[str, Any]): The selected object, with its ``fields``
+        document (dict[str, Any]): The selected object, with its ``fields``, ``active`` and ``system_ref``
         type_document (dict[str, Any]): Its type, with its ``label`` and ``special_type``
 
     Returns:
@@ -73,12 +81,14 @@ def selection_entry(document: dict[str, Any], type_document: dict[str, Any]) -> 
         PersonSelectionKey.TYPE_LABEL.value: type_document.get(TypeSchemaKey.LABEL.value),
         PersonSelectionKey.KIND.value: kind.value,
         PersonSelectionKey.LABEL.value: label,
+        PersonSelectionKey.ACTIVE.value: document.get(CmdbObjectKey.ACTIVE.value, True) is not False,
+        PersonSelectionKey.SYSTEM_REF.value: document.get(CmdbObjectKey.SYSTEM_REF.value),
     }
 
 
 def resolve_person_selections(objects_manager: ObjectsManager,
                               types_manager: TypesManager,
-                              hidden_types: HiddenTypeIds,
+                              hidden_types: HiddenObjects,
                               object_ids: set[int]) -> dict[int, dict[str, Any]]:
     """
     The selections the reader may see among the given ids: existing objects of a readable type carrying a person marker
@@ -86,7 +96,7 @@ def resolve_person_selections(objects_manager: ObjectsManager,
     Args:
         objects_manager (ObjectsManager): db interface for CmdbObjects
         types_manager (TypesManager): db interface for CmdbTypes
-        hidden_types (HiddenTypeIds): The reader's denied Types
+        hidden_types (HiddenObjects): The objects the reader may not see
         object_ids (set[int]): The ids to resolve
 
     Raises:
@@ -101,9 +111,14 @@ def resolve_person_selections(objects_manager: ObjectsManager,
     documents: list[dict[str, Any]] = objects_manager.find(
         {CmdbObjectKey.PUBLIC_ID.value: {'$in': sorted(object_ids)}},
         projection={MONGO_ID: 0, CmdbObjectKey.PUBLIC_ID.value: 1, CmdbObjectKey.TYPE_ID.value: 1,
-                    CmdbObjectKey.FIELDS.value: 1},
+                    CmdbObjectKey.FIELDS.value: 1, CmdbObjectKey.ACTIVE.value: 1, CmdbObjectKey.SYSTEM_REF.value: 1},
     )
-    type_ids: set[int] = {document.get(CmdbObjectKey.TYPE_ID.value) for document in documents} - set(hidden_types())
+    hidden: frozenset[Any] = hidden_types.hidden_ids({
+        document.get(CmdbObjectKey.PUBLIC_ID.value): document.get(CmdbObjectKey.TYPE_ID.value)
+        for document in documents
+    })
+    documents = [document for document in documents if document.get(CmdbObjectKey.PUBLIC_ID.value) not in hidden]
+    type_ids: set[int] = {document.get(CmdbObjectKey.TYPE_ID.value) for document in documents}
 
     if not type_ids:
         return {}
@@ -124,72 +139,57 @@ def resolve_person_selections(objects_manager: ObjectsManager,
     }
 
 
-def _row_entries(result: RenderResult, selectors: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
-    """The selector entries of every multi-data row of a rendered object"""
-    return [
-        entry
-        for section in result.multi_data_sections or [] if isinstance(section, dict)
-        for row in section.get(CmdbObjectMdsKey.VALUES.value) or [] if isinstance(row, dict)
-        for entry in row.get(CmdbObjectMdsRowKey.DATA.value) or []
-        if isinstance(entry, dict) and entry.get(CmdbObjectFieldKey.NAME.value) in selectors
-    ]
-
-
-def _flat_entries(result: RenderResult, selectors: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
-    """The rendered flat fields of a rendered object that are person selectors"""
-    return [field for field in result.fields or [] if field.get(FieldKey.NAME.value) in selectors]
-
-
-def _kept(value: Any, multiple: bool, visible: dict[int, dict[str, Any]]) -> Any:
-    """A selector value with every id the reader may not see taken out"""
-    kept: list[int] = [object_id for object_id in ids_of(value) if object_id in visible]
-
-    if multiple:
-        return kept
-
-    return kept[0] if kept else None
-
-
 def apply_person_selector_render(rendered: list[tuple[RenderResult, CmdbType]],
                                  objects_manager: ObjectsManager,
                                  types_manager: TypesManager,
-                                 hidden_types: HiddenTypeIds) -> None:
+                                 hidden_types: HiddenObjects,
+                                 known: dict[int, dict[str, Any] | None] | None = None) -> None:
     """
-    Withholds what the render user may not see of every person selector, and expands the flat ones
+    Rewrites every person surface of the rendered objects to what the render user may see
+
+    The surfaces are ``selector_surfaces``': own selectors (flat + rows), pulled-in selectors, reference summaries and
+    lines, own summaries and the summary line, external links. Their ids are resolved once for all results
 
     Args:
         rendered (list[tuple[RenderResult, CmdbType]]): Each render result with its object's type (changed in place)
         objects_manager (ObjectsManager): db interface for CmdbObjects
         types_manager (TypesManager): db interface for CmdbTypes
-        hidden_types (HiddenTypeIds): The render user's denied Types
+        hidden_types (HiddenObjects): The objects the render user may not see
+        known (dict[int, dict[str, Any] | None] | None): The selections earlier renders of the request resolved,
+            extended in place - only the ids it does not hold are read (``RenderLookups.selections``); None reads all
 
     Raises:
         BaseManagerGetError: When a read fails
     """
-    with_selectors: list[tuple[RenderResult, dict[str, dict[str, Any]]]] = [
-        (result, selectors) for result, object_type in rendered
-        if (selectors := selector_fields(object_type.fields))
-    ]
+    surfaces: list[PersonSurfaces] = [collect_render_surfaces(result, object_type) for result, object_type in rendered]
+    selected: set[int] = {object_id for surface in surfaces for object_id in surface.ids()}
+    held: dict[int, dict[str, Any] | None] = known if known is not None else {}
+    missing: set[int] = selected - set(held)
+    resolved: dict[int, dict[str, Any]] = resolve_person_selections(objects_manager, types_manager, hidden_types,
+                                                                    missing)
+    held.update({object_id: resolved.get(object_id) for object_id in missing})
+    visible: dict[int, dict[str, Any]] = {object_id: held[object_id] for object_id in selected if held[object_id]}
 
-    if not with_selectors:
-        return
+    for surface in surfaces:
+        surface.apply(visible)
 
-    selected: set[int] = {
-        object_id
-        for result, selectors in with_selectors
-        for entry in _flat_entries(result, selectors) + _row_entries(result, selectors)
-        for object_id in ids_of(entry.get(FieldKey.VALUE.value))
-    }
+
+def apply_person_selector_reference(reference: dict[str, Any],
+                                    objects_manager: ObjectsManager,
+                                    types_manager: TypesManager,
+                                    hidden_types: HiddenObjects) -> None:
+    """
+    Rewrites the person summary values and the line of one reference payload built outside a render
+
+    Args:
+        reference (dict[str, Any]): The reference payload (changed in place)
+        objects_manager (ObjectsManager): db interface for CmdbObjects
+        types_manager (TypesManager): db interface for CmdbTypes
+        hidden_types (HiddenObjects): The objects the reader may not see
+
+    Raises:
+        BaseManagerGetError: When a read fails
+    """
     visible: dict[int, dict[str, Any]] = resolve_person_selections(objects_manager, types_manager, hidden_types,
-                                                                   selected)
-
-    for result, selectors in with_selectors:
-        for field in _flat_entries(result, selectors):
-            multiple: bool = is_multiple(selectors[field[FieldKey.NAME.value]])
-            field[FieldKey.VALUE.value] = _kept(field.get(FieldKey.VALUE.value), multiple, visible)
-            field[RenderedFieldKey.PERSONS.value] = [visible[object_id]
-                                                     for object_id in ids_of(field[FieldKey.VALUE.value])]
-
-        for entry in _row_entries(result, selectors):
-            multiple = is_multiple(selectors[entry[CmdbObjectFieldKey.NAME.value]])
-            entry[CmdbObjectFieldKey.VALUE.value] = _kept(entry.get(CmdbObjectFieldKey.VALUE.value), multiple, visible)
+                                                                   reference_person_ids(reference))
+    apply_to_reference(reference, visible)

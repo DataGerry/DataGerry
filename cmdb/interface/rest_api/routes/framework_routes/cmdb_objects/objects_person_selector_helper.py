@@ -15,11 +15,12 @@
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
 The person selector on the CmdbObject routes: the write check's HTTP answer, the delete guard and clean-up, and the
-picker
+picker - and the ISMS side of deleting a person or group object: the risk-owner refusal and the references cleared
 
 The rules themselves live in ``cmdb.framework.person_selector``; this module turns their answers into aborts and
 hands them the managers of the request
 """
+from logging import Logger, getLogger
 from typing import Any
 
 from flask import abort, request
@@ -29,10 +30,21 @@ from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
 from cmdb.models.object_model.cmdb_object_key_enum import CmdbObjectKey
 from cmdb.models.type_model.cmdb_type import CmdbType
 from cmdb.models.user_model.cmdb_user import CmdbUser
-from cmdb.framework.ipam.reference_disclosure import HiddenTypeIds, hidden_types_of
+from cmdb.framework.ipam.reference_disclosure import hidden_types_of
 from cmdb.framework.special_type_marker import read_special_type_marker
 from cmdb.models.special_type_model.special_type_enum import SpecialType
 from cmdb.utils import coerce_whole_number
+from cmdb.errors.manager import BaseManagerGetError
+from cmdb.models.person_group_model.person_reference_type_enum import PersonReferenceType
+from cmdb.framework.person_types.person_isms_cleanup import (
+    clear_isms_person_references,
+    count_owned_risk_assessments,
+    marked_targets,
+)
+from cmdb.framework.person_types.person_types_constants import (
+    RISK_OWNER_OBJECT_CHECK_FAILED_MESSAGE,
+    RISK_OWNER_OBJECT_DELETE_MESSAGE,
+)
 from cmdb.framework.person_selector.person_selector_constants import (
     DEFAULT_PICKER_LIMIT,
     LABEL_FIELD_BY_KIND,
@@ -45,19 +57,30 @@ from cmdb.framework.person_selector.person_selector_constants import (
 )
 from cmdb.framework.person_selector.selector_picker import PickerQuery, find_person_choices
 from cmdb.framework.person_selector.selector_delete import find_required_selector_blockers, scrub_person_selectors
-from cmdb.framework.person_selector.selector_write_rule import SelectorRefusal, check_person_selector_values
+from cmdb.framework.person_selector.selector_write_rule import (
+    SelectorRefusal,
+    check_person_selector_values,
+    keep_hidden_selector_ids,
+)
+from cmdb.framework.field_rules import RuleChangeKey
+from cmdb.interface.iteration_error_answer import abort_on_manager_error
 # -------------------------------------------------------------------------------------------------------------------- #
+
+LOGGER: Logger = getLogger(__name__)
 
 def validate_person_selector_values(request_user: CmdbUser,
                                     objects_manager: ObjectsManager,
                                     types_manager: TypesManager,
                                     candidate: dict[str, Any],
                                     object_type: CmdbType,
-                                    previous_object: dict[str, Any] | None = None) -> None:
+                                    previous_object: dict[str, Any] | None = None,
+                                    keep_hidden: bool = True,
+                                    rule_changes: list[dict[str, Any]] | None = None) -> None:
     """
     Aborts when an object write's person selector values may not be stored (``check_person_selector_values``)
 
-    Canonicalises the values in place, and on an update puts back the stored ids the writer may not read
+    Canonicalises the values in place, and on an update puts back the stored ids the writer may not read - unless
+    ``restore_hidden_person_ids`` already did
 
     Args:
         request_user (CmdbUser): The writer
@@ -66,6 +89,9 @@ def validate_person_selector_values(request_user: CmdbUser,
         candidate (dict[str, Any]): The document about to be stored (changed in place)
         object_type (CmdbType): The candidate's type
         previous_object (dict[str, Any] | None): The stored document on an update; None on a create
+        keep_hidden (bool): Whether the hidden stored ids are put back here. Defaults to True
+        rule_changes (list[dict[str, Any]] | None): What the Field Rules changed - the selectors they wrote are the
+            server's: not judged by the writer's READ. Defaults to none
 
     Raises:
         HTTPException: 400 for a wrong shape, an unknown id or a kind the selector does not select; 403 for an
@@ -73,10 +99,38 @@ def validate_person_selector_values(request_user: CmdbUser,
     """
     refusal: SelectorRefusal | None = check_person_selector_values(
         objects_manager, types_manager, hidden_types_of(request_user), candidate, object_type.fields, previous_object,
+        keep_hidden, {change[RuleChangeKey.FIELD.value] for change in rule_changes or []},
     )
 
     if refusal:
         abort(refusal.status, refusal.message)
+
+
+def restore_hidden_person_ids(request_user: CmdbUser,
+                              objects_manager: ObjectsManager,
+                              candidate: dict[str, Any],
+                              object_type: CmdbType,
+                              previous_object: dict[str, Any]) -> None:
+    """
+    Puts the stored person ids the writer may not read back into an update's candidate - before the write check and
+    the Field Rules judge what it changes (``keep_hidden_selector_ids``)
+
+    Args:
+        request_user (CmdbUser): The writer
+        objects_manager (ObjectsManager): db interface for CmdbObjects
+        candidate (dict[str, Any]): The document about to be stored (changed in place)
+        object_type (CmdbType): The candidate's type
+        previous_object (dict[str, Any]): The stored document
+
+    Raises:
+        HTTPException: 500 when the stored ids or the writer's access could not be read
+    """
+    try:
+        keep_hidden_selector_ids(objects_manager, hidden_types_of(request_user), candidate, object_type.fields,
+                                 previous_object)
+    except BaseManagerGetError as err:
+        LOGGER.error("[restore_hidden_person_ids] BaseManagerGetError: %s", err, exc_info=True)
+        abort_on_manager_error(err, "Failed to read the person selections of the Object!")
 
 
 def selectable_target_ids(types_manager: TypesManager,
@@ -136,8 +190,8 @@ def guard_person_selector_delete(request_user: CmdbUser,
     if not blockers:
         return
 
-    hidden: HiddenTypeIds = hidden_types_of(request_user)
-    readable: list[int] = [object_id for object_id, type_id in blockers if type_id not in hidden()]
+    hidden: frozenset[int] = hidden_types_of(request_user).hidden_ids(dict(blockers))
+    readable: list[int] = [object_id for object_id, _type_id in blockers if object_id not in hidden]
 
     abort(400, PERSON_SELECTOR_REQUIRED_DELETE_MESSAGE.format(
         object_ids=readable[:SELECTOR_DELETE_OBJECT_ID_LIMIT], hidden=len(blockers) - len(readable),
@@ -235,3 +289,52 @@ def build_person_picker_payload(request_user: CmdbUser, objects_manager: Objects
         PersonPickerKey.PAGE.value: query.page,
         PersonPickerKey.LIMIT.value: query.limit,
     }
+
+
+def guard_person_risk_owner_delete(objects_manager: ObjectsManager, target_objects: list[dict[str, Any]]) -> None:
+    """
+    Refuses the delete while a person or group among the targets owns a risk assessment
+
+    The risk owner is a required field of an assessment, so a cascade never empties it: the user assigns another owner
+    first (``person_isms_cleanup.count_owned_risk_assessments``). Targets that are no person or group cost nothing
+
+    Args:
+        objects_manager (ObjectsManager): db interface for CmdbObjects
+        target_objects (list[dict[str, Any]]): The CmdbObject documents being deleted
+
+    Raises:
+        HTTPException: 400 while one owns an assessment, 500 when the assessments could not be counted (logged)
+    """
+    targets: dict[PersonReferenceType, list[int]] = marked_targets(target_objects)
+
+    if not targets:
+        return
+
+    ids: list[int] = sorted(object_id for object_ids in targets.values() for object_id in object_ids)
+
+    try:
+        owned: int = count_owned_risk_assessments(objects_manager, targets)
+    except BaseManagerGetError as err:
+        LOGGER.error("[guard_person_risk_owner_delete] BaseManagerGetError: %s", err, exc_info=True)
+        abort_on_manager_error(err, RISK_OWNER_OBJECT_CHECK_FAILED_MESSAGE.format(ids=ids))
+
+    if owned:
+        abort(400, RISK_OWNER_OBJECT_DELETE_MESSAGE.format(ids=ids, count=owned))
+
+
+def clear_deleted_from_isms(objects_manager: ObjectsManager, deleted_objects: list[dict[str, Any]]) -> None:
+    """
+    Clears the ISMS references to the deleted persons and groups - a delete clean-up step
+
+    Args:
+        objects_manager (ObjectsManager): db interface for CmdbObjects
+        deleted_objects (list[dict[str, Any]]): The deleted CmdbObject documents; the ones that are no person or
+            group are skipped
+
+    Raises:
+        BaseManagerUpdateError: When an update fails - the caller's clean-up step logs it
+    """
+    targets: dict[PersonReferenceType, list[int]] = marked_targets(deleted_objects)
+
+    if targets:
+        clear_isms_person_references(objects_manager, targets)

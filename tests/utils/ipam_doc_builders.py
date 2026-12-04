@@ -90,7 +90,6 @@ def make_type_doc(
             # whichever fields the caller asked for instead of assuming the default dg-name
             'summary': {'fields': [type_fields[0]['name']] if type_fields else []},
         },
-        'acl': {'activated': False, 'groups': {'includes': None}},
         'version': '1.0.0',
         'special_type': special_type if special_type is not None else '',
         'global_template_ids': global_template_ids or [],

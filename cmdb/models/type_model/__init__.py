@@ -33,10 +33,16 @@ from .type_reference_key_enum import TypeReferenceKey
 from .type_schema_key_enum import TypeSchemaKey
 from .type_constants import (
     DG_LOCATION_FIELD_NAME,
+    LEGACY_ACL_KEY,
     DEFAULT_PORT_SECTION_INDEX,
     MIN_PORT_SECTION_INDEX,
     TEXT_VALUE_MAX_LENGTH,
     TEXTAREA_VALUE_MAX_LENGTH,
+    LINK_VALUE_MAX_LENGTH,
+    ICON_MAX_BYTES,
+    ICON_MAX_SIDE,
+    ICON_MAX_SOURCE_PIXELS,
+    ICON_MAX_UPLOAD_BYTES,
     FIELD_VALUE_MAX_LENGTHS,
 )
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -58,9 +64,15 @@ __all__: list[str] = [
     'TypeReferenceKey',
     'TypeSchemaKey',
     'DG_LOCATION_FIELD_NAME',
+    'LEGACY_ACL_KEY',
     'DEFAULT_PORT_SECTION_INDEX',
     'MIN_PORT_SECTION_INDEX',
     'TEXT_VALUE_MAX_LENGTH',
     'TEXTAREA_VALUE_MAX_LENGTH',
+    'LINK_VALUE_MAX_LENGTH',
+    'ICON_MAX_BYTES',
+    'ICON_MAX_SIDE',
+    'ICON_MAX_SOURCE_PIXELS',
+    'ICON_MAX_UPLOAD_BYTES',
     'FIELD_VALUE_MAX_LENGTHS',
 ]

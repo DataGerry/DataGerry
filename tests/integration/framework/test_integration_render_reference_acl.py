@@ -18,9 +18,9 @@ Integration tests for the render's READ ACL over referenced objects
 
 A real render against a real MongoDB, for the admin group (which may read the hidden type) and for the
 default user group (which may not). A reference to an object the user may not read renders exactly like
-an unset one: an empty `reference`, a reference section without values, no render problem - and the
-stored id stays the field's value. The denied types are read once per render, and an id a load did not
-answer is not asked for again
+an unset one: an empty `reference`, no render problem - and the stored id stays the field's value. A reference
+section whose target Type the user may not read is left out entirely: its shape would be that Type's definition.
+The denied types are read once per render, and an id a load did not answer is not asked for again
 """
 import json
 from typing import Any
@@ -118,12 +118,11 @@ class TestAReferenceTheUserMayNotRead:
 
         assert field[FieldKey.VALUE] == seed.HIDDEN_ID
 
-    def test_the_reference_section_answers_no_values(self, database_manager, database_name) -> None:
-        """The section keeps its shape - the hidden type's fields - and answers none of the values"""
+    def test_the_reference_section_on_the_hidden_type_is_left_out(self, database_manager, database_name) -> None:
+        """The section would carry the hidden type's definition - its fields and labels - so it is not rendered"""
         result = _result(seed.default_user(), database_manager, database_name)
 
-        assert _section_values(result, seed.HIDDEN_SECTION) == [None]
-        assert _field(result, seed.section_field(seed.HIDDEN_SECTION))[FieldKey.VALUE] == seed.HIDDEN_ID
+        assert seed.section_field(seed.HIDDEN_SECTION) not in {field[FieldKey.NAME] for field in result.fields}
 
     def test_the_hidden_value_is_nowhere_in_the_render(self, database_manager, database_name) -> None:
         """Not in a summary, a section or a nested section"""
@@ -160,27 +159,32 @@ class TestANestedReferenceSection:
         assert self._nested_values(_result(full_access_user, database_manager, database_name)) \
             == [seed.HIDDEN_VALUE]
 
-    def test_the_default_user_gets_no_values_and_no_problem(self, database_manager, database_name) -> None:
-        """The hidden object was never loaded, so the nested block renders like an unset one"""
+    def test_the_default_user_gets_no_nested_block_and_no_problem(self, database_manager, database_name) -> None:
+        """MID's own field stays, but the nested block - the hidden type's definition - is not attached to it"""
         result = _result(seed.default_user(), database_manager, database_name)
+        mid_block: dict[str, Any] = _field(result, seed.section_field(seed.MID_SECTION))[RenderedFieldKey.REFERENCES]
+        hs_field: dict[str, Any] = next(
+            field for field in mid_block[RenderedReferenceSectionKey.FIELDS]
+            if field[FieldKey.NAME] == seed.section_field(seed.NESTED_SECTION)
+        )
 
-        assert self._nested_values(result) == [None]
+        assert RenderedFieldKey.REFERENCES not in hs_field
         assert result.render_problems == []
 
 
 class TestWhatTheScopeCosts:
     """One read of the denied types per render, one read of an unreadable id."""
 
-    def test_the_denied_types_are_read_once(self, database_manager, database_name, monkeypatch) -> None:
-        """Two objects, nested renders and all - one query for the denied types"""
+    def test_the_object_filter_is_worked_out_once(self, database_manager, database_name, monkeypatch) -> None:
+        """Two objects, nested renders and all - one object filter for the whole render"""
         reads: list[Any] = []
-        original = scope_module.resolve_denied_type_ids
+        original = scope_module.scope_filter
 
-        def _spy(user: CmdbUser, permission: Any) -> list[int]:
+        def _spy(user: CmdbUser, operations: Any) -> dict[str, Any]:
             reads.append(user)
-            return original(user, permission)
+            return original(user, operations)
 
-        monkeypatch.setattr(scope_module, 'resolve_denied_type_ids', _spy)
+        monkeypatch.setattr(scope_module, 'scope_filter', _spy)
 
         _render_main(seed.default_user(), database_manager, database_name, seed.MAIN_ID, seed.SECOND_MAIN_ID)\
             .result()

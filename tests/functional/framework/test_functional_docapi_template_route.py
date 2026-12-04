@@ -373,33 +373,33 @@ class TestErrorMapping:
 
         assert response.status_code == HTTPStatus.BAD_REQUEST
 
-    def test_list_iteration_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A DocapiTemplatesManagerIterationError on list surfaces as 400."""
+    def test_list_iteration_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A DocapiTemplatesManagerIterationError on list surfaces as 500."""
         monkeypatch.setattr(DocapiTemplatesManager, 'get_templates',
                             _raise(DocapiTemplatesManagerIterationError('boom')))
 
-        assert rest_api.get(LIST_URL).status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(LIST_URL).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_minimal_list_iteration_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A DocapiTemplatesManagerIterationError on the minimal list surfaces as 400 too."""
+    def test_minimal_list_iteration_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A DocapiTemplatesManagerIterationError on the minimal list surfaces as 500 too."""
         monkeypatch.setattr(DocapiTemplatesManager, 'get_minimal_templates',
                             _raise(DocapiTemplatesManagerIterationError('boom')))
 
-        assert rest_api.get(f'{LIST_URL}?minimal=true').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{LIST_URL}?minimal=true').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_get_single_manager_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A DocapiTemplatesManagerGetError on get-single surfaces as 400."""
+    def test_get_single_manager_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A DocapiTemplatesManagerGetError on get-single surfaces as 500."""
         monkeypatch.setattr(DocapiTemplatesManager, 'get_template',
                             _raise(DocapiTemplatesManagerGetError('boom')))
 
-        assert rest_api.get(f'{CRUD_URL}/{MISSING_TPL_ID}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{CRUD_URL}/{MISSING_TPL_ID}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_get_by_name_manager_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A DocapiTemplatesManagerGetError on the name route surfaces as 400."""
+    def test_get_by_name_manager_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A DocapiTemplatesManagerGetError on the name route surfaces as 500."""
         monkeypatch.setattr(DocapiTemplatesManager, 'get_template_by_name',
                             _raise(DocapiTemplatesManagerGetError('boom')))
 
-        assert rest_api.get(f'{CRUD_URL}/name/whatever').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{CRUD_URL}/name/whatever').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_update_error_returns_400(self, rest_api, monkeypatch,
                                      database_manager: MongoDatabaseManager, database_name: str) -> None:

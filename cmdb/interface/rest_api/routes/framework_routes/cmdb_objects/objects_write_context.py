@@ -54,11 +54,11 @@ class ObjectWriteContext:
             every step of the update (read check, field validation, IPAM / Rack checks, licence, write permission,
             Rack consequence) takes the type from here instead of reading it
         right_cache (dict[str, bool]): The answers to the right checks the update asks beyond the route's own, by
-            right name, extended in place - so a bulk update reads the caller's group once, not once per target
-        read_scope_cache (dict[str, list[int]]): The caller's read scope as the location checks need it (the denied
-            type ids), extended in place - resolved once per request, at the first target that has a location field
-        render_lookups (RenderLookups): The types and users the edit logs' renders read, extended in place - every
-            target's edit log of the request shares them
+            right name, extended in place - so a bulk update reads the caller's groups once, not once per target
+        read_scope_cache (dict[str, Any]): The caller's read scope as the location checks need it (its view of the
+            location tree), extended in place - worked out once per request, at the first target with a location field
+        render_lookups (RenderLookups): The types, users and person selections the edit logs' renders read, extended
+            in place - every target's edit log of the request shares them
     """
     request_user: CmdbUser
     objects_manager: ObjectsManager
@@ -66,7 +66,7 @@ class ObjectWriteContext:
     logs_manager: LogsManager
     type_cache: dict[int, CmdbType] = field(default_factory=dict)
     right_cache: dict[str, bool] = field(default_factory=dict)
-    read_scope_cache: dict[str, list[int]] = field(default_factory=dict)
+    read_scope_cache: dict[str, Any] = field(default_factory=dict)
     render_lookups: RenderLookups = field(default_factory=RenderLookups)
 
     @classmethod
@@ -91,7 +91,8 @@ class ObjectWriteContext:
             types_manager=ManagerProvider.get_manager(ManagerType.TYPES, request_user),
             logs_manager=ManagerProvider.get_manager(ManagerType.LOGS, request_user),
             type_cache=type_cache,
-            render_lookups=RenderLookups(types=type_cache),
+            # An update renders its edit logs after its writes - the person selections can be shared
+            render_lookups=RenderLookups(types=type_cache, selections={}),
         )
 
 
@@ -130,6 +131,7 @@ class WrittenObjectUpdate:
         update_object_instance (CmdbObject): The written candidate as a CmdbObject, with its new version
         changes (dict[str, Any]): The field-level diff the version bump was computed from
         update_comment (str): The edit log's comment, '' when none
+        rule_changes (list[dict[str, Any]]): What the Field Rules changed - the edit log records it
     """
     obj_id: int
     new_data: dict[str, Any]
@@ -141,3 +143,4 @@ class WrittenObjectUpdate:
     update_object_instance: CmdbObject
     changes: dict[str, Any]
     update_comment: str
+    rule_changes: list[dict[str, Any]] = field(default_factory=list)

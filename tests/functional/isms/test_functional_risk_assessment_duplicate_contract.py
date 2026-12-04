@@ -214,7 +214,7 @@ class TestTheDerivedValuesAreTheServers:
         assert response.status_code == HTTPStatus.OK
         assert _duplicates(stored)[0][COSTS_KEY] == ROUNDED_COSTS
 
-    def test_a_failed_scale_read_is_its_own_400(self, rest_api, stored: Any, monkeypatch) -> None:
+    def test_a_failed_scale_read_is_its_own_500(self, rest_api, stored: Any, monkeypatch) -> None:
         """Nothing stored"""
         monkeypatch.setattr(RiskAssessmentManager, 'recalculate_risk_values',
                             _raiser(RiskAssessmentManagerScaleReadError('down')))
@@ -222,7 +222,8 @@ class TestTheDerivedValuesAreTheServers:
         response = _duplicate(rest_api, str(FIRST_TARGET))
 
         assert (response.status_code, response.get_json()['message']) == (
-            HTTPStatus.BAD_REQUEST, manager_error_message(RISK_ASSESSMENT_LABEL, IsmsManagerErrorMessage.SCALE_READ))
+            HTTPStatus.INTERNAL_SERVER_ERROR,
+            manager_error_message(RISK_ASSESSMENT_LABEL, IsmsManagerErrorMessage.SCALE_READ))
         assert not _duplicates(stored)
 
 
@@ -270,7 +271,7 @@ class TestTheSourceHasToBeStored:
             HTTPStatus.NOT_FOUND, DUPLICATE_SOURCE_NOT_FOUND_MSG.format(public_id=MISSING_SOURCE_ID))
         assert not _duplicates(stored)
 
-    def test_a_failed_source_read_is_its_own_400(self, rest_api, stored: Any, monkeypatch) -> None:
+    def test_a_failed_source_read_is_its_own_500(self, rest_api, stored: Any, monkeypatch) -> None:
         """Nothing stored"""
         monkeypatch.setattr(RiskAssessmentManager, 'find_existing_public_ids',
                             _raiser(RiskAssessmentManagerGetError('down')))
@@ -278,7 +279,8 @@ class TestTheSourceHasToBeStored:
         response = _duplicate(rest_api, str(FIRST_TARGET))
 
         assert (response.status_code, response.get_json()['message']) == (
-            HTTPStatus.BAD_REQUEST, manager_error_message(RISK_ASSESSMENT_LABEL, IsmsManagerErrorMessage.GET_SOURCE))
+            HTTPStatus.INTERNAL_SERVER_ERROR,
+            manager_error_message(RISK_ASSESSMENT_LABEL, IsmsManagerErrorMessage.GET_SOURCE))
         assert not _duplicates(stored)
 
     def test_the_stored_sources_assignments_are_copied(self, rest_api, database_manager: MongoDatabaseManager,
@@ -292,10 +294,10 @@ class TestTheSourceHasToBeStored:
         assert sorted(copy['risk_assessment_id'] for copy in copies) == sorted(created)
 
 
-class TestAFailedAssignmentStepIsA400:
+class TestAFailedAssignmentStepAnswersItsStatus:
     """Reading the source's assignments, storing their copies - and the create route's assignment insert"""
 
-    def test_a_failed_assignment_read_is_its_own_400(self, rest_api, stored: Any, monkeypatch) -> None:
+    def test_a_failed_assignment_read_is_its_own_500(self, rest_api, stored: Any, monkeypatch) -> None:
         """Nothing stored; the scales, read the same way, still read"""
         real = RiskAssessmentManager.get_many_from_other_collection
 
@@ -310,7 +312,7 @@ class TestAFailedAssignmentStepIsA400:
         response = _duplicate(rest_api, str(FIRST_TARGET), copy_cma=True)
 
         assert (response.status_code, response.get_json()['message']) == (
-            HTTPStatus.BAD_REQUEST, DUPLICATE_SOURCE_ASSIGNMENTS_READ_MSG)
+            HTTPStatus.INTERNAL_SERVER_ERROR, DUPLICATE_SOURCE_ASSIGNMENTS_READ_MSG)
         assert not _duplicates(stored)
 
     def test_a_failed_assignment_copy_is_a_400_and_undone(self, rest_api, stored: Any, monkeypatch) -> None:

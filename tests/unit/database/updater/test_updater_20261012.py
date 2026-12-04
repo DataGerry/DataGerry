@@ -27,6 +27,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from cmdb.database.updater.versions import updater_20261012 as module
+from cmdb.database.updater.versions.updater_20261121 import GROUP_ID as LEGACY_GROUP_ID_KEY
 from cmdb.database.updater.versions.updater_20261012 import (
     Update20261012,
     is_locked,
@@ -40,7 +41,7 @@ from cmdb.models.group_model import CmdbUserGroup
 from cmdb.models.security_models.auth_settings_constants import AUTH_SETTINGS_ID
 from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser, CmdbUserKey
-from cmdb.security.acl.acl_groups import granting_group_ids
+from cmdb.framework.access_engine.legacy_type_acl import acl_includes, group_key_id
 from cmdb.security.auth.providers.ldap_auth_config import LdapAuthenticationProviderConfig
 from cmdb.security.auth.providers.ldap_constants import LDAP_PROVIDER_CLASS_NAME, LdapConfigKey
 from cmdb.security.auth.providers.ldap_group_references import as_group_id, ldap_group_references
@@ -97,7 +98,8 @@ def _groups() -> list[dict[str, Any]]:
     (module.USER_COLLECTION, CmdbUser.COLLECTION),
     (module.TYPE_COLLECTION, CmdbType.COLLECTION),
     (module.SETTINGS_COLLECTION, SettingsManager.COLLECTION),
-    (module.GROUP_ID_FIELD, CmdbUserKey.GROUP_ID.value),
+    # Runs before updater_20261121, so it names the single group that update converts
+    (module.GROUP_ID_FIELD, LEGACY_GROUP_ID_KEY),
     (module.USER_NAME_FIELD, CmdbUserKey.USER_NAME.value),
     (module.AUTH_SETTINGS_ID, AUTH_SETTINGS_ID),
     (module.LDAP_PROVIDER_CLASS_NAME, LDAP_PROVIDER_CLASS_NAME),
@@ -114,7 +116,10 @@ def test_a_frozen_literal_names_what_the_code_names_today(frozen: Any, live: Any
 @pytest.mark.parametrize('acl', SAMPLE_ACLS)
 def test_the_frozen_lock_rule_is_the_live_one(acl: Any) -> None:
     """Locked = an activated list that grants no existing group anything"""
-    live: bool = isinstance(acl, dict) and acl.get('activated') is True and not granting_group_ids(acl) & EXISTING
+    granting: set[int] = {group_id for key, permissions in acl_includes(acl).items()
+                          if (group_id := group_key_id(key)) is not None
+                          and isinstance(permissions, list) and permissions}
+    live: bool = isinstance(acl, dict) and acl.get('activated') is True and not granting & EXISTING
 
     assert is_locked(acl, EXISTING) == live
 

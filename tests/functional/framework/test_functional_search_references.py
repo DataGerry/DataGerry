@@ -37,10 +37,12 @@ from cmdb.framework.search.search_constants import (
     SearchResultKey,
     SearchResultMapKey,
 )
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID, USER_GROUP_ID
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 SEARCH_URL: str = '/search/'
@@ -73,9 +75,11 @@ OWNER: str = 'owner'
 UPLINK: str = 'uplink'
 UNITS: str = 'rack_units'
 
+OPEN_ACL: dict[str, Any] = {'activated': False, 'groups': {'includes': None}}
 
-def _type_doc(public_id: int, acl: dict[str, Any]) -> dict[str, Any]:
-    """A type declaring the four fields, all in one section, with the given ACL."""
+
+def _type_doc(public_id: int) -> dict[str, Any]:
+    """A type declaring the four fields, all in one section - its access is the seeded rules'."""
     fields: list[dict[str, Any]] = [
         {'type': 'text', 'name': HOSTNAME, 'label': 'Hostname'},
         {'type': 'text', 'name': OWNER, 'label': 'Owner'},
@@ -92,7 +96,7 @@ def _type_doc(public_id: int, acl: dict[str, Any]) -> dict[str, Any]:
                           'fields': [field['name'] for field in fields]}],
             'summary': {'fields': [HOSTNAME]},
         },
-        'acl': acl, 'version': '1.0.0',
+        'acl': OPEN_ACL, 'version': '1.0.0',
     }
 
 
@@ -107,7 +111,10 @@ def _object_doc(public_id: int, rows: list[dict[str, Any]], type_id: int = OPEN_
 
 @pytest.fixture(autouse=True)
 def _seed(database_manager: MongoDatabaseManager, database_name: str):
-    """Seeds an open and a hidden type, the objects and a user of the default group; removes them after."""
+    """
+    Seeds an open and a hidden type (restricted to the admin group's view by access rules), the objects and a user of
+    the default group; removes them after.
+    """
     types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
     objects = database_manager.get_collection(CmdbObject.COLLECTION, database_name)
     users = database_manager.get_collection(CmdbUser.COLLECTION, database_name)
@@ -119,8 +126,8 @@ def _seed(database_manager: MongoDatabaseManager, database_name: str):
 
     _purge()
     types.insert_many([
-        _type_doc(OPEN_TYPE_ID, {'activated': False, 'groups': {'includes': None}}),
-        _type_doc(HIDDEN_TYPE_ID, {'activated': True, 'groups': {'includes': {str(ADMIN_GROUP_ID): ['READ']}}}),
+        _type_doc(OPEN_TYPE_ID),
+        _type_doc(HIDDEN_TYPE_ID),
     ])
     objects.insert_many([
         _object_doc(TARGET_ID, [{'type': 'text', 'name': HOSTNAME, 'value': TARGET_TERM},
@@ -137,14 +144,17 @@ def _seed(database_manager: MongoDatabaseManager, database_name: str):
                                          {'type': 'ref', 'name': UPLINK, 'value': HIDDEN_ID}]),
     ])
     users.insert_one({'public_id': SEARCH_USER_ID, 'user_name': 'search-refs-user', 'active': True,
-                      'group_id': USER_GROUP_ID, 'registration_time': datetime.now(timezone.utc)})
+                      'group_ids': [USER_GROUP_ID], 'registration_time': datetime.now(timezone.utc)})
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
+                                            [HIDDEN_TYPE_ID], [ScopeOperation.VIEW])
     yield
+    remove_type_access(database_manager.connector.client[database_name], access)
     _purge()
 
 
 def _default_user() -> CmdbUser:
     """The seeded member of the default 'user' group."""
-    return CmdbUser(public_id=SEARCH_USER_ID, user_name='search-refs-user', active=True, group_id=USER_GROUP_ID)
+    return CmdbUser(public_id=SEARCH_USER_ID, user_name='search-refs-user', active=True, group_ids=[USER_GROUP_ID])
 
 
 def _search(rest_api, term: str, **kwargs: Any) -> dict[str, Any]:

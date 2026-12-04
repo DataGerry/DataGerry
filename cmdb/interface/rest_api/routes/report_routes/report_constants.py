@@ -116,6 +116,10 @@ REPORT_TYPE_ACCESS_DENIED_MSG: str = (
 REPORT_TARGET_TYPE_ACCESS_DENIED_MSG: str = (
     "A Report can only be built over a Type whose Objects you may read - not over the Type with ID:{type_id}!"
 )
+REPORT_COUNT_TYPE_MISSING_MSG: str = "The Type with ID:{type_id} was not found - there are no Reports of it to count!"
+REPORT_COUNT_TYPE_ACCESS_DENIED_MSG: str = (
+    "The Reports of the Type with ID:{type_id} cannot be counted - you may not read its Objects!"
+)
 REPORT_CATEGORY_MISSING_MSG: str = "The Report's Category with ID:{report_category_id} was not found!"
 REPORT_QUERY_CORRUPT_MSG: str = (
     "The stored query of the Report with ID: {public_id} could not be evaluated!"

@@ -65,7 +65,8 @@ from cmdb.interface.route_utils import (
 from cmdb.interface.rest_api.routes.routes_helper import fetch_only_active_objects, read_boolean_query_param
 from cmdb.interface.rest_api.api_level_enum import ApiLevel
 from cmdb.interface.rest_api.responses import DefaultResponse
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.interface.iteration_error_answer import abort_on_iteration_error
+from cmdb.models.access_model import AccessControlPermission
 
 from cmdb.errors.manager.objects_manager import ObjectsManagerIterationError
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -187,7 +188,7 @@ def quick_search_result_counter(request_user: CmdbUser) -> Response:
     except ObjectsManagerIterationError as err:
         abort_if_query_too_slow(err)
         LOGGER.error('[quick_search_result_counter] ObjectsManagerIterationError: %s', err, exc_info=True)
-        abort(400, "Failed to aggregate Objects for quick search result")
+        abort_on_iteration_error(err, "Failed to aggregate Objects for quick search result")
 
     if result:
         return DefaultResponse(result[0]).make_response()
@@ -284,4 +285,4 @@ def search_framework(request_user: CmdbUser) -> Response:
     except ObjectsManagerIterationError as err:
         abort_if_query_too_slow(err)
         LOGGER.error("[search_framework] ObjectsManagerIterationError: %s", err, exc_info=True)
-        abort(400, "Failed to aggregate the Objects for the search request!")
+        abort_on_iteration_error(err, "Failed to aggregate the Objects for the search request!")

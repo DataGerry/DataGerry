@@ -140,14 +140,14 @@ def test_another_insert_failure_keeps_its_own_400(rest_api, types: Any, monkeypa
     assert not types.count_documents({NAME_KEY: OTHER_NAME})
 
 
-def test_a_failed_name_read_is_its_own_400(rest_api, types: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_failed_name_read_is_its_own_500(rest_api, types: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """The bare manager error the name read raises - a 500 before"""
     monkeypatch.setattr(TypesManager, 'get_one_by', _raiser(BaseManagerGetError('down')))
 
     response = rest_api.post(TYPES_URL, json=_body(OTHER_NAME))
 
     assert (response.status_code, response.get_json()['message']) == (
-        HTTPStatus.BAD_REQUEST, TYPE_UNIQUENESS_CHECK_FAILED_MESSAGE)
+        HTTPStatus.INTERNAL_SERVER_ERROR, TYPE_UNIQUENESS_CHECK_FAILED_MESSAGE)
     assert not types.count_documents({NAME_KEY: OTHER_NAME})
 
 

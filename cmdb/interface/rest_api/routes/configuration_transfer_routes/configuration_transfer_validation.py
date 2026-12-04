@@ -66,6 +66,7 @@ from cmdb.models.section_template_model.section_template_constants import Sectio
 from cmdb.models.type_model.field_key_enum import FieldKey
 from cmdb.models.type_model.section_key_enum import SectionKey
 from cmdb.models.type_model.section_reference_key_enum import SectionReferenceKey
+from cmdb.models.type_model.type_constants import LEGACY_ACL_KEY
 from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
 from cmdb.models.special_type_model.special_type_enum import SpecialType
 from cmdb.models.type_model.type_structure_rules import TypeStructure, read_type_structure, validate_type_structure
@@ -79,8 +80,7 @@ from cmdb.framework.configuration_transfer import (
     db_version_too_new,
     find_transfer_file_problems,
 )
-from cmdb.framework.configuration_transfer.transfer_file import is_strict_int
-from cmdb.utils import duplicate_names
+from cmdb.utils import duplicate_names, is_strict_int
 from cmdb.interface.blueprints.schema_error_format import describe_schema_errors
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_categories.categories_helper import find_repeated_type_ids
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_section_templates.section_template_helper import (
@@ -151,7 +151,8 @@ class StoredTypeNames:
     @classmethod
     def read(cls, types_manager: TypesManager) -> 'StoredTypeNames':
         """
-        Reads every stored type's name, special type and public_id with one projected query
+        Reads every stored type's name, special type and public_id with one projected query - but the system Types,
+        which the import replaces
 
         Args:
             types_manager (TypesManager): The importing tenant's types manager
@@ -162,7 +163,10 @@ class StoredTypeNames:
         Returns:
             StoredTypeNames: The lookup
         """
-        stored: list[dict[str, Any]] = types_manager.find(criteria={}, projection=STORED_TYPE_PROJECTION)
+        # The system Types are left out: the import replaces them, so a file Type may take their names
+        stored: list[dict[str, Any]] = types_manager.find(
+            criteria={TypeSchemaKey.SYSTEM_TYPE.value: {'$ne': True}}, projection=STORED_TYPE_PROJECTION,
+        )
 
         return cls(
             public_id_by_name={
@@ -601,7 +605,7 @@ def type_save_problem(type_entry: dict[str, Any], context: 'ImportContext') -> s
         str | None: The first rule broken, None when the entry may be stored
     """
     candidate: dict[str, Any] = deepcopy(type_entry)
-    candidate.pop(TypeSchemaKey.ACL.value, None)
+    candidate.pop(LEGACY_ACL_KEY, None)
 
     return unchanged_type_save_problem(candidate, context.type_lookup, context.ipam_locked)
 

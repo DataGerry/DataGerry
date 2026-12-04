@@ -30,6 +30,7 @@ predefined section template owns: those definitions are immutable, so the value 
 The lenient boolean parser both imports apply to an uploaded flag lives in `cmdb.utils.helpers`
 (`parse_import_bool`) - the type import defaults its own flags with it.
 """
+from collections.abc import Collection
 from typing import Any
 from collections import namedtuple
 from datetime import datetime, timezone
@@ -40,6 +41,7 @@ from cmdb.models.object_model.cmdb_object_key_enum import (
     CmdbObjectFieldKey,
     CmdbObjectMdsKey,
     CmdbObjectMdsRowKey,
+    OBJECT_SYNC_KEYS,
 )
 from cmdb.models.type_model.cmdb_type import CmdbType
 from cmdb.models.type_model.field_key_enum import FieldKey
@@ -47,7 +49,9 @@ from cmdb.models.type_model.field_type_enum import FieldType
 from cmdb.models.type_model.type_constants import DG_LOCATION_FIELD_NAME
 from cmdb.models.special_type_model.special_type_enum import SpecialType
 from cmdb.utils import parse_import_bool
+from cmdb.framework.access_engine.field_class_lookup import system_field_names
 from cmdb.framework.object_field_value_rules import build_field_value_rules, collect_object_value_errors
+from cmdb.framework.object_icon_values import stored_icon
 from cmdb.framework.object_field_defaults import fill_entries_from_defaults, usable_default
 from cmdb.framework.object_section_structure import DeclaredSections, align_highest_ids, object_structure_reasons
 from cmdb.framework.object_required_fields import (
@@ -116,19 +120,21 @@ def normalize_and_validate_object(
         working_object: dict[str, Any],
         special_type: SpecialType | None,
         author_id: int,
-        type_context: ImportTypeContext | None = None) -> list[str]:
+        type_context: ImportTypeContext | None = None,
+        check_required: bool = True,
+        deferred_defaults: Collection[str] = ()) -> list[str]:
     """
     Normalizes an imported object's schema fields in place and validates the ones with rules
 
     Forces the server-owned fields (``author_id``, ``version``, ``creation_time``, ``last_edit_time``,
     ``editor_id``) regardless of any provided value, derives ``special_type`` from the target type
-    (user input ignored), defaults ``ci_explorer_tooltip`` and ``active`` when absent, holds the field names and
-    multi-data sections to the structure rule every object write shares (``object_section_structure``: an object
-    breaking it answers those reasons alone; the sections' row-id counters are aligned), and validates ``active`` +
-    the location placement. When a ``type_context`` is given it
-    additionally stamps each field's ``type`` (rejecting fields the type does not define), rejects a
-    required field left without a value, and clears the values of reference / ref-section / location
-    fields (their foreign ids cannot be resolved on import yet).
+    (user input ignored), drops the sync's keys (``OBJECT_SYNC_KEYS``), defaults ``ci_explorer_tooltip`` and
+    ``active`` when absent, holds the field names and multi-data sections to the structure rule every object
+    write shares (``object_section_structure``: an object breaking it answers those reasons alone; the
+    sections' row-id counters are aligned), and validates ``active`` + the location placement. When a
+    ``type_context`` is given it additionally stamps each field's ``type`` (rejecting fields the type does
+    not define), rejects a required field left without a value, and clears the values of reference /
+    ref-section / location fields (their foreign ids cannot be resolved on import yet).
 
     ``author_id`` is never something the import file has to carry: it is neither required of nor read
     from the upload, and a value that reaches this point - including one a property mapping wrote onto
@@ -144,6 +150,11 @@ def normalize_and_validate_object(
         type_context (ImportTypeContext | None): The target type's derived inputs (see
                                                  ``build_import_type_context``); None skips the
                                                  type-driven stamping / required / clearing steps
+        check_required (bool): Whether the required fields are checked here; False when the caller checks them
+            on the final state, after the write check and the Field Rules (the object importer). Defaults to True
+        deferred_defaults (Collection[str]): Fields whose defaults are not filled here - the server fills them after
+            the write check (the ``system`` and the classed fields: a Type's default is not the writer's write).
+            Defaults to none
 
     Returns:
         list[str]: The validation errors; an empty list means the object is valid
@@ -160,6 +171,11 @@ def normalize_and_validate_object(
     # special_type mirrors the target type; a provided value is ignored
     working_object[CmdbObjectKey.SPECIAL_TYPE.value] = special_type
 
+    # The sync's link and fingerprint belong to the system the file was exported from: an imported object never
+    # brings its own
+    for sync_key in OBJECT_SYNC_KEYS:
+        working_object.pop(sync_key, None)
+
     # Optional fields default when absent, otherwise keep the provided value
     working_object.setdefault(CmdbObjectKey.CI_EXPLORER_TOOLTIP.value, None)
 
@@ -175,7 +191,7 @@ def normalize_and_validate_object(
 
     if type_context is not None:
         # Complete the object with the type's non-provided fields (defaults) before the type-driven checks
-        _backfill_from_type(working_object, type_context)
+        _backfill_from_type(working_object, type_context, set(deferred_defaults))
 
         # Stamp each field's type from the target type (and reject any field the type does not define)
         if type_context.field_type_map:
@@ -185,7 +201,8 @@ def normalize_and_validate_object(
         _validate_and_coerce_field_values(working_object, type_context, errors)
 
         # A required field must carry a value (cleared reference/location fields are exempt)
-        _validate_required_fields(working_object, type_context, errors)
+        if check_required:
+            _validate_required_fields(working_object, type_context, errors)
 
         # No value longer than its field kind allows, none breaking its field's pattern
         errors.extend(collect_object_value_errors(working_object, type_context.field_value_rules))
@@ -376,7 +393,7 @@ def build_import_type_context(
     the required (non-cleared) field names split into top-level and per-MDS-section, and the field
     defaults used to backfill non-provided fields (top-level and per MDS section). A required reference /
     ref-section / location field is excluded from the required sets (its value is cleared on import, so
-    it cannot satisfy a required check).
+    it cannot satisfy a required check), and so is a field of the ``system`` class - whose default is left out too.
 
     Args:
         type_instance (CmdbType): The target ``CmdbType`` being imported into
@@ -391,12 +408,16 @@ def build_import_type_context(
     field_value_rules = build_field_value_rules(type_fields)
     # The default each field may be filled with - None for an excluded kind or a default that breaks the
     # field's own rules (see cmdb.framework.object_field_defaults)
+    # A system field's default is the server's to fill, after the write check (``ObjectImporter._write_refusal``)
+    system_fields: set[str] = system_field_names(type_fields)
     field_defaults = {
-        field.get(FieldKey.NAME.value): usable_default(field, field_value_rules.get(field.get(FieldKey.NAME.value)))
+        field.get(FieldKey.NAME.value): None if field.get(FieldKey.NAME.value) in system_fields else
+        usable_default(field, field_value_rules.get(field.get(FieldKey.NAME.value)))
         for field in type_fields or []
     }
 
-    required_field_names = collect_required_field_names(type_fields, _CLEARABLE_FIELD_TYPES)
+    # A system field is required of no user - the server fills it
+    required_field_names = collect_required_field_names(type_fields, _CLEARABLE_FIELD_TYPES) - system_fields
 
     section_fields = mds_section_field_names(type_instance)
     mds_field_names = set().union(*(set(names) for names in section_fields.values())) if section_fields else set()
@@ -456,7 +477,8 @@ def apply_new_select_options(type_instance: CmdbType, new_select_options: dict[s
                 existing.add(value)
 
 
-def _backfill_from_type(working_object: dict[str, Any], type_context: ImportTypeContext) -> None:
+def _backfill_from_type(working_object: dict[str, Any], type_context: ImportTypeContext,
+                        deferred: set[str] | None = None) -> None:
     """
     Completes the object with the type's fields and fills its empty fields from their defaults
 
@@ -470,10 +492,14 @@ def _backfill_from_type(working_object: dict[str, Any], type_context: ImportType
     Args:
         working_object (dict[str, Any]): The object to complete (mutated in place)
         type_context (ImportTypeContext): The target type's field defaults
+        deferred (set[str] | None): Fields completed without their default - the server fills it later
     """
+    def without_deferred(defaults: dict[str, Any]) -> dict[str, Any]:
+        return {name: None if deferred and name in deferred else default for name, default in defaults.items()}
+
     fill_entries_from_defaults(
         working_object.setdefault(CmdbObjectKey.FIELDS.value, []),
-        type_context.top_level_field_defaults,
+        without_deferred(type_context.top_level_field_defaults),
         append_without_default=True,
     )
 
@@ -482,6 +508,8 @@ def _backfill_from_type(working_object: dict[str, Any], type_context: ImportType
 
         if not defaults:
             continue
+
+        defaults = without_deferred(defaults)
 
         for row in section.get(CmdbObjectMdsKey.VALUES.value, []):
             fill_entries_from_defaults(
@@ -652,6 +680,10 @@ def _coerce_scalar_value(field_type: str, value: Any) -> tuple[Any, str | None]:
     if field_type == FieldType.DATE.value:
         date_value = ImproveObject.improve_date(value)
         return (date_value, None) if isinstance(date_value, datetime) else (None, f"'{value}' is not a valid date")
+
+    if field_type == FieldType.ICON.value:
+        # Converted here; an image that cannot be is refused by the value rules, naming the field and why
+        return stored_icon(value)[0], None
 
     return value, None  # text / textarea / password / unknown -> unchanged
 

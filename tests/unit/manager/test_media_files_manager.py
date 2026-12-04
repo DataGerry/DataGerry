@@ -820,8 +820,8 @@ class TestCollectSubtree:
         calls = mock_self.get_many_from_other_collection.call_args_list
         assert [call.kwargs['criteria']['metadata.parent']['$in'] for call in calls] == [[ROOT_ID], [2, 3], [4]]
 
-    def test_only_the_two_keys_the_delete_needs_are_read(self) -> None:
-        """The walk projects _id and public_id - no metadata, no content"""
+    def test_only_the_three_keys_the_delete_needs_are_read(self) -> None:
+        """The walk projects _id, public_id and the references (the access check) - no other metadata, no content"""
         mock_self = _manager()
         mock_self.get_many_from_other_collection = _tree_reader({})
 
@@ -829,7 +829,7 @@ class TestCollectSubtree:
 
         call = mock_self.get_many_from_other_collection.call_args
         assert call.args[0] == f'{MediaFile.COLLECTION}{GRIDFS_FILES_SUFFIX}'
-        assert call.kwargs['projection'] == {'_id': 1, 'public_id': 1}
+        assert call.kwargs['projection'] == {'_id': 1, 'public_id': 1, 'metadata.reference': 1}
 
     def test_a_stored_loop_ends_the_walk(self) -> None:
         """root -> 2 -> root: the root is not collected twice and the walk stops - it used to recurse forever"""

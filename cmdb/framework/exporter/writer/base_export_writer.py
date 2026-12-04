@@ -32,12 +32,14 @@ from cmdb.models.type_model.field_type_enum import FieldType
 from cmdb.models.type_model.field_key_enum import FieldKey
 from cmdb.framework.rendering.render_list import RenderList
 from cmdb.framework.rendering.render_result import RenderResult
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 from cmdb.framework.exporter.config.exporter_config import ExporterConfig
 from cmdb.framework.exporter.format.base_exporter_format import BaseExporterFormat, TYPE_INFO_NAME_KEY
 from cmdb.framework.exporter.exporter_constants import ExporterOptionKey
 from cmdb.framework.exporter.export_filename_helper import build_object_export_filename
+from cmdb.framework.location_names import readable_location_names
 
+from cmdb.errors.manager import BaseManagerGetError
 from cmdb.errors.manager.locations_manager import LocationsManagerGetError
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -67,6 +69,7 @@ class BaseExportWriter:
         # classes have no database access)
         self._dbm: MongoDatabaseManager | None = None
         self._db_name: str | None = None
+        self._user: CmdbUser | None = None
 
 
     def from_database(
@@ -90,6 +93,7 @@ class BaseExportWriter:
         """
         self._dbm = dbm
         self._db_name = db_name
+        self._user = user
 
         objects_manager = ObjectsManager(dbm, db_name)
         export_params = self.export_config.parameters
@@ -178,8 +182,10 @@ class BaseExportWriter:
         Resolves the names of every location referenced by a location field across the export data
 
         Collects the location public_ids from all location-typed fields and looks up their
-        ``CmdbLocation.name`` (the label shown in the location tree) in a single query. A lookup
-        failure is logged and degrades to an empty map so it never fails the export.
+        ``CmdbLocation.name`` (the label shown in the location tree) in a single query - only of the nodes the
+        exporting user may see (``readable_location_names``: a node whose object, or an object above it, is hidden is
+        left out, its cell empty). A lookup failure is logged and degrades to an empty map so it never fails the
+        export.
 
         Returns:
             dict[int, str]: A `{location public_id: location name}` map (empty when there are no locations)
@@ -198,8 +204,10 @@ class BaseExportWriter:
         try:
             locations_manager = LocationsManager(self._dbm, self._db_name)
 
-            return locations_manager.get_location_names(list(location_ids))
-        except LocationsManagerGetError as err:
+            # A node hidden from the exporting user (its object or one above it) is left out - its cell stays empty
+            return readable_location_names(locations_manager, list(location_ids), self._user)
+        except (LocationsManagerGetError, BaseManagerGetError) as err:
+            # Closed either way: an unreadable name or access rule leaves the cells empty, never names a hidden node
             LOGGER.error("[_resolve_location_names] Could not resolve location names: %s", err)
 
             return {}

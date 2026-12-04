@@ -211,7 +211,7 @@ def test_local_mode_runs_the_update_checks_with_the_local_flag(monkeypatch: pyte
     mock_checks.assert_called_once_with(mock_checks.call_args.args[0], local_mode=True)
 
 
-@pytest.mark.parametrize('header', ['X-API-Version', 'X-Total-Count', 'Content-Disposition'])
+@pytest.mark.parametrize('header', ['X-API-Version', 'X-Total-Count', 'Content-Disposition', 'X-Field-Warnings'])
 def test_the_api_exposes_the_headers_a_cross_origin_frontend_reads(
     monkeypatch: pytest.MonkeyPatch, header: str,
 ) -> None:
@@ -220,7 +220,8 @@ def test_the_api_exposes_the_headers_a_cross_origin_frontend_reads(
 
     `Content-Disposition` is the one that matters in practice: it carries the filename every export
     route builds, and the Angular app runs on its own origin under `ng serve`, so without it the
-    frontend reads no name and falls back to inventing one.
+    frontend reads no name and falls back to inventing one. `X-Field-Warnings` is the only place an
+    object create reports its required-field warnings.
     """
     app, _setup, _checks = _build(monkeypatch, 'TESTING')
 
@@ -484,8 +485,6 @@ LICENSED_PREFIXES: dict[str, LicenseFeature] = {
     '/isms/': LicenseFeature.ISMS,
     '/import/isms': LicenseFeature.ISMS,
     '/object_groups': LicenseFeature.ISMS,
-    '/persons': LicenseFeature.ISMS,
-    '/person_groups': LicenseFeature.ISMS,
     '/ipam/': LicenseFeature.IPAM,
     '/racks': LicenseFeature.IPAM,
     '/ports': LicenseFeature.IPAM,

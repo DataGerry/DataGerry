@@ -20,10 +20,10 @@ CollectionValidator is invoked once per database (once per process start on prem
 per tenant in the cloud product) to guarantee that every required collection exists, has its expected
 indexes, and is seeded with the predefined data the application relies on: the root location,
 the default ISMS protection goals, the default risk matrix, the predefined ISMS extendable
-options, the predefined section templates, the General report category, the fixed user groups,
-and on premise the admin/admin user plus the AES/RSA keypair. Existing collections are
-never re-seeded; only their indexes are reconciled against the current model definitions. The
-shared cache database (DG_CACHE_DB) is created on the same pass when it is missing
+options, the predefined section templates, the General report category, the fixed user groups, and on premise the
+admin/admin user plus the AES/RSA keypair. Existing collections are never re-seeded; only their indexes are
+reconciled against the current model definitions. The shared cache database (DG_CACHE_DB) is created on the same pass
+when it is missing
 """
 from logging import Logger, getLogger
 from typing import Any, Callable
@@ -54,7 +54,7 @@ from cmdb.manager import (
 )
 
 from cmdb.models.user_model import CmdbUser
-from cmdb.models.group_model import CmdbUserGroup
+from cmdb.models.group_model import ADMIN_GROUP_ID, CmdbUserGroup
 from cmdb.models.object_model.cmdb_object import CmdbObject
 from cmdb.models.object_model.cmdb_object_key_enum import CmdbObjectKey
 from cmdb.models.location_model.cmdb_location import CmdbLocation
@@ -282,11 +282,10 @@ class CollectionValidator:
           - If its collection does not yet exist, the collection is created with its expected
             indexes; if it already exists, the indexes are reconciled via ensure_indexes, and a
             per-collection index failure is logged without aborting the pass.
-          - Either way, its class-specific predefined data is then seeded (the root CmdbLocation,
-            the General report category, the default IsmsProtectionGoals, the default
-            IsmsRiskMatrix, and the predefined CmdbExtendableOptions). Every seeder runs on EVERY
-            pass and inserts only what is missing, so a collection a failed boot left half-seeded
-            is completed by the next one.
+          - Either way, its class-specific predefined data is then seeded (the root CmdbLocation, the General report
+            category, the default IsmsProtectionGoals, the default IsmsRiskMatrix and the predefined
+            CmdbExtendableOptions). Every seeder runs on EVERY pass and inserts only what is missing, so
+            a collection a failed boot left half-seeded is completed by the next one.
         The predefined CmdbSectionTemplates are seeded the same way after the loop, so newly added
         predefined templates also reach existing deployments
 
@@ -512,7 +511,7 @@ class CollectionValidator:
         """
         Inserts every fixed CmdbUserGroup the database does not already carry
 
-        Identified by public_id, because that is what a CmdbUser's group_id points at: a user
+        Identified by public_id, because that is what a CmdbUser's group_ids point at: a user
         referencing group 1 in a database that has no group 1 cannot be authorised at all, so a
         missing fixed group is restored rather than left for an operator to notice
         """
@@ -543,10 +542,10 @@ class CollectionValidator:
         security_manager: SecurityManager = SecurityManager(self.dbm, self.db_name)
 
         admin_user: CmdbUser = CmdbUser(
-            public_id=1,
+            public_id=CmdbUser.ADMIN_PUBLIC_ID,
             user_name='admin',
             active=True,
-            group_id=1,
+            group_ids=[ADMIN_GROUP_ID],
             registration_time=datetime.now(timezone.utc),
             password=security_manager.generate_hmac('admin'),
         )

@@ -381,11 +381,11 @@ def test_get_missing_maps_to_404(flask_app: Flask) -> None:
     _expect_status(flask_app, get_cmdb_report_category, manager, HTTP_NOT_FOUND, public_id=CATEGORY_ID)
 
 
-def test_get_manager_error_maps_to_400(flask_app: Flask) -> None:
-    """A ReportCategoriesManagerGetError is translated to HTTP 400."""
+def test_get_manager_error_maps_to_500(flask_app: Flask) -> None:
+    """A ReportCategoriesManagerGetError is translated to HTTP 500."""
     manager = _manager(get_item=MagicMock(side_effect=ReportCategoriesManagerGetError('x')))
 
-    _expect_status(flask_app, get_cmdb_report_category, manager, HTTP_BAD_REQUEST, public_id=CATEGORY_ID)
+    _expect_status(flask_app, get_cmdb_report_category, manager, HTTP_SERVER_ERROR, public_id=CATEGORY_ID)
 
 
 def test_get_unexpected_error_maps_to_500(flask_app: Flask) -> None:
@@ -425,8 +425,8 @@ def test_list_serialises_every_iterated_category(flask_app: Flask) -> None:
     assert response_ctor.call_args.args[1] == 2
 
 
-def test_list_iteration_error_maps_to_400(flask_app: Flask) -> None:
-    """A ReportCategoriesManagerIterationError is translated to HTTP 400."""
+def test_list_iteration_error_maps_to_500(flask_app: Flask) -> None:
+    """A ReportCategoriesManagerIterationError is translated to HTTP 500."""
     manager = _manager(iterate_items=MagicMock(side_effect=ReportCategoriesManagerIterationError('x')))
 
     with ExitStack() as stack:
@@ -437,7 +437,7 @@ def test_list_iteration_error_maps_to_400(flask_app: Flask) -> None:
         with pytest.raises(HTTPException) as exc_info:
             _unwrap(get_cmdb_report_categories)(params=_listing_params(), request_user=MagicMock())
 
-    assert exc_info.value.code == HTTP_BAD_REQUEST
+    assert exc_info.value.code == HTTP_SERVER_ERROR
 
 
 def test_list_unexpected_error_maps_to_500(flask_app: Flask) -> None:
@@ -516,11 +516,11 @@ def test_update_missing_maps_to_404(flask_app: Flask) -> None:
                    public_id=CATEGORY_ID, data=dict(VALID_PARAMS))
 
 
-def test_update_get_error_maps_to_400(flask_app: Flask) -> None:
-    """A ReportCategoriesManagerGetError while loading the category is translated to HTTP 400."""
+def test_update_get_error_maps_to_500(flask_app: Flask) -> None:
+    """A ReportCategoriesManagerGetError while loading the category is translated to HTTP 500."""
     manager = _manager(get_item=MagicMock(side_effect=ReportCategoriesManagerGetError('x')))
 
-    _expect_status(flask_app, update_cmdb_report_category, manager, HTTP_BAD_REQUEST, method='PUT',
+    _expect_status(flask_app, update_cmdb_report_category, manager, HTTP_SERVER_ERROR, method='PUT',
                    public_id=CATEGORY_ID, data=dict(VALID_PARAMS))
 
 
@@ -600,11 +600,11 @@ def test_delete_missing_maps_to_404(flask_app: Flask) -> None:
                    public_id=CATEGORY_ID)
 
 
-def test_delete_get_error_maps_to_400(flask_app: Flask) -> None:
-    """A ReportCategoriesManagerGetError while loading the category is translated to HTTP 400."""
+def test_delete_get_error_maps_to_500(flask_app: Flask) -> None:
+    """A ReportCategoriesManagerGetError while loading the category is translated to HTTP 500."""
     manager = _manager(get_item=MagicMock(side_effect=ReportCategoriesManagerGetError('x')))
 
-    _expect_status(flask_app, delete_cmdb_report_category, manager, HTTP_BAD_REQUEST, method='DELETE',
+    _expect_status(flask_app, delete_cmdb_report_category, manager, HTTP_SERVER_ERROR, method='DELETE',
                    public_id=CATEGORY_ID)
 
 

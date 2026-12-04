@@ -26,7 +26,9 @@ filters rows by their subnet reference
 
 Per-owner write semantics: one ``objects_manager.update_object`` per affected owner, which applies
 the ACL (the caller must have UPDATE permission on each owner's CmdbType, read once per type for the
-request). ``update_object`` itself writes nothing else, so the rest of what an object edit records is
+request). Every owner's edit is judged before the first write, so a refused owner writes nothing; the
+subnet itself is read through the caller's VIEW filter, so a hidden subnet answers like a missing one.
+``update_object`` itself writes nothing else, so the rest of what an object edit records is
 built here: the version bump and edit stamp travel in the same write, and every written owner is handed
 to the orchestrator's ``on_write`` callback, which the route turns into the change-log entry and the
 UPDATE webhook. The write is a targeted ``$set`` of ``multi_data_sections`` plus the version and stamp -
@@ -51,6 +53,7 @@ from typing import Any, Callable
 from flask import abort
 
 from cmdb.manager import ObjectsManager, TypesManager
+from cmdb.manager.object_scope_deferral import scope_refresh_deferred
 from cmdb.models.object_model import (
     CmdbObjectKey,
     CmdbObjectFieldKey,
@@ -68,8 +71,10 @@ from cmdb.models.special_type_model.ipam_constants import (
     IpamUnassignMode,
 )
 from cmdb.models.type_model import CmdbType
+from cmdb.framework.field_rules import apply_field_rules_or_refuse
 from cmdb.models.user_model import CmdbUser
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.framework.access_engine import AccessDecision, can, refusal_message, scope_filter
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
 from cmdb.framework.ipam.cidr import Network, parse_cidr, parse_ip, ip_in_network
 from cmdb.framework.ipam.references import resolve_special_type_id
 from cmdb.framework.ipam.references_constants import IPAM_OBJECT_CHECK_PROJECTION
@@ -451,19 +456,28 @@ def assert_subnet_exists(
     objects_manager: ObjectsManager,
     types_manager: TypesManager,
     subnet_public_id: int,
+    request_user: CmdbUser | None = None,
 ) -> dict[str, Any]:
     """
     Loads the SUBNET CmdbObject named by ``subnet_public_id`` or aborts with a structured error
 
     Aborts HTTP 400 when no SUBNET CmdbType is defined or when the public_id refers to a
     CmdbObject of a different type; aborts HTTP 404 when no CmdbObject with the public_id
-    exists. Returns the subnet document on success so the orchestrator can parse its CIDR - read through
-    ``IPAM_OBJECT_CHECK_PROJECTION`` (id, type, fields), all that is read of it
+    exists **or the caller may not view it** - the read goes through the caller's VIEW filter
+    (``scope_filter``, judged per object), so a hidden object answers exactly like a missing one and
+    neither its type nor which of the sent IPs are assigned in it is told. Returns the subnet document
+    on success so the orchestrator can parse its CIDR - read through ``IPAM_OBJECT_CHECK_PROJECTION``
+    (id, type, fields), all that is read of it
 
     Args:
         objects_manager (ObjectsManager): db interface for CmdbObjects
         types_manager (TypesManager): db interface for CmdbTypes
         subnet_public_id (int): public_id the caller named as the subnet to unassign from
+        request_user (CmdbUser | None): The caller, whose VIEW filter narrows the read; None reads unscoped (an
+            internal caller)
+
+    Raises:
+        BaseManagerGetError: When the caller's access rules could not be read
 
     Returns:
         dict[str, Any]: The partial SUBNET document (public_id, type_id, fields)
@@ -473,8 +487,14 @@ def assert_subnet_exists(
     if subnet_type_id is None:
         abort(400, NO_SUBNET_TYPE_MSG)
 
+    criteria: dict[str, Any] = {CmdbObjectKey.PUBLIC_ID: subnet_public_id}
+    view_filter: dict[str, Any] = scope_filter(request_user, ScopeOperation.VIEW) if request_user else {}
+
+    if view_filter:
+        criteria = {'$and': [criteria, view_filter]}
+
     candidates: list[dict[str, Any]] = objects_manager.find_objects(
-        {CmdbObjectKey.PUBLIC_ID: subnet_public_id},
+        criteria,
         as_dict=True,
         projection=IPAM_OBJECT_CHECK_PROJECTION,
     )
@@ -520,18 +540,22 @@ def parse_subnet_network(subnet_obj: dict[str, Any]) -> Network:
 def load_interface_owners(
     objects_manager: ObjectsManager,
     subnet_public_id: int,
+    ips: list[str],
 ) -> list[dict[str, Any]]:
     """
-    Loads every CmdbObject that has a dg-ipam-interface row referencing the subnet
+    Loads every CmdbObject that has a dg-ipam-interface row referencing the subnet **with one of the requested IPs**
 
     Spans every CmdbType because the dg-ipam-interface section template is global. The Mongo
-    filter nests $elemMatch through multi_data_sections -> values -> data so only documents
-    that actually carry a matching row are returned, even though the section template lives
-    on many object types
+    filter nests $elemMatch through multi_data_sections -> values -> data, and the row's data must hold both the
+    subnet reference and one of ``ips`` (``$all`` of two ``$elemMatch`` - the shape the interface uniqueness check
+    reads), so only the owners the unassign can touch are read: unassigning one IP of a /16 with thousands of
+    owners reads the owner of that IP, not every owner of the subnet. The IPs are compared as stored, exactly as
+    ``collect_present_ips`` compares them
 
     Args:
         objects_manager (ObjectsManager): db interface for CmdbObjects
         subnet_public_id (int): public_id of the subnet whose interface owners should be loaded
+        ips (list[str]): The canonical IPs the request unassigns; an empty list reads nothing
 
     **Read whole, deliberately**: each document is rewritten (its interface rows cleared) and planned through
     ``plan_object_edit``, whose diff over the whole document is the version bump and the edit-log ``changes`` - a
@@ -539,8 +563,11 @@ def load_interface_owners(
 
     Returns:
         list[dict[str, Any]]: Full CmdbObject documents (one per owner) carrying at least one
-            dg-ipam-interface row that references this subnet
+            dg-ipam-interface row that references this subnet with one of the IPs
     """
+    if not ips:
+        return []
+
     criteria: dict[str, Any] = {
         CmdbObjectKey.MULTI_DATA_SECTIONS: {
             '$elemMatch': {
@@ -548,10 +575,16 @@ def load_interface_owners(
                 CmdbObjectMdsKey.VALUES: {
                     '$elemMatch': {
                         CmdbObjectMdsRowKey.DATA: {
-                            '$elemMatch': {
-                                CmdbObjectFieldKey.NAME: InterfaceField.SUBNET,
-                                CmdbObjectFieldKey.VALUE: subnet_public_id,
-                            },
+                            '$all': [
+                                {'$elemMatch': {
+                                    CmdbObjectFieldKey.NAME: InterfaceField.SUBNET,
+                                    CmdbObjectFieldKey.VALUE: subnet_public_id,
+                                }},
+                                {'$elemMatch': {
+                                    CmdbObjectFieldKey.NAME: InterfaceField.IP,
+                                    CmdbObjectFieldKey.VALUE: {'$in': ips},
+                                }},
+                            ],
                         },
                     },
                 },
@@ -577,24 +610,33 @@ def build_owner_update(
     new_doc: dict[str, Any],
     new_version: str,
     edit_stamp: dict[str, Any],
+    with_fields: bool = False,
 ) -> dict[str, Any]:
     """
     Builds the top-level keys an unassign writes onto one owner
 
     Only what the unassign changes: the owner's ``multi_data_sections``, its bumped version and the
-    edit stamp. Written as a partial update, so the rest of the stored owner is left as it is
+    edit stamp - and its ``fields`` when a Field Rule changed one. Written as a partial update, so the rest of the
+    stored owner is left as it is
 
     Args:
         new_doc (dict[str, Any]): The owner with the unassign applied (from the mode's mutator)
         new_version (str): The version the unassign bumps the owner to
         edit_stamp (dict[str, Any]): ``last_edit_time`` / ``editor_id`` (see ``build_edit_stamp``)
+        with_fields (bool): Whether a Field Rule changed a field - the owner's ``fields`` are written too. Defaults
+            to False
 
     Returns:
         dict[str, Any]: The keys to ``$set`` on the stored owner
     """
+    rule_fields: dict[str, Any] = (
+        {CmdbObjectKey.FIELDS.value: new_doc.get(CmdbObjectKey.FIELDS.value, [])} if with_fields else {}
+    )
+
     return {
         CmdbObjectKey.MULTI_DATA_SECTIONS.value: new_doc.get(CmdbObjectKey.MULTI_DATA_SECTIONS, []),
         CmdbObjectKey.VERSION.value: new_version,
+        **rule_fields,
         **edit_stamp,
     }
 
@@ -644,6 +686,90 @@ def resolve_owner_type(
     return type_cache[type_id]
 
 
+def abort_unless_owner_edit_allowed(request_user: CmdbUser | None, current: dict[str, Any],
+                                    new_doc: dict[str, Any]) -> None:
+    """
+    Refuses an owner the caller may not edit from its stored state into the unassigned one - its scope conditions
+    judged on both states (an ``in_network`` scope sees the owner leave the subnet)
+
+    Args:
+        request_user (CmdbUser | None): The caller; None is an internal caller, judged by nothing (as by the write's
+            own guard)
+        current (dict[str, Any]): The owner as stored
+        new_doc (dict[str, Any]): The owner as the unassign leaves it
+
+    Raises:
+        HTTPException: 403 with the access engine's refusal
+    """
+    if request_user is None:
+        return
+
+    decision: AccessDecision = can(request_user, ScopeOperation.EDIT, current, new_doc)
+
+    if not decision.allowed:
+        abort(403, refusal_message(decision))
+
+
+def abort_unless_every_owner_edit_allowed(
+    owner_docs: list[dict[str, Any]],
+    mutate: Callable[[dict[str, Any], int, set[str]], tuple[dict[str, Any], set[str]]],
+    subnet_id: int,
+    target_ips: set[str],
+    request_user: CmdbUser | None,
+) -> None:
+    """
+    Judges every owner the unassign would change before the first one is written - a refused owner met late in the
+    loop would otherwise answer 403 after the owners before it were written
+
+    Each owner is judged as stored, against the state the unassign leaves it in (``abort_unless_owner_edit_allowed``);
+    an owner with nothing to unassign is not judged, as it is not written. The write loop judges each owner again
+    before its write, for an owner another edit changed in between
+
+    Args:
+        owner_docs (list[dict[str, Any]]): The candidate owners, as read
+        mutate (Callable[...]): The mode's per-owner mutator (see ``_OWNER_MUTATORS``)
+        subnet_id (int): public_id of the subnet whose interface rows are unassigned
+        target_ips (set[str]): Canonical IP strings flagged for unassigning
+        request_user (CmdbUser | None): The caller; None is an internal caller, judged by nothing
+
+    Raises:
+        HTTPException: 403 with the access engine's refusal for the first owner refused
+    """
+    if request_user is None:
+        return
+
+    for owner in owner_docs:
+        new_doc, affected = mutate(owner, subnet_id, target_ips)
+
+        if affected:
+            abort_unless_owner_edit_allowed(request_user, owner, new_doc)
+
+
+def plan_owner_edit(request_user: CmdbUser | None, current: dict[str, Any], new_doc: dict[str, Any],
+                    owner_type: CmdbType | None) -> PlannedEdit:
+    """
+    Plans one owner's unassign after its Field Rules ran, as on every user's object write
+
+    Args:
+        request_user (CmdbUser | None): The caller; None (an internal caller) runs no rules
+        current (dict[str, Any]): The owner as last read
+        new_doc (dict[str, Any]): The owner with the unassign applied - the rules' values are written into it
+        owner_type (CmdbType | None): The owner's Type; None runs no rules
+
+    Raises:
+        HTTPException: 400 naming the rule whose value the field would refuse
+
+    Returns:
+        PlannedEdit: The edit, with what the rules changed and the fields to write when they changed something
+    """
+    rule_changes: list[dict[str, Any]] = (
+        apply_field_rules_or_refuse(request_user, current, new_doc, owner_type)
+        if request_user is not None and owner_type is not None else []
+    )
+
+    return plan_object_edit(current, new_doc, rule_changes)
+
+
 def write_owner_unassign(
     objects_manager: ObjectsManager,
     owner: dict[str, Any],
@@ -673,8 +799,11 @@ def write_owner_unassign(
         type_cache (dict[int, CmdbType | None]): The types read so far in this request
 
     Raises:
-        HTTPException: 400 when the owner changed under every attempt (``OWNER_KEPT_CHANGING_MSG``)
+        HTTPException: 400 when the owner changed under every attempt (``OWNER_KEPT_CHANGING_MSG``), or a value a
+            Field Rule sets on it would be invalid
         ObjectsManagerUpdateError: If the write failed
+        HTTPException: 403 when the caller may not edit this owner into the unassigned state (its scope conditions,
+            both states)
         AccessDeniedError: If the caller may not UPDATE the owner's type
 
     Returns:
@@ -693,18 +822,21 @@ def write_owner_unassign(
         if not affected:
             return None, set()
 
-        plan: PlannedEdit = plan_object_edit(current, new_doc)
-        type_id: int = current[CmdbObjectKey.TYPE_ID]
+        # The owner itself, both states: the Type's UPDATE (the write's own guard) answers only "some owners"
+        abort_unless_owner_edit_allowed(request_user, current, new_doc)
+
+        owner_type: CmdbType | None = resolve_owner_type(objects_manager, type_cache, current[CmdbObjectKey.TYPE_ID])
+        plan: PlannedEdit = plan_owner_edit(request_user, current, new_doc, owner_type)
 
         written: bool = objects_manager.update_object(
             public_id,
-            build_owner_update(new_doc, plan.version, edit_stamp),
+            build_owner_update(new_doc, plan.version, edit_stamp, with_fields=plan.rule_fields is not None),
             request_user,
             AccessControlPermission.UPDATE,
             partial=True,
-            object_type=resolve_owner_type(objects_manager, type_cache, type_id),
+            object_type=owner_type,
             expected=owner_write_guard(current),
-            stored_type_id=type_id,
+            stored_type_id=current[CmdbObjectKey.TYPE_ID],
         )
 
         if written:
@@ -732,12 +864,14 @@ def apply_unassign_to_owners(
     ``multi_data_sections``, and a partial, compare-and-swap ``update_object`` writes them with the version bump and
     the edit stamp - only while the owner still holds the sections and version the plan was made from, re-planned
     from a fresh read after a concurrent edit. An owner with nothing left to unassign incurs no write.
-    ``update_object`` applies the ACL with the owner's type, read once per type for the request, so a user without
-    UPDATE permission on an owner's CmdbType fails on that owner.
+    ``update_object`` applies the ACL with the owner's type, read once per type for the request.
 
-    **The per-owner writes are sequential and not wrapped in a cross-owner transaction**, so a
-    failure part-way leaves the owners before it written. Those owners are still handed to
-    ``on_write`` - from a ``finally`` - so the edits that did happen get their change log and webhook
+    **Every owner's access is judged before the first write** (``abort_unless_every_owner_edit_allowed``), so a
+    caller who may not edit one owner gets the 403 with nothing written. **The per-owner writes themselves are
+    sequential and not wrapped in a cross-owner transaction**, so any other failure part-way (a Field Rule value the
+    owner's field refuses, an owner that kept changing, a failed write) leaves the owners before it written. Those
+    owners are still handed to ``on_write`` - from a ``finally`` - so the edits that did happen get their change log
+    and webhook
 
     Args:
         objects_manager (ObjectsManager): db interface for CmdbObjects
@@ -759,17 +893,23 @@ def apply_unassign_to_owners(
     type_cache: dict[int, CmdbType | None] = {}
     written: dict[int, PlannedEdit] = {}
 
+    # Every owner before any write: a refusal is all or nothing
+    abort_unless_every_owner_edit_allowed(owner_docs, mutate, subnet_id, target_ips, request_user)
+
     try:
-        for owner in owner_docs:
-            plan, affected = write_owner_unassign(
-                objects_manager, owner, mutate, subnet_id, target_ips, request_user, edit_stamp, type_cache,
-            )
+        # One scope-block refresh for every written owner, ahead of the hand-over; the owners written before a failure
+        # stay written, so their blocks are refreshed then too
+        with scope_refresh_deferred(objects_manager, refresh_on_failure=True):
+            for owner in owner_docs:
+                plan, affected = write_owner_unassign(
+                    objects_manager, owner, mutate, subnet_id, target_ips, request_user, edit_stamp, type_cache,
+                )
 
-            if plan is None:
-                continue
+                if plan is None:
+                    continue
 
-            written[owner[CmdbObjectKey.PUBLIC_ID]] = plan
-            total_affected += len(affected)
+                written[owner[CmdbObjectKey.PUBLIC_ID]] = plan
+                total_affected += len(affected)
     finally:
         hand_over_object_writes(objects_manager, written, on_write)
 
@@ -847,20 +987,22 @@ def unassign_ips_from_subnet(
     Validates the payload and unassigns the matching dg-ipam-interface rows in the chosen mode
 
     Pipeline:
-      1. Confirm ``subnet_public_id`` resolves to a SUBNET CmdbObject and parse its CIDR
-         (aborts 400/404 on missing / wrong type / broken CIDR)
+      1. Confirm ``subnet_public_id`` resolves to a SUBNET CmdbObject the caller may view and parse its
+         CIDR (aborts 400/404 on missing or hidden / wrong type / broken CIDR)
       2. Resolve ``raw_mode`` to an IpamUnassignMode (default REFERENCE; aborts 400 on an
          unknown value)
       3. Coerce ``raw_ips`` to a deduplicated list of canonical IP strings, each within the
          subnet (aborts 400 on bad shape / non-string / non-canonical / out-of-network)
-      4. Load every CmdbObject with a dg-ipam-interface row referencing this subnet
+      4. Load every CmdbObject with a dg-ipam-interface row referencing this subnet with a requested IP
       5. Collect the set of IPs currently assigned within the subnet; if any requested IP is
          absent, abort 400 with the offending IPs - the call is validate-all-or-nothing, so
          no write happens
-      6. Otherwise apply the mode via ``apply_unassign_to_owners``: REFERENCE flips each matching
+      6. Otherwise judge every owner's edit (aborts 403 before any write when one is refused), then
+         apply the mode via ``apply_unassign_to_owners``: REFERENCE flips each matching
          row's ``dg-interface-subnet`` value to None (the row, IP and MAC are kept); ROW deletes
          the whole matching row. Each owner is written via a partial ``update_object`` (the
-         ACL) carrying its version bump and edit stamp, and handed to ``on_write`` afterwards. The
+         ACL) carrying its version bump and edit stamp - and the values the owner's Field Rules set, an
+         invalid one aborting 400 before that owner is written - and handed to ``on_write`` afterwards. The
          mode applies to every IP, not per row
 
     Args:
@@ -880,12 +1022,12 @@ def unassign_ips_from_subnet(
     """
     abort_if_too_many_ips(raw_ips)
 
-    subnet_obj: dict[str, Any] = assert_subnet_exists(objects_manager, types_manager, subnet_public_id)
+    subnet_obj: dict[str, Any] = assert_subnet_exists(objects_manager, types_manager, subnet_public_id, request_user)
     network: Network = parse_subnet_network(subnet_obj)
     mode: str = _resolve_unassign_mode(raw_mode)
     ips: list[str] = normalize_ip_list(raw_ips, network)
 
-    owner_docs: list[dict[str, Any]] = load_interface_owners(objects_manager, subnet_public_id)
+    owner_docs: list[dict[str, Any]] = load_interface_owners(objects_manager, subnet_public_id, ips)
     present_ips: set[str] = collect_present_ips(owner_docs, subnet_public_id)
     missing: list[str] = diff_missing_ips(ips, present_ips)
 

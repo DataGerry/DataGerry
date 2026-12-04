@@ -26,7 +26,7 @@ from cmdb.database.mongo_database_manager import MongoDatabaseManager
 
 from cmdb.manager import SettingsManager
 
-from cmdb.utils import process_bar, load_class
+from cmdb.utils import is_strict_int, load_class, process_bar
 
 from cmdb.errors.system_config import SectionError
 from cmdb.errors.updater import UpdaterException
@@ -103,6 +103,20 @@ class DatabaseUpdater:
         20261116,
         20261117,
         20261118,
+        20261119,
+        20261120,
+        20261121,
+        20261122,
+        20261125,
+        20261126,
+        20261127,
+        20261128,
+        20261129,
+        20261130,
+        20261201,
+        20261202,
+        20261203,
+        20261204,
     ]
 
 
@@ -193,7 +207,7 @@ class DatabaseUpdater:
         if version is None:
             return None
 
-        if isinstance(version, bool) or not isinstance(version, int):
+        if not is_strict_int(version):
             raise UpdaterException(f"The stored update version of '{self.db_name}' is not a number: {version!r}")
 
         return version

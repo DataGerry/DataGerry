@@ -58,7 +58,7 @@ from cmdb.framework.ipam.references import (
     subnets_referencing_supernets_criteria,
     vlans_referencing_subnets_criteria,
 )
-from cmdb.framework.ipam.reference_disclosure import HiddenTypeIds, describe_reference_ids, no_hidden_types
+from cmdb.framework.ipam.reference_disclosure import HiddenObjects, describe_reference_ids, NO_HIDDEN_OBJECTS
 from cmdb.framework.ipam.references_constants import (
     MAX_LISTED_REFERENCES,
     SUBNET_REFERENCED_BY_INTERFACES_MSG,
@@ -248,6 +248,7 @@ def _enforce_subnet_object(
     types_manager: TypesManager,
     candidate_object: dict[str, Any],
     previous_object: dict[str, Any] | None,
+    hidden_types: HiddenObjects = NO_HIDDEN_OBJECTS,
 ) -> list[dict[str, Any]]:
     """
     Runs the SUBNET-object validators against the candidate
@@ -261,6 +262,9 @@ def _enforce_subnet_object(
         types_manager (TypesManager): db interface for CmdbTypes
         candidate_object (dict[str, Any]): The about-to-be-saved CmdbObject document
         previous_object (dict[str, Any] | None): The pre-edit document on update, else None
+
+        hidden_types (HiddenObjects): The objects the writer may not see - a hidden parent supernet or sibling is
+            never described by its range. Defaults to none hidden
 
     Returns:
         list[dict[str, Any]]: Accumulated structured errors; empty when valid
@@ -277,6 +281,7 @@ def _enforce_subnet_object(
         parent_supernet_id=parent_supernet_id,
         exclude_subnet_id=candidate_id if previous_object is not None else None,
         subnet_type=subnet_type if isinstance(subnet_type, str) else None,
+        hidden_types=hidden_types,
     )
 
 
@@ -386,25 +391,28 @@ def _enforce_interface_rows(
     types_manager: TypesManager,
     candidate_object: dict[str, Any],
     previous_object: dict[str, Any] | None,
-    hidden_types: HiddenTypeIds = no_hidden_types,
+    hidden_types: HiddenObjects = NO_HIDDEN_OBJECTS,
 ) -> list[dict[str, Any]]:
     """
     Validates each dg-ipam-interface row on the candidate object via the shared batch
-    validator (cross-row duplicate detection plus per-row DB checks)
+    validator (cross-row duplicate detection plus per-row DB checks) - on an update only when the rows changed
 
     Args:
         objects_manager (ObjectsManager): db interface for CmdbObjects
         types_manager (TypesManager): db interface for CmdbTypes
         candidate_object (dict[str, Any]): The about-to-be-saved CmdbObject document
         previous_object (dict[str, Any] | None): The pre-edit document on update, else None
-        hidden_types (HiddenTypeIds): The writer's denied Types - an IP collision with an object of one names no id
+        hidden_types (HiddenObjects): The objects the writer may not see - an IP collision with a hidden object names
+            no id
 
     Returns:
         list[dict[str, Any]]: Accumulated structured errors; empty when all rows are valid
     """
     rows: list[tuple[int, int | None, str | None, str | None]] = _extract_interface_rows(candidate_object)
 
-    if not rows:
+    # An update that leaves every row as stored is not judged again - it judges only what it changes:
+    # unchanged rows cost no subnet and no uniqueness read per object of a bulk edit
+    if not rows or (previous_object is not None and rows == _extract_interface_rows(previous_object)):
         return []
 
     exclude_object_id: int | None = (
@@ -423,7 +431,7 @@ def enforce_object_invariants(
     candidate_object: dict[str, Any],
     previous_object: dict[str, Any] | None = None,
     object_type: CmdbType | None = None,
-    hidden_types: HiddenTypeIds = no_hidden_types,
+    hidden_types: HiddenObjects = NO_HIDDEN_OBJECTS,
 ) -> list[dict[str, Any]]:
     """
     Runs every IPAM validator that applies to the candidate CmdbObject and returns the merged
@@ -443,8 +451,9 @@ def enforce_object_invariants(
         candidate_object (dict[str, Any]): The about-to-be-saved CmdbObject document
         previous_object (dict[str, Any] | None): The pre-edit document for updates; None on insert
         object_type (CmdbType | None): The candidate's type when the caller holds it already - then it is not read
-        hidden_types (HiddenTypeIds): The writer's denied Types (``hidden_types_of``) - an interface IP collision with
-            an object of one names no id. Defaults to none hidden
+        hidden_types (HiddenObjects): The objects the writer may not see (``hidden_types_of``) - an interface IP
+            collision with a hidden object names no id, a subnet's hidden parent supernet or sibling no range.
+            Defaults to none hidden
 
     Returns:
         list[dict[str, Any]]: Accumulated structured errors; empty when the candidate is valid
@@ -463,7 +472,9 @@ def enforce_object_invariants(
     if special_type == SpecialType.SUPERNET:
         errors.extend(_enforce_supernet_object(candidate_object))
     elif special_type == SpecialType.SUBNET:
-        errors.extend(_enforce_subnet_object(objects_manager, types_manager, candidate_object, previous_object))
+        errors.extend(_enforce_subnet_object(
+            objects_manager, types_manager, candidate_object, previous_object, hidden_types,
+        ))
     elif special_type == SpecialType.VLAN:
         errors.extend(_enforce_vlan_object(objects_manager, types_manager, candidate_object))
 
@@ -578,18 +589,19 @@ def object_delete_requires_ipam_license(
 # -------------------------------------------------------------------------------------------------------------------- #
 #                                                  DELETE GUARDS                                                       #
 # -------------------------------------------------------------------------------------------------------------------- #
-def _readable_criteria(criteria: dict[str, Any], hidden_type_ids: frozenset[int]) -> dict[str, Any]:
+def _readable_criteria(criteria: dict[str, Any], visible_criteria: dict[str, Any]) -> dict[str, Any]:
     """
-    A reference filter narrowed to the objects of Types the caller may READ
+    A reference filter narrowed to the objects the caller may READ
 
     Args:
         criteria (dict[str, Any]): The reference filter
-        hidden_type_ids (frozenset[int]): The Types the caller may not READ
+        visible_criteria (dict[str, Any]): The filter of the objects the caller may see
+            (``HiddenObjects.object_criteria``)
 
     Returns:
         dict[str, Any]: The narrowed filter
     """
-    return {'$and': [criteria, {CmdbObjectKey.TYPE_ID.value: {'$nin': sorted(hidden_type_ids)}}]}
+    return {'$and': [criteria, visible_criteria]}
 
 
 def _capped_ids(objects_manager: ObjectsManager, criteria: dict[str, Any]) -> tuple[list[int], int]:
@@ -619,20 +631,20 @@ def _capped_ids(objects_manager: ObjectsManager, criteria: dict[str, Any]) -> tu
 def _format_reference_list(
     objects_manager: ObjectsManager,
     criteria: dict[str, Any],
-    hidden_types: HiddenTypeIds = no_hidden_types,
+    hidden_types: HiddenObjects = NO_HIDDEN_OBJECTS,
 ) -> str | None:
     """
     The ids a delete guard names for a reference filter: the readable ones, capped, and the rest counted
 
-    The match is unscoped - every reference blocks - but only objects of Types the caller may READ are named; the
+    The match is unscoped - every reference blocks - but only objects the caller may READ are named; the
     others are counted ("1, 2, plus 3 object(s) you cannot see"). Past ``MAX_LISTED_REFERENCES`` readable ids the rest
-    are counted too ("1, 2, ... 20 and 135 more"). The caller's hidden Types are read only once something matched,
+    are counted too ("1, 2, ... 20 and 135 more"). The caller's grants are read only once something matched,
     and nothing more is read when none are hidden
 
     Args:
         objects_manager (ObjectsManager): db interface for CmdbObjects
         criteria (dict[str, Any]): The reference filter, the selection already excluded
-        hidden_types (HiddenTypeIds): The caller's denied Types, read lazily. Defaults to none hidden
+        hidden_types (HiddenObjects): The objects the caller may not see, read lazily. Defaults to none hidden
 
     Returns:
         str | None: The id description for the message, None when nothing references
@@ -642,11 +654,11 @@ def _format_reference_list(
     if not total:
         return None
 
-    hidden_type_ids: frozenset[int] = hidden_types()
+    visible_criteria: dict[str, Any] = hidden_types.object_criteria()
 
-    if hidden_type_ids:
+    if visible_criteria:
         all_total: int = total
-        listed, total = _capped_ids(objects_manager, _readable_criteria(criteria, hidden_type_ids))
+        listed, total = _capped_ids(objects_manager, _readable_criteria(criteria, visible_criteria))
         # A reference added between the reads must not make the hidden count negative
         hidden: int = max(all_total - total, 0)
     else:
@@ -664,7 +676,7 @@ def _guard_supernet_delete(
     subnet_type_id: int | None,
     supernet_object_id: int,
     exclude_ids: Collection[int] = frozenset(),
-    hidden_types: HiddenTypeIds = no_hidden_types,
+    hidden_types: HiddenObjects = NO_HIDDEN_OBJECTS,
 ) -> list[dict[str, Any]]:
     """
     Returns a guard error when at least one subnet outside the selection references the supernet
@@ -674,7 +686,7 @@ def _guard_supernet_delete(
         subnet_type_id (int | None): public_id of the SUBNET CmdbType; None when none exists
         supernet_object_id (int): public_id of the supernet being deleted
         exclude_ids (Collection[int]): The delete selection - subnets deleted together with it do not block
-        hidden_types (HiddenTypeIds): The caller's denied Types - their subnets block but are only counted
+        hidden_types (HiddenObjects): The objects the caller may not see - hidden subnets block but are only counted
 
     Returns:
         list[dict[str, Any]]: Single-element list with the guard error, else []
@@ -694,7 +706,7 @@ def _guard_subnet_delete(
     vlan_type_id: int | None,
     subnet_object_id: int,
     exclude_ids: Collection[int] = frozenset(),
-    hidden_types: HiddenTypeIds = no_hidden_types,
+    hidden_types: HiddenObjects = NO_HIDDEN_OBJECTS,
 ) -> list[dict[str, Any]]:
     """
     Returns guard errors per kind of remaining reference to the subnet: VLANs, then interface rows
@@ -704,7 +716,7 @@ def _guard_subnet_delete(
         vlan_type_id (int | None): public_id of the VLAN CmdbType; None when none exists
         subnet_object_id (int): public_id of the subnet being deleted
         exclude_ids (Collection[int]): The delete selection - objects deleted together with it do not block
-        hidden_types (HiddenTypeIds): The caller's denied Types - their objects block but are only counted
+        hidden_types (HiddenObjects): The objects the caller may not see - they block but are only counted
 
     Returns:
         list[dict[str, Any]]: One error per blocking reference category
@@ -736,7 +748,7 @@ def enforce_delete_guards(
     object_type: CmdbType | None = None,
     exclude_ids: Collection[int] = frozenset(),
     ipam_type_ids: dict[SpecialType, int | None] | None = None,
-    hidden_types: HiddenTypeIds = no_hidden_types,
+    hidden_types: HiddenObjects = NO_HIDDEN_OBJECTS,
 ) -> list[dict[str, Any]]:
     """
     Returns errors when deleting the given CmdbObject would orphan IPAM references
@@ -755,8 +767,8 @@ def enforce_delete_guards(
         exclude_ids (Collection[int]): public_ids deleted together with the target. Defaults to none
         ipam_type_ids (dict[SpecialType, int | None] | None): The SUBNET / VLAN type ids when the caller resolved
             them already (``selection_ipam_type_ids``); None reads the one this target needs
-        hidden_types (HiddenTypeIds): The caller's denied Types, read lazily (``hidden_types_of``). Defaults to none
-            hidden
+        hidden_types (HiddenObjects): The objects the caller may not see, read lazily (``hidden_types_of``). Defaults
+            to none hidden
 
     Returns:
         list[dict[str, Any]]: Structured guard errors; empty when deletion is allowed

@@ -296,17 +296,17 @@ class TestErrorMapping:
 
         assert response.status_code == HTTPStatus.BAD_REQUEST
 
-    def test_list_iteration_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A ThreatManagerIterationError on list surfaces as 400."""
+    def test_list_iteration_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A ThreatManagerIterationError on list surfaces as 500."""
         monkeypatch.setattr(ThreatManager, 'iterate_items', _raiser(ThreatManagerIterationError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_get_single_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A ThreatManagerGetError on get-single surfaces as 400."""
+    def test_get_single_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A ThreatManagerGetError on get-single surfaces as 500."""
         monkeypatch.setattr(ThreatManager, 'get_item', _raiser(ThreatManagerGetError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/{THREAT_ID_FOR_GET}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/{THREAT_ID_FOR_GET}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_update_error_returns_400(self, rest_api, monkeypatch,
                                      database_manager: MongoDatabaseManager, database_name: str) -> None:
@@ -337,14 +337,14 @@ class TestErrorMapping:
             THREAT_LABEL, IsmsManagerErrorMessage.GET_CREATED,
         )
 
-    def test_insert_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A ThreatManagerGetError while re-reading the created threat surfaces as 400."""
+    def test_insert_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A ThreatManagerGetError while re-reading the created threat surfaces as 500."""
         monkeypatch.setattr(ThreatManager, 'insert_item', lambda *_a, **_k: THREAT_ID_FOR_GET)
         monkeypatch.setattr(ThreatManager, 'get_item', _raiser(ThreatManagerGetError('boom')))
 
         response = rest_api.post(f'{ROUTE_URL}/', json=_threat_payload(THREAT_ID_FOR_GET))
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_insert_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error on create surfaces as 500."""
@@ -366,12 +366,12 @@ class TestErrorMapping:
 
         assert rest_api.get(f'{ROUTE_URL}/{THREAT_ID_FOR_GET}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_update_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A ThreatManagerGetError during the update existence check surfaces as 400."""
+    def test_update_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A ThreatManagerGetError during the update existence check surfaces as 500."""
         monkeypatch.setattr(ThreatManager, 'get_item', _raiser(ThreatManagerGetError('boom')))
 
         assert rest_api.put(f'{ROUTE_URL}/{THREAT_ID_FOR_UPDATE}',
-                            json=_threat_payload(THREAT_ID_FOR_UPDATE)).status_code == HTTPStatus.BAD_REQUEST
+                            json=_threat_payload(THREAT_ID_FOR_UPDATE)).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_update_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error while updating surfaces as 500."""
@@ -382,11 +382,11 @@ class TestErrorMapping:
                             json=_threat_payload(THREAT_ID_FOR_UPDATE)).status_code \
             == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_delete_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A ThreatManagerGetError during the delete existence check surfaces as 400."""
+    def test_delete_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A ThreatManagerGetError during the delete existence check surfaces as 500."""
         monkeypatch.setattr(ThreatManager, 'get_item', _raiser(ThreatManagerGetError('boom')))
 
-        assert rest_api.delete(f'{ROUTE_URL}/{THREAT_ID_FOR_DELETE}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.delete(f'{ROUTE_URL}/{THREAT_ID_FOR_DELETE}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_delete_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error while deleting surfaces as 500."""
@@ -395,11 +395,11 @@ class TestErrorMapping:
 
         assert rest_api.delete(f'{ROUTE_URL}/{THREAT_ID_FOR_DELETE}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_bulk_delete_in_use_check_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A ThreatManagerGetError while determining in-use ids surfaces as 400."""
+    def test_bulk_delete_in_use_check_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A ThreatManagerGetError while determining in-use ids surfaces as 500."""
         monkeypatch.setattr(ThreatManager, 'get_used_threat_ids', _raiser(ThreatManagerGetError('boom')))
 
-        assert rest_api.delete(f'{ROUTE_URL}/delete/1,2').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.delete(f'{ROUTE_URL}/delete/1,2').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_bulk_delete_delete_error_returns_400(self, rest_api, monkeypatch) -> None:
         """A failed delete of the unused threats surfaces as ThreatManagerDeleteError, 400."""

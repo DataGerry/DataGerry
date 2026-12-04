@@ -139,14 +139,14 @@ class TestPrepareCloudUser:
 
         assert exc.value.code == 400
 
-    def test_manager_get_error_aborts_400(self) -> None:
-        """A UsersManagerGetError during the email lookup is mapped to 400."""
+    def test_manager_get_error_aborts_500(self) -> None:
+        """A UsersManagerGetError during the email lookup is mapped to 500."""
         manager = _StubUsersManager(raises=UsersManagerGetError('boom'))
 
         with pytest.raises(HTTPException) as exc:
             prepare_cloud_user(_base_payload(), 'pw', _StubUser(), manager, cloud_mode=True, local_mode=False)
 
-        assert exc.value.code == 400
+        assert exc.value.code == 500
 
     def test_local_mode_writes_new_user_to_file(self) -> None:
         """In local cloud mode a new email is mirrored into the users file."""
@@ -185,7 +185,7 @@ OTHER_GROUP_ID: int = 1
 
 # A value different from the stored one, per guarded field - what an attacker would send
 CHANGED_VALUES: dict[CmdbUserKey, Any] = {
-    CmdbUserKey.GROUP_ID: OTHER_GROUP_ID,
+    CmdbUserKey.GROUP_IDS: [OTHER_GROUP_ID],
     CmdbUserKey.ACTIVE: False,
     CmdbUserKey.AUTHENTICATOR: 'LdapAuthenticationProvider',
     CmdbUserKey.API_LEVEL: 3,
@@ -197,7 +197,7 @@ CHANGED_VALUES: dict[CmdbUserKey, Any] = {
 
 def _stored_user() -> CmdbUser:
     """The user as stored: a local account in the default group of one tenant."""
-    return CmdbUser(public_id=7, user_name='alice', active=True, group_id=STORED_GROUP_ID,
+    return CmdbUser(public_id=7, user_name='alice', active=True, group_ids=[STORED_GROUP_ID],
                     database=STORED_DATABASE, config_items_limit=STORED_LIMIT, password=STORED_DIGEST,
                     email='alice@example.com')
 
@@ -339,7 +339,7 @@ class TestCompleteUserUpdate:
 
         assert completed[CmdbUserKey.ACTIVE.value] is False
         assert completed[CmdbUserKey.FIRST_NAME.value] is None
-        assert completed[CmdbUserKey.GROUP_ID.value] == STORED_GROUP_ID
+        assert completed[CmdbUserKey.GROUP_IDS.value] == [STORED_GROUP_ID]
 
     def test_the_password_is_never_taken_from_the_stored_user(self) -> None:
         """The guard refuses a body carrying one - a filled-in digest would read as one"""

@@ -22,7 +22,8 @@ The seed of the rack membership ACL tests: racks and members under every rule th
   (an inactive type) - every one of a type with a location field, so only the ACL can refuse it
 * EDITOR - a group holding the rack rights and the object view right, and nothing an ACL does not grant it
 
-Everything is written straight into the collections and removed by id
+Everything is written straight into the collections - with the access rules restricting HIDDEN and READ_ONLY - and
+removed by id
 """
 from datetime import datetime, timezone
 from functools import partial
@@ -30,6 +31,7 @@ from typing import Any
 
 from cmdb.database import MongoDatabaseManager
 from cmdb.interface.rest_api.routes.rack_routes.rack_route_constants import RackRight
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.group_model import CmdbUserGroup
 from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
 from cmdb.models.location_model.cmdb_location import CmdbLocation
@@ -40,6 +42,7 @@ from cmdb.models.special_type_model.rack_constants import RackField, RackSection
 from cmdb.models.special_type_model.special_type_enum import SpecialType
 from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
+from tests.utils.type_access_seed import remove_type_access_of_types, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 RACK_TYPE_ID: int = 98701
@@ -65,12 +68,7 @@ EDITOR_GROUP_ID: int = 98741
 EDITOR_ID: int = 98742
 EDITOR_NAME: str = 'rack-membership-editor'
 
-ADMIN_ALL: dict[str, list[str]] = {str(ADMIN_GROUP_ID): ['CREATE', 'READ', 'UPDATE', 'DELETE']}
-HIDDEN_ACL: dict[str, Any] = {'activated': True, 'groups': {'includes': ADMIN_ALL}}
-READ_ONLY_ACL: dict[str, Any] = {
-    'activated': True, 'groups': {'includes': ADMIN_ALL | {str(EDITOR_GROUP_ID): ['READ']}},
-}
-OPEN_ACL: dict[str, Any] = {'activated': False, 'groups': {'includes': None}}
+ALL_OPERATIONS: list[ScopeOperation] = list(ScopeOperation)
 
 RACK_HEIGHT: int = 42
 NAME_FIELD: str = 'member-name'
@@ -81,12 +79,12 @@ ALL_RACK_IDS: list[int] = [RACK_ID, OTHER_RACK_ID, READ_ONLY_RACK_ID, HIDDEN_RAC
 ALL_OBJECT_IDS: list[int] = ALL_RACK_IDS + [OPEN_ID, HIDDEN_ID, READ_ONLY_ID, DEACTIVATED_ID, SECOND_OPEN_ID]
 
 
-def _rack_type(public_id: int, acl: dict[str, Any]) -> dict[str, Any]:
-    """A Rack CmdbType with the given ACL"""
+def _rack_type(public_id: int) -> dict[str, Any]:
+    """A Rack CmdbType - its access is the seeded rules'"""
     return {
         'public_id': public_id, 'name': f'rack-acl-{public_id}', 'label': 'Rack', 'author_id': 1,
         'creation_time': datetime.now(timezone.utc), 'active': True, 'special_type': SpecialType.RACK.value,
-        'selectable_as_parent': True, 'version': '1.0.0', 'acl': acl,
+        'selectable_as_parent': True, 'version': '1.0.0',
         'fields': [
             {'type': 'text', 'name': RackField.NAME.value, 'label': 'Rackname', 'required': True},
             {'type': 'number', 'name': RackField.HEIGHT.value, 'label': 'Height', 'required': True},
@@ -99,11 +97,11 @@ def _rack_type(public_id: int, acl: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _member_type(public_id: int, acl: dict[str, Any], active: bool = True) -> dict[str, Any]:
-    """A mountable CmdbType (it declares a location field) with the given ACL"""
+def _member_type(public_id: int, active: bool = True) -> dict[str, Any]:
+    """A mountable CmdbType (it declares a location field) - its access is the seeded rules'"""
     return {
         'public_id': public_id, 'name': f'rack-acl-member-{public_id}', 'label': 'Member', 'author_id': 1,
-        'creation_time': datetime.now(timezone.utc), 'active': active, 'version': '1.0.0', 'acl': acl,
+        'creation_time': datetime.now(timezone.utc), 'active': active, 'version': '1.0.0',
         'fields': [{'type': 'text', 'name': NAME_FIELD, 'label': 'Name'},
                    {'type': 'location', 'name': RackField.LOCATION.value, 'label': 'Location'}],
         'render_meta': {'icon': 'fa-cube', 'summary': {'fields': [NAME_FIELD]}, 'sections': [
@@ -133,11 +131,15 @@ def seed(database_manager: MongoDatabaseManager, database_name: str) -> None:
     collection = partial(database_manager.get_collection, db_name=database_name)
     purge(database_manager, database_name)
     collection(CmdbType.COLLECTION).insert_many([
-        _rack_type(RACK_TYPE_ID, OPEN_ACL), _rack_type(READ_ONLY_RACK_TYPE_ID, READ_ONLY_ACL),
-        _rack_type(HIDDEN_RACK_TYPE_ID, HIDDEN_ACL), _member_type(OPEN_TYPE_ID, OPEN_ACL),
-        _member_type(HIDDEN_TYPE_ID, HIDDEN_ACL), _member_type(READ_ONLY_TYPE_ID, READ_ONLY_ACL),
-        _member_type(DEACTIVATED_TYPE_ID, OPEN_ACL, active=False),
+        _rack_type(RACK_TYPE_ID), _rack_type(READ_ONLY_RACK_TYPE_ID),
+        _rack_type(HIDDEN_RACK_TYPE_ID), _member_type(OPEN_TYPE_ID),
+        _member_type(HIDDEN_TYPE_ID), _member_type(READ_ONLY_TYPE_ID),
+        _member_type(DEACTIVATED_TYPE_ID, active=False),
     ])
+    database = database_manager.connector.client[database_name]
+    seed_type_access(database, ADMIN_GROUP_ID,
+                     [READ_ONLY_RACK_TYPE_ID, HIDDEN_RACK_TYPE_ID, HIDDEN_TYPE_ID, READ_ONLY_TYPE_ID], ALL_OPERATIONS)
+    seed_type_access(database, EDITOR_GROUP_ID, [READ_ONLY_RACK_TYPE_ID, READ_ONLY_TYPE_ID], [ScopeOperation.VIEW])
     collection(CmdbObject.COLLECTION).insert_many([
         _rack(RACK_ID, RACK_TYPE_ID), _rack(OTHER_RACK_ID, RACK_TYPE_ID),
         _rack(READ_ONLY_RACK_ID, READ_ONLY_RACK_TYPE_ID), _rack(HIDDEN_RACK_ID, HIDDEN_RACK_TYPE_ID),
@@ -149,7 +151,7 @@ def seed(database_manager: MongoDatabaseManager, database_name: str) -> None:
         'rights': [RackRight.VIEW.value, RackRight.EDIT.value, ObjectRightName.VIEW.value],
     })
     collection(CmdbUser.COLLECTION).insert_one({
-        'public_id': EDITOR_ID, 'user_name': EDITOR_NAME, 'active': True, 'group_id': EDITOR_GROUP_ID,
+        'public_id': EDITOR_ID, 'user_name': EDITOR_NAME, 'active': True, 'group_ids': [EDITOR_GROUP_ID],
         'registration_time': datetime.now(timezone.utc),
     })
 
@@ -157,6 +159,7 @@ def seed(database_manager: MongoDatabaseManager, database_name: str) -> None:
 def purge(database_manager: MongoDatabaseManager, database_name: str) -> None:
     """Removes everything seed wrote, and every mount and location node of its objects"""
     collection = partial(database_manager.get_collection, db_name=database_name)
+    remove_type_access_of_types(database_manager.connector.client[database_name], ALL_TYPE_IDS)
     collection(CmdbType.COLLECTION).delete_many({'public_id': {'$in': ALL_TYPE_IDS}})
     collection(CmdbObject.COLLECTION).delete_many({'public_id': {'$in': ALL_OBJECT_IDS}})
     collection(CmdbRackMount.COLLECTION).delete_many({'rack_id': {'$in': ALL_RACK_IDS}})
@@ -167,7 +170,7 @@ def purge(database_manager: MongoDatabaseManager, database_name: str) -> None:
 
 def editor() -> CmdbUser:
     """The seeded member of the rack editor group"""
-    return CmdbUser(public_id=EDITOR_ID, user_name=EDITOR_NAME, active=True, group_id=EDITOR_GROUP_ID)
+    return CmdbUser(public_id=EDITOR_ID, user_name=EDITOR_NAME, active=True, group_ids=[EDITOR_GROUP_ID])
 
 
 def mount_of(database_manager: MongoDatabaseManager, database_name: str, object_id: int) -> dict[str, Any] | None:

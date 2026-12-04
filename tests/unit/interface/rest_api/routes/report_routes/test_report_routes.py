@@ -35,7 +35,7 @@ from flask import Flask
 from werkzeug.exceptions import BadRequest, HTTPException
 
 from cmdb.manager.rights_manager import RightsManager
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
 from cmdb.models.type_model import CmdbType
 from cmdb.models.type_model.field_type_enum import FieldType
 from cmdb.models.reports_model.cmdb_report_category import CmdbReportCategory
@@ -88,6 +88,7 @@ from cmdb.errors.manager.reports_manager import (
     ReportsManagerUpdateError,
     ReportsManagerDeleteError,
 )
+from tests.utils.type_acl_engine_stub import decide_by_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 def _listing_params(search: str | None = None) -> MagicMock:
@@ -108,6 +109,7 @@ HELPER_PATH: str = 'cmdb.interface.rest_api.routes.report_routes.report_helper'
 ROUTE_PATH: str = 'cmdb.interface.rest_api.routes.report_routes.report_routes'
 
 HTTP_BAD_REQUEST: int = 400
+HTTP_FORBIDDEN: int = 403
 HTTP_NOT_FOUND: int = 404
 HTTP_SERVER_ERROR: int = 500
 
@@ -135,6 +137,16 @@ def _unwrap(func: Callable[..., Any]) -> Callable[..., Any]:
 def fixture_flask_app() -> Flask:
     """A minimal Flask app to host the test_request_context calls."""
     return Flask(__name__)
+
+
+@pytest.fixture(name='no_type_restricted', autouse=True)
+def fixture_no_type_restricted(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    The access engine answers from no access rule - every Type unrestricted, no database read
+
+    A test judging a Type's access registers the rules it judges (``decide_by_type_access``), which replaces this
+    """
+    decide_by_type_access(monkeypatch, {})
 
 
 @pytest.fixture(name='type_checks', autouse=True)
@@ -725,8 +737,8 @@ def test_run_report_without_preview_applies_no_limit(flask_app: Flask) -> None:
     assert builder_params.call_args.kwargs['limit'] == 0
 
 
-def test_run_report_get_error_maps_to_400(flask_app: Flask) -> None:
-    """A ReportsManagerGetError while loading the report maps to HTTP 400."""
+def test_run_report_get_error_maps_to_500(flask_app: Flask) -> None:
+    """A ReportsManagerGetError while loading the report maps to HTTP 500."""
     mgr = MagicMock()
     mgr.get_item.side_effect = ReportsManagerGetError('x')
 
@@ -735,7 +747,7 @@ def test_run_report_get_error_maps_to_400(flask_app: Flask) -> None:
         with pytest.raises(HTTPException) as exc_info:
             _unwrap(run_cmdb_report_query)(public_id=1, request_user=MagicMock())
 
-    assert exc_info.value.code == HTTP_BAD_REQUEST
+    assert exc_info.value.code == HTTP_SERVER_ERROR
 
 
 def test_run_report_with_empty_query_returns_empty_without_iterating(flask_app: Flask) -> None:
@@ -894,8 +906,8 @@ def test_get_missing_maps_to_404(flask_app: Flask) -> None:
     assert exc_info.value.code == HTTP_NOT_FOUND
 
 
-def test_get_error_maps_to_400(flask_app: Flask) -> None:
-    """A ReportsManagerGetError maps to HTTP 400."""
+def test_get_error_maps_to_500(flask_app: Flask) -> None:
+    """A ReportsManagerGetError maps to HTTP 500."""
     mgr = MagicMock()
     mgr.get_item.side_effect = ReportsManagerGetError('x')
 
@@ -904,7 +916,7 @@ def test_get_error_maps_to_400(flask_app: Flask) -> None:
         with pytest.raises(HTTPException) as exc_info:
             _unwrap(get_cmdb_report)(public_id=7, request_user=MagicMock())
 
-    assert exc_info.value.code == HTTP_BAD_REQUEST
+    assert exc_info.value.code == HTTP_SERVER_ERROR
 
 
 def test_get_unexpected_error_maps_to_500(flask_app: Flask) -> None:
@@ -928,6 +940,7 @@ def test_list_serializes_each_report_via_to_json(flask_app: Flask) -> None:
     mgr.iterate_items.return_value = SimpleNamespace(results=[SAMPLE_REPORT], total=1)
 
     with patch(f'{ROUTE_PATH}.ManagerProvider.get_manager', return_value=mgr), \
+         patch(f'{ROUTE_PATH}.readable_reports_filter', return_value={}), \
          patch(f'{ROUTE_PATH}.CmdbReport') as cmdb_report, \
          patch(f'{ROUTE_PATH}.GetMultiResponse') as response_ctor, \
          flask_app.test_request_context('/'):
@@ -937,8 +950,8 @@ def test_list_serializes_each_report_via_to_json(flask_app: Flask) -> None:
     assert response_ctor.call_args.args[0] == [SAMPLE_REPORT]
 
 
-def test_list_iteration_error_maps_to_400(flask_app: Flask) -> None:
-    """A ReportsManagerIterationError maps to HTTP 400."""
+def test_list_iteration_error_maps_to_500(flask_app: Flask) -> None:
+    """A ReportsManagerIterationError maps to HTTP 500."""
     mgr = MagicMock()
     mgr.iterate_items.side_effect = ReportsManagerIterationError('x')
 
@@ -947,7 +960,7 @@ def test_list_iteration_error_maps_to_400(flask_app: Flask) -> None:
         with pytest.raises(HTTPException) as exc_info:
             _unwrap(get_cmdb_reports)(params=_listing_params(), request_user=MagicMock())
 
-    assert exc_info.value.code == HTTP_BAD_REQUEST
+    assert exc_info.value.code == HTTP_SERVER_ERROR
 
 
 def test_list_unexpected_error_maps_to_500(flask_app: Flask) -> None:
@@ -992,8 +1005,49 @@ def test_count_returns_count_for_type(flask_app: Flask) -> None:
     response_ctor.assert_called_once_with(3)
 
 
-def test_count_base_manager_get_error_maps_to_400(flask_app: Flask) -> None:
-    """count_documents fails with BaseManagerGetError - the arm that actually catches it maps to 400."""
+def test_count_of_a_missing_type_maps_to_404(flask_app: Flask) -> None:
+    """No Type carries the id: 404, nothing counted - an id is no probe."""
+    mgr = MagicMock()
+    mgr.get_one_from_other_collection.return_value = None
+
+    with patch(f'{ROUTE_PATH}.ManagerProvider.get_manager', return_value=mgr), \
+         flask_app.test_request_context('/5/count_reports_of_type'):
+        with pytest.raises(HTTPException) as exc_info:
+            _unwrap(count_cmdb_reports_of_type)(type_id=TYPE_ID, request_user=MagicMock())
+
+    assert exc_info.value.code == HTTP_NOT_FOUND
+    assert str(TYPE_ID) in exc_info.value.description
+    mgr.count_documents.assert_not_called()
+
+
+def test_count_of_an_unreachable_type_maps_to_403(flask_app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A Type the caller may read no object of has no report count for them - nothing is counted."""
+    decide_by_type_access(monkeypatch, {TYPE_ID: {}})
+    mgr = MagicMock()
+
+    with patch(f'{ROUTE_PATH}.ManagerProvider.get_manager', return_value=mgr), \
+         flask_app.test_request_context('/5/count_reports_of_type'):
+        with pytest.raises(HTTPException) as exc_info:
+            _unwrap(count_cmdb_reports_of_type)(type_id=TYPE_ID, request_user=MagicMock())
+
+    assert exc_info.value.code == HTTP_FORBIDDEN
+    assert str(TYPE_ID) in exc_info.value.description
+    mgr.count_documents.assert_not_called()
+
+
+def test_count_access_read_failure_is_not_the_counts_400(flask_app: Flask) -> None:
+    """A failed read of the access rules escapes the count's 400 arm - the route's tail answers it 500."""
+    with patch(f'{HELPER_PATH}.type_id_reachable', side_effect=BaseManagerGetError('rules')), \
+         patch(f'{ROUTE_PATH}.ManagerProvider.get_manager', return_value=MagicMock()), \
+         flask_app.test_request_context('/5/count_reports_of_type'):
+        with pytest.raises(HTTPException) as exc_info:
+            _unwrap(count_cmdb_reports_of_type)(type_id=TYPE_ID, request_user=MagicMock())
+
+    assert exc_info.value.code == HTTP_SERVER_ERROR
+
+
+def test_count_base_manager_get_error_maps_to_500(flask_app: Flask) -> None:
+    """count_documents fails with BaseManagerGetError - the arm that actually catches it maps to 500."""
     mgr = MagicMock()
     mgr.count_documents.side_effect = BaseManagerGetError('x')
 
@@ -1002,7 +1056,7 @@ def test_count_base_manager_get_error_maps_to_400(flask_app: Flask) -> None:
         with pytest.raises(HTTPException) as exc_info:
             _unwrap(count_cmdb_reports_of_type)(type_id=TYPE_ID, request_user=MagicMock())
 
-    assert exc_info.value.code == HTTP_BAD_REQUEST
+    assert exc_info.value.code == HTTP_SERVER_ERROR
 
 
 def test_count_unexpected_error_maps_to_500(flask_app: Flask) -> None:
@@ -1086,8 +1140,8 @@ def test_update_error_maps_to_400(flask_app: Flask) -> None:
     assert exc_info.value.code == HTTP_BAD_REQUEST
 
 
-def test_update_get_error_maps_to_400(flask_app: Flask) -> None:
-    """A ReportsManagerGetError while loading the target maps to HTTP 400."""
+def test_update_get_error_maps_to_500(flask_app: Flask) -> None:
+    """A ReportsManagerGetError while loading the target maps to HTTP 500."""
     mgr = MagicMock()
     mgr.get_item.side_effect = ReportsManagerGetError('x')
 
@@ -1098,7 +1152,7 @@ def test_update_get_error_maps_to_400(flask_app: Flask) -> None:
         with pytest.raises(HTTPException) as exc_info:
             _unwrap(update_cmdb_report)(public_id=REPORT_ID, params=dict(WRITE_PARAMS), request_user=MagicMock())
 
-    assert exc_info.value.code == HTTP_BAD_REQUEST
+    assert exc_info.value.code == HTTP_SERVER_ERROR
 
 
 def test_update_unexpected_error_maps_to_500(flask_app: Flask) -> None:
@@ -1164,8 +1218,8 @@ def test_delete_error_maps_to_400(flask_app: Flask) -> None:
     assert exc_info.value.code == HTTP_BAD_REQUEST
 
 
-def test_delete_get_error_maps_to_400(flask_app: Flask) -> None:
-    """A ReportsManagerGetError while loading the target maps to HTTP 400."""
+def test_delete_get_error_maps_to_500(flask_app: Flask) -> None:
+    """A ReportsManagerGetError while loading the target maps to HTTP 500."""
     mgr = MagicMock()
     mgr.get_item.side_effect = ReportsManagerGetError('x')
 
@@ -1174,7 +1228,7 @@ def test_delete_get_error_maps_to_400(flask_app: Flask) -> None:
         with pytest.raises(HTTPException) as exc_info:
             _unwrap(delete_cmdb_report)(public_id=REPORT_ID, request_user=MagicMock())
 
-    assert exc_info.value.code == HTTP_BAD_REQUEST
+    assert exc_info.value.code == HTTP_SERVER_ERROR
     mgr.delete_item.assert_not_called()
 
 
@@ -1227,19 +1281,37 @@ class TestHandlersJudgeTheReportType:
         type_checks.assert_called_once_with(mgr, SAMPLE_REPORT, user)
         assert mgr.iterate_results.call_args.args[1:] == (user, AccessControlPermission.READ)
 
-    def test_the_list_reads_through_the_acl(self, flask_app: Flask) -> None:
-        """The caller and READ reach the manager"""
+    def test_the_list_is_narrowed_to_the_reached_types(self, flask_app: Flask) -> None:
+        """The caller's reach filter joins the criteria; the manager reads without a second, Type-only filter"""
         mgr = MagicMock()
         mgr.iterate_items.return_value = MagicMock(results=[], total=0)
         user = MagicMock()
+        reach_filter: dict[str, Any] = {'type_id': {'$nin': [7]}}
 
         with patch(f'{ROUTE_PATH}.ManagerProvider.get_manager', return_value=mgr), \
-             patch(f'{ROUTE_PATH}.build_searchable_builder_params'), \
+             patch(f'{ROUTE_PATH}.build_searchable_builder_params') as builder, \
+             patch(f'{ROUTE_PATH}.readable_reports_filter', return_value=reach_filter) as readable, \
              patch(f'{ROUTE_PATH}.GetMultiResponse'), \
              flask_app.test_request_context('/'):
             _unwrap(get_cmdb_reports)(params=MagicMock(), request_user=user)
 
-        assert mgr.iterate_items.call_args.args[1:] == (user, AccessControlPermission.READ)
+        readable.assert_called_once_with(user)
+        builder.return_value.add_criteria.assert_called_once_with(reach_filter)
+        assert mgr.iterate_items.call_args.args == (builder.return_value,)
+
+    def test_an_unrestricted_list_adds_no_criteria(self, flask_app: Flask) -> None:
+        """Every Type reached: nothing added"""
+        mgr = MagicMock()
+        mgr.iterate_items.return_value = MagicMock(results=[], total=0)
+
+        with patch(f'{ROUTE_PATH}.ManagerProvider.get_manager', return_value=mgr), \
+             patch(f'{ROUTE_PATH}.build_searchable_builder_params') as builder, \
+             patch(f'{ROUTE_PATH}.readable_reports_filter', return_value={}), \
+             patch(f'{ROUTE_PATH}.GetMultiResponse'), \
+             flask_app.test_request_context('/'):
+            _unwrap(get_cmdb_reports)(params=MagicMock(), request_user=MagicMock())
+
+        builder.return_value.add_criteria.assert_not_called()
 
     def test_the_create_hands_the_caller_to_the_payload_builder(self, flask_app: Flask, type_checks) -> None:
         """The builder judges the target type as the caller; the stored-report check has nothing to judge"""
@@ -1299,11 +1371,17 @@ class TestHandlersJudgeTheReportType:
 # -------------------------------------------------------------------------------------------------------------------- #
 READER_GROUP_ID: int = 5
 OTHER_GROUP_ID: int = 6
+GRANTED_TYPE_NAME: str = 'type granted to group {group_id}'
 
 
 def _type_granting(group_id: int) -> dict[str, Any]:
-    """A stored type whose activated ACL grants READ to one group"""
-    return {'public_id': TYPE_ID, 'acl': {'activated': True, 'groups': {'includes': {str(group_id): ['READ']}}}}
+    """A stored type, named after the one group the test's access rules grant READ on it - so two are told apart"""
+    return {'public_id': TYPE_ID, 'name': GRANTED_TYPE_NAME.format(group_id=group_id)}
+
+
+def _readable_by(group_id: int, type_id: int = TYPE_ID) -> dict[int, dict[int, list[ScopeOperation]]]:
+    """Access rules restricting the type, granting READ to one group"""
+    return {type_id: {group_id: [ScopeOperation.VIEW]}}
 
 
 def _types_reader(stored_type: dict[str, Any] | None) -> MagicMock:
@@ -1315,7 +1393,7 @@ def _types_reader(stored_type: dict[str, Any] | None) -> MagicMock:
 
 def _caller(group_id: int = READER_GROUP_ID) -> MagicMock:
     """A caller of one group"""
-    return MagicMock(group_id=group_id)
+    return MagicMock(group_ids=[group_id])
 
 
 def _hidden_field_type() -> dict[str, Any]:
@@ -1336,16 +1414,18 @@ class TestReportTypeAccess:
         assert read_report_type_document(reports_manager, TYPE_ID) == _type_granting(READER_GROUP_ID)
         reports_manager.get_one_from_other_collection.assert_called_once_with(CmdbType.COLLECTION, TYPE_ID)
 
-    def test_a_hidden_stored_report_is_a_403_naming_it(self) -> None:
+    def test_a_hidden_stored_report_is_a_403_naming_it(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Read, run, update and delete share it"""
+        decide_by_type_access(monkeypatch, _readable_by(OTHER_GROUP_ID))
         with pytest.raises(HTTPException) as exc_info:
             abort_unless_report_readable(_types_reader(_type_granting(OTHER_GROUP_ID)), SAMPLE_REPORT, _caller())
 
         assert exc_info.value.code == 403
         assert exc_info.value.description == REPORT_TYPE_ACCESS_DENIED_MSG.format(public_id=REPORT_ID)
 
-    def test_a_readable_stored_report_answers_its_type(self) -> None:
+    def test_a_readable_stored_report_answers_its_type(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """The update hands the document on, so it is not read again"""
+        decide_by_type_access(monkeypatch, _readable_by(READER_GROUP_ID))
         stored_type: dict[str, Any] = _type_granting(READER_GROUP_ID)
 
         assert abort_unless_report_readable(_types_reader(stored_type), SAMPLE_REPORT, _caller()) == stored_type
@@ -1362,8 +1442,9 @@ class TestReportTypeAccess:
         assert abort_unless_report_readable(reports_manager, {'public_id': REPORT_ID}, _caller()) is None
         reports_manager.get_one_from_other_collection.assert_not_called()
 
-    def test_a_hidden_target_type_is_a_403_naming_the_type(self) -> None:
+    def test_a_hidden_target_type_is_a_403_naming_the_type(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Create and update refuse to build a report over it - before the type is built into a model"""
+        decide_by_type_access(monkeypatch, _readable_by(OTHER_GROUP_ID))
         with patch(f'{HELPER_PATH}.CmdbType.from_data') as from_data, pytest.raises(HTTPException) as exc_info:
             resolve_report_type(_types_reader(_type_granting(OTHER_GROUP_ID)), TYPE_ID, _caller())
 
@@ -1378,8 +1459,9 @@ class TestReportTypeAccess:
 
         assert exc_info.value.code == HTTP_BAD_REQUEST
 
-    def test_a_readable_target_type_is_built(self) -> None:
+    def test_a_readable_target_type_is_built(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """One read, then the model"""
+        decide_by_type_access(monkeypatch, _readable_by(READER_GROUP_ID))
         reports_manager = _types_reader(_type_granting(READER_GROUP_ID))
 
         with patch(f'{HELPER_PATH}.CmdbType.from_data') as from_data:
@@ -1388,8 +1470,9 @@ class TestReportTypeAccess:
         from_data.assert_called_once_with(_type_granting(READER_GROUP_ID))
         reports_manager.get_one_from_other_collection.assert_called_once_with(CmdbType.COLLECTION, TYPE_ID)
 
-    def test_a_known_type_of_the_same_id_is_not_read_again(self) -> None:
+    def test_a_known_type_of_the_same_id_is_not_read_again(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """The update that keeps its type"""
+        decide_by_type_access(monkeypatch, _readable_by(READER_GROUP_ID))
         reports_manager = _types_reader(_type_granting(OTHER_GROUP_ID))
 
         with patch(f'{HELPER_PATH}.CmdbType.from_data') as from_data:
@@ -1398,10 +1481,12 @@ class TestReportTypeAccess:
         from_data.assert_called_once_with(_type_granting(READER_GROUP_ID))
         reports_manager.get_one_from_other_collection.assert_not_called()
 
-    def test_a_known_type_of_another_id_is_read_and_judged(self) -> None:
+    def test_a_known_type_of_another_id_is_read_and_judged(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """A report moved to another type: the known one is not that type, so the target is read - and denied"""
         reports_manager = _types_reader(_type_granting(OTHER_GROUP_ID))
         known_type: dict[str, Any] = {**_type_granting(READER_GROUP_ID), 'public_id': TYPE_ID + 1}
+        decide_by_type_access(monkeypatch,
+                              {**_readable_by(OTHER_GROUP_ID), **_readable_by(READER_GROUP_ID, TYPE_ID + 1)})
 
         with pytest.raises(HTTPException) as exc_info:
             resolve_report_type(reports_manager, TYPE_ID, _caller(), known_type)
@@ -1409,8 +1494,9 @@ class TestReportTypeAccess:
         assert exc_info.value.code == 403
         reports_manager.get_one_from_other_collection.assert_called_once_with(CmdbType.COLLECTION, TYPE_ID)
 
-    def test_a_known_type_is_judged_too(self) -> None:
+    def test_a_known_type_is_judged_too(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Reusing a document never skips the READ decision"""
+        decide_by_type_access(monkeypatch, _readable_by(OTHER_GROUP_ID))
         with pytest.raises(HTTPException) as exc_info:
             resolve_report_type(_types_reader(None), TYPE_ID, _caller(), _type_granting(OTHER_GROUP_ID))
 
@@ -1424,8 +1510,10 @@ class TestTheWriteJudgesTheTypeBeforeItsFields:
         {'selected_fields': '["secret-refsec"]'},
         {'conditions': '{"condition": "and", "rules": [{"field": "secret-num", "operator": "=", "value": "abc"}]}'},
     ], ids=['ref-section-field', 'number-field-value'])
-    def test_a_probe_of_a_hidden_type_is_a_403(self, overrides: dict[str, Any]) -> None:
+    def test_a_probe_of_a_hidden_type_is_a_403(
+            self, monkeypatch: pytest.MonkeyPatch, overrides: dict[str, Any]) -> None:
         """The same 403 whatever the payload names - no 400 naming a field or a field's type"""
+        decide_by_type_access(monkeypatch, _readable_by(OTHER_GROUP_ID))
         reports_manager = MagicMock()
         reports_manager.get_one_from_other_collection.side_effect = [{'public_id': CATEGORY_ID}, _hidden_field_type()]
 

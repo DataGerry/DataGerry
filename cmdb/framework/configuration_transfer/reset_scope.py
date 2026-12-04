@@ -24,14 +24,21 @@ The list is ordered dependents first, definitions last. The reset cannot be undo
 kept), so it is made re-run safe instead: a reset that stops midway leaves the type definitions in place, and
 running it again finishes the job.
 
-What stays: users, groups, persons, the root location, the predefined section templates and report category, the
-ISMS catalogues, the extendable options and every media file that is not attached to an object right now - a file
-whose `reference` names no object is a library file, whatever its `reference_type` says (`ATTACHED_FILE_CRITERIA`).
-A counter is set back to the highest public_id still stored, so it reads 0 for a cleared collection and stays above
-what is kept (the root location keeps id 1).
+The reset clears every Type and every object - the default person Types a migration stored and the person objects
+too; nothing stores the default Types again. A system Type is the one leftover that does not refuse an import: a
+migrated system that was not reset may still hold the defaults with no object of them, and the import replaces them
+(``import_blocking``).
 
-The start assistant's decision is cleared by the reset route itself: its settings section is named in the transport
-layer, which this module may not import
+What stays: users, groups, the person and person group records not migrated to objects yet, the root location, the
+predefined section templates and report category, the ISMS catalogues, the extendable options and every media file that
+is not attached to an object right now - a file whose `reference` names no object is a library file, whatever its
+`reference_type` says (`ATTACHED_FILE_CRITERIA`). A counter is set back to the highest public_id still stored, so it
+reads 0 for a cleared collection and stays above what is kept (the root location keeps id 1).
+
+The user -> person sync's settings section goes first (both syncs off, their targets cleared): the persons and their
+Types go with the reset, and the admin switches the sync on again after an import. The start assistant's decision is
+cleared by the reset route itself: its settings section is named in the transport layer, which this module may not
+import
 """
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -39,7 +46,8 @@ from typing import Any
 
 from cmdb.utils import Builder
 from cmdb.manager.base_manager import BaseManager
-from cmdb.models.type_model import CmdbType
+from cmdb.manager.system_manager.settings_manager import SETTINGS_SECTION_ID_KEY, SettingsManager
+from cmdb.models.type_model import CmdbType, TypeSchemaKey
 from cmdb.models.category_model import CmdbCategory
 from cmdb.models.section_template_model.cmdb_section_template import CmdbSectionTemplate
 from cmdb.models.section_template_model.section_template_constants import SectionTemplateKey
@@ -72,6 +80,7 @@ from cmdb.framework.media_library.media_file_keys import (
     OBJECT_REFERENCE_TYPE,
 )
 from cmdb.framework.configuration_transfer.configuration_transfer_constants import NOT_PREDEFINED
+from cmdb.framework.person_sync.person_sync_constants import PERSON_SYNC_SETTINGS_SECTION
 # -------------------------------------------------------------------------------------------------------------------- #
 
 # The media files attached to an object right now: of reference kind 'object' AND naming at least one object - one id
@@ -101,12 +110,29 @@ class ResetTarget:
                                     their chunks go with them; None for a plain collection
         blocks_import (bool): Whether a document left here refuses an import. False for what a user produces
                               merely by using the reset system before the import (their table settings)
+        import_blocking (dict[str, Any] | None): Which leftover documents refuse an import, when not all the reset
+                                                 deletes do - the Types leave out the system Types, which the import
+                                                 replaces; None means every document the reset deletes
     """
     collection: str
     criteria: dict[str, Any] = field(default_factory=dict)
     counter: str | None = None
     gridfs_bucket: str | None = None
     blocks_import: bool = True
+    import_blocking: dict[str, Any] | None = None
+
+
+    def blocking_criteria(self) -> dict[str, Any]:
+        """
+        Returns the criteria of the leftover documents that refuse an import, as a copy the caller may change
+
+        Returns:
+            dict[str, Any]: ``import_blocking`` when set, else the deletion criteria
+        """
+        if self.import_blocking is None:
+            return self.deletion_criteria()
+
+        return deepcopy(self.import_blocking)
 
 
     def deletion_criteria(self) -> dict[str, Any]:
@@ -150,6 +176,11 @@ def _cleared(model: Any, criteria: dict[str, Any] | None = None, blocks_import: 
 
 # Dependents first, definitions last - see the module docstring for why the order matters
 RESET_TARGETS: tuple[ResetTarget, ...] = (
+    # The user -> person sync's settings, before any object or Type goes: a reset stopping midway leaves both syncs
+    # off rather than switched on into Types that are gone. Its targets are cleared with it; no counter; a system
+    # whose sync was switched on after its reset still takes an import
+    ResetTarget(SettingsManager.COLLECTION, {SETTINGS_SECTION_ID_KEY: PERSON_SYNC_SETTINGS_SECTION},
+                blocks_import=False),
     _cleared(CmdbWebhookEvent),
     _cleared(CmdbWebhook),
     _cleared(IsmsControlMeasureAssignment),
@@ -178,7 +209,9 @@ RESET_TARGETS: tuple[ResetTarget, ...] = (
     _cleared(CmdbUserSetting, blocks_import=False),
     _cleared(CmdbRelation),
     _cleared(CmdbCategory),
-    _cleared(CmdbType),
+    # Every Type goes; a system Type left over (a migrated system's default, not reset) does not refuse an import
+    ResetTarget(CmdbType.COLLECTION, {}, CmdbType.COLLECTION,
+                import_blocking={TypeSchemaKey.SYSTEM_TYPE.value: {'$ne': True}}),
     _cleared(CmdbSectionTemplate, {SectionTemplateKey.PREDEFINED.value: NOT_PREDEFINED}),
 )
 
@@ -207,6 +240,8 @@ def find_import_blockers(manager: BaseManager, targets: tuple[ResetTarget, ...] 
     """
     Names every target whose leftover documents refuse an import - the import's precondition
 
+    A target's leftovers are counted by its ``blocking_criteria``: a system Type is no leftover, the import replaces it
+
     Args:
         manager (BaseManager): Any manager of the tenant's database
         targets (tuple[ResetTarget, ...]): The targets to check, the reset list by default
@@ -217,7 +252,9 @@ def find_import_blockers(manager: BaseManager, targets: tuple[ResetTarget, ...] 
     Returns:
         list[str]: The collections that are not empty yet, in list order; empty when the import may run
     """
-    return find_non_empty_targets(manager, tuple(target for target in targets if target.blocks_import))
+    return [target.collection for target in targets
+            if target.blocks_import
+            and manager.count_from_other_collection(target.collection, target.blocking_criteria(), limit=1)]
 
 
 def has_import_blockers(manager: BaseManager, targets: tuple[ResetTarget, ...] = RESET_TARGETS) -> bool:
@@ -239,6 +276,6 @@ def has_import_blockers(manager: BaseManager, targets: tuple[ResetTarget, ...] =
         bool: True when at least one import-blocking target is not empty
     """
     return any(
-        manager.count_from_other_collection(target.collection, target.deletion_criteria(), limit=1)
+        manager.count_from_other_collection(target.collection, target.blocking_criteria(), limit=1)
         for target in targets if target.blocks_import
     )

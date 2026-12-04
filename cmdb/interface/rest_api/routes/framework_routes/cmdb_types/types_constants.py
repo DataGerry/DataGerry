@@ -54,12 +54,21 @@ TYPE_SPECIAL_TYPE_NOT_CREATABLE_MESSAGE: str = 'SpecialType: {special_type} cann
 # Refusal (HTTP 400) of a delete of a Type the system created and depends on (``system_type``)
 TYPE_SYSTEM_TYPE_DELETE_MESSAGE: str = 'The Type with ID:{public_id} is a system Type and cannot be deleted!'
 
+# Refusal (HTTP 400) of a type write sending an `acl` - a Type carries none, access is changed through the access rules
+TYPE_ACL_MANAGED_ELSEWHERE_MESSAGE: str = (
+    "Access to Types is managed under Access & Data Rules - a type write may not send an acl!"
+)
+
+# The rule the type write schemas name `acl` with - any value, so the validator keeps it for the refusal instead of
+# dropping it unseen
+TYPE_ACL_REFUSED_RULE: dict[str, Any] = {'required': False, 'nullable': True}
+
 # The 400 of a create when the read deciding whether its name or SpecialType is taken fails
 TYPE_UNIQUENESS_CHECK_FAILED_MESSAGE: str = "Failed to check whether the Type's name or SpecialType is already taken!"
 
-# Refusal returned (HTTP 403) when the caller's group may not READ a CmdbType under its ACL. A type the listing hides
+# Refusal returned (HTTP 403) when the caller's groups may not READ a CmdbType under its ACL. A type the listing hides
 # is refused by id as well - its definition, its pre-checks, its update and its delete
-TYPE_ACCESS_DENIED_MESSAGE: str = 'The Type with ID:{public_id} is protected by its access control list!'
+TYPE_ACCESS_DENIED_MESSAGE: str = 'The Type with ID:{public_id} is protected by the access rules!'
 
 # Refusal returned (HTTP 400) when an update would delete a section that another CmdbType's
 # reference section pulls its fields from. Deleting it would leave that reference dangling: the
@@ -75,6 +84,8 @@ REFERENCED_SECTION_DEPENDENT_FORMAT: str = "'{section_name}' is referenced by {d
 
 # How a single dependent CmdbType is named inside that entry
 REFERENCED_SECTION_DEPENDENT_TYPE_FORMAT: str = "'{label}' (ID:{public_id})"
+# How the dependent Types the caller may not read are told in such a refusal: counted, never named
+REFERENCED_SECTION_HIDDEN_DEPENDENTS_FORMAT: str = "{count} Type(s) you cannot see"
 
 # Refusal returned (HTTP 400) when an update would leave a referenced section with nothing to show:
 # every field a dependent's reference section pulls has left that section. The dependent keeps a valid
@@ -177,7 +188,7 @@ RELATION_LAST_TYPE_DELETE_MESSAGE: str = (
 # One blocking CmdbRelation in RELATION_LAST_TYPE_DELETE_MESSAGE
 RELATION_LAST_TYPE_ENTRY_FORMAT: str = "'{relation_name}' (ID:{public_id})"
 
-# Refusal (HTTP 400) when the CmdbRelations a CmdbType delete has to check could not be read
+# Answer (HTTP 500) when the CmdbRelations a CmdbType delete has to check could not be read
 RELATION_LAST_TYPE_CHECK_FAILED_MESSAGE: str = 'Failed to check the Relations using the Type with ID: {public_id}!'
 
 

@@ -18,11 +18,13 @@ Project-wide, domain-unspecific Python helpers and definitions
 
 Domain helpers (CmdbObject-document helpers, IPAM CIDR helpers, etc.) live next to their
 domain. This package is the explicit home for cross-feature, language-level utilities such
-as the shared BaseStrEnum, the MongoDB stage/operator vocabulary (`Builder`), cast helpers, reading a
-wrapped error's cause chain (`find_cause`), the `Content-Disposition` of a download
+as the shared BaseStrEnum, the MongoDB stage/operator vocabulary (`Builder`), cast helpers, the int-but-not-bool
+check (`is_strict_int`), reading a wrapped error's cause chain (`find_cause`), the `Content-Disposition` of a download
 (`attachment_disposition`), the shape a typed-to-reach name must have (`name_shape_problem`), reading an uploaded
-JSON text with its decoding failures and nesting depth bounded (`load_json_upload`), completing an update from the
-stored document (`keep_omitted_keys`) and logging configuration
+JSON text with its decoding failures and nesting depth bounded (`load_json_upload`), whether a stored URL is safe
+to open with a click (`url_problem`), completing an update from the
+stored document (`keep_omitted_keys`), a cache living as long as the request (`request_cache`) and logging
+configuration
 
 Everything listed in `__all__` is imported from the package path (`from cmdb.utils import ...`),
 not from the module inside it - with one exception: a module *inside* this package imports its
@@ -52,6 +54,7 @@ from .helpers import (
     duplicate_names,
     is_hex_color,
     is_non_blank_string,
+    is_strict_int,
     load_class,
     parse_import_bool,
     process_bar,
@@ -59,6 +62,7 @@ from .helpers import (
     str_to_bool,
 )
 from .omitted_keys import keep_omitted_keys
+from .request_scoped_cache import request_cache
 from .name_shape import (
     CONTROL_CHARACTER_CATEGORY,
     NameShapeProblem,
@@ -66,6 +70,7 @@ from .name_shape import (
     name_shape_problem,
     strip_name,
 )
+from .safe_url import SAFE_URL_SCHEMES, UrlProblem, url_problem
 from .validation_error import ValidationErrorKey, build_error
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -78,6 +83,8 @@ __all__: list[str] = [
     'MAX_JSON_UPLOAD_DEPTH',
     'MONGO_DATE_KEY',
     'NameShapeProblem',
+    'SAFE_URL_SCHEMES',
+    'UrlProblem',
     'ValidationErrorKey',
     'attachment_disposition',
     'auto_cast',
@@ -95,7 +102,9 @@ __all__: list[str] = [
     'find_cause',
     'is_hex_color',
     'is_non_blank_string',
+    'is_strict_int',
     'keep_omitted_keys',
+    'request_cache',
     'load_class',
     'name_shape_problem',
     'parse_import_bool',
@@ -103,4 +112,5 @@ __all__: list[str] = [
     'random_hex_color',
     'str_to_bool',
     'strip_name',
+    'url_problem',
 ]

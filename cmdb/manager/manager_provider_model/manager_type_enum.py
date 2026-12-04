@@ -57,9 +57,13 @@ class ManagerType(BaseStrEnum):
     OBJECT_RELATION_LOGS = 'ObjectRelationLogsManager'
     EXTENDABLE_OPTIONS = 'ExtendableOptionsManager'
     OBJECT_GROUP = 'ObjectGroupsManager'
-    PERSON = 'PersonsManager'
-    PERSON_GROUP = 'PersonGroupsManager'
     CI_EXPLORER_PROFILE = 'CiExplorerProfileManager'
+    FIELD_CLASSES = 'FieldClassesManager'
+    SCOPE_FILTERS = 'ScopeFiltersManager'
+    FIELD_RULES = 'FieldRulesManager'
+    ACCESS_HISTORY = 'AccessHistoryManager'
+    SCOPE_ROLES = 'ScopeRolesManager'
+    ACCESS_ASSIGNMENTS = 'AccessAssignmentsManager'
 
     #ISMS Managers
     RISK_CLASS = 'RiskClassManager'

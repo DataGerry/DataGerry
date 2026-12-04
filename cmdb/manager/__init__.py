@@ -42,9 +42,13 @@ from cmdb.manager.webhooks_manager import WebhooksManager
 from cmdb.manager.extendable_options_manager import ExtendableOptionsManager
 from cmdb.manager.object_groups_manager import ObjectGroupsManager
 from cmdb.manager.user_settings_manager import UserSettingsManager
-from cmdb.manager.persons_manager import PersonsManager
-from cmdb.manager.person_groups_manager import PersonGroupsManager
 from cmdb.manager.ci_explorer_profile_manager import CiExplorerProfileManager
+from cmdb.manager.field_classes_manager import FieldClassesManager
+from cmdb.manager.scope_filters_manager import ScopeFiltersManager
+from cmdb.manager.field_rules_manager import FieldRulesManager
+from cmdb.manager.access_history_manager import AccessHistoryManager
+from cmdb.manager.scope_roles_manager import ScopeRolesManager
+from cmdb.manager.access_assignments_manager import AccessAssignmentsManager
 
 # System Managers
 from cmdb.manager.system_manager.settings_manager import SettingsManager
@@ -85,6 +89,12 @@ from cmdb.manager.license_manager.license_service import LicenseService
 __all__: list[str] = [
     'CategoriesManager',
     'CiExplorerProfileManager',
+    'FieldClassesManager',
+    'ScopeFiltersManager',
+    'FieldRulesManager',
+    'AccessHistoryManager',
+    'ScopeRolesManager',
+    'AccessAssignmentsManager',
     'DocapiTemplatesManager',
     'GroupsManager',
     'LocationsManager',
@@ -121,8 +131,6 @@ __all__: list[str] = [
     'UserSettingsManager',
     'RiskManager',
     'ControlMeasureManager',
-    'PersonsManager',
-    'PersonGroupsManager',
     'RiskAssessmentManager',
     'ControlMeasureAssignmentManager',
     'CachedUserManager',

@@ -34,7 +34,7 @@ from cmdb.database.updater.versions.updater_20261003 import (
 )
 from cmdb.errors.updater import UpdaterException
 from cmdb.models.type_model import CmdbType
-from cmdb.security.acl.access_control_list import AccessControlList
+from cmdb.framework.access_engine.legacy_type_acl import default_acl_block, normalize_stored_acl
 # -------------------------------------------------------------------------------------------------------------------- #
 
 CREATION_DATE: int = 20261003
@@ -77,7 +77,7 @@ def test_writes_each_types_normalized_block_guarded_by_the_selection() -> None:
     assert (collection, db_name) == (CmdbType.COLLECTION, DATABASE_NAME)
     assert len(operations) == 1
     assert operations[0]._filter == {'public_id': TYPE_ID, **INCOMPLETE_ACL_CRITERIA}
-    assert operations[0]._doc == {'$set': {'acl': AccessControlList.normalize_stored(stored_acl)}}
+    assert operations[0]._doc == {'$set': {'acl': normalize_stored_acl(stored_acl)}}
 
 
 def test_a_type_without_an_acl_key_gets_the_default() -> None:
@@ -87,7 +87,7 @@ def test_a_type_without_an_acl_key_gets_the_default() -> None:
     updater.start_update()
 
     operations = updater.dbm.bulk_write.call_args.args[2]
-    assert operations[0]._doc == {'$set': {'acl': AccessControlList.default_json()}}
+    assert operations[0]._doc == {'$set': {'acl': default_acl_block()}}
 
 
 def test_nothing_selected_writes_nothing_and_still_bumps_the_version() -> None:

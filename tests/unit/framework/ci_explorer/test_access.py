@@ -19,9 +19,9 @@ Unit tests for cmdb.framework.ci_explorer.access
 Pure tests: no Mongo, no Flask. The module is the object-ACL filter the whole graph runs through,
 so what is pinned here is exactly what may and may not reach the payload:
 
-  - an ACL is a property of the CmdbType, so the decision is per type and costs no query
-  - a denied object is dropped, and nothing distinguishes it from an object that is not there
-  - an orphan - an object whose type_id resolves to no CmdbType - passes, matching acl/builder.py
+  - the decision is per object (the access engine's, answering here from in-memory access rules through
+    ``decide_by_type_access``): the objects of a Type reached on no object are hidden, one batch for the graph
+  - a hidden object is dropped, and nothing distinguishes it from an object that is not there
   - no user means no filtering, the convention every manager here follows for an internal caller
 """
 from types import SimpleNamespace
@@ -31,16 +31,15 @@ import pytest
 
 from unittest.mock import MagicMock
 
+from cmdb.framework import access_engine
 from cmdb.framework.ci_explorer.access import (
-    CI_EXPLORER_PERMISSION,
-    collect_denied_type_ids,
+    collect_hidden_object_ids,
     filter_accessible_objects,
     is_denied,
-    load_denied_type_ids,
 )
-from cmdb.security.acl.builder import DENIED_TYPES_PROJECTION, build_denied_types_criteria
-from cmdb.security.acl.acl_constants import AclKey
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.framework.ipam.reference_disclosure import NO_HIDDEN_OBJECTS, hidden_types_of
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
+from tests.utils.type_acl_engine_stub import decide_by_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 GROUP_ID: int = 2
@@ -53,25 +52,12 @@ ORPHAN_TYPE_ID: int = 99
 
 def _user(group_id: int = GROUP_ID) -> SimpleNamespace:
     """A CmdbUser stand-in carrying the two attributes the module reads."""
-    return SimpleNamespace(group_id=group_id, public_id=1)
+    return SimpleNamespace(group_ids=[group_id], public_id=1)
 
 
-def _type_doc(public_id: int, acl_data: dict[str, Any] | None = None) -> dict[str, Any]:
-    """A CmdbType document; without acl_data it carries no acl key at all."""
-    document: dict[str, Any] = {'public_id': public_id, 'name': f'type-{public_id}'}
-
-    if acl_data is not None:
-        document['acl'] = acl_data
-
-    return document
-
-
-def _locked_acl(includes: dict[str, list[str]] | None = None) -> dict[str, Any]:
-    """An activated ACL; with no includes it denies every group."""
-    return {
-        AclKey.ACTIVATED.value: True,
-        AclKey.GROUPS.value: {AclKey.INCLUDES.value: includes or {}},
-    }
+def _type_doc(public_id: int) -> dict[str, Any]:
+    """A CmdbType document - its access is the stubbed rules'."""
+    return {'public_id': public_id, 'name': f'type-{public_id}'}
 
 
 def _object(public_id: int, type_id: int) -> dict[str, Any]:
@@ -79,149 +65,65 @@ def _object(public_id: int, type_id: int) -> dict[str, Any]:
     return {'public_id': public_id, 'type_id': type_id}
 
 
-class TestCollectDeniedTypeIds:
-    """Which of the in-scope types the requesting user may not read."""
+def _decided(monkeypatch: pytest.MonkeyPatch, access: dict[int, dict[int, list[ScopeOperation]]]) -> None:
+    """
+    Lets the engine answer from the given access rules
 
-    def test_no_user_disables_access_control(self) -> None:
-        """An internal caller with no user to check is not filtered - same rule as verify_access."""
-        types_by_id = {DENIED_TYPE_ID: _type_doc(DENIED_TYPE_ID, _locked_acl())}
+    Args:
+        monkeypatch (pytest.MonkeyPatch): The test's monkeypatch
+        access (dict[int, dict[int, list[ScopeOperation]]]): Restricted Type id -> group id -> operations; a Type
+            mapped to no group is locked, a Type not given unrestricted
+    """
+    decide_by_type_access(monkeypatch, access)
 
-        assert collect_denied_type_ids(types_by_id, None) == set()
 
-    def test_types_without_an_acl_are_never_denied(self) -> None:
-        """The common case: most installations activate an ACL on few types or none."""
-        types_by_id = {OPEN_TYPE_ID: _type_doc(OPEN_TYPE_ID)}
+class TestCollectHiddenObjectIds:
+    """The safety-net pass over the objects the graph loaded - one batch."""
 
-        assert collect_denied_type_ids(types_by_id, _user()) == set()
+    def test_the_objects_of_an_unreached_type_are_hidden(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The open object passes"""
+        _decided(monkeypatch, {DENIED_TYPE_ID: {OTHER_GROUP_ID: [ScopeOperation.VIEW]}})
+        documents = [_object(1, OPEN_TYPE_ID), _object(2, DENIED_TYPE_ID)]
 
-    def test_an_activated_acl_without_the_group_is_denied(self) -> None:
-        """An ACL that names no group at all denies everyone - it fails closed."""
-        types_by_id = {
-            OPEN_TYPE_ID: _type_doc(OPEN_TYPE_ID),
-            DENIED_TYPE_ID: _type_doc(DENIED_TYPE_ID, _locked_acl()),
-        }
+        assert collect_hidden_object_ids(documents, hidden_types_of(_user())) == {2}
 
-        assert collect_denied_type_ids(types_by_id, _user()) == {DENIED_TYPE_ID}
+    def test_the_users_own_group_decides(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Granted to its group, nothing hidden"""
+        _decided(monkeypatch, {DENIED_TYPE_ID: {GROUP_ID: [ScopeOperation.VIEW]}})
 
-    def test_the_users_own_group_decides(self) -> None:
-        """The same type is denied to one group and open to another."""
-        types_by_id = {
-            DENIED_TYPE_ID: _type_doc(DENIED_TYPE_ID, _locked_acl({str(GROUP_ID): ['READ']})),
-        }
+        assert collect_hidden_object_ids([_object(2, DENIED_TYPE_ID)], hidden_types_of(_user())) == frozenset()
 
-        assert collect_denied_type_ids(types_by_id, _user(GROUP_ID)) == set()
-        assert collect_denied_type_ids(types_by_id, _user(OTHER_GROUP_ID)) == {DENIED_TYPE_ID}
-
-    def test_read_is_the_permission_the_graph_asks_for(self) -> None:
-        """A group holding only UPDATE may not read, and the graph is a read surface."""
-        types_by_id = {
-            DENIED_TYPE_ID: _type_doc(DENIED_TYPE_ID, _locked_acl({str(GROUP_ID): ['UPDATE']})),
-        }
-
-        assert CI_EXPLORER_PERMISSION is AccessControlPermission.READ
-        assert collect_denied_type_ids(types_by_id, _user()) == {DENIED_TYPE_ID}
-
-    def test_the_permission_is_overridable(self) -> None:
-        """The default is READ, but the parameter is real - a future writer can ask for another."""
-        types_by_id = {
-            DENIED_TYPE_ID: _type_doc(DENIED_TYPE_ID, _locked_acl({str(GROUP_ID): ['READ']})),
-        }
-
-        assert collect_denied_type_ids(
-            types_by_id, _user(), AccessControlPermission.UPDATE,
-        ) == {DENIED_TYPE_ID}
-
-    def test_an_empty_scope_denies_nothing(self) -> None:
-        """A graph whose objects carry no resolvable type still has to build."""
-        assert collect_denied_type_ids({}, _user()) == set()
+    def test_nobody_hidden_from_hides_nothing(self) -> None:
+        """No user - no reader - nothing to judge"""
+        assert collect_hidden_object_ids([_object(2, DENIED_TYPE_ID)], NO_HIDDEN_OBJECTS) == frozenset()
 
 
 class TestIsDenied:
-    """The per-object predicate."""
+    """Membership of the object in the hidden set."""
 
-    @pytest.mark.parametrize('type_id, expected', [
-        (DENIED_TYPE_ID, True),
-        (OPEN_TYPE_ID, False),
-        (ORPHAN_TYPE_ID, False),
-    ])
-    def test_membership_decides(self, type_id: int, expected: bool) -> None:
-        """Only an object whose type is in the denied set is denied."""
-        assert is_denied(_object(1, type_id), {DENIED_TYPE_ID}) is expected
+    @pytest.mark.parametrize('object_id, expected', [(2, True), (1, False)], ids=['hidden', 'shown'])
+    def test_membership_decides(self, object_id: int, expected: bool) -> None:
+        """By the object's id"""
+        assert is_denied(_object(object_id, OPEN_TYPE_ID), {2}) is expected
 
-    def test_an_object_without_a_type_id_passes(self) -> None:
-        """An exclusion filter never denies on absence - acl/builder.py lets an orphan through too."""
-        assert is_denied({'public_id': 1}, {DENIED_TYPE_ID}) is False
+    def test_an_object_without_an_id_passes(self) -> None:
+        """Nothing to name it by"""
+        assert is_denied({'type_id': DENIED_TYPE_ID}, {2}) is False
 
 
 class TestFilterAccessibleObjects:
-    """The list filter applied to the whole in-scope union."""
+    """Drops the hidden objects, in order."""
 
-    def test_denied_objects_are_dropped(self) -> None:
-        """Silently: what comes back carries no trace that anything was removed."""
-        documents = [
-            _object(100, OPEN_TYPE_ID),
-            _object(101, DENIED_TYPE_ID),
-            _object(102, OPEN_TYPE_ID),
-        ]
+    def test_hidden_objects_are_dropped_in_order(self) -> None:
+        """The rest keep their order"""
+        documents = [_object(3, OPEN_TYPE_ID), _object(2, DENIED_TYPE_ID), _object(1, OPEN_TYPE_ID)]
 
-        remaining = filter_accessible_objects(documents, {DENIED_TYPE_ID})
+        assert [document['public_id'] for document in filter_accessible_objects(documents, {2})] == [3, 1]
 
-        assert [document['public_id'] for document in remaining] == [100, 102]
-
-    def test_order_is_preserved(self) -> None:
-        """The root is first in the union and the composers rely on the rest keeping their order."""
-        documents = [_object(public_id, OPEN_TYPE_ID) for public_id in (5, 3, 9, 1)]
-
-        remaining = filter_accessible_objects(documents, {DENIED_TYPE_ID})
-
-        assert [document['public_id'] for document in remaining] == [5, 3, 9, 1]
-
-    def test_nothing_denied_returns_the_same_list(self) -> None:
-        """The common path does no work at all, not even a copy."""
-        documents = [_object(100, OPEN_TYPE_ID)]
+    def test_nothing_hidden_returns_the_same_list(self) -> None:
+        """No copy"""
+        documents = [_object(1, OPEN_TYPE_ID)]
 
         assert filter_accessible_objects(documents, set()) is documents
 
-    def test_everything_denied_returns_empty(self) -> None:
-        """A user denied every type in scope gets an empty graph, not an error."""
-        documents = [_object(100, DENIED_TYPE_ID), _object(101, DENIED_TYPE_ID)]
 
-        assert filter_accessible_objects(documents, {DENIED_TYPE_ID}) == []
-
-
-class TestLoadDeniedTypeIds:
-    """The up-front read: which types the user may not read, before any source reads."""
-
-    def test_no_user_no_query(self) -> None:
-        """An internal caller is not filtered - and pays nothing"""
-        types_manager = MagicMock()
-
-        assert load_denied_type_ids(types_manager, None) == frozenset()
-        types_manager.find.assert_not_called()
-
-    def test_one_projected_query_for_the_users_group(self) -> None:
-        """The shared rule's criteria, READ, and only the ids projected"""
-        types_manager = MagicMock()
-        types_manager.find.return_value = [{'public_id': DENIED_TYPE_ID}, {'public_id': ORPHAN_TYPE_ID}]
-
-        denied = load_denied_type_ids(types_manager, _user())
-
-        assert denied == frozenset({DENIED_TYPE_ID, ORPHAN_TYPE_ID})
-        types_manager.find.assert_called_once_with(
-            criteria=build_denied_types_criteria(GROUP_ID, AccessControlPermission.READ),
-            projection=DENIED_TYPES_PROJECTION,
-        )
-
-    def test_a_document_without_an_id_is_skipped(self) -> None:
-        """Nothing to exclude by"""
-        types_manager = MagicMock()
-        types_manager.find.return_value = [{'public_id': None}, {}, {'public_id': OPEN_TYPE_ID}]
-
-        assert load_denied_type_ids(types_manager, _user()) == frozenset({OPEN_TYPE_ID})
-
-    def test_it_agrees_with_the_per_object_pass(self) -> None:
-        """Both read an ACL alike: the documents the query would return are the ones the pass denies"""
-        documents = [_type_doc(OPEN_TYPE_ID), _type_doc(DENIED_TYPE_ID, _locked_acl()),
-                     _type_doc(ORPHAN_TYPE_ID, _locked_acl({str(GROUP_ID): ['READ']}))]
-
-        assert collect_denied_type_ids({d['public_id']: d for d in documents}, _user()) == {DENIED_TYPE_ID}

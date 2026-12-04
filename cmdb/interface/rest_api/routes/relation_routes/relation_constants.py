@@ -30,6 +30,7 @@ from cmdb.models.object_relation_model import ObjectRelationKey
 # -------------------------------------------------------------------------------------------------------------------- #
 
 __all__: list[str] = [
+    'RELATION_FIELD_VALUE_ERROR_SEPARATOR',
     'DEFAULT_TAB_PAGE_SIZE',
     'MAX_TAB_PAGE_SIZE',
     'SORT_DIRECTIONS',
@@ -87,7 +88,7 @@ OBJECT_RELATION_TABS_OBJECT_LOOKUP_FAILED_MESSAGE: str = (
 OBJECT_RELATION_ACCESS_DENIED_MESSAGE: str = "You may not read the ObjectRelation with ID:{public_id}!"
 OBJECT_RELATION_NOT_FOUND_MESSAGE: str = "The ObjectRelation with ID:{public_id} was not found!"
 
-# The 400 of an object-relation read when the types the caller may not read could not be resolved
+# The 500 of an object-relation read when the types the caller may not read could not be resolved
 OBJECT_RELATION_ACL_LOOKUP_FAILED_MESSAGE: str = "Failed to resolve which Objects you may read!"
 
 # The 403 of a route addressing a stored CmdbObjectRelationLog - the read and the delete - when the caller may not
@@ -135,6 +136,8 @@ OBJECT_RELATION_FIELD_UNKNOWN_MESSAGE: str = (
     "The Relation with ID:{relation_id} declares no field(s) named: {names}!"
 )
 OBJECT_RELATION_FIELD_DUPLICATE_MESSAGE: str = "A field value is given more than once for: {names}!"
+# Joins the messages of the link values (or link defaults) a relation write is refused for
+RELATION_FIELD_VALUE_ERROR_SEPARATOR: str = ' | '
 
 # The 400 of an update that names another CmdbRelation than the instance belongs to. An instance's field values are
 # judged by its relation's declared fields, and its tab is its relation's, so it is never moved to another one
@@ -253,5 +256,5 @@ RELATION_FIELD_IDENTIFIER_IMMUTABLE_MESSAGE: str = (
     "Removed: {removed}. Added: {added}. "
     "If this is not a rename, remove and add the fields in separate updates."
 )
-# The 400 of that check when the relation's instances could not be counted - before anything is written
+# The 500 of that check when the relation's instances could not be counted - before anything is written
 RELATION_INSTANCE_LOOKUP_FAILED_MESSAGE: str = "Failed to check whether ObjectRelations of the Relation exist!"

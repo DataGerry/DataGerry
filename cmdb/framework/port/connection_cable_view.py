@@ -66,8 +66,7 @@ from cmdb.models.port_connection_model.port_connection_constants import (
 )
 from cmdb.models.special_type_model.cable_constants import CableField
 from cmdb.models.user_model import CmdbUser
-from cmdb.security.acl.builder import resolve_denied_type_ids
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.framework.ipam.reference_disclosure import HiddenObjects, hidden_types_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LOGGER: Logger = getLogger(__name__)
@@ -239,35 +238,31 @@ def load_cable_type_labels(
 def denied_cable_ci_ids(
         cable_cis: dict[int, dict[str, Any]],
         user: CmdbUser | None,
-        denied_type_ids: Collection[int] | None = None) -> frozenset[int]:
+        hidden: HiddenObjects | None = None) -> frozenset[int]:
     """
     Names the Cable CIs of a page whose values the caller may not see
 
-    A CI is withheld when its CmdbType is one the caller's group may not READ. The denied types are taken as given
-    when the caller already holds them (the CI Explorer reads them once for its whole graph); otherwise they are
-    read here - once, and only when the page names a CI that exists. Without a user nothing is withheld: every read
-    route passes its caller
+    A CI is withheld when the caller may not READ it - its Type reached on no object, or held only through a
+    conditional assignment the CI does not match (the page's conditionally held CIs read once together). The
+    caller's hidden objects are taken as given when the caller already holds them; otherwise they are worked out
+    here, and only when the page names a CI that exists. Without a user nothing is withheld: every read route passes
+    its caller
 
     Args:
         cable_cis (dict[int, dict[str, Any]]): The Cable CIs of this page, by public_id
         user (CmdbUser | None): The CmdbUser the page is answered to, or None for no check
-        denied_type_ids (Collection[int] | None): The caller's denied CmdbTypes, when already resolved
+        hidden (HiddenObjects | None): The caller's hidden objects, when already held
 
     Returns:
         frozenset[int]: public_ids of the Cable CIs to withhold
     """
-    if not cable_cis or (user is None and denied_type_ids is None):
+    if not cable_cis or (user is None and hidden is None):
         return frozenset()
 
-    if denied_type_ids is None:
-        denied_type_ids = resolve_denied_type_ids(user, AccessControlPermission.READ)
+    judged: HiddenObjects = hidden if hidden is not None else hidden_types_of(user)
 
-    denied: frozenset[int] = frozenset(denied_type_ids)
-
-    return frozenset(
-        cable_ci_id for cable_ci_id, cable_ci in cable_cis.items()
-        if cable_ci.get(CmdbObjectKey.TYPE_ID.value) in denied
-    )
+    return judged.hidden_ids({cable_ci_id: cable_ci.get(CmdbObjectKey.TYPE_ID.value)
+                              for cable_ci_id, cable_ci in cable_cis.items()})
 
 
 def build_cable_view(
@@ -412,7 +407,7 @@ def attach_cable_views(
         extendable_options_manager: ExtendableOptionsManager,
         *,
         user: CmdbUser | None,
-        denied_type_ids: Collection[int] | None = None) -> list[dict[str, Any]]:
+        hidden: HiddenObjects | None = None) -> list[dict[str, Any]]:
     """
     Replaces the flat cable keys of every connection with the resolved cable block
 
@@ -420,8 +415,8 @@ def attach_cable_views(
     once resolved, leaves a client free to read the one that is null for half of the connections
 
     Two batched reads for the whole list, whatever its length - one for the Cable CIs and one for the
-    CABLE_TYPE labels - and a third, the caller's denied types, when a named Cable CI exists and the caller did not
-    hand them in. A Cable CI the caller may not READ answers its id and ``restricted: true``, never its values.
+    CABLE_TYPE labels - and the caller's grants, when a named Cable CI exists and the caller did not hand its hidden
+    objects in. A Cable CI the caller may not READ answers its id and ``restricted: true``, never its values.
 
     ``user`` is required by keyword so that no reader can forget it; None is for a caller that answers no user
 
@@ -430,8 +425,8 @@ def attach_cable_views(
         objects_manager (ObjectsManager): db interface for CmdbObjects
         extendable_options_manager (ExtendableOptionsManager): db interface for CmdbExtendableOptions
         user (CmdbUser | None): The CmdbUser the connections are answered to
-        denied_type_ids (Collection[int] | None): The caller's denied CmdbTypes when already resolved for the
-            request; None reads them here, when needed
+        hidden (HiddenObjects | None): The caller's hidden objects when already held for the request; None works
+            them out here, when needed
 
     Returns:
         list[dict[str, Any]]: The connections, each carrying a 'cable' block instead of its cable keys
@@ -445,7 +440,7 @@ def attach_cable_views(
     cable_type_labels: dict[int, str] = load_cable_type_labels(
         extendable_options_manager, collect_cable_type_ids(connections),
     )
-    withheld_ci_ids: frozenset[int] = denied_cable_ci_ids(cable_cis, user, denied_type_ids)
+    withheld_ci_ids: frozenset[int] = denied_cable_ci_ids(cable_cis, user, hidden)
 
     return [
         {

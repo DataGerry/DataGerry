@@ -55,10 +55,16 @@ class PlannedEdit(NamedTuple):
         version (str): The version the edit writes; the stored one when the edit changed nothing
         changes (dict[str, Any]): The diff (``{'old': [...], 'new': [...]}``, plus ``multi_data_sections``
             when a section changed)
+        rule_changes (list[dict[str, Any]] | None): What the Field Rules changed on the edit - on its change-log
+            entry; None when no rule changed anything
+        rule_fields (list[dict[str, Any]] | None): The ``fields`` of the edited state when a Field Rule changed one -
+            what a partial write of the edit writes besides its own keys; None when no rule changed anything
     """
     before: CmdbObject
     version: str
     changes: dict[str, Any]
+    rule_changes: list[dict[str, Any]] | None = None
+    rule_fields: list[dict[str, Any]] | None = None
 
 
 class ObjectWrite(NamedTuple):
@@ -70,10 +76,12 @@ class ObjectWrite(NamedTuple):
         after (CmdbObject): The object as it was read back after the write; carries the new version
         changes (dict[str, Any]): The diff (``{'old': [...], 'new': [...]}``, plus ``multi_data_sections``
             when a section changed)
+        rule_changes (list[dict[str, Any]] | None): What the Field Rules changed on the edit; None when nothing
     """
     before: CmdbObject
     after: CmdbObject
     changes: dict[str, Any]
+    rule_changes: list[dict[str, Any]] | None = None
 
 
 ObjectWriteCallback = Callable[[ObjectWrite], None]
@@ -168,7 +176,8 @@ def compute_object_version(current_object: CmdbObject, updated_object: CmdbObjec
     return updated_object.update_version(version_type), changes
 
 
-def plan_object_edit(before_doc: dict[str, Any], after_doc: dict[str, Any]) -> PlannedEdit:
+def plan_object_edit(before_doc: dict[str, Any], after_doc: dict[str, Any],
+                     rule_changes: list[dict[str, Any]] | None = None) -> PlannedEdit:
     """
     Computes what an edit of one stored CmdbObject document will record, before it is written
 
@@ -178,16 +187,24 @@ def plan_object_edit(before_doc: dict[str, Any], after_doc: dict[str, Any]) -> P
     Args:
         before_doc (dict[str, Any]): The stored document
         after_doc (dict[str, Any]): The same document with the edit applied
+        rule_changes (list[dict[str, Any]] | None): What the Field Rules changed on the edit - for its change-log
+            entry; None or empty when no rule changed anything
 
     Returns:
-        PlannedEdit: The object before the edit, the version the edit bumps it to, and the diff
+        PlannedEdit: The object before the edit, the version the edit bumps it to, the diff, and - when a rule changed
+            something - what it changed and the edited state's ``fields``
     """
     before: CmdbObject = CmdbObject.from_data(copy.deepcopy(before_doc))
     updated: CmdbObject = CmdbObject.from_data(copy.deepcopy(after_doc))
 
     new_version, changes = compute_object_version(before, updated)
 
-    return PlannedEdit(before, new_version, changes)
+    if not rule_changes:
+        return PlannedEdit(before, new_version, changes)
+
+    rule_fields: list[dict[str, Any]] = copy.deepcopy(after_doc.get(CmdbObjectKey.FIELDS.value) or [])
+
+    return PlannedEdit(before, new_version, changes, rule_changes, rule_fields)
 
 
 def build_edit_stamp(request_user: CmdbUser | None, edit_time: datetime | None = None) -> dict[str, Any]:
@@ -251,7 +268,7 @@ def load_object_writes(
         if after_doc is None or (is_written is not None and not is_written(after_doc, plan)):
             continue
 
-        writes.append(ObjectWrite(plan.before, CmdbObject.from_data(after_doc), plan.changes))
+        writes.append(ObjectWrite(plan.before, CmdbObject.from_data(after_doc), plan.changes, plan.rule_changes))
 
     return writes
 

@@ -124,7 +124,7 @@ class TestTheSharedDecorators:
 
         assert caught.value.code == HTTPStatus.SERVICE_UNAVAILABLE
 
-    def test_the_error_table_keeps_its_400_otherwise(self) -> None:
+    def test_the_error_table_keeps_its_500_otherwise(self) -> None:
         """A mapped error that is not the time limit"""
         @handle_manager_errors({_ThingManagerIterationError: TABLE_MESSAGE})
         def route() -> None:
@@ -133,7 +133,7 @@ class TestTheSharedDecorators:
         with Flask(__name__).test_request_context(), pytest.raises(HTTPException) as caught:
             route()
 
-        assert caught.value.code == HTTPStatus.BAD_REQUEST
+        assert caught.value.code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert caught.value.description == TABLE_MESSAGE
 
     def test_the_generic_tail_keeps_its_500_otherwise(self) -> None:

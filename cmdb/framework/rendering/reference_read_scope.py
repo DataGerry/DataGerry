@@ -18,12 +18,15 @@ Implementation of ReferenceReadScope
 
 What the user a render is performed for may read among the objects it references. A referenced object
 is read through that user's READ ACL, and one the user may not read renders exactly like an unset
-reference. One scope serves a whole render - every hop of the prefetch - so the denied types are read once
-and an id a load did not answer is not asked for again
+reference. One scope serves a whole render - every hop of the prefetch - so the user's object filter is worked out
+once (``scope_filter``: a conditionally granted Type answers the objects its condition matches) and an id a load did
+not answer is not asked for again
 """
+from typing import Any
+
 from cmdb.models.user_model import CmdbUser
-from cmdb.security.acl.builder import resolve_denied_type_ids
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.framework.access_engine import permission_operations, scope_filter
+from cmdb.models.access_model import AccessControlPermission
 # -------------------------------------------------------------------------------------------------------------------- #
 
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -51,21 +54,24 @@ class ReferenceReadScope:
         self.user: CmdbUser | None = user
         self.permission: AccessControlPermission = AccessControlPermission.READ
         self.unreturned_ids: set[int] = set()
-        self._denied_type_ids: list[int] | None = None
+        self._object_criteria: dict[str, Any] | None = None
 
 
     @property
-    def denied_type_ids(self) -> list[int]:
+    def object_criteria(self) -> dict[str, Any]:
         """
-        The types whose objects the user may not read, read on first use and then kept
+        The filter of the referenced objects the user may read, worked out on first use and then kept
 
-        Read lazily: a render that references nothing never pays the query
+        Worked out lazily: a render that references nothing never reads the grants
+
+        Raises:
+            BaseManagerGetError: When the grants or a condition's references could not be read
 
         Returns:
-            list[int]: public_ids of the denied CmdbTypes; empty without a user or when nothing is denied
+            dict[str, Any]: The CmdbObject filter; empty without a user or when nothing is denied
         """
-        if self._denied_type_ids is None:
-            self._denied_type_ids = [] if self.user is None else \
-                resolve_denied_type_ids(self.user, self.permission)
+        if self._object_criteria is None:
+            self._object_criteria = {} if self.user is None else \
+                scope_filter(self.user, permission_operations(self.permission))
 
-        return self._denied_type_ids
+        return self._object_criteria

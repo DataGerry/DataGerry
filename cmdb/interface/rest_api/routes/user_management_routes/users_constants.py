@@ -34,6 +34,17 @@ class UserAccessRight(BaseStrEnum):
     DELETE = 'base.user-management.user.delete'
 
 
+class UserRightsKey(BaseStrEnum):
+    """The keys of ``GET /users/<public_id>/rights``: the user, the groups the rights come from, the rights"""
+    PUBLIC_ID = 'public_id'
+    GROUP_IDS = 'group_ids'
+    RIGHTS = 'rights'
+
+
+# The 500 of a rights read whose user's groups cannot be read - the server's fault
+USER_GROUPS_NOT_READABLE_MESSAGE: str = "The user groups of the User with ID: {public_id} could not be read!"
+
+
 # Fields a user may change on their own record without holding UserAccessRight.EDIT
 PROFILE_FIELDS: frozenset[CmdbUserKey] = frozenset({
     CmdbUserKey.FIRST_NAME,
@@ -45,7 +56,7 @@ PROFILE_FIELDS: frozenset[CmdbUserKey] = frozenset({
 # Fields that decide what a user may do: only a holder of UserAccessRight.EDIT may change them. On a
 # self-edit without that right each one must equal the stored value
 ADMINISTRATIVE_FIELDS: frozenset[CmdbUserKey] = frozenset({
-    CmdbUserKey.GROUP_ID,
+    CmdbUserKey.GROUP_IDS,
     CmdbUserKey.ACTIVE,
     CmdbUserKey.AUTHENTICATOR,
     CmdbUserKey.API_LEVEL,
@@ -62,11 +73,13 @@ SERVER_OWNED_FIELDS: frozenset[CmdbUserKey] = frozenset({
 })
 
 # Fields the update route takes from elsewhere, whatever the body says: the public_id from the URL, the
-# registration_time from the stored user. The update schema drops both from the body. Together with the three sets
-# above they name every CmdbUserKey, so a new user field has to be placed in one of them
+# registration_time from the stored user, the sync_pending mark from the user -> person sync alone (no user write
+# stores it). The write schemas drop all three from the body. Together with the three sets above they name every
+# CmdbUserKey, so a new user field has to be placed in one of them
 ROUTE_HANDLED_FIELDS: frozenset[CmdbUserKey] = frozenset({
     CmdbUserKey.PUBLIC_ID,
     CmdbUserKey.REGISTRATION_TIME,
+    CmdbUserKey.SYNC_PENDING,
 })
 
 # The refusals of `guard_user_update`, formatted with the offending field's name
@@ -90,8 +103,8 @@ USER_CREATED_NOT_READABLE_MESSAGE: str = "Could not retrieve the created User fr
 # The 404 of every route whose path names a user that does not exist - the user routes and the user-settings writes
 USER_NOT_FOUND_MESSAGE: str = "The User with ID:{public_id} was not found!"
 
-# The 400 of every route whose path names a user that cannot be read - the read failed, or the stored document is one
-# the model refuses (`UsersManagerGetError`). A failed read is the route's 400 like on every other route; a missing user
+# The 500 of every route whose path names a user that cannot be read - the read failed, or the stored document is one
+# the model refuses (`UsersManagerGetError`). A failed read is the route's 500 like on every other route; a missing user
 # is USER_NOT_FOUND_MESSAGE's 404
 USER_NOT_READABLE_MESSAGE: str = "Failed to retrieve the User with ID: {public_id}!"
 
@@ -100,6 +113,13 @@ USER_NOT_READABLE_MESSAGE: str = "Failed to retrieve the User with ID: {public_i
 # what the caller tried
 ADMINISTRATOR_ONLY_REFUSED: str = "Only an administrator may {action}!"
 ASSIGN_ADMIN_GROUP_ACTION: str = "assign the administrator group"
+
+# Putting users into user groups that hold more than the caller: the refusal, one part per group, the rights part
+MEMBERSHIP_BEYOND_MSG: str = "You cannot put users into user groups holding more than you do: {details}"
+MEMBERSHIP_GROUP_PART: str = "group {group_id} - {beyond}"
+MEMBERSHIP_RIGHTS_PART: str = "rights {names}"
+MEMBERSHIP_PART_SEPARATOR: str = ", "
+MEMBERSHIP_GROUP_SEPARATOR: str = "; "
 CHANGE_ADMINISTRATOR_ACTION: str = "change the field '{field}' of an administrator"
 CHANGE_ADMINISTRATOR_PASSWORD_ACTION: str = "change the password of an administrator"
 DELETE_ADMINISTRATOR_ACTION: str = "delete an administrator"
@@ -112,3 +132,15 @@ LAST_ADMINISTRATOR_REFUSED: str = (
 LAST_ADMINISTRATOR_DEACTIVATED: str = "deactivated"
 LAST_ADMINISTRATOR_DEMOTED: str = "moved out of the administrator group"
 LAST_ADMINISTRATOR_DELETED: str = "deleted"
+
+# The single group a user had before it was a member of several: a create or update still sending the key is refused
+# (400) - every route drops an undeclared key silently, which would put the user into the default group without a word
+RETIRED_GROUP_ID_KEY: str = 'group_id'
+RETIRED_GROUP_ID_MSG: str = "no longer exists - send 'group_ids', a list of group ids"
+
+# The 400 of a write that would take the bootstrap administrator out of the administrator group - with other
+# administrators present too: that user is the one administrator an installation always has
+BOOTSTRAP_ADMINISTRATOR_DEMOTION_REFUSED: str = (
+    "The User with ID: {public_id} is the initial administrator and always stays in the administrator group "
+    "(ID: {group_id})!"
+)

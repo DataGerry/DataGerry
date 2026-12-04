@@ -60,6 +60,7 @@ from cmdb.interface.rest_api.routes.webhook_routes.webhook_constants import (
 )
 from cmdb.models.webhook_model.webhook_constants import WebhookKey
 from cmdb.interface.rest_api.routes.webhook_routes.webhook_helper import parse_webhook_params
+from cmdb.interface.iteration_error_answer import abort_on_iteration_error, abort_on_manager_error
 from cmdb.interface.rest_api.routes.routes_helper import (
     pin_public_id,
     read_write_payload,
@@ -152,7 +153,7 @@ def get_webhook(public_id: int, request_user: CmdbUser) -> Response:
 
     Raises:
         HTTPException: 403 when the user lacks the right; 404 when no CmdbWebhook carries the
-            public_id; 400 when the retrieval fails; 500 on an unexpected error
+            public_id; 500 when the retrieval fails or on an unexpected error
     """
     webhooks_manager: WebhooksManager = ManagerProvider.get_manager(ManagerType.WEBHOOKS, request_user)
 
@@ -160,7 +161,7 @@ def get_webhook(public_id: int, request_user: CmdbUser) -> Response:
         requested_webhook: CmdbWebhook | None = webhooks_manager.get_item(public_id)
     except WebhooksManagerGetError as err:
         LOGGER.error("[get_webhook] WebhooksManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve Webhook with ID: {public_id}!")
+        abort_on_manager_error(err, f"Failed to retrieve Webhook with ID: {public_id}!")
 
     if not requested_webhook:
         abort(404, f"The Webhook with ID: {public_id} was not found!")
@@ -201,7 +202,7 @@ def get_webhooks(params: CollectionParameters, request_user: CmdbUser) -> Respon
     except WebhooksManagerIterationError as err:
         abort_if_query_too_slow(err)
         LOGGER.error("[get_webhooks] WebhooksManagerIterationError: %s", err, exc_info=True)
-        abort(400, "Failed to iterate Webhooks!")
+        abort_on_iteration_error(err, "Failed to iterate Webhooks!")
 
     webhook_list: list[dict[str, Any]] = [CmdbWebhook.to_json(webhook) for webhook in iteration_result.results]
 
@@ -258,7 +259,7 @@ def update_webhook(public_id: int, params: dict[str, Any], request_user: CmdbUse
             abort(404, f"The Webhook with ID: {public_id} was not found!")
     except WebhooksManagerGetError as err:
         LOGGER.error("[update_webhook] WebhooksManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Could not retrieve Webhook with ID: {public_id}!")
+        abort_on_manager_error(err, f"Could not retrieve Webhook with ID: {public_id}!")
 
     try:
         stored_webhook = update_item_from_payload(webhooks_manager, public_id, CmdbWebhook, payload)
@@ -308,7 +309,7 @@ def delete_webhook(public_id: int, request_user: CmdbUser) -> Response:
         to_delete_webhook = webhooks_manager.get_item(public_id, as_dict=True)
     except WebhooksManagerGetError as err:
         LOGGER.error("[delete_webhook] WebhooksManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve Webhook with ID: {public_id}!")
+        abort_on_manager_error(err, f"Failed to retrieve Webhook with ID: {public_id}!")
 
     if not to_delete_webhook:
         abort(404, f"The Webhook with ID: {public_id} was not found!")

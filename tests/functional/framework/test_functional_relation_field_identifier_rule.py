@@ -101,8 +101,8 @@ class TestTheIdentifierRule:
         assert _put(rest_api, [_field(SHOWN), _field(HIDDEN), _field(RENAMED)]).status_code == HTTPStatus.ACCEPTED
         assert _stored_values(instances) == [*STORED_VALUES, {'name': RENAMED, 'value': None}]
 
-    def test_a_failed_instance_count_is_its_own_400(self, rest_api, instances, monkeypatch) -> None:
-        """Not a 500; nothing changes"""
+    def test_a_failed_instance_count_is_its_own_500(self, rest_api, instances, monkeypatch) -> None:
+        """The route's own 500 with its message; nothing changes"""
         def _failing(*_args: Any, **_kwargs: Any) -> Any:
             raise BaseManagerGetError('instances unreadable')
 
@@ -111,7 +111,7 @@ class TestTheIdentifierRule:
         response = _put(rest_api, [_field(SHOWN), _field(RENAMED)])
 
         assert (response.status_code, response.get_json()[MESSAGE_KEY]) == (
-            HTTPStatus.BAD_REQUEST, RELATION_INSTANCE_LOOKUP_FAILED_MESSAGE,
+            HTTPStatus.INTERNAL_SERVER_ERROR, RELATION_INSTANCE_LOOKUP_FAILED_MESSAGE,
         )
         assert _stored_values(instances) == STORED_VALUES
 

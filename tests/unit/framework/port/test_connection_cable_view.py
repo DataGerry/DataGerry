@@ -51,7 +51,8 @@ from cmdb.models.port_connection_model import (
 )
 from cmdb.models.special_type_model.cable_constants import CableField
 from cmdb.models.user_model import CmdbUser
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import ScopeOperation
+from cmdb.framework.ipam.reference_disclosure import hidden_types_from
 # -------------------------------------------------------------------------------------------------------------------- #
 
 CONNECTION_ID: int = 1
@@ -61,8 +62,8 @@ CABLE_TYPE_ID: int = 7
 READABLE_CABLE_TYPE_ID: int = 31
 DENIED_CABLE_TYPE_ID: int = 32
 SECRET_NAME: str = 'SECRET-CABLE'
-REQUEST_USER: CmdbUser = CmdbUser(public_id=5, user_name='cabler', active=True, group_id=2)
-RESOLVE_PATH: str = 'cmdb.framework.port.connection_cable_view.resolve_denied_type_ids'
+REQUEST_USER: CmdbUser = CmdbUser(public_id=5, user_name='cabler', active=True, group_ids=[2])
+RESOLVE_PATH: str = 'cmdb.framework.port.connection_cable_view.hidden_types_of'
 CI_VALUE_KEYS: list[str] = [
     CableViewKey.NAME.value, CableViewKey.TYPE.value, CableViewKey.LENGTH.value,
     CableViewKey.COLOR.value, CableViewKey.DESCRIPTION.value,
@@ -453,41 +454,47 @@ def _typed_cable_ci(public_id: int, type_id: int) -> dict[str, Any]:
 
 
 class TestDeniedCableCiIds:
-    """Which Cable CIs of a page are withheld - and when the denied types are read for it"""
+    """Which Cable CIs of a page are withheld - and when the reader's hidden objects are worked out for it"""
 
-    def test_a_ci_of_a_denied_type_is_withheld(self) -> None:
-        """By its type, the CI's own ACL"""
+    def test_a_hidden_ci_is_withheld(self) -> None:
+        """Each CI judged itself"""
         cable_cis = {CABLE_CI_ID: _typed_cable_ci(CABLE_CI_ID, DENIED_CABLE_TYPE_ID),
                      OTHER_CABLE_CI_ID: _typed_cable_ci(OTHER_CABLE_CI_ID, READABLE_CABLE_TYPE_ID)}
 
-        assert denied_cable_ci_ids(cable_cis, None, [DENIED_CABLE_TYPE_ID]) == frozenset({CABLE_CI_ID})
+        assert denied_cable_ci_ids(cable_cis, None, hidden_types_from([DENIED_CABLE_TYPE_ID])) == frozenset(
+            {CABLE_CI_ID})
 
-    def test_handed_in_denied_types_are_used_as_given(self) -> None:
-        """The CI Explorer's graph already read them - not read again"""
+    def test_handed_in_hidden_objects_are_used_as_given(self) -> None:
+        """The CI Explorer's graph already holds them - not worked out again"""
+        hidden = MagicMock()
+        hidden.hidden_ids.return_value = frozenset()
+
         with patch(RESOLVE_PATH) as resolve:
-            denied_cable_ci_ids({CABLE_CI_ID: _typed_cable_ci(CABLE_CI_ID, 1)}, REQUEST_USER, [])
+            denied_cable_ci_ids({CABLE_CI_ID: _typed_cable_ci(CABLE_CI_ID, 1)}, REQUEST_USER, hidden)
 
         resolve.assert_not_called()
+        hidden.hidden_ids.assert_called_once_with({CABLE_CI_ID: 1})
 
-    def test_a_user_alone_reads_them_once_for_read(self) -> None:
-        """One read for the page, the READ permission"""
-        with patch(RESOLVE_PATH, return_value=[DENIED_CABLE_TYPE_ID]) as resolve:
+    def test_a_user_alone_works_them_out_once(self) -> None:
+        """The reader's hidden objects judge the page's CIs together"""
+        with patch(RESOLVE_PATH) as resolve:
+            resolve.return_value.hidden_ids.return_value = frozenset({CABLE_CI_ID})
             withheld = denied_cable_ci_ids(
                 {CABLE_CI_ID: _typed_cable_ci(CABLE_CI_ID, DENIED_CABLE_TYPE_ID)}, REQUEST_USER,
             )
 
-        resolve.assert_called_once_with(REQUEST_USER, AccessControlPermission.READ)
+        resolve.assert_called_once_with(REQUEST_USER)
         assert withheld == frozenset({CABLE_CI_ID})
 
     def test_no_ci_on_the_page_reads_nothing(self) -> None:
-        """An inline-only or CI-less page costs no types read"""
+        """An inline-only or CI-less page costs nothing"""
         with patch(RESOLVE_PATH) as resolve:
             assert denied_cable_ci_ids({}, REQUEST_USER) == frozenset()
 
         resolve.assert_not_called()
 
     def test_no_user_withholds_nothing(self) -> None:
-        """A caller that answers no user, and holds no denied types, checks nothing"""
+        """A caller that answers no user, and holds no hidden objects, checks nothing"""
         with patch(RESOLVE_PATH) as resolve:
             assert denied_cable_ci_ids({CABLE_CI_ID: _typed_cable_ci(CABLE_CI_ID, 1)}, None) == frozenset()
 
@@ -544,7 +551,7 @@ class TestAWithheldCableCi:
 
 
 class TestAttachWithholds:
-    """The page-level rule: one denied-types read, a withheld block per unreadable CI, the rest as before"""
+    """The page-level rule: the reader worked out once, a withheld block per unreadable CI, the rest as before"""
 
     def test_a_mixed_page(self) -> None:
         """An unreadable CI, a readable CI and an inline cable, side by side"""
@@ -558,7 +565,7 @@ class TestAttachWithholds:
             _typed_cable_ci(OTHER_CABLE_CI_ID, READABLE_CABLE_TYPE_ID),
         ])
 
-        with patch(RESOLVE_PATH, return_value=[DENIED_CABLE_TYPE_ID]) as resolve:
+        with patch(RESOLVE_PATH, return_value=hidden_types_from([DENIED_CABLE_TYPE_ID])) as resolve:
             blocks = [connection[CABLE_VIEW_KEY] for connection in attach_cable_views(
                 connections, objects_manager, _options_manager([]), user=REQUEST_USER,
             )]
@@ -569,7 +576,7 @@ class TestAttachWithholds:
 
     def test_the_single_form_withholds_too(self) -> None:
         """attach_cable_view - the create and update answers"""
-        with patch(RESOLVE_PATH, return_value=[DENIED_CABLE_TYPE_ID]):
+        with patch(RESOLVE_PATH, return_value=hidden_types_from([DENIED_CABLE_TYPE_ID])):
             result = attach_cable_view(
                 _connection(**{PortConnectionKey.CABLE_CI_ID.value: CABLE_CI_ID}),
                 _objects_manager([_typed_cable_ci(CABLE_CI_ID, DENIED_CABLE_TYPE_ID)]),

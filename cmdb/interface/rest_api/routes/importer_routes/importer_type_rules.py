@@ -32,11 +32,13 @@ live in `importer_type_repairs`
 from typing import Any, Protocol
 from logging import Logger, getLogger
 
-from cerberus import Validator
 
+from cmdb.framework.access_engine.field_class_lookup import classes_of_fields
 from cmdb.framework.field_pattern_rule import find_field_pattern_errors
 from cmdb.framework.object_field_value_constants import FIELD_DEFAULT_ERROR_SEPARATOR
-from cmdb.manager import TypesManager
+from cmdb.manager import FieldClassesManager, TypesManager
+from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
+from cmdb.models.access_model import SYSTEM_FIELD_CLASS
 
 from cmdb.models.user_model import CmdbUser
 from cmdb.models.type_model import CmdbType, TypeSchemaKey
@@ -48,9 +50,9 @@ from cmdb.models.type_model.type_identifier_rules import (
 from cmdb.models.special_type_model.special_type_enum import SpecialType
 from cmdb.models.type_model.type_constants import STRUCTURE_ERROR_SEPARATOR
 from cmdb.models.type_model.type_structure_rules import validate_type_structure
-from cmdb.class_schema.type_model.cmdb_type_schema import get_type_acl_schema
-from cmdb.interface.blueprints.schema_error_format import ERRORS_SEPARATOR, flatten_schema_errors
 from cmdb.utils import coerce_whole_number, parse_import_bool, is_non_blank_string
+from cmdb.interface.rest_api.routes.access_routes.access_scope_guard import scope_field_change_blocker
+from cmdb.interface.rest_api.routes.access_routes.field_rule_guard import rule_field_change_blocker
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_helper import (
     special_type_is_unchanged,
 )
@@ -60,6 +62,7 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_change_gua
     mds_section_identifier_change_blocker,
     selectable_as_parent_change_blocker,
     uses_ports_change_blocker,
+    sync_target_change_blocker,
 )
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_person_selector_helper import (
     person_selector_narrowing_blocker,
@@ -365,35 +368,6 @@ def normalize_boolean_flags(type_entry: Any) -> str | None:
     return STRUCTURE_ERROR_SEPARATOR.join(errors) if errors else None
 
 
-def acl_shape_error(type_entry: Any) -> str | None:
-    """
-    Judges an uploaded type's ``acl`` block by the same rule ``POST`` / ``PUT /types`` apply
-
-    The import never runs ``CmdbType.SCHEMA``, so without this a block the routes refuse - ``groups`` that is no
-    object, a permission list sent as a string, a non-boolean ``activated`` - would be built into the type by the
-    model: some of it raising, some of it stored scrambled. An entry without an ``acl`` (or with a null one) is
-    left to the repair that writes the default block; an unknown key inside the block is purged, as on the routes
-
-    Args:
-        type_entry (Any): A single entry of the uploaded payload
-
-    Returns:
-        str | None: The schema errors of the block, or None when it is usable or absent
-    """
-    if not isinstance(type_entry, dict) or type_entry.get(TypeSchemaKey.ACL.value) is None:
-        return None
-
-    acl_key: str = TypeSchemaKey.ACL.value
-    validator = Validator({acl_key: get_type_acl_schema()}, purge_unknown=True)
-
-    if validator.validate({acl_key: type_entry[acl_key]}):
-        return None
-
-    return TypeImportError.INVALID_ACL.format(
-        detail=ERRORS_SEPARATOR.join(flatten_schema_errors(validator.errors)),
-    )
-
-
 def new_identifiers_error(type_entry: Any) -> str | None:
     """
     Reports a CREATE entry whose field or section identifiers the identifier rule refuses
@@ -433,6 +407,36 @@ def field_patterns_error(fields: Any, stored_fields: Any = None) -> str | None:
     return FIELD_DEFAULT_ERROR_SEPARATOR.join(errors) if errors else None
 
 
+def unknown_field_class_error(type_entry: Any, request_user: CmdbUser) -> str | None:
+    """
+    Refuses an entry whose fields name a field class the database does not hold - the class travels with the Type,
+    the class itself does not
+
+    Args:
+        type_entry (Any): A single entry of the uploaded payload
+        request_user (CmdbUser): The user performing the import - names the tenant
+
+    Raises:
+        FieldClassesManagerGetError: When the classes could not be read
+
+    Returns:
+        str | None: The message naming the unknown classes, or None
+    """
+    if not isinstance(type_entry, dict):
+        return None
+
+    named: set[str] = set(classes_of_fields(type_entry.get(TypeSchemaKey.FIELDS.value)).values()) - {
+        SYSTEM_FIELD_CLASS}
+
+    if not named:
+        return None
+
+    field_classes: FieldClassesManager = ManagerProvider.get_manager(ManagerType.FIELD_CLASSES, request_user)
+    unknown: list[str] = sorted(named - field_classes.find_existing_names(sorted(named)))
+
+    return TypeImportError.UNKNOWN_FIELD_CLASSES.value.format(classes=unknown) if unknown else None
+
+
 def validate_create_entry(type_entry: Any, types_manager: TypesManager, ipam_locked: bool) -> str | None:
     """
     Runs every rule a CREATE entry can be judged by from the upload alone, first finding wins
@@ -457,7 +461,6 @@ def validate_create_entry(type_entry: Any, types_manager: TypesManager, ipam_loc
         or validate_type_structure(type_entry)
         or new_identifiers_error(type_entry)
         or field_patterns_error(type_entry.get(TypeSchemaKey.FIELDS.value) if isinstance(type_entry, dict) else None)
-        or acl_shape_error(type_entry)
         or normalize_boolean_flags(type_entry)
         # After normalisation, so the lenient spellings are already real booleans
         or uses_ports_license_error(type_entry, ipam_locked)
@@ -486,7 +489,6 @@ def validate_update_entry(type_entry: Any, types_manager: TypesManager, ipam_loc
     return (
         special_type_license_error(type_entry, ipam_locked)
         or validate_type_structure(type_entry)
-        or acl_shape_error(type_entry)
         or normalize_boolean_flags(type_entry)
         # After normalisation, so the lenient spellings are already real booleans
         or uses_ports_license_error(type_entry, ipam_locked)
@@ -525,8 +527,9 @@ def stored_type_update_blocker(
     7. `uses_ports` may not be turned off while Ports of the Type's Objects still exist
     8. a person selector may not be narrowed - to one object, or by a kind - while Objects hold what it would no
        longer allow
+    9. a target Type of the user sync stays one it can write into - active, no required field it cannot fill
 
-    Rules 2a to 8 delegate to the very blockers the normal update route aborts with, so the import and
+    Rules 2a to 9 delegate to the very blockers the normal update route aborts with, so the import and
     the route refuse the same edits with the same wording
 
     Args:
@@ -563,4 +566,7 @@ def stored_type_update_blocker(
         or referenced_section_field_removal_blocker(request_user, old_type, new_type)
         or uses_ports_change_blocker(request_user, old_type, new_type)
         or person_selector_narrowing_blocker(request_user, old_type, new_type)
+        or sync_target_change_blocker(request_user, new_type)
+        or scope_field_change_blocker(request_user, old_type, new_type)
+        or rule_field_change_blocker(request_user, old_type, new_type)
     )

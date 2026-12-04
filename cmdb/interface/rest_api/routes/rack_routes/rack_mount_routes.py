@@ -41,12 +41,13 @@ from typing import Any
 from flask import request, abort
 from werkzeug import Response
 
-from cmdb.manager import ObjectsManager, TypesManager
+from cmdb.manager import LocationsManager, ObjectsManager, TypesManager
 from cmdb.manager.rack_mounts_manager import RackMountsManager
 from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
 
 from cmdb.models.user_model import CmdbUser
 from cmdb.models.rack_model.rack_mount_constants import RackMountKey, RackMountKind
+from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_constants import ObjectLogComment
 
 from cmdb.utils import build_error
 
@@ -71,8 +72,12 @@ from cmdb.framework.rack.occupant_validator import read_stored_kind
 from cmdb.framework.rack.overview import build_mount_row, build_rack_overview
 
 from cmdb.interface.rest_api.routes.rack_routes.rack_location_helper import (
+    MemberPlacementRules,
     handle_mount_created,
     handle_mount_removed,
+    plan_member_placement_rules,
+    plan_mount_member_rules,
+    write_member_placement_rules,
 )
 
 from cmdb.interface.rest_api.routes.rack_routes.rack_route_constants import (
@@ -109,8 +114,8 @@ from cmdb.interface.rest_api.routes.rack_routes.rack_mount_helper import (
     validate_shape_or_abort,
 )
 from cmdb.interface.rest_api.routes.routes_helper import pin_public_id
-from cmdb.security.acl.permission import AccessControlPermission
-from cmdb.security.acl.builder import resolve_denied_type_ids
+from cmdb.interface.iteration_error_answer import abort_on_manager_error
+from cmdb.framework.ipam.reference_disclosure import hidden_types_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LOGGER: Logger = getLogger(__name__)
@@ -143,14 +148,18 @@ def insert_rack_mount(rack_id: int, request_user: CmdbUser) -> Response:
     read, the overlap checked and the mount written while no other placement on this rack can run, so two requests
     can never both claim the same slots
 
+    A membership that writes the member's location field (under a placed Rack's node, or out of the tree for a member
+    moved into an unplaced Rack) runs the member's Field Rules before anything is written: a value they set is written
+    after the mount and recorded like an edit, an invalid one refuses the mount
+
     Args:
         rack_id (int): public_id of the Rack the object is mounted into
         request_user (CmdbUser): CmdbUser requesting this operation
 
     Raises:
         HTTPException: 403 when the caller may not read and change the Rack or the object it moves (the object ACL),
-                       400 when the object may not be mounted, the placement is invalid or the rack stays busy
-                       with another placement (``RACK_BUSY``), 404 when the
+                       400 when the object may not be mounted, the placement is invalid, a Field Rule's value would
+                       be invalid or the rack stays busy with another placement (``RACK_BUSY``), 404 when the
                        Rack does not exist, 500 on an unexpected error
 
     Returns:
@@ -193,6 +202,13 @@ def insert_rack_mount(rack_id: int, request_user: CmdbUser) -> Response:
         candidate[RackMountKey.CREATION_TIME.value] = datetime.now(timezone.utc)
         candidate[RackMountKey.LAST_EDIT_TIME.value] = None
 
+        locations_manager: LocationsManager = ManagerProvider.get_manager(ManagerType.LOCATIONS, request_user)
+        # The Field Rules of the member's new placement, before anything is written: an invalid value refuses the
+        # mount. Only a membership that writes the member's location field runs them
+        member_rules: MemberPlacementRules | None = plan_mount_member_rules(
+            request_user, rack_id, object_id, bool(move_source), objects_manager, locations_manager,
+        )
+
         if move_source:
             # The unique index on 'object_id' forces this order, so there is a moment where the object is
             # in no rack. Not a transaction - the insert below is what completes the move, and a failure
@@ -211,10 +227,10 @@ def insert_rack_mount(rack_id: int, request_user: CmdbUser) -> Response:
         # arrived from another rack, where its node would otherwise be left behind. Also a no-op for an
         # occupant, which names no object: the hook itself refuses a non-object id
         handle_mount_created(
-            rack_id, object_id, request_user, objects_manager,
-            ManagerProvider.get_manager(ManagerType.LOCATIONS, request_user),
-            moved_from_rack=bool(move_source),
+            rack_id, object_id, request_user, objects_manager, locations_manager, moved_from_rack=bool(move_source),
         )
+        write_member_placement_rules(objects_manager, request_user, object_id, member_rules,
+                                     ObjectLogComment.MOUNTED_INTO_RACK.value)
 
         return InsertSingleResponse(created, mount_id).make_response()
     except RackMountsManagerInsertError as err:
@@ -223,7 +239,7 @@ def insert_rack_mount(rack_id: int, request_user: CmdbUser) -> Response:
         abort(400, "Could not mount the object into the Rack!")
     except RackMountsManagerGetError as err:
         LOGGER.error("[insert_rack_mount] %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the created Rack mount from the database!")
+        abort_on_manager_error(err, "Failed to retrieve the created Rack mount from the database!")
     except RackMountsManagerDeleteError as err:
         LOGGER.error("[insert_rack_mount] %s", err, exc_info=True)
         abort(400, "Could not remove the object from the Rack it is currently in!")
@@ -270,7 +286,7 @@ def get_rack_mounts(rack_id: int, request_user: CmdbUser) -> Response:
         return DefaultResponse(rack_mounts_manager.get_mounts_of_rack(rack_id, area)).make_response()
     except RackMountsManagerGetError as err:
         LOGGER.error("[get_rack_mounts] %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the mounts of the Rack!")
+        abort_on_manager_error(err, "Failed to retrieve the mounts of the Rack!")
 
 
 
@@ -329,7 +345,7 @@ def validate_rack_mount(rack_id: int, request_user: CmdbUser) -> Response:
         }).make_response()
     except RackMountsManagerGetError as err:
         LOGGER.error("[validate_rack_mount] %s", err, exc_info=True)
-        abort(400, "Failed to check the Rack mount candidate!")
+        abort_on_manager_error(err, "Failed to check the Rack mount candidate!")
 
 
 @rack_mounts_blueprint.route('/<int:rack_id>/overview', methods=['GET', 'HEAD'])
@@ -347,8 +363,8 @@ def get_rack_overview(rack_id: int, request_user: CmdbUser) -> Response:
     the same whether it holds one object or forty - the legend is tallied from the same batch the rows
     are projected from, not read separately
 
-    A member the caller may not READ keeps its row - its slots are occupied - but is drawn blank: no
-    summary line and no type label, icon or colour (``mask_unreadable_members``)
+    A member the caller may not READ keeps its row - its slots are occupied - but is drawn blank: no summary line, and
+    no type label, icon or colour when its Type is reached on no object (``mask_unreadable_members``)
 
     Which slots are free is deliberately not part of the answer: the frontend draws the rack from the
     buckets, so an unoccupied slot is visible without being told, and whether a specific placement is
@@ -378,7 +394,7 @@ def get_rack_overview(rack_id: int, request_user: CmdbUser) -> Response:
 
         summary_lines, type_meta, object_types = resolve_mounted_object_meta(
             objects_manager, types_manager, mounts,
-            resolve_denied_type_ids(request_user, AccessControlPermission.READ),
+            hidden_types_of(request_user),
         )
 
         overview: dict[str, Any] = build_rack_overview(
@@ -394,7 +410,7 @@ def get_rack_overview(rack_id: int, request_user: CmdbUser) -> Response:
         return DefaultResponse(overview).make_response()
     except RackMountsManagerGetError as err:
         LOGGER.error("[get_rack_overview] %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the mounts of the Rack!")
+        abort_on_manager_error(err, "Failed to retrieve the mounts of the Rack!")
 
 
 @rack_mounts_blueprint.route('/<int:rack_id>/height_conflicts', methods=['GET', 'HEAD'])
@@ -438,7 +454,7 @@ def get_rack_height_conflicts(rack_id: int, request_user: CmdbUser) -> Response:
 
         summary_lines, type_meta, object_types = resolve_mounted_object_meta(
             objects_manager, types_manager, conflicts,
-            resolve_denied_type_ids(request_user, AccessControlPermission.READ),
+            hidden_types_of(request_user),
         )
 
         return DefaultResponse({
@@ -450,7 +466,7 @@ def get_rack_height_conflicts(rack_id: int, request_user: CmdbUser) -> Response:
         }).make_response()
     except RackMountsManagerGetError as err:
         LOGGER.error("[get_rack_height_conflicts] %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the mounts of the Rack!")
+        abort_on_manager_error(err, "Failed to retrieve the mounts of the Rack!")
 
 
 @rack_mounts_blueprint.route('/mounts/object/<int:object_id>', methods=['GET', 'HEAD'])
@@ -493,7 +509,7 @@ def get_rack_mount_of_object(object_id: int, request_user: CmdbUser) -> Response
         return DefaultResponse(mount).make_response()
     except RackMountsManagerGetError as err:
         LOGGER.error("[get_rack_mount_of_object] %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the Rack mount of the object!")
+        abort_on_manager_error(err, "Failed to retrieve the Rack mount of the object!")
 
 # -------------------------------------------------------------------------------------------------------------------- #
 #                                                   CRUD - UPDATE                                                      #
@@ -587,7 +603,7 @@ def update_rack_mount(rack_id: int, mount_id: int, request_user: CmdbUser) -> Re
         abort(400, "Could not update the Rack mount!")
     except RackMountsManagerGetError as err:
         LOGGER.error("[update_rack_mount] %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the updated Rack mount from the database!")
+        abort_on_manager_error(err, "Failed to retrieve the updated Rack mount from the database!")
 
 # -------------------------------------------------------------------------------------------------------------------- #
 #                                                   CRUD - DELETE                                                      #
@@ -609,6 +625,9 @@ def delete_rack_mount(rack_id: int, mount_id: int, request_user: CmdbUser) -> Re
     Note this is guarded by the Rack's edit right, not delete: deleting a Rack means deleting the Rack
     CmdbObject, while un-mounting is a change to the Rack's layout
 
+    Leaving the Rack clears the member's location field, so the member's Field Rules run before the delete: a value
+    they set is written after it and recorded like an edit, an invalid one refuses the removal
+
     Args:
         rack_id (int): public_id of the Rack owning the mount
         mount_id (int): public_id of the CmdbRackMount to remove
@@ -616,8 +635,8 @@ def delete_rack_mount(rack_id: int, mount_id: int, request_user: CmdbUser) -> Re
 
     Raises:
         HTTPException: 403 when the caller may not read and change the Rack or the object it moves (the object ACL),
-                       404 when the Rack or the mount does not exist, 400 when the delete fails, 500 on
-                       an unexpected error
+                       404 when the Rack or the mount does not exist, 400 when the delete fails or a Field Rule's
+                       value would be invalid, 500 on an unexpected error
 
     Returns:
         DeleteSingleResponse: The removed CmdbRackMount
@@ -634,6 +653,12 @@ def delete_rack_mount(rack_id: int, mount_id: int, request_user: CmdbUser) -> Re
         # Leaving the rack moves the member out of the tree: READ and UPDATE on it, decided before the delete
         authorize_member_or_abort(mount.get(RackMountKey.OBJECT_ID.value), objects_manager, request_user)
 
+        # Leaving the rack clears the member's location field: its Field Rules run before the delete, an invalid
+        # value refuses it
+        member_rules: MemberPlacementRules | None = plan_member_placement_rules(
+            request_user, mount.get(RackMountKey.OBJECT_ID.value), None, objects_manager,
+        )
+
         if not rack_mounts_manager.delete_item(mount_id):
             abort(400, "Could not remove the object from the Rack!")
 
@@ -645,6 +670,8 @@ def delete_rack_mount(rack_id: int, mount_id: int, request_user: CmdbUser) -> Re
             objects_manager,
             ManagerProvider.get_manager(ManagerType.LOCATIONS, request_user),
         )
+        write_member_placement_rules(objects_manager, request_user, mount.get(RackMountKey.OBJECT_ID.value),
+                                     member_rules, ObjectLogComment.REMOVED_FROM_RACK.value)
 
         return DeleteSingleResponse(mount).make_response()
     except RackMountsManagerDeleteError as err:

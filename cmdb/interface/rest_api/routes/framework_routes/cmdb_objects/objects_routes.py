@@ -56,11 +56,10 @@ from cmdb.manager import (
     ObjectsManager,
     TypesManager,
 )
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 from cmdb.models.type_model.cmdb_type import CmdbType
 from cmdb.models.user_model import CmdbUser
-from cmdb.models.object_model import CmdbObject, CmdbObjectKey, ObjectWriteVerb
-from cmdb.models.log_model.log_action_enum import LogAction
+from cmdb.models.object_model import CmdbObject, CmdbObjectKey
 from cmdb.models.right_model.right_constants import ObjectRightName
 from cmdb.framework.results import IterationResult
 from cmdb.framework.rendering.cmdb_multi_render import CmdbMultiRender
@@ -79,7 +78,8 @@ from cmdb.interface.rest_api.routes.routes_helper import (
     fetch_only_active_objects,
     request_wants_body,
 )
-from cmdb.framework.person_selector.selector_delete import scrub_person_selectors
+from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_field_warnings import with_field_warnings
+from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_access_helper import abort_access_denied
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_person_selector_helper import (
     build_person_picker_payload,
     selectable_target_ids,
@@ -90,11 +90,12 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_bulk_u
     complete_put_payload,
     read_bulk_update_targets,
 )
+from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_list_search import (
+    build_object_list_search_stages,
+)
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_helper import (
-    delete_one_cascade,
     render_or_native,
     render_mds_reference,
-    build_object_list_search_stages,
     build_object_value_view,
     apply_object_update,
     apply_object_insert,
@@ -103,11 +104,10 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_helper
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_helper import abort_unless_type_readable
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_group_helper import label_type_groups
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_write_context import ObjectWriteContext
-from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_delete_guard import (
-    guard_object_delete,
-    guard_objects_delete,
+from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_delete_guard import guard_objects_delete
+from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_single_delete import (
+    delete_object_with_cleanup,
 )
-from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_update_read import resolve_object_type
 from cmdb.interface.rest_api.routes.port_routes.port_object_hooks import read_port_clone_source
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_bulk_delete_helper import (
     BulkDeleteManagers,
@@ -123,13 +123,11 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_patch_
 )
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_side_effects_helper import (
     emit_object_state_change_events,
-    handle_delete_object_location,
 )
-from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_delete_cleanup import run_delete_cleanup_step
 from cmdb.framework.config_item_sync import handle_sync_config_item_count
+from cmdb.framework.person_sync.sync_lock import enforce_sync_lock
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_constants import (
     OBJECT_UPDATE_SCHEMA,
-    DeleteCleanupStep,
     MAX_DASHBOARD_GROUPS,
     GROUPABLE_OBJECT_FIELDS,
     OBJECT_GROUP_FIELD_REFUSED_MESSAGE,
@@ -147,6 +145,7 @@ from cmdb.interface.rest_api.responses import (
     GetMultiResponse,
     DefaultResponse,
 )
+from cmdb.interface.iteration_error_answer import abort_on_iteration_error, abort_on_manager_error
 from cmdb.interface.rest_api.responses.response_parameters import (
     BuilderParamKey,
     CollectionParameters,
@@ -162,6 +161,7 @@ from cmdb.errors.manager.objects_manager import (
 )
 from cmdb.errors.manager import BaseManagerGetError
 from cmdb.errors.manager.types_manager import TypesManagerGetError
+from cmdb.errors.manager.locations_manager import LocationsManagerIterationError
 from cmdb.errors.database import APP_HANDLED_DATABASE_ERRORS
 from cmdb.errors.security import AccessDeniedError
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -222,17 +222,16 @@ def insert_cmdb_object(data: dict[str, Any], request_user: CmdbUser) -> Response
             data, request_user, objects_manager, types_manager, port_clone_source,
         )
 
-        return DefaultResponse(new_object_id).make_response()
+        return with_field_warnings(DefaultResponse(new_object_id).make_response())
     except ObjectsManagerInsertError as err:
         abort_if_too_large(err)
         LOGGER.error("[insert_cmdb_object] ObjectsManagerInsertError: %s", err, exc_info=True)
         abort(400, "Could not insert the new Object in the database!")
     except ObjectsManagerGetError as err:
         LOGGER.error("[insert_cmdb_object] ObjectsManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve Object related data from the database!")
+        abort_on_manager_error(err, "Failed to retrieve Object related data from the database!")
     except AccessDeniedError as err:
-        LOGGER.error("[insert_cmdb_object] AccessDeniedError: %s", err, exc_info=True)
-        abort(403, "No permission to insert the Object!")
+        abort_access_denied("insert_cmdb_object", err)
 
 # ---------------------------------------------------- CRUD - READ --------------------------------------------------- #
 
@@ -246,7 +245,7 @@ def get_selectable_persons(request_user: CmdbUser) -> Response:
     HTTP `GET`/`HEAD` route answering the persons and person groups a person selector may offer the caller
 
     Requires the ``base.framework.object.view`` right and ApiLevel.ADMIN. The objects of every type carrying one of
-    ``?kinds=`` (PERSON and / or PERSON_GROUP, both by default) that the caller's group may READ. Browsing answers
+    ``?kinds=`` (PERSON and / or PERSON_GROUP, both by default) that the caller's groups may READ. Browsing answers
     active objects, narrowed by ``?search=`` on the label (a person's ``display_name``, a group's ``name``,
     case-insensitive, taken literally); ``?ids=`` instead resolves the given objects to their labels. Paged by
     ``?page=`` and ``?limit=`` (at most ``MAX_PICKER_LIMIT``), in public_id order
@@ -255,7 +254,7 @@ def get_selectable_persons(request_user: CmdbUser) -> Response:
         request_user (CmdbUser): The CmdbUser making the request
 
     Raises:
-        HTTPException: 400 for an unusable parameter or a failed read; 500 on an unexpected error
+        HTTPException: 400 for an unusable parameter; 500 for a failed read or on an unexpected error
 
     Returns:
         DefaultResponse: { results: [{object_id, type_id, type_label, kind, label}], total, page, limit }
@@ -269,7 +268,7 @@ def get_selectable_persons(request_user: CmdbUser) -> Response:
         return DefaultResponse(payload).make_response()
     except BaseManagerGetError as err:
         LOGGER.error("[get_selectable_persons] BaseManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to read the selectable persons from the database!")
+        abort_on_manager_error(err, "Failed to read the selectable persons from the database!")
 
 
 @objects_blueprint.route('/<int:public_id>', methods=['GET'])
@@ -346,10 +345,9 @@ def get_cmdb_object(public_id: int, request_user: CmdbUser) -> Response:
         return DefaultResponse(render_result).make_response()
     except ObjectsManagerGetError as err:
         LOGGER.error("[get_cmdb_object] ObjectsManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the Object with ID: {public_id} from the database!")
+        abort_on_manager_error(err, f"Failed to retrieve the Object with ID: {public_id} from the database!")
     except AccessDeniedError as err:
-        LOGGER.error("[get_cmdb_object] AccessDeniedError: %s", err, exc_info=True)
-        abort(403, "No permission to retrieve the object!")
+        abort_access_denied("get_cmdb_object", err)
 
 
 @objects_blueprint.route('/', methods=['GET', 'HEAD'])
@@ -363,9 +361,10 @@ def get_cmdb_objects(params: CollectionParameters, request_user: CmdbUser) -> Re
     HTTP `GET`/`HEAD` route for getting multiple CmdbObjects
 
     ``?search=<text>`` narrows the listing to the objects whose public_id, timestamps or own field
-    values contain the text, or one of whose **reference rows** points at an object the caller may
-    read whose own field values contain it. Every value is compared as a string, and the term is
-    matched as a literal, not as a pattern (`framework.search.object_list_search`). An absent or
+    values contain the text, one of whose **reference rows** points at an object the caller may
+    read whose own field values contain it, or one of whose **location rows** points at a location
+    node the caller may see whose name contains it. Every value is compared as a string, and the term
+    is matched as a literal, not as a pattern (`framework.search.object_list_search`). An absent or
     blank one adds no stages and runs no query.
 
     Args:
@@ -407,10 +406,11 @@ def get_cmdb_objects(params: CollectionParameters, request_user: CmdbUser) -> Re
                                         body=request_wants_body())
 
         return api_response.make_response()
-    except ObjectsManagerIterationError as err:
+    except (ObjectsManagerIterationError, LocationsManagerIterationError) as err:
+        # The location half of ?search= reads the location tree
         abort_if_query_too_slow(err)
-        LOGGER.error("[get_cmdb_objects] ObjectsManagerIterationError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve Objects from the database!")
+        LOGGER.error("[get_cmdb_objects] %s: %s", type(err).__name__, err, exc_info=True)
+        abort_on_iteration_error(err, "Failed to retrieve Objects from the database!")
 
 
 @objects_blueprint.route('/count', methods=['GET'])
@@ -440,7 +440,7 @@ def get_cmdb_object_count(request_user: CmdbUser) -> Response:
         count_of_objects: int = objects_manager.count_objects(build_count_criteria(fetch_only_active_objects()))
     except ObjectsManagerGetError as err:
         LOGGER.error("[get_cmdb_object_count] ObjectsManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the number of Objects stored in database!")
+        abort_on_manager_error(err, "Failed to retrieve the number of Objects stored in database!")
 
     return DefaultResponse(count_of_objects).make_response()
 
@@ -454,17 +454,18 @@ def get_cmdb_object_for_type_count(type_id: int, request_user: CmdbUser) -> Resp
     """
     HTTP `GET` route to retrieve the number of CmdbObjects belonging to a given CmdbType
 
-    A Type the caller's group may not READ is refused (403), like every route on one Type - the same rule and order as
+    A Type the caller's groups may not READ is refused (403), like every route on one Type - the same rule and order as
     ``GET /types/count_objects/<id>``. A missing Type is not an error: it has no objects, so the count is 0. The count
-    of a readable Type is its total - an ACL lives on the Type, so its CmdbObjects are readable all or none. Honours
-    the active-only cookie (``fetch_only_active_objects``)
+    is what the caller may read of the Type: a Type granted only conditionally counts the objects its conditions match
+    (``count_objects`` with the caller and READ - the filter of the object list). Honours the active-only cookie
+    (``fetch_only_active_objects``)
 
     Args:
         type_id (int): public_id of the CmdbType whose CmdbObjects should be counted
         request_user (CmdbUser): The CmdbUser making the request
 
     Raises:
-        HTTPException: 403 when the caller's group may not READ the Type; 400 when the Type cannot be read or the
+        HTTPException: 403 when the caller's groups may not READ the Type; 500 when the Type cannot be read or the
             count fails; 500 on an unexpected error
 
     Returns:
@@ -477,7 +478,7 @@ def get_cmdb_object_for_type_count(type_id: int, request_user: CmdbUser) -> Resp
         counted_type: dict[str, Any] | None = types_manager.get_type(type_id)
     except TypesManagerGetError as err:
         LOGGER.error("[get_cmdb_object_for_type_count] TypesManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the Type with ID: {type_id} from the database!")
+        abort_on_manager_error(err, f"Failed to retrieve the Type with ID: {type_id} from the database!")
 
     if counted_type:
         abort_unless_type_readable(counted_type, request_user)
@@ -485,10 +486,11 @@ def get_cmdb_object_for_type_count(type_id: int, request_user: CmdbUser) -> Resp
     try:
         count_of_objects: int = objects_manager.count_objects(
             build_count_criteria(fetch_only_active_objects(), {CmdbObjectKey.TYPE_ID.value: type_id}),
+            request_user, AccessControlPermission.READ,
         )
     except ObjectsManagerGetError as err:
         LOGGER.error("[get_cmdb_object_for_type_count] ObjectsManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the number of Objects for Type stored in database!")
+        abort_on_manager_error(err, "Failed to retrieve the number of Objects for Type stored in database!")
 
     return DefaultResponse(count_of_objects).make_response()
 
@@ -523,10 +525,9 @@ def get_native_cmdb_object(public_id: int, request_user: CmdbUser) -> Response:
         return DefaultResponse(object_instance).make_response()
     except ObjectsManagerGetError as err:
         LOGGER.error("[get_native_cmdb_object] ObjectsManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the Object with ID: {public_id} from the database!")
+        abort_on_manager_error(err, f"Failed to retrieve the Object with ID: {public_id} from the database!")
     except AccessDeniedError as err:
-        LOGGER.error("[get_native_cmdb_object] AccessDeniedError: %s", err, exc_info=True)
-        abort(403, "No permission to retrieve the object!")
+        abort_access_denied("get_native_cmdb_object", err)
 
 
 @objects_blueprint.route('/group/<string:value>', methods=['GET'])
@@ -540,7 +541,7 @@ def group_cmdb_objects_by_type_id(value: str, request_user: CmdbUser) -> Respons
 
     Every group id is resolved as a CmdbType, so ``type_id`` is the only field that can answer - any other name is
     refused (``GROUPABLE_OBJECT_FIELDS``) rather than grouped and then silently dropped. The objects of a type the
-    caller's group may not READ are left out in the count's own pipeline. Every group's type is read in one lookup;
+    caller's groups may not READ are left out in the count's own pipeline. Every group's type is read in one lookup;
     a group whose type no longer exists (objects of a deleted type) is skipped and costs no slot of the cap. Honours
     the active-only cookie
 
@@ -549,7 +550,8 @@ def group_cmdb_objects_by_type_id(value: str, request_user: CmdbUser) -> Respons
         request_user (CmdbUser): The CmdbUser making the request
 
     Raises:
-        HTTPException: 400 when ``value`` is not a groupable field, the count fails or the types cannot be read;
+        HTTPException: 400 when ``value`` is not a groupable field; 500 when the count fails or the types cannot be
+            read;
             503 when the count runs out of time; 500 on an unexpected error
 
     Returns:
@@ -572,10 +574,10 @@ def group_cmdb_objects_by_type_id(value: str, request_user: CmdbUser) -> Respons
     except ObjectsManagerIterationError as err:
         abort_if_query_too_slow(err)
         LOGGER.error("[group_cmdb_objects_by_type_id] ObjectsManagerIterationError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve Objects from the database!")
+        abort_on_iteration_error(err, "Failed to retrieve Objects from the database!")
     except TypesManagerGetError as err:
         LOGGER.error("[group_cmdb_objects_by_type_id] TypesManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the Type of an Object from the database!")
+        abort_on_manager_error(err, "Failed to retrieve the Type of an Object from the database!")
 
     return DefaultResponse(label_type_groups(groups, type_map, MAX_DASHBOARD_GROUPS)).make_response()
 
@@ -619,10 +621,9 @@ def get_cmdb_object_mds_reference(public_id: int, request_user: CmdbUser) -> Res
         return DefaultResponse(render_mds_reference(referenced_object, request_user)).make_response()
     except ObjectsManagerGetError as err:
         LOGGER.error("[get_cmdb_object_mds_reference] ObjectsManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the requested Object from the database!")
+        abort_on_manager_error(err, "Failed to retrieve the requested Object from the database!")
     except AccessDeniedError as err:
-        LOGGER.error("[get_cmdb_object_mds_reference] AccessDeniedError: %s", err, exc_info=True)
-        abort(403, "No permission for this action!")
+        abort_access_denied("get_cmdb_object_mds_reference", err)
 
 
 @objects_blueprint.route('/references/<int:public_id>', methods=['GET', 'HEAD'])
@@ -636,10 +637,11 @@ def get_cmdb_object_references(public_id: int, params: CollectionParameters, req
     Retrieves references for a given CmdbObject based on specified criteria
 
     Takes the same ``?search=<text>`` as the object listing, with the same meaning and the same
-    literal matching: own values, or a reference row pointing at a readable object whose values match
+    literal matching: own values, a reference row pointing at a readable object whose values match, or a
+    location row pointing at a visible location node whose name matches
 
     Both kinds of referrer - a ``ref`` field or ref-section, and a ref field in a multi-data-section row - are
-    listed only when the caller's group may READ their Type, and the client's ``?filter=`` / search and the
+    listed only when the caller's groups may READ their Type, and the client's ``?filter=`` / search and the
     only-active switch judge the referring objects in both halves; ``total`` counts what the caller may see
 
     Args:
@@ -696,14 +698,14 @@ def get_cmdb_object_references(public_id: int, params: CollectionParameters, req
         return api_response.make_response()
     except ObjectsManagerGetError as err:
         LOGGER.error("[get_cmdb_object_references] ObjectsManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve an Object from the database!")
-    except ObjectsManagerIterationError as err:
+        abort_on_manager_error(err, "Failed to retrieve an Object from the database!")
+    except (ObjectsManagerIterationError, LocationsManagerIterationError) as err:
+        # The location half of ?search= reads the location tree
         abort_if_query_too_slow(err)
-        LOGGER.error("[get_cmdb_object_references] ObjectsManagerIterationError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve Objects from the database!")
+        LOGGER.error("[get_cmdb_object_references] %s: %s", type(err).__name__, err, exc_info=True)
+        abort_on_iteration_error(err, "Failed to retrieve Objects from the database!")
     except AccessDeniedError as err:
-        LOGGER.error("[get_cmdb_object_references] AccessDeniedError: %s", err, exc_info=True)
-        abort(403, "No permission for this action!")
+        abort_access_denied("get_cmdb_object_references", err)
 
 
 @objects_blueprint.route('/state/<int:public_id>', methods=['GET'])
@@ -720,7 +722,7 @@ def get_cmdb_object_state(public_id: int, request_user: CmdbUser) -> Response:
         request_user (CmdbUser): The CmdbUser making the request
 
     Raises:
-        HTTPException: 400 on a failed read, 403 when the ACL denies it, 404 when the CmdbObject does not exist, 500
+        HTTPException: 500 on a failed read, 403 when the ACL denies it, 404 when the CmdbObject does not exist, 500
             on an unexpected error. A database outage is answered by the app's handlers (503 / 423)
 
     Returns:
@@ -741,9 +743,9 @@ def get_cmdb_object_state(public_id: int, request_user: CmdbUser) -> Response:
         raise http_err
     except ObjectsManagerGetError as err:
         LOGGER.error("[get_cmdb_object_state] ObjectsManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the requested Object from the database!")
-    except AccessDeniedError:
-        abort(403, "Access denied: You do not have sufficient permissions to perform this action!")
+        abort_on_manager_error(err, "Failed to retrieve the requested Object from the database!")
+    except AccessDeniedError as err:
+        abort_access_denied("get_cmdb_object_state", err)
 
 
 # --------------------------------------------------- CRUD - UPDATE -------------------------------------------------- #
@@ -810,16 +812,16 @@ def update_cmdb_object(public_id: int, data: dict[str, Any], request_user: CmdbU
             object_ids, complete_put_payload(data, len(object_ids) > 1), active_state, context,
         )
 
-        return UpdateMultiResponse(results=results).make_response()
+        return with_field_warnings(UpdateMultiResponse(results=results).make_response())
     except ObjectsManagerGetError as err:
         LOGGER.error("[update_cmdb_object] ObjectsManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the requested Object from the database!")
+        abort_on_manager_error(err, "Failed to retrieve the requested Object from the database!")
     except ObjectsManagerUpdateError as err:
         abort_if_too_large(err)
         LOGGER.error("[update_cmdb_object] ObjectsManagerUpdateError: %s", err, exc_info=True)
         abort(400, "Failed to update the requested Object in the database!")
-    except AccessDeniedError:
-        abort(403, "Access denied: You do not have sufficient permissions to perform this action!")
+    except AccessDeniedError as err:
+        abort_access_denied("update_cmdb_object", err)
 
 
 @objects_blueprint.route('/<int:public_id>', methods=['PATCH'])
@@ -877,16 +879,16 @@ def patch_cmdb_object(public_id: int, request_user: CmdbUser) -> Response:
         # The merged payload is a complete object, so it runs the shared full-update pipeline
         result: dict[str, Any] = apply_object_update(public_id, merged_data, None, context)
 
-        return UpdateSingleResponse(result).make_response()
+        return with_field_warnings(UpdateSingleResponse(result).make_response())
     except ObjectsManagerGetError as err:
         LOGGER.error("[patch_cmdb_object] ObjectsManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the requested Object from the database!")
+        abort_on_manager_error(err, "Failed to retrieve the requested Object from the database!")
     except ObjectsManagerUpdateError as err:
         abort_if_too_large(err)
         LOGGER.error("[patch_cmdb_object] ObjectsManagerUpdateError: %s", err, exc_info=True)
         abort(400, "Failed to update the requested Object in the database!")
-    except AccessDeniedError:
-        abort(403, "Access denied: You do not have sufficient permissions to perform this action!")
+    except AccessDeniedError as err:
+        abort_access_denied("patch_cmdb_object", err)
 
 
 @objects_blueprint.route('/', methods=['PATCH'])
@@ -927,16 +929,16 @@ def patch_cmdb_objects(request_user: CmdbUser) -> Response:
             object_ids, bulk_patch_payload(patch_data), patch_data.get(CmdbObjectKey.ACTIVE.value), context,
         )
 
-        return UpdateMultiResponse(results=results).make_response()
+        return with_field_warnings(UpdateMultiResponse(results=results).make_response())
     except ObjectsManagerGetError as err:
         LOGGER.error("[patch_cmdb_objects] ObjectsManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the requested Objects from the database!")
+        abort_on_manager_error(err, "Failed to retrieve the requested Objects from the database!")
     except ObjectsManagerUpdateError as err:
         abort_if_too_large(err)
         LOGGER.error("[patch_cmdb_objects] ObjectsManagerUpdateError: %s", err, exc_info=True)
         abort(400, "Failed to update the requested Objects in the database!")
-    except AccessDeniedError:
-        abort(403, "Access denied: You do not have sufficient permissions to perform this action!")
+    except AccessDeniedError as err:
+        abort_access_denied("patch_cmdb_objects", err)
 
 
 @objects_blueprint.route('/state/<int:public_id>', methods=['PUT'])
@@ -990,6 +992,12 @@ def update_cmdb_object_state(public_id: int, request_user: CmdbUser) -> Response
             # a real change so a client never has to branch on it
             return UpdateSingleResponse(result=CmdbObject.to_json(found_object)).make_response()
 
+        stored_document: dict[str, Any] = CmdbObject.to_json(found_object)
+
+        if sync_lock_error := enforce_sync_lock(
+                objects_manager, {**stored_document, CmdbObjectKey.ACTIVE.value: state}, stored_document):
+            abort(400, sync_lock_error)
+
         found_object.active = state
         objects_manager.update_object(public_id,
                                     found_object,
@@ -1027,13 +1035,13 @@ def update_cmdb_object_state(public_id: int, request_user: CmdbUser) -> Response
         return UpdateSingleResponse(result=CmdbObject.to_json(found_object)).make_response()
     except ObjectsManagerGetError as err:
         LOGGER.error("[update_cmdb_object_state] ObjectsManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the requested Object from the database!")
+        abort_on_manager_error(err, "Failed to retrieve the requested Object from the database!")
     except ObjectsManagerUpdateError as err:
         abort_if_too_large(err)
         LOGGER.error("[update_cmdb_object_state] ObjectsManagerUpdateError: %s", err, exc_info=True)
         abort(400, "Failed to update the Object in the database!")
-    except AccessDeniedError:
-        abort(403, "Access denied: You do not have sufficient permissions to perform this action!")
+    except AccessDeniedError as err:
+        abort_access_denied("update_cmdb_object_state", err)
 
 
 # --------------------------------------------------- CRUD - DELETE -------------------------------------------------- #
@@ -1064,67 +1072,26 @@ def delete_cmdb_object(public_id: int, request_user: CmdbUser) -> Response:
         request_user (CmdbUser): The CmdbUser making the request
 
     Raises:
-        HTTPException: 403 when the type is deactivated or its ACL denies DELETE (nothing is changed);
-            404 when the object does not exist; 400 when an IPAM or cable guard refuses; 500 when the
-            object's type is missing, the location or the object delete fails, or a cleanup step hits a
-            programming error
+        HTTPException: 403 when the type is deactivated, its ACL denies DELETE or the object is outside the
+            caller's scope for a delete (nothing is changed); 404 when the object does not exist; 400 when an IPAM
+            or cable guard refuses; 500 when the object's type is missing, the location or the object delete fails,
+            or a cleanup step hits a programming error
 
     Returns:
         DefaultResponse: True after a successful delete
     """
     try:
-        objects_manager: ObjectsManager = ManagerProvider.get_manager(ManagerType.OBJECTS, request_user)
-
-        to_delete_object: CmdbObject | None = objects_manager.get_object(public_id, as_dict=False)
-
-        if not to_delete_object:
-            abort(404, f"Object with ID:{public_id} not found!")
-
-        # The one read of the type: every check and clean-up below is handed it (500 when the type is gone)
-        to_delete_object_type: CmdbType = resolve_object_type(objects_manager, to_delete_object.get_type_id())
-
-        # Authorized before any side effect: every step below changes data a later refusal would not restore
-        objects_manager.guard_writable_type(
-            to_delete_object.get_type_id(), request_user, AccessControlPermission.DELETE,
-            ObjectsManagerDeleteError, ObjectWriteVerb.REMOVED.value, to_delete_object_type,
-        )
-
-        types_manager: TypesManager = ManagerProvider.get_manager(ManagerType.TYPES, request_user)
-
-        # Deleting an IPAM special-type object needs a valid IPAM license + passes the delete guards
-        guard_object_delete(
-            objects_manager, types_manager, request_user, CmdbObject.to_json(to_delete_object), to_delete_object_type,
-        )
-
-        # An object can not be deleted if it has a location AND the location is a parent for other locations
-        handle_delete_object_location(request_user, public_id)
-
-        # Delete the Object (reusing the already-resolved type to skip a per-object type lookup)
-        objects_manager.delete_with_follow_up(
-            public_id, request_user, AccessControlPermission.DELETE, object_type=to_delete_object_type
-        )
-
-        # Remove all references to this object from other CmdbObjects - best-effort like the cascade: the object is gone
-        run_delete_cleanup_step(DeleteCleanupStep.REFERENCES, [public_id],
-                                lambda: objects_manager.delete_all_object_references(public_id))
-        # Only a person or a group can be selected
-        if selectable_target_ids(types_manager, [CmdbObject.to_json(to_delete_object)],
-                                 {to_delete_object_type.public_id: to_delete_object_type}):
-            run_delete_cleanup_step(DeleteCleanupStep.PERSON_SELECTORS, [public_id],
-                                    lambda: scrub_person_selectors(objects_manager, types_manager, [public_id]))
-
-        # Cascade the deletion to relevant collections
-        delete_one_cascade(request_user, to_delete_object, objects_manager, LogAction.DELETE, to_delete_object_type)
+        delete_object_with_cleanup(public_id, request_user)
 
         return DefaultResponse(True).make_response()
     except ObjectsManagerGetError as err:
         LOGGER.error("[delete_cmdb_object] ObjectsManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the requested Object from the database!")
+        abort_on_manager_error(err, "Failed to retrieve the requested Object from the database!")
     except ObjectsManagerDeleteError as err:
         LOGGER.error("[delete_cmdb_object] ObjectsManagerDeleteError: %s", err, exc_info=True)
         abort(500, "Failed to delete the Object in the database!")
-    except AccessDeniedError:
-        abort(403, "Access denied: You do not have sufficient permissions to perform this action!")
+    except AccessDeniedError as err:
+        abort_access_denied("delete_cmdb_object", err)
 
 
 @objects_blueprint.route('/delete/<string:public_ids>', methods=['DELETE'])
@@ -1156,9 +1123,9 @@ def delete_many_cmdb_objects(public_ids: str, request_user: CmdbUser) -> Respons
         request_user (CmdbUser): The CmdbUser making the request
 
     Raises:
-        HTTPException: 403 when any target's type is deactivated or its ACL denies DELETE (nothing is
-            changed); 404 when a target's type is missing; 400 when an id is malformed or an IPAM or cable
-            guard refuses; 500 when a write fails
+        HTTPException: 403 when any target's type is deactivated, its ACL denies DELETE or the target is outside
+            the caller's scope for a delete (nothing is changed); 404 when a target's type is missing; 400 when an
+            id is malformed or an IPAM or cable guard refuses; 500 when a write fails
 
     Returns:
         DefaultResponse: {'successfully': [public_id, ...]} for every CmdbObject that was deleted
@@ -1198,7 +1165,8 @@ def delete_many_cmdb_objects(public_ids: str, request_user: CmdbUser) -> Respons
             # Every object actually deleted gets its selection-wide cleanup, even when a later target failed and the
             # error is on its way out: relations, attachments, object groups and references, each best-effort
             cleanup_deleted_selection(request_user, objects_manager, ack,
-                                      selectable_target_ids(managers.types_manager, to_delete_objects, type_map))
+                                      selectable_target_ids(managers.types_manager, to_delete_objects, type_map),
+                                      to_delete_objects)
 
             # ... and the ConfigItem count reported once for them (hosted cloud only, best-effort)
             if ack:
@@ -1207,9 +1175,9 @@ def delete_many_cmdb_objects(public_ids: str, request_user: CmdbUser) -> Respons
         return DefaultResponse({BulkDeleteKey.SUCCESSFULLY.value: ack}).make_response()
     except ObjectsManagerGetError as err:
         LOGGER.error("[delete_many_cmdb_objects] ObjectsManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the requested Object from the database!")
+        abort_on_manager_error(err, "Failed to retrieve the requested Object from the database!")
     except ObjectsManagerDeleteError as err:
         LOGGER.error("[delete_many_cmdb_objects] ObjectsManagerDeleteError: %s", err, exc_info=True)
         abort(500, "Failed to delete the Object in the database!")
-    except AccessDeniedError:
-        abort(403, "Access denied: You do not have sufficient permissions to perform this action!")
+    except AccessDeniedError as err:
+        abort_access_denied("delete_many_cmdb_objects", err)

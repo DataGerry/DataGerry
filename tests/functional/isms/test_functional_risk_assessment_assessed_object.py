@@ -20,12 +20,12 @@ Pinned on create, update and duplicate:
 
   - a CmdbObject that does not exist and one of a type the writer may not READ get the SAME 400, so the answer says
     nothing about objects the writer cannot see; an administrator may assess the second
-  - a CmdbObjectGroup that does not exist is a 400; a stored group passes (groups carry no ACL)
+  - a CmdbObjectGroup that does not exist is a 400; a stored group passes (groups carry no access rules)
   - an update judges the assessed object only when it changes: an assessment whose stored object is gone is still
     saved unchanged, moving it onto a missing or hidden object is refused and nothing changes
   - a duplicate judges every target of an object / object_group duplicate - and the payload's own object in risk
     mode - before the first copy, so a refused duplicate writes none
-  - a failed read of the objects or of the writer's readable types is its own 400, not a 500
+  - a failed read of the objects or of the writer's readable types is its own 500 with its message, not the generic one
 """
 from datetime import datetime, timezone
 from functools import partial
@@ -38,6 +38,7 @@ from cmdb.database import MongoDatabaseManager
 from cmdb.errors.manager import BaseManagerGetError
 from cmdb.manager.isms_manager.risk_assessment_manager import RiskAssessmentManager
 from cmdb.manager.license_manager.license_service import LicenseService
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.group_model import CmdbUserGroup
 from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
 from cmdb.models.isms_model import IsmsRiskAssessment
@@ -61,6 +62,7 @@ from tests.functional.isms.test_functional_risk_assessment_route import (
     seed_referenced_risks,
 )
 from tests.utils.isms_reference_seed import ASSESSED_OBJECT_GROUP_ID
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 ROUTE_URL: str = '/isms/risk_assessments'
@@ -86,15 +88,14 @@ WRITER_ID: int = 98972
 WRITER_NAME: str = 'isms-assessed-object-writer'
 WRITER_RIGHTS: list[str] = ['base.isms.riskAssessment.add', 'base.isms.riskAssessment.edit']
 
-ADMIN_ALL: dict[str, list[str]] = {str(ADMIN_GROUP_ID): ['CREATE', 'READ', 'UPDATE', 'DELETE']}
-HIDDEN_ACL: dict[str, Any] = {'activated': True, 'groups': {'includes': ADMIN_ALL}}
+ALL_OPERATIONS: list[ScopeOperation] = list(ScopeOperation)
 OPEN_ACL: dict[str, Any] = {'activated': False, 'groups': {'includes': None}}
 
 
-def _type(public_id: int, acl: dict[str, Any]) -> dict[str, Any]:
-    """A CmdbType with the given ACL"""
+def _type(public_id: int) -> dict[str, Any]:
+    """A CmdbType, its ACL switched off"""
     return {'public_id': public_id, 'name': f'assessed-{public_id}', 'label': f'Assessed {public_id}', 'author_id': 1,
-            'active': True, 'creation_time': datetime.now(timezone.utc), 'version': '1.0.0', 'acl': acl,
+            'active': True, 'creation_time': datetime.now(timezone.utc), 'version': '1.0.0', 'acl': OPEN_ACL,
             'fields': [], 'render_meta': {'icon': 'fa-cube', 'summary': {'fields': []}, 'sections': []}}
 
 
@@ -105,14 +106,14 @@ def _object(public_id: int, type_id: int) -> dict[str, Any]:
 
 
 SEEDS: dict[str, list[dict[str, Any]]] = {
-    CmdbType.COLLECTION: [_type(OPEN_TYPE_ID, OPEN_ACL), _type(HIDDEN_TYPE_ID, HIDDEN_ACL)],
+    CmdbType.COLLECTION: [_type(OPEN_TYPE_ID), _type(HIDDEN_TYPE_ID)],
     CmdbObject.COLLECTION: [_object(OPEN_OBJECT_ID, OPEN_TYPE_ID), _object(SECOND_OPEN_OBJECT_ID, OPEN_TYPE_ID),
                             _object(HIDDEN_OBJECT_ID, HIDDEN_TYPE_ID)],
     CmdbUserGroup.COLLECTION: [
         {'public_id': WRITER_GROUP_ID, 'name': WRITER_NAME, 'label': WRITER_NAME, 'rights': WRITER_RIGHTS},
     ],
     CmdbUser.COLLECTION: [{'public_id': WRITER_ID, 'user_name': WRITER_NAME, 'active': True,
-                           'group_id': WRITER_GROUP_ID, 'registration_time': datetime.now(timezone.utc)}],
+                           'group_ids': [WRITER_GROUP_ID], 'registration_time': datetime.now(timezone.utc)}],
 }
 
 
@@ -125,8 +126,8 @@ def _isms_licensed(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(name='assessments', autouse=True)
 def fixture_assessments(database_manager: MongoDatabaseManager, database_name: str) -> Iterator[Any]:
     """
-    The types, objects and writer; persons and Risks; an assessment of an open object and one whose object is gone.
-    Everything the tests write is removed again
+    The types (the hidden one restricted to the administrators), objects and writer; persons and Risks; an assessment
+    of an open object and one whose object is gone. Everything the tests write is removed again
     """
     collection = partial(database_manager.get_collection, db_name=database_name)
     assessments = collection(IsmsRiskAssessment.COLLECTION)
@@ -147,14 +148,17 @@ def fixture_assessments(database_manager: MongoDatabaseManager, database_name: s
         _ra_body(STORED_RA_ID, object_id_ref_type=OBJECT, object_id=OPEN_OBJECT_ID),
         _ra_body(STALE_RA_ID, object_id_ref_type=OBJECT, object_id=MISSING_OBJECT_ID),
     ])
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
+                                            [HIDDEN_TYPE_ID], ALL_OPERATIONS)
     yield assessments
+    remove_type_access(database_manager.connector.client[database_name], access)
     _purge()
 
 
 @pytest.fixture(name='writer')
 def fixture_writer() -> CmdbUser:
     """The seeded writer: the RiskAssessment write rights, no READ on the hidden type"""
-    return CmdbUser(public_id=WRITER_ID, user_name=WRITER_NAME, active=True, group_id=WRITER_GROUP_ID)
+    return CmdbUser(public_id=WRITER_ID, user_name=WRITER_NAME, active=True, group_ids=[WRITER_GROUP_ID])
 
 
 def _body(ref_type: str, object_id: int, public_id: int = NEW_RA_ID) -> dict[str, Any]:
@@ -171,6 +175,11 @@ def _written(assessments: Any) -> int:
 def _refused(response: Any, message: str) -> None:
     """A 400 with exactly this message"""
     assert (response.status_code, response.get_json()[MESSAGE_KEY]) == (HTTPStatus.BAD_REQUEST, message)
+
+
+def _failed(response: Any, message: str) -> None:
+    """A 500 with exactly this message - a failed read is the server's, answered with the route's own message"""
+    assert (response.status_code, response.get_json()[MESSAGE_KEY]) == (HTTPStatus.INTERNAL_SERVER_ERROR, message)
 
 
 class TestCreate:
@@ -191,7 +200,7 @@ class TestCreate:
         assert _written(assessments) == 1
 
     def test_an_administrator_may_assess_the_hidden_object(self, rest_api, assessments) -> None:
-        """The ACL grants them READ"""
+        """The seeded role grants them VIEW"""
         assert rest_api.post(f'{ROUTE_URL}/', json=_body(OBJECT, HIDDEN_OBJECT_ID)).status_code == HTTPStatus.CREATED
 
     def test_a_missing_group_is_a_400(self, rest_api, assessments, writer: CmdbUser) -> None:
@@ -201,28 +210,28 @@ class TestCreate:
         assert _written(assessments) == 0
 
     def test_a_stored_group_passes(self, rest_api, assessments, writer: CmdbUser) -> None:
-        """Groups carry no ACL"""
+        """Groups carry no access rules"""
         assert rest_api.post(f'{ROUTE_URL}/', json=_body(OBJECT_GROUP, ASSESSED_OBJECT_GROUP_ID),
                              user=writer).status_code == HTTPStatus.CREATED
 
-    def test_a_failed_object_read_is_its_own_400(self, rest_api, assessments, monkeypatch) -> None:
-        """Not a 500"""
+    def test_a_failed_object_read_is_its_own_500(self, rest_api, assessments, monkeypatch) -> None:
+        """The server's 500 - with the lookup's own message, not the generic one"""
         def _failing(*_args: Any, **_kwargs: Any) -> Any:
             raise BaseManagerGetError('objects unreadable')
 
         monkeypatch.setattr(RiskAssessmentManager, 'get_missing_assessed_ids', _failing)
 
-        _refused(rest_api.post(f'{ROUTE_URL}/', json=_body(OBJECT, OPEN_OBJECT_ID)), ASSESSED_OBJECT_LOOKUP_FAILED_MSG)
+        _failed(rest_api.post(f'{ROUTE_URL}/', json=_body(OBJECT, OPEN_OBJECT_ID)), ASSESSED_OBJECT_LOOKUP_FAILED_MSG)
         assert _written(assessments) == 0
 
-    def test_a_failed_type_read_is_its_own_400(self, rest_api, assessments, monkeypatch) -> None:
-        """The readable types are part of the check"""
+    def test_a_failed_type_read_is_its_own_500(self, rest_api, assessments, monkeypatch) -> None:
+        """The reader's object filter is part of the check"""
         def _failing(*_args: Any, **_kwargs: Any) -> Any:
             raise BaseManagerGetError('types unreadable')
 
-        monkeypatch.setattr(isms_routes_helper, 'resolve_denied_type_ids', _failing)
+        monkeypatch.setattr(isms_routes_helper, 'scope_filter', _failing)
 
-        _refused(rest_api.post(f'{ROUTE_URL}/', json=_body(OBJECT, OPEN_OBJECT_ID)), ASSESSED_OBJECT_LOOKUP_FAILED_MSG)
+        _failed(rest_api.post(f'{ROUTE_URL}/', json=_body(OBJECT, OPEN_OBJECT_ID)), ASSESSED_OBJECT_LOOKUP_FAILED_MSG)
 
 
 class TestUpdate:

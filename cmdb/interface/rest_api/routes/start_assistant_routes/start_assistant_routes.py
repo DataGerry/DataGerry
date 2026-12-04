@@ -113,7 +113,7 @@ LOGGER: Logger = getLogger(__name__)
 
 start_assistant_blueprint = APIBlueprint('start_assistant', __name__, url_prefix='/start_assistant')
 
-# A failed read of the decision, or of what decides whether one may be offered or recorded - one 400 on both routes
+# A failed read of the decision, or of what decides whether one may be offered or recorded - one 500 on both routes
 DECISION_READ_FAILURES: dict[type[Exception], str] = {
     TypesManagerGetError: DECISION_READ_FAILED_MESSAGE,
     BaseManagerGetError: DECISION_READ_FAILED_MESSAGE,

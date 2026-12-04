@@ -24,6 +24,12 @@ the update route renames a clashing one to ``copy_(n)_<name>``
 Six routes: list, upload, update, read one, download the bytes, delete a subtree. They borrow the
 CmdbObject rights (see ``MediaFileRight``) - the library has no right family of its own - and a missing
 file is a 404 on every one of them
+
+A file attached to objects is as readable as **any** of them (``framework.media_library.media_file_access``): the
+list leaves out a file attached only to objects the caller may not see, the read, the download, the update, a
+replacing upload and the delete of it (or of a folder holding it) answer 403; a write attaching a file to an object
+that does not exist is a 400, to one the caller may not see a 403, and a stored reference the caller may not see that
+the write leaves out is kept
 """
 import json
 from typing import Any
@@ -36,7 +42,7 @@ from gridfs.grid_file import GridOut
 from cmdb.utils import CONTENT_DISPOSITION_HEADER, attachment_disposition
 from cmdb.framework.results import IterationResult
 from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
-from cmdb.manager import MediaFilesManager
+from cmdb.manager import MediaFilesManager, ObjectsManager
 
 from cmdb.models.user_model import CmdbUser
 from cmdb.interface.request_limits_constants import RequestSizeLimit
@@ -77,6 +83,14 @@ from cmdb.interface.rest_api.routes.media_library_routes.media_file_route_utils 
 )
 from cmdb.interface.rest_api.responses.response_parameters import CollectionParameters
 from cmdb.interface.blueprints import APIBlueprint
+from cmdb.framework.media_library.media_file_access import (
+    abort_if_file_hidden,
+    abort_if_subtree_holds_hidden,
+    merge_references,
+    reference_ids,
+    list_visible_files,
+)
+from cmdb.interface.iteration_error_answer import abort_on_manager_error
 from cmdb.interface.rest_api.responses import (
     InsertSingleResponse,
     GetMultiResponse,
@@ -138,10 +152,10 @@ def get_file_list(params: CollectionParameters, request_user: CmdbUser) -> Resp:
     try:
         media_files_manager: MediaFilesManager = ManagerProvider.get_manager(ManagerType.MEDIA_FILES, request_user)
 
-        metadata = generate_collection_parameters(params=params)
-        response_query = {'limit': params.limit, 'skip': params.skip, 'sort': [(params.sort, params.order)]}
-        output: IterationResult[dict[str, Any]] = media_files_manager.get_many_media_files(
-            metadata, **response_query,
+        # The files attached only to objects the caller may not see are left out - of the page and the total
+        output: IterationResult[dict[str, Any]] = list_visible_files(
+            media_files_manager, request_user, generate_collection_parameters(params=params),
+            limit=params.limit, skip=params.skip, sort=[(params.sort, params.order)],
         )
 
         api_response = GetMultiResponse(output.results, total=output.total, params=params, url=request.url)
@@ -150,7 +164,7 @@ def get_file_list(params: CollectionParameters, request_user: CmdbUser) -> Resp:
     except MediaFileManagerGetError as err:
         abort_if_query_too_slow(err)
         LOGGER.error("[get_file_list] MediaFileManagerGetError: %s", err, exc_info=True)
-        abort(400, FILE_LIST_READ_FAILED_MSG)
+        abort_on_manager_error(err, FILE_LIST_READ_FAILED_MSG)
 
 
 @media_file_blueprint.route('/', methods=['POST'])
@@ -194,7 +208,14 @@ def add_new_file(request_user: CmdbUser) -> Resp:
         abort_unless_usable_parent(media_files_manager, metadata.get(MediaFileMetadataKey.PARENT.value))
 
         replaced_file: dict[str, Any] | None = media_files_manager.get_file(existing_filter)
+        objects_manager: ObjectsManager = ManagerProvider.get_manager(ManagerType.OBJECTS, request_user)
+
+        if replaced_file:
+            abort_if_file_hidden(objects_manager, request_user, replaced_file)
+
         upload_metadata = build_upload_metadata(metadata, upload, request_user.public_id, replaced_file)
+        merge_references(objects_manager, request_user,
+                         reference_ids((replaced_file or {}).get(MediaFileKey.METADATA.value)), upload_metadata)
 
         if replaced_file:
             result = media_files_manager.replace_file(
@@ -206,7 +227,7 @@ def add_new_file(request_user: CmdbUser) -> Resp:
         return InsertSingleResponse(result, result[MediaFileKey.PUBLIC_ID.value]).make_response()
     except MediaFileManagerGetError as err:
         LOGGER.error("[add_new_file] MediaFileManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the File which would be replaced from the database!")
+        abort_on_manager_error(err, "Failed to retrieve the File which would be replaced from the database!")
     except MediaFileManagerInsertError as err:
         abort_if_too_large(err)
         abort_if_name_taken(err)
@@ -264,8 +285,13 @@ def update_file(request_user: CmdbUser) -> Resp:
         validate_update_body(new_file_data)
 
         stored_file = get_stored_file_or_abort(media_files_manager, new_file_data[MediaFileKey.PUBLIC_ID.value])
+        objects_manager: ObjectsManager = ManagerProvider.get_manager(ManagerType.OBJECTS, request_user)
+        abort_if_file_hidden(objects_manager, request_user, stored_file)
         stored_parent = (stored_file.get(MediaFileKey.METADATA.value) or {}).get(MediaFileMetadataKey.PARENT.value)
+        # Read before the merge below: it writes the new metadata into the stored document
+        stored_references: list[int] = reference_ids(stored_file.get(MediaFileKey.METADATA.value))
         data = build_updated_file_data(stored_file, new_file_data, request_user.get_public_id())
+        merge_references(objects_manager, request_user, stored_references, data[MediaFileKey.METADATA.value])
 
         # Only a move is judged: an entry that stays where it is keeps whatever parent it was stored with
         new_parent = data[MediaFileKey.METADATA.value][MediaFileMetadataKey.PARENT.value]
@@ -282,7 +308,7 @@ def update_file(request_user: CmdbUser) -> Resp:
         return DefaultResponse(data).make_response()
     except MediaFileManagerGetError as err:
         LOGGER.error("[update_file] MediaFileManagerGetError: %s", err, exc_info=True)
-        abort(400, READ_FAILED_MSG)
+        abort_on_manager_error(err, READ_FAILED_MSG)
     except MediaFileManagerUpdateError as err:
         abort_if_too_large(err)
         abort_if_name_taken(err)
@@ -329,6 +355,8 @@ def get_file(filename: str, request_user: CmdbUser) -> Resp:
     if not result:
         abort(404, f"The File with the name: {filename} was not found!")
 
+    abort_if_file_hidden(ManagerProvider.get_manager(ManagerType.OBJECTS, request_user), request_user, result)
+
     return DefaultResponse(result).make_response()
 
 
@@ -372,6 +400,10 @@ def download_file(filename: str, request_user: CmdbUser) -> Resp:
         # Without this the empty body would go out as a 200 and the caller would save a 0-byte file
         abort(404, f"The File with the name: {filename} was not found!")
 
+    # GridOut exposes its file document only through ._file
+    # pylint: disable-next=protected-access
+    abort_if_file_hidden(ManagerProvider.get_manager(ManagerType.OBJECTS, request_user), request_user, grid_out._file)
+
     return Response(
         stream_grid_file(grid_out),
         mimetype=DOWNLOAD_MIMETYPE,
@@ -403,7 +435,7 @@ def delete_file(public_id: int, request_user: CmdbUser) -> Resp:
 
     Raises:
         HTTPException: 403 when the user lacks the right; 404 when no MediaFile carries the public_id;
-            400 when the subtree cannot be read or deleted; 500 on an unexpected error
+            500 when the subtree cannot be read, 400 when it cannot be deleted; 500 on an unexpected error
 
     Returns:
         DefaultResponse: The MediaFile which was deleted
@@ -413,13 +445,20 @@ def delete_file(public_id: int, request_user: CmdbUser) -> Resp:
                                                                             request_user)
 
         file_to_delete = get_stored_file_or_abort(media_files_manager, public_id)
+        subtree: list[list[dict[str, Any]]] = media_files_manager.collect_subtree(file_to_delete)
 
-        media_files_manager.delete_subtree(media_files_manager.collect_subtree(file_to_delete))
+        # The file itself, or anything in the folder, attached only to objects the caller may not see: nothing goes.
+        # The walk's root entry carries no metadata - the stored document stands in for it
+        objects_manager: ObjectsManager = ManagerProvider.get_manager(ManagerType.OBJECTS, request_user)
+        abort_if_subtree_holds_hidden(objects_manager, request_user, [[file_to_delete], *subtree[1:]])
+        media_files_manager.delete_subtree(subtree)
 
         return DefaultResponse(file_to_delete).make_response()
     except MediaFileManagerGetError as err:
         LOGGER.error("[delete_file] MediaFileManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to read the File with ID: {public_id} and what it holds from the database!")
+        abort_on_manager_error(
+            err, f"Failed to read the File with ID: {public_id} and what it holds from the database!",
+        )
     except MediaFileManagerDeleteError as err:
         LOGGER.error("[delete_file] MediaFileManagerDeleteError: %s", err, exc_info=True)
         abort(400, f"Failed to delete the File with ID: {public_id} in the database!")

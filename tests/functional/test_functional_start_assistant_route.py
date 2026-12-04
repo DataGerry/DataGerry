@@ -108,11 +108,11 @@ def _insert_user(database_manager: MongoDatabaseManager, database_name: str, use
                  group_id: int) -> CmdbUser:
     """Stores an active user in ``group_id`` and answers the model the test client sends as"""
     database_manager.get_collection(CmdbUser.COLLECTION, database_name).insert_one({
-        'public_id': user_id, 'user_name': f'start-assistant-{user_id}', 'active': True, 'group_id': group_id,
+        'public_id': user_id, 'user_name': f'start-assistant-{user_id}', 'active': True, 'group_ids': [group_id],
         'registration_time': datetime.now(timezone.utc),
     })
 
-    return CmdbUser(public_id=user_id, user_name=f'start-assistant-{user_id}', active=True, group_id=group_id)
+    return CmdbUser(public_id=user_id, user_name=f'start-assistant-{user_id}', active=True, group_ids=[group_id])
 
 
 @pytest.fixture(name='users')
@@ -345,7 +345,7 @@ class TestTheOffer:
         assert response.get_json() == {'show': False, 'available': False, 'reset_required': False,
                                        'can_import': False}
 
-    def test_a_failed_read_is_a_400(self, rest_api, monkeypatch, users) -> None:
+    def test_a_failed_read_is_a_500(self, rest_api, monkeypatch, users) -> None:
         """The decision read failing on an empty installation"""
         def _failing(*_args: Any, **_kwargs: Any) -> None:
             raise DocumentGetError('settings gone')
@@ -355,7 +355,7 @@ class TestTheOffer:
 
         response = rest_api.get(OFFER_URL, user=users['both'])
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert _message(response) == DECISION_READ_FAILED_MESSAGE
 
 

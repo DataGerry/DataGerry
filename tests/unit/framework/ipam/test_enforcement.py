@@ -46,7 +46,7 @@ from cmdb.models.special_type_model.ipam_constants import (
     IpamSection,
 )
 from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
-from cmdb.framework.ipam.reference_disclosure import no_hidden_types
+from cmdb.framework.ipam.reference_disclosure import NO_HIDDEN_OBJECTS, hidden_types_from
 from cmdb.framework.ipam.enforcement import (
     _canonical_cidr,
     _canonical_ip,
@@ -435,18 +435,18 @@ def _typed_refs(type_id: int, *public_ids: int) -> list[dict[str, Any]]:
 
 def test_format_reference_list_reads_no_hidden_types_when_nothing_references() -> None:
     """An empty match asks nothing about the caller"""
-    hidden = MagicMock(return_value=frozenset({HIDDEN_TYPE_ID}))
+    hidden = MagicMock()
 
     with patch(f'{ENF_PATH}.find_references', return_value=[]):
         assert _format_reference_list(MagicMock(), {}, hidden) is None
 
-    hidden.assert_not_called()
+    assert not hidden.mock_calls
 
 
 def test_format_reference_list_with_nothing_hidden_reads_once() -> None:
     """The unscoped read answers; no second read"""
     with patch(f'{ENF_PATH}.find_references', return_value=_refs(7, 9)) as find_mock:
-        assert _format_reference_list(MagicMock(), {}, lambda: frozenset()) == '7, 9'
+        assert _format_reference_list(MagicMock(), {}, NO_HIDDEN_OBJECTS) == '7, 9'
 
     assert find_mock.call_count == 1
 
@@ -460,7 +460,7 @@ def test_format_reference_list_names_the_readable_and_counts_the_hidden() -> Non
     ]
 
     with patch(f'{ENF_PATH}.find_references', side_effect=reads) as find_mock:
-        listed = _format_reference_list(MagicMock(), criteria, lambda: frozenset({HIDDEN_TYPE_ID}))
+        listed = _format_reference_list(MagicMock(), criteria, hidden_types_from({HIDDEN_TYPE_ID}))
 
     assert listed == '7, 9, plus 3 object(s) you cannot see'
     assert find_mock.call_args.args[1] == {'$and': [criteria, {'type_id': {'$nin': [HIDDEN_TYPE_ID]}}]}
@@ -469,7 +469,7 @@ def test_format_reference_list_names_the_readable_and_counts_the_hidden() -> Non
 def test_format_reference_list_with_only_hidden_references_names_no_id() -> None:
     """Just the count"""
     with patch(f'{ENF_PATH}.find_references', side_effect=[_typed_refs(HIDDEN_TYPE_ID, 8), []]):
-        assert _format_reference_list(MagicMock(), {}, lambda: frozenset({HIDDEN_TYPE_ID})) == \
+        assert _format_reference_list(MagicMock(), {}, hidden_types_from({HIDDEN_TYPE_ID})) == \
             '1 object(s) you cannot see'
 
 
@@ -479,7 +479,7 @@ def test_format_reference_list_caps_the_readable_and_counts_both() -> None:
 
     with patch(f'{ENF_PATH}.find_references', side_effect=[readable, readable]), \
          patch(f'{ENF_PATH}.count_references', side_effect=[TOTAL_REFERENCES + 4, TOTAL_REFERENCES]):
-        listed = _format_reference_list(MagicMock(), {}, lambda: frozenset({HIDDEN_TYPE_ID}))
+        listed = _format_reference_list(MagicMock(), {}, hidden_types_from({HIDDEN_TYPE_ID}))
 
     assert listed.endswith(f' and {TOTAL_REFERENCES - 20} more, plus 4 object(s) you cannot see')
 
@@ -488,7 +488,7 @@ def test_format_reference_list_never_describes_nothing() -> None:
     """Every match gone by the scoped read still names one hidden object, never an empty list"""
     with patch(f'{ENF_PATH}.find_references', side_effect=[_typed_refs(HIDDEN_TYPE_ID, 8), []]), \
          patch(f'{ENF_PATH}.count_references', return_value=0):
-        assert _format_reference_list(MagicMock(), {}, lambda: frozenset({HIDDEN_TYPE_ID}))
+        assert _format_reference_list(MagicMock(), {}, hidden_types_from({HIDDEN_TYPE_ID}))
 
 
 def test_format_reference_list_never_says_zero_more() -> None:
@@ -692,6 +692,32 @@ def test_enforce_interface_rows_on_update_passes_candidate_id_as_exclude_object_
         _enforce_interface_rows(MagicMock(), MagicMock(), candidate, previous_object=previous)
 
     assert validate_mock.call_args.args[3] == CANDIDATE_OBJECT_ID
+
+
+def test_enforce_interface_rows_on_update_skips_rows_left_as_stored() -> None:
+    """An update leaving every row as stored is not judged again - no subnet, no uniqueness read"""
+    rows = [_make_interface_section([_make_interface_row(SIBLING_SUBNET_ID, '10.0.0.5')])]
+    candidate = _make_object_doc(CANDIDATE_OBJECT_ID, OTHER_TYPE_ID, mds=rows)
+    previous = _make_object_doc(CANDIDATE_OBJECT_ID, OTHER_TYPE_ID, mds=rows)
+
+    with patch(f'{ENF_PATH}.validate_interface_rows') as validate_mock:
+        errors = _enforce_interface_rows(MagicMock(), MagicMock(), candidate, previous_object=previous)
+
+    assert not errors
+    validate_mock.assert_not_called()
+
+
+def test_enforce_interface_rows_on_update_judges_a_changed_row() -> None:
+    """A changed address is judged as before"""
+    candidate = _make_object_doc(CANDIDATE_OBJECT_ID, OTHER_TYPE_ID, mds=[
+        _make_interface_section([_make_interface_row(SIBLING_SUBNET_ID, '10.0.0.6')])])
+    previous = _make_object_doc(CANDIDATE_OBJECT_ID, OTHER_TYPE_ID, mds=[
+        _make_interface_section([_make_interface_row(SIBLING_SUBNET_ID, '10.0.0.5')])])
+
+    with patch(f'{ENF_PATH}.validate_interface_rows', return_value=[]) as validate_mock:
+        _enforce_interface_rows(MagicMock(), MagicMock(), candidate, previous_object=previous)
+
+    validate_mock.assert_called_once()
 
 
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -1105,7 +1131,7 @@ def test_enforce_delete_guards_hands_the_selection_and_the_resolved_type_ids_on(
                               ipam_type_ids=IPAM_TYPE_IDS)
 
     ids_mock.assert_not_called()
-    assert subnet_mock.call_args.args[1:] == (VLAN_TYPE_ID, CANDIDATE_OBJECT_ID, {OUTSIDE_VLAN_ID}, no_hidden_types)
+    assert subnet_mock.call_args.args[1:] == (VLAN_TYPE_ID, CANDIDATE_OBJECT_ID, {OUTSIDE_VLAN_ID}, NO_HIDDEN_OBJECTS)
 
 
 def test_enforce_delete_guards_resolves_only_the_referencing_type() -> None:
@@ -1118,7 +1144,7 @@ def test_enforce_delete_guards_resolves_only_the_referencing_type() -> None:
         enforce_delete_guards(MagicMock(), MagicMock(), target)
 
     assert ids_mock.call_args.args[1] == [SpecialType.SUBNET]
-    assert supernet_mock.call_args.args[1:] == (SUBNET_TYPE_ID, CANDIDATE_OBJECT_ID, frozenset(), no_hidden_types)
+    assert supernet_mock.call_args.args[1:] == (SUBNET_TYPE_ID, CANDIDATE_OBJECT_ID, frozenset(), NO_HIDDEN_OBJECTS)
 
 
 def test_enforce_delete_guards_returns_empty_for_vlan_target() -> None:

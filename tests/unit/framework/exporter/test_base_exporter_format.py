@@ -36,6 +36,7 @@ from cmdb.framework.exporter.format.base_exporter_format import (
     to_export_cell,
 )
 from cmdb.errors.exporter import ExporterCharacterError
+from cmdb.framework.object_icon_constants import ICON_TEXT_PLACEHOLDER
 # -------------------------------------------------------------------------------------------------------------------- #
 
 DEFAULT_HEADER: list[str] = ['public_id', 'active']
@@ -590,3 +591,44 @@ class TestAssertWritableText:
         assert message.startswith(self.LOCATION)
         assert f'U+{code_point}' in message and f"'{prefix}…'" in message
         assert 'CSV or JSON' in message
+
+
+ICON_DATA: str = 'data:image/png;base64,iVBORw0KGgo='
+
+
+class TestIconsInTextExports:
+    """An icon's image is written as [icon] where only text goes; JSON keeps the image"""
+
+    @pytest.mark.parametrize('human_readable', [False, True], ids=['native', 'human-readable'])
+    def test_resolve_export_value_writes_the_placeholder(self, human_readable: bool) -> None:
+        """CSV and XLSX cells, every view"""
+        field = {'type': 'icon', 'value': ICON_DATA}
+
+        assert BaseExporterFormat.resolve_export_value(_obj(), field, 'native', human_readable) == ICON_TEXT_PLACEHOLDER
+        assert BaseExporterFormat.resolve_export_value(_obj(), {'type': 'icon', 'value': None}, 'native') == EMPTY_CELL
+
+    def test_mds_entries_write_the_placeholder(self) -> None:
+        """A row's icon cell; a text cell as it is"""
+        obj = SimpleNamespace(multi_data_sections=[{'section_id': 's1', 'values': [{'data': [
+            {'name': 'logo', 'type': 'icon', 'value': ICON_DATA}, {'name': 'n', 'type': 'text', 'value': 'v'}]}]}])
+
+        assert BaseExporterFormat.collect_mds_entries(obj, [('s1', ['logo', 'n'])]) == {
+            's1': [{'logo': ICON_TEXT_PLACEHOLDER, 'n': 'v'}]}
+
+    def test_serialized_mds_keep_the_image_unless_text(self) -> None:
+        """JSON keeps it (it imports back); XML asks for text"""
+        mds = [{'section_id': 's1', 'values': [{'multi_data_id': 1, 'data': [
+            {'name': 'logo', 'type': 'icon', 'value': ICON_DATA}]}]}]
+
+        def value(as_text: bool) -> str:
+            return BaseExporterFormat.serialize_multi_data_sections(mds, as_text=as_text)[0]['values'][0]['data'][0][
+                'value']
+
+        assert value(False) == ICON_DATA and value(True) == ICON_TEXT_PLACEHOLDER
+
+    def test_xml_fields_write_the_placeholder(self) -> None:
+        """Top-level XML elements"""
+        obj = SimpleNamespace(fields=[{'name': 'logo', 'type': 'icon', 'value': ICON_DATA},
+                                      {'name': 'n', 'type': 'text', 'value': 'v'}])
+
+        assert XmlExportFormat()._extract_object_fields(obj, 'native') == {'logo': ICON_TEXT_PLACEHOLDER, 'n': 'v'}

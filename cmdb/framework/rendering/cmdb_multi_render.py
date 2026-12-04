@@ -80,6 +80,7 @@ from cmdb.manager import (
     ObjectsManager,
     UsersManager,
     TypesManager,
+    SettingsManager,
 )
 
 from cmdb.models.object_model import CmdbObject
@@ -100,6 +101,14 @@ from cmdb.models.type_model.type_reference_key_enum import TypeReferenceKey
 from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
 from cmdb.models.user_model import CmdbUser
 from cmdb.utils import coerce_mongo_datetime
+from cmdb.framework.access_engine import (
+    ObjectReach,
+    allowed_operation_values,
+    object_render_access,
+    object_reach,
+    warm_scope_blocks,
+)
+from cmdb.models.access_model import ScopeOperation
 from cmdb.framework.rendering.render_constants import (
     ANONYMOUS_NAME,
     DEFAULT_RENDER_LEVEL,
@@ -112,8 +121,19 @@ from cmdb.framework.rendering.render_constants import (
     RenderTypeInfoKey,
 )
 from cmdb.framework.rendering.render_result import RenderResult
+from cmdb.framework.person_sync.sync_settings import read_sync_settings
 from cmdb.framework.ipam.reference_disclosure import hidden_types_of
-from cmdb.framework.person_selector.selector_render import apply_person_selector_render
+from cmdb.framework.person_selector.selector_render import (
+    apply_person_selector_reference,
+    apply_person_selector_render,
+)
+from cmdb.framework.person_selector.selector_surfaces import (
+    mark_link_person_ids,
+    mark_reference_line,
+    summary_value,
+)
+from cmdb.framework.person_selector.selector_values import selector_fields
+from cmdb.framework.rendering.summary_line import default_summary_line, join_summary_line
 from cmdb.framework.rendering.render_lookups import RenderLookups
 from cmdb.framework.rendering.render_problem_log import RenderProblemLog
 from cmdb.framework.rendering.reference_prefetch import ReferencePrefetch
@@ -165,7 +185,12 @@ class CmdbMultiRender:
 
         self.objects_cache: dict[int, CmdbObject] = {}
         self.types_cache: dict[int, CmdbType] = shared_lookups.types if shared_lookups is not None else {}
+        # The Types this render loaded and left out because its user may not read them (``_readable_types``)
+        self.hidden_type_ids: set[int] = set()
         self.users_cache: dict[int, CmdbUser] = shared_lookups.users if shared_lookups is not None else {}
+        # The person selections only where the request shares them (``RenderLookups.selections``)
+        self.selections_cache: dict[int, dict[str, Any] | None] | None = (
+            shared_lookups.selections if shared_lookups is not None else None)
 
         # What each object's render lost. The constructor already reports into it - the referenced
         # objects are loaded here
@@ -173,6 +198,9 @@ class CmdbMultiRender:
 
         # What render_user may read among the referenced objects; the constructor already loads through it
         self.read_scope: ReferenceReadScope = ReferenceReadScope(render_user)
+
+        # The group sync's switch, read at the first synced object rendered - never for a render without one
+        self.group_sync_active: bool | None = None
 
         self.objects_cache.update(self.get_all_linked_objects())
         self.types_cache.update(self.get_all_linked_types())
@@ -191,8 +219,8 @@ class CmdbMultiRender:
         type information, the merged (and, when ``ref_render`` is set, reference-resolved) fields, the
         type sections, the summaries/summary line, the external links and the multi-data-sections. The
         per-result values are deep-copied so the shared type/object caches are never mutated by callers.
-        Whatever the render of an object lost is listed in its ``render_problems``. Last, every person selector keeps
-        only what the render user may read, and a flat one gets its ``persons`` expansion
+        Whatever the render of an object lost is listed in its ``render_problems``. Last, every surface showing a
+        person selection - selectors, summaries, reference lines, links - keeps only what the render user may read
         (``apply_person_selector_render``, one pass for all results)
 
         Args:
@@ -205,8 +233,11 @@ class CmdbMultiRender:
         """
         render_results: list[RenderResult] = []
         rendered_types: list[CmdbType] = []
+        # The page's scope blocks computed at once - each object's judgement below reads none of its own
+        documents: list[dict[str, Any]] = [CmdbObject.to_json(obj) for obj in self.to_render_objects]
+        warm_scope_blocks(self.render_user, documents)
 
-        for obj in self.to_render_objects:
+        for obj, document in zip(self.to_render_objects, documents, strict=True):
             obj_type: CmdbType | None = self.types_cache.get(obj.get_type_id())
 
             if not obj_type:
@@ -219,6 +250,11 @@ class CmdbMultiRender:
                 # during merge (copy-on-write off the cache), so none of these need an extra deep copy
                 result.object_information = self._generate_object_information(obj)
                 result.type_information = self._generate_type_information(obj_type)
+                # For the object itself: its scope conditions decide view / edit / delete; per field write / read /
+                # system - judged together, the object's conditions evaluated once
+                operations, field_access = object_render_access(self.render_user, document, obj_type.get_fields())
+                result.type_information[RenderTypeInfoKey.ALLOWED_OPERATIONS.value] = operations
+                result.type_information[RenderTypeInfoKey.FIELD_ACCESS.value] = field_access
                 result.fields = self._set_fields(obj, obj_type, level)
                 # sections/externals/mds still serialise structures that share lists with the cache/object
                 result.sections = deepcopy(self._get_type_sections(obj_type))
@@ -231,7 +267,7 @@ class CmdbMultiRender:
             rendered_types.append(obj_type)
 
         apply_person_selector_render(list(zip(render_results, rendered_types)), self.objects_manager,
-                                     self.types_manager, hidden_types_of(self.render_user))
+                                     self.types_manager, hidden_types_of(self.render_user), self.selections_cache)
 
         if single_object:
             return render_results[0] if render_results else None
@@ -242,6 +278,9 @@ class CmdbMultiRender:
     def _generate_object_information(self, obj: CmdbObject) -> dict[str, Any]:
         """
         Generate object-specific information for rendering using cached users.
+
+        A synced object also carries its ``system_ref`` and whether the group sync is on - the screens lock what user
+        management owns from both; any other object has neither key, as in its stored form.
 
         Args:
             obj (CmdbObject): The object to generate info for.
@@ -262,7 +301,25 @@ class CmdbMultiRender:
             RenderObjectInfoKey.SPECIAL_TYPE.value: obj.special_type,
         }
 
+        if obj.system_ref is not None:
+            object_info[RenderObjectInfoKey.SYSTEM_REF.value] = obj.system_ref
+            object_info[RenderObjectInfoKey.GROUP_SYNC_ACTIVE.value] = self._read_group_sync_active()
+
         return object_info
+
+
+    def _read_group_sync_active(self) -> bool:
+        """
+        Whether the user group sync is switched on - read once per render, at the first synced object
+
+        Returns:
+            bool: The stored switch; False when the sync settings were never written
+        """
+        if self.group_sync_active is None:
+            settings_manager: SettingsManager = ManagerProvider.get_manager(ManagerType.SETTINGS, self.render_user)
+            self.group_sync_active = read_sync_settings(settings_manager).groups.active
+
+        return self.group_sync_active
 
 
     def _generate_type_information(self, type_instance: CmdbType) -> dict[str, Any]:
@@ -297,7 +354,10 @@ class CmdbMultiRender:
             RenderTypeInfoKey.ICON.value: icon,
             RenderTypeInfoKey.ACTIVE.value: type_instance.active,
             RenderTypeInfoKey.VERSION.value: type_instance.version,
-            RenderTypeInfoKey.ACL.value: type_instance.acl.to_json(type_instance.acl),
+            RenderTypeInfoKey.ALLOWED_OPERATIONS.value: allowed_operation_values(
+                self.render_user, [type_instance.public_id])[type_instance.public_id],
+            # Answered per object by the render (object_field_access) - none on the Type alone
+            RenderTypeInfoKey.FIELD_ACCESS.value: {},
             # TYPE-level presentation state a client needs while rendering an object: whether the
             # object may be picked as a location parent, whether it may carry ports (which is what
             # decides if the ports panel renders at all) and, when it does, where that panel sits
@@ -374,7 +434,9 @@ class CmdbMultiRender:
 
         For each external link defined on the type, collect the required field values from the object,
         fill the link href and serialise it. Links whose required values are missing are skipped - by
-        design, a link cannot point anywhere without them - and a link that fails to fill is reported
+        design, a link cannot point anywhere without them - and a link that fails to fill is reported. A link
+        filled from a person selector is marked with its ids; the person pass leaves it out when the reader may not
+        see one of them (``mark_link_person_ids``)
 
         Args:
             object_instance (CmdbObject): The object providing the field values
@@ -387,6 +449,7 @@ class CmdbMultiRender:
             return []
 
         externals: list[dict[str, Any]] = []
+        selectors: dict[str, dict[str, Any]] = selector_fields(type_instance.fields)
 
         # The links are walked as they are, not looked up again by name: a lookup by name answers the
         # FIRST link carrying it, so two links sharing a name would render the first one twice
@@ -398,7 +461,9 @@ class CmdbMultiRender:
 
                 # The link belongs to the CACHED CmdbType, shared by every object of this type in the
                 # batch, so the filled href is taken as a value and the template is left untouched
-                externals.append({**TypeExternalLink.to_json(ext), 'href': ext.filled_href(field_values)})
+                link: dict[str, Any] = {**TypeExternalLink.to_json(ext), 'href': ext.filled_href(field_values)}
+                mark_link_person_ids(link, ext.fields, field_values, selectors)
+                externals.append(link)
 
             except Exception as err:
                 self.problems.report(
@@ -436,7 +501,7 @@ class CmdbMultiRender:
         Returns:
             RenderResult: Updated render result with summaries and summary line filled
         """
-        default_line = f'{type_instance.label} #{object_instance.public_id}'
+        default_line: str = default_summary_line(type_instance.label, object_instance.public_id)
 
         if not type_instance.has_summaries():
             render_result.summaries = []
@@ -454,9 +519,7 @@ class CmdbMultiRender:
 
             render_result.summaries = summary_list
 
-            render_result.summary_line = " | ".join(
-                str(line.get(FieldKey.VALUE, "")) for line in summary_list
-            ) or default_line
+            render_result.summary_line = join_summary_line(summary_list, default_line)
 
         except Exception as err:
             LOGGER.debug("[_set_summaries] Falling back to default summary line: %s", err)
@@ -562,7 +625,35 @@ class CmdbMultiRender:
         if missing_ref_type_ids:
             linked_types.update(self.types_manager.get_types_lookup(list(missing_ref_type_ids)))
 
-        return linked_types
+        return self._readable_types(linked_types)
+
+
+    def _readable_types(self, types: dict[int, CmdbType]) -> dict[int, CmdbType]:
+        """
+        Keeps the Type definitions the render user may read - a Type reached on some objects
+
+        The rendered objects' ``type_id`` may come from a client stage (``$addFields`` assigning one), and a readable
+        Type's reference section may target a hidden one: neither may bring a hidden Type's fields, sections or
+        summaries into an answer. Left out here, an object claiming a hidden Type is not rendered (as one whose Type
+        is gone) and a reference section targeting one renders without its definition. No read beyond the user's
+        grants; a render without a user (an internal one) keeps every Type
+
+        Args:
+            types (dict[int, CmdbType]): The loaded Types, by public_id
+
+        Raises:
+            BaseManagerGetError: When the user's access rules could not be read
+
+        Returns:
+            dict[int, CmdbType]: The readable ones
+        """
+        if self.render_user is None or not types:
+            return types
+
+        reach: ObjectReach = object_reach(self.render_user, ScopeOperation.VIEW)
+        self.hidden_type_ids.update(type_id for type_id in types if reach.hides_type(type_id))
+
+        return {type_id: type_ for type_id, type_ in types.items() if type_id not in self.hidden_type_ids}
 
 
     @staticmethod
@@ -667,7 +758,7 @@ class CmdbMultiRender:
 
         The summary fields are the type's configured nested summary fields when a nested summary is
         set, otherwise the type's default summary fields; each summary value is read from the
-        referenced object
+        referenced object - as text, a person field's raw, for the person pass to label (``summary_value``)
 
         Args:
             ref_type (CmdbType): The referenced object's type
@@ -695,9 +786,10 @@ class CmdbMultiRender:
             ref_value = next(
                 (x[FieldKey.VALUE] for x in ref_object.fields if x[FieldKey.NAME] == field[FieldKey.NAME]), ''
             )
-            summary_value = str(ref_value)
-            summaries.append({FieldKey.VALUE.value: summary_value, FieldKey.TYPE.value: field.get(FieldKey.TYPE)})
-            summary_values.append(summary_value)
+            summaries.append({
+                FieldKey.VALUE.value: summary_value(field, ref_value), FieldKey.TYPE.value: field.get(FieldKey.TYPE),
+            })
+            summary_values.append(str(ref_value))
 
         return summaries, summary_values, nested_summary_line
 
@@ -755,12 +847,15 @@ class CmdbMultiRender:
             # Only evaluate the line when one is configured: a reference field without a custom
             # line has nothing to fill, and its summary FIELDS are what the frontend shows instead
             reference.line = nested_summary_line
+            line_template: str | None = None
 
             if nested_summary_line:
                 # A line without placeholders is shown as it is, which makes the summary fields
                 # redundant for this reference
                 if not reference.line_requires_fields():
                     reference.summaries = []
+                else:
+                    line_template = nested_summary_line
 
                 try:
                     reference.fill_line(summary_values)
@@ -780,8 +875,15 @@ class CmdbMultiRender:
                     )
                     reference.line = ''
                     reference.summaries = summaries
+                    line_template = None
 
-            return TypeReference.to_json(reference)
+            reference_json: dict[str, Any] = TypeReference.to_json(reference)
+
+            # A person summary value is in the line raw - the person pass fills it again with the visible labels
+            if line_template:
+                mark_reference_line(reference_json, line_template, summaries)
+
+            return reference_json
         except Exception as err:
             # What is answered here is a half-built reference - an icon and a label with no line and no
             # summaries - on every object referencing this type, so it is a configuration problem
@@ -1210,6 +1312,10 @@ class CmdbMultiRender:
 
         try:
             ref_type: CmdbType | None = self.types_cache.get(section.reference.type_id)
+            # A Type the reader may not read is no fault: the section is left out, as its definition is not the reader's
+            if not ref_type and section.reference.type_id in self.hidden_type_ids:
+                return None
+
             if not ref_type:
                 self._report_reference_problem(
                     section, "referenced Type ID:%s does not exist", section.reference.type_id,
@@ -1349,10 +1455,15 @@ class CmdbMultiRender:
 
         Returns:
             dict[str, Any]: The generated reference as a dictionary - the empty reference when the id
-                resolves to nothing the render holds
+                resolves to nothing the render holds; its person summary values and line show what the render
+                user may see (``apply_person_selector_reference``)
         """
         rendered_object: CmdbObject | None = next(
             (obj for obj in self.to_render_objects if field_value and obj.public_id == field_value), None,
         )
 
-        return self._merge_references({FieldKey.VALUE: field_value}, rendered_object)
+        reference: dict[str, Any] = self._merge_references({FieldKey.VALUE: field_value}, rendered_object)
+        apply_person_selector_reference(reference, self.objects_manager, self.types_manager,
+                                        hidden_types_of(self.render_user))
+
+        return reference

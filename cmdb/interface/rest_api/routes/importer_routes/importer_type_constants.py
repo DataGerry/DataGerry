@@ -26,6 +26,7 @@ __all__: list[str] = [
     'IMPORT_BOOLEAN_TYPE_FIELD_DEFAULTS',
     'TypeImporterFormField',
     'TypeImportError',
+    'ACCESS_NOT_IMPORTED_NOTE',
 ]
 
 # A ref-section owns exactly one field of its own which is NOT listed in the section's own `fields`
@@ -45,6 +46,10 @@ IMPORT_UPDATE_PRESERVED_FIELDS: tuple[str, ...] = (
     TypeSchemaKey.SYSTEM_TYPE.value,
     TypeSchemaKey.VERSION.value,
 )
+
+# Appended to a type import's summary line when imported entries carried an activated ACL: the stored acl decides
+# nothing, so an uploaded one is not imported - its access has to be set up under the access rules
+ACCESS_NOT_IMPORTED_NOTE: str = '; the access of {count} Type(s) was not imported - set it under Access & Data Rules'
 
 # Free Font Awesome class stamped onto 'render_meta.icon' when the upload brings no icon. A type
 # without one renders with no symbol at all in the type list, object tables and the CI explorer, so
@@ -83,7 +88,6 @@ class TypeImportError(BaseStrEnum):
     NESTED_TOO_DEEP = 'The uploaded data is nested deeper than {limit} levels - an exported Type never is'
     MISSING_TYPE_NAME = 'The Type data does not contain a name!'
     INVALID_BOOLEAN_VALUE = "Invalid value for '{field}': {value}"
-    INVALID_ACL = 'Invalid access control list: {detail}'
     SPECIAL_TYPE_NOT_LICENSED = 'The IPAM feature is not licensed, so the special Type "{special_type}" ' \
                                 'can not be imported!'
     USES_PORTS_NOT_LICENSED = 'The IPAM feature is not licensed, so the Type "{name}" can not be ' \
@@ -96,6 +100,7 @@ class TypeImportError(BaseStrEnum):
     SPECIAL_TYPE_IMMUTABLE = 'The special Type of a stored Type can not be changed by an import ' \
                              '(stored: {stored}, uploaded: {uploaded})!'
     NOT_A_TYPE_ENTRY = 'This entry is not a Type object!'
+    UNKNOWN_FIELD_CLASSES = 'The fields name the field classes {classes}, which do not exist here - create them first!'
     NORMALIZATION_FAILED = 'Failed to prepare this Type for import: {detail}'
     FOREIGN_FIELD_IN_TEMPLATE_SECTION = 'The section of the global section template "{template}" holds ' \
                                         'field(s) the template does not own: {names}'
@@ -109,7 +114,7 @@ class TypeImportError(BaseStrEnum):
     INVALID_TYPE_DATA = 'Failed to create a Type instance from the provided data: {detail}'
     IMPORT_FAILED = 'Failed to import this Type: {detail}'
     TYPE_NOT_FOUND = 'No Type with public_id {public_id} exists, it can not be updated!'
-    TYPE_ACCESS_DENIED = 'The Type with public_id {public_id} is protected by its access control list, ' \
+    TYPE_ACCESS_DENIED = 'The Type with public_id {public_id} is protected by the access rules, ' \
                          'it can not be updated!'
     UPDATE_FAILED = 'Failed to update this Type: {detail}'
     # Reported for an entry whose import failed with an error the import itself did not anticipate. The

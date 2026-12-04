@@ -118,6 +118,7 @@ from cmdb.errors.importer import (
     ParserLoadError,
     ParserNoContentError,
 )
+from cmdb.utils import is_strict_int
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LOGGER: Logger = getLogger(__name__)
@@ -474,7 +475,7 @@ def _build_importer_config(importer_config_class: type, importer_config_request:
     for bound in (ImporterConfigKey.START_ELEMENT.value, ImporterConfigKey.MAX_ELEMENTS.value):
         value = importer_config_request.get(bound)
 
-        if isinstance(value, int) and not isinstance(value, bool) and value < 0:
+        if is_strict_int(value) and value < 0:
             abort(400, f"'{bound}' must not be negative, got {value}!")
 
     try:
@@ -697,6 +698,7 @@ def _log_imported_objects(
             ObjectLogComment.IMPORTED.value,
             render_result,
             changes=message.changes,
+            rule_changes=message.rule_changes,
         ))
 
     for action, action_entries in entries.items():

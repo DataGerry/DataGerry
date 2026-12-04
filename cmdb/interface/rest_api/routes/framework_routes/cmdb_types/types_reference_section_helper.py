@@ -44,12 +44,13 @@ from cmdb.models.type_model.section_reference_key_enum import SectionReferenceKe
 from cmdb.models.type_model.type_reference_section import TypeReferenceSection
 from cmdb.models.type_model.type_reference_section_entry import resolve_pulled_field_names
 from cmdb.models.user_model.cmdb_user import CmdbUser
-from cmdb.security.acl.helpers import has_type_document_access
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.framework.access_engine import ObjectReach, object_reach, type_document_reachable
+from cmdb.models.access_model import ScopeOperation
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_constants import (
     REFERENCED_SECTION_REMOVAL_MESSAGE,
     REFERENCED_SECTION_DEPENDENT_FORMAT,
     REFERENCED_SECTION_DEPENDENT_TYPE_FORMAT,
+    REFERENCED_SECTION_HIDDEN_DEPENDENTS_FORMAT,
     REFERENCED_SECTION_EMPTIED_MESSAGE,
     REFERENCED_SECTION_EMPTIED_DETAIL_FORMAT,
     ReferencedSectionUsageKey,
@@ -212,23 +213,42 @@ def get_own_referenced_section_names(type_instance: CmdbType, referenced_type_id
     }
 
 
-def describe_section_dependents(dependents: list[dict[str, Any]]) -> str:
+def describe_section_dependents(dependents: list[dict[str, Any]], request_user: CmdbUser) -> str:
     """
-    Renders the dependent CmdbTypes of one section for a refusal message
+    Renders the dependent CmdbTypes of one section for a refusal message - naming only the ones the caller may read
+
+    Every dependent blocks the write (the guard counts them all), but a Type the caller reaches no object of is not
+    named: they are counted at the end (``REFERENCED_SECTION_HIDDEN_DEPENDENTS_FORMAT``), the rule the sibling
+    pre-check ``referenced_section_usage`` already follows. Judged with the caller's reach by Type - no database read
+    beyond the caller's grants
 
     Args:
         dependents (list[dict[str, Any]]): The dependent types as {public_id, name, label} dicts
+        request_user (CmdbUser): The caller
+
+    Raises:
+        BaseManagerGetError: When the caller's access rules could not be read
 
     Returns:
-        str: The dependents as a comma separated "'label' (ID:n)" list
+        str: The readable dependents as a comma separated "'label' (ID:n)" list, then the count of the hidden ones
     """
-    return ', '.join(
+    reach: ObjectReach = object_reach(request_user, ScopeOperation.VIEW)
+    readable: list[dict[str, Any]] = [
+        dependent for dependent in dependents if not reach.hides_type(dependent.get(TypeSchemaKey.PUBLIC_ID.value))
+    ]
+    parts: list[str] = [
         REFERENCED_SECTION_DEPENDENT_TYPE_FORMAT.format(
             label=dependent.get(TypeSchemaKey.LABEL.value) or dependent.get(TypeSchemaKey.NAME.value),
             public_id=dependent.get(TypeSchemaKey.PUBLIC_ID.value),
         )
-        for dependent in dependents
-    )
+        for dependent in readable
+    ]
+    hidden_count: int = len(dependents) - len(readable)
+
+    if hidden_count:
+        parts.append(REFERENCED_SECTION_HIDDEN_DEPENDENTS_FORMAT.format(count=hidden_count))
+
+    return ', '.join(parts)
 
 
 def get_section_reference_selections(
@@ -361,7 +381,7 @@ def referenced_section_field_removal_blocker(
         if emptied:
             blocked.append(REFERENCED_SECTION_EMPTIED_DETAIL_FORMAT.format(
                 section_name=section_name,
-                dependents=describe_section_dependents(emptied),
+                dependents=describe_section_dependents(emptied, request_user),
             ))
 
     if not blocked:
@@ -486,7 +506,7 @@ def referenced_section_removal_blocker(
         if dependents:
             blocked.append(REFERENCED_SECTION_DEPENDENT_FORMAT.format(
                 section_name=section_name,
-                dependents=describe_section_dependents(dependents),
+                dependents=describe_section_dependents(dependents, request_user),
             ))
 
     if not blocked:
@@ -587,7 +607,7 @@ def build_referenced_section_usage_payload(request_user: CmdbUser, target_type: 
     deleted on its account, but the type itself is still referenced
 
     COUNT and IN_USE count every dependent, because the guards refuse on every one of them. Only the
-    dependents the caller's group may READ are NAMED - in REFERENCING_TYPE_IDS and in each section's
+    dependents the caller's groups may READ are NAMED - in REFERENCING_TYPE_IDS and in each section's
     list - so a section that only hidden types reference is present with an empty list: still blocked,
     without saying by whom
 
@@ -610,12 +630,11 @@ def build_referenced_section_usage_payload(request_user: CmdbUser, target_type: 
             TypeSchemaKey.NAME.value: 1,
             TypeSchemaKey.LABEL.value: 1,
             f'{TypeSchemaKey.RENDER_META.value}.{TypeSchemaKey.SECTIONS.value}': 1,
-            TypeSchemaKey.ACL.value: 1,
         },
     )
     readable_ids: set[int] = {
         dependent[TypeSchemaKey.PUBLIC_ID.value] for dependent in dependents
-        if has_type_document_access(dependent, request_user, AccessControlPermission.READ)
+        if type_document_reachable(request_user, ScopeOperation.VIEW, dependent)
     }
     referencing_type_ids: list[int] = sorted(readable_ids)
     sections: dict[str, list[dict[str, Any]]] = {

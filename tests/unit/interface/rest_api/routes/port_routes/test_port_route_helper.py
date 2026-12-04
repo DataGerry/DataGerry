@@ -34,7 +34,8 @@ from cmdb.models.object_model.cmdb_object_key_enum import CmdbObjectKey
 from cmdb.models.port_interface_link_model import PortInterfaceLinkKey
 from cmdb.models.port_model import PortKey, PortSide
 from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.framework.ipam.reference_disclosure import NO_HIDDEN_OBJECTS
+from cmdb.models.access_model import AccessControlPermission
 from cmdb.interface.rest_api.routes.port_routes import port_interface_link_helper as link_helper_module
 from cmdb.interface.rest_api.routes.port_routes.port_route_constants import PortRequestKey
 from cmdb.interface.rest_api.routes.port_routes.port_route_constants import PORT_CONNECTED_KEY
@@ -241,7 +242,7 @@ class TestGetAccessibleOwnerOrAbort:
 #                                             enforce_type_uses_ports                                                  #
 # -------------------------------------------------------------------------------------------------------------------- #
 class TestEnforceTypeUsesPorts:
-    """Step 1's flag, finally doing something."""
+    """A Type's uses_ports flag decides whether its objects may carry ports."""
 
     def test_passes_for_a_port_bearing_type(self, ctx) -> None:
         """uses_ports true is the only value that allows a port"""
@@ -755,7 +756,7 @@ class TestReadAssignableLookups:
         objects_manager = MagicMock(name='objects_manager')
         types_manager = MagicMock(name='types_manager')
 
-        assert read_assignable_lookups(objects_manager, types_manager, []) == ({}, {})
+        assert read_assignable_lookups(objects_manager, types_manager, [], NO_HIDDEN_OBJECTS) == ({}, {})
         objects_manager.get_summary_lines_lookup.assert_not_called()
         types_manager.get_types_lookup.assert_not_called()
 
@@ -767,7 +768,9 @@ class TestReadAssignableLookups:
         types_manager.get_types_lookup.return_value = {CAPABLE_TYPE_ID: MagicMock(label='Switch')}
         candidates = [{'public_id': OWNER_OBJECT_ID, 'type_id': CAPABLE_TYPE_ID}]
 
-        type_labels, summary_lines = read_assignable_lookups(objects_manager, types_manager, candidates)
+        type_labels, summary_lines = read_assignable_lookups(
+            objects_manager, types_manager, candidates, NO_HIDDEN_OBJECTS,
+        )
 
         assert (type_labels, summary_lines) == ({CAPABLE_TYPE_ID: 'Switch'},
                                                 {OWNER_OBJECT_ID: 'Switch / edge-01'})

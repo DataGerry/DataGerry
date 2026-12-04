@@ -23,6 +23,7 @@ only the read, ACL and derivation branching. ``build_location_forest`` is exerci
 path routes delegate to.
 """
 from typing import Any
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -51,10 +52,13 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_hel
     resolve_placed_object_type,
     authorize_object_placement,
     abort_if_not_placeable,
+    placed_document,
     with_location_parent,
     PlacementTarget,
     abort_if_location_cycle,
     is_new_parent,
+    abort_unless_move_allowed,
+    placement_unchanged,
 )
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_constants import (
     LINKED_OBJECT_DENIED_MSG,
@@ -64,16 +68,25 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_con
 from cmdb.errors.manager.objects_manager import ObjectsManagerGetError
 from cmdb.models.object_model.object_constants import ObjectWriteVerb
 from cmdb.models.object_model import CmdbObject
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
 from cmdb.errors.security import AccessDeniedError
+from cmdb.framework.access_engine import ACCESS_DENIED_MESSAGE
 from cmdb.models.type_model.field_type_enum import FieldType
 from cmdb.models.location_model.location_constants import RootLocationDefault
+from cmdb.models.location_model import EVERY_NODE_VISIBLE, TypeVisibility
 # -------------------------------------------------------------------------------------------------------------------- #
 
 HELPER_PATH: str = 'cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_helper'
 
 # The caller of a validation whose ACL decision is patched out
+OBJECT_TYPE_ID: int = 4242
 REQUEST_USER: MagicMock = MagicMock(name='request_user')
+
+@pytest.fixture(name='no_move_judgement')
+def fixture_no_move_judgement(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The object's own move judgement passes - tested on its own in ``TestTheMoveIsJudgedOnTheObject``"""
+    monkeypatch.setattr(f'{HELPER_PATH}.abort_unless_move_allowed', lambda *_args: None)
+
 
 OBJECT_ID: int = 4242
 ROOT_PUBLIC_ID: int = 1
@@ -84,7 +97,8 @@ OWN_LOCATION_ID: int = 50
 # A Type the reader may not READ, for the has-children denial
 DENIED_TYPE_ID: int = 77
 # The caller's group may read every Type - the placement's readability check costs nothing
-NO_DENIED: list[int] = []
+NO_DENIED: TypeVisibility = EVERY_NODE_VISIBLE
+DENYING: TypeVisibility = TypeVisibility([DENIED_TYPE_ID])
 DESCENDANT_LOCATION_ID: int = 51
 NEW_PARENT_ID: int = 60
 RESOLVED_NAME: str = 'Resolved Location Name'
@@ -110,8 +124,8 @@ SECOND_ROOT_ID: int = 20
 
 @pytest.fixture(autouse=True)
 def _nothing_denied(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The move validators resolve the caller's denied Types; here the caller may read every Type"""
-    monkeypatch.setattr(f'{HELPER_PATH}.read_denied_type_ids', lambda _user: NO_DENIED)
+    """The move validators work out the caller's view of the tree; here the caller sees every node"""
+    monkeypatch.setattr(f'{HELPER_PATH}.read_location_scope', lambda _user: EVERY_NODE_VISIBLE)
 
 
 @pytest.fixture(name='flask_app')
@@ -156,27 +170,37 @@ class TestDeriveLocationName:
     """``derive_location_name`` renders the object's summary line, without reference expansion."""
 
     @staticmethod
-    def _derive(rendered: list[dict[str, Any]]) -> tuple[str, MagicMock]:
-        """Derives with RenderList patched to answer `rendered`; answers the name and the constructor mock."""
-        with patch(f'{HELPER_PATH}.RenderList') as render_list_ctor:
-            render_list_ctor.return_value.render_result_list.return_value = rendered
-            return derive_location_name(_real_object(), REQUEST_USER), render_list_ctor
+    def _derive(summary_lines: list[Any], object_type: Any = None) -> tuple[str, MagicMock]:
+        """Derives with CmdbMultiRender patched to answer results with `summary_lines`; answers the name and the
+        constructor mock."""
+        with patch(f'{HELPER_PATH}.CmdbMultiRender') as render_ctor:
+            render_ctor.return_value.result.return_value = [
+                SimpleNamespace(summary_line=line) for line in summary_lines]
+            return derive_location_name(_real_object(), REQUEST_USER, object_type), render_ctor
 
     def test_the_summary_line_is_the_name(self) -> None:
         """The rendered summary line is used as it is."""
-        assert self._derive([{'summary_line': RENDERED_SUMMARY}])[0] == RENDERED_SUMMARY
+        assert self._derive([RENDERED_SUMMARY])[0] == RENDERED_SUMMARY
 
     def test_the_render_resolves_no_references(self) -> None:
         """The summary line reads the object's own values, so nothing it references is loaded."""
-        render_list_ctor = self._derive([{'summary_line': RENDERED_SUMMARY}])[1]
+        render_ctor = self._derive([RENDERED_SUMMARY])[1]
 
-        assert len(render_list_ctor.call_args.args) == 2
-        assert not render_list_ctor.call_args.kwargs
+        assert len(render_ctor.call_args.args) == 2
+        assert set(render_ctor.call_args.kwargs) == {'shared_lookups'}
+
+    def test_the_known_type_is_handed_to_the_render(self) -> None:
+        """The write's Type is the render's - the name is derived whoever writes"""
+        object_type = MagicMock(public_id=OBJECT_TYPE_ID)
+
+        render_ctor = self._derive([RENDERED_SUMMARY], object_type)[1]
+
+        assert render_ctor.call_args.kwargs['shared_lookups'].types == {OBJECT_TYPE_ID: object_type}
 
     @pytest.mark.parametrize('summary_line', ['', None], ids=['empty', 'none'])
     def test_an_empty_summary_line_falls_back_to_the_object_id(self, summary_line: str | None) -> None:
         """When the summary line is empty the ``ObjectID: <id>`` template is used."""
-        assert self._derive([{'summary_line': summary_line}])[0] == FALLBACK_NAME
+        assert self._derive([summary_line])[0] == FALLBACK_NAME
 
     def test_an_object_the_render_skips_falls_back_to_the_object_id(self) -> None:
         """An object whose type cannot be read renders nothing - the fallback name, not an IndexError."""
@@ -244,6 +268,14 @@ class TestWithLocationParent:
         with_location_parent(original, NEW_PARENT_ID)
 
         assert next(field for field in original.fields if field['name'] == LOCATION_FIELD)['value'] == OWN_LOCATION_ID
+
+
+    def test_it_places_exactly_as_the_document_rule_does(self) -> None:
+        """One rule for both: the object's copy carries the fields ``placed_document`` answers"""
+        original = _real_object()
+
+        assert with_location_parent(original, NEW_PARENT_ID).fields == placed_document(
+            CmdbObject.to_json(original), NEW_PARENT_ID)['fields']
 
 
 class TestAbortIfNotPlaceable:
@@ -500,6 +532,7 @@ class TestNormalizeParentId:
 # -------------------------------------------------------------------------------------------------------------------- #
 #                                          validate_object_location_move                                              #
 # -------------------------------------------------------------------------------------------------------------------- #
+@pytest.mark.usefixtures('no_move_judgement')
 class TestValidateObjectLocationMove:
     """validate_object_location_move checks object/type/location-field, then runs placement validation."""
 
@@ -853,13 +886,15 @@ class TestSyncObjectLocation:
         objects_manager = MagicMock(name='objects_manager')
         request_user = MagicMock(name='request_user')
 
+        object_type = self._object_type()
+
         with patch(f'{HELPER_PATH}.read_linked_object') as read, \
              patch(f'{HELPER_PATH}.derive_location_name', return_value=RESOLVED_NAME) as derive:
-            sync_object_location(OBJECT_ID, NEW_PARENT_ID, None, self._object_type(),
+            sync_object_location(OBJECT_ID, NEW_PARENT_ID, None, object_type,
                                  request_user, objects_manager, manager)
 
         read.assert_called_once_with(OBJECT_ID, objects_manager, None)
-        derive.assert_called_once_with(read.return_value, request_user)
+        derive.assert_called_once_with(read.return_value, request_user, object_type)
 
     def test_a_handed_in_object_is_not_read_again(self) -> None:
         """The caller's object is what the name is derived from"""
@@ -901,13 +936,13 @@ class TestBuildLocationLevel:
 
         assert level[0]['has_children'] is True
         assert level[1]['has_children'] is False
-        manager.get_parents_with_children.assert_called_once_with([OWN_LOCATION_ID, NEW_PARENT_ID], ())
+        manager.get_parents_with_children.assert_called_once_with([OWN_LOCATION_ID, NEW_PARENT_ID], EVERY_NODE_VISIBLE)
 
     def test_the_readers_denial_reaches_the_grouping(self) -> None:
         """A hidden child does not make a node expandable"""
         manager = MagicMock(name='locations_manager')
         manager.get_parents_with_children.return_value = set()
-        denied: list[int] = [DENIED_TYPE_ID]
+        denied: TypeVisibility = DENYING
 
         build_location_level([{'public_id': OWN_LOCATION_ID, 'name': 'a'}], manager, denied)
 
@@ -975,6 +1010,7 @@ def _bulk_objects_manager(objects: list[MagicMock]) -> MagicMock:
     return manager
 
 
+@pytest.mark.usefixtures('no_move_judgement')
 class TestValidateObjectLocationMoves:
     """The batched pre-flight validates the same things without re-reading what the batch shares."""
 
@@ -1188,6 +1224,7 @@ class TestValidateSharedMoveParent:
         assert raised.value.code == HTTP_BAD_REQUEST
 
 
+@pytest.mark.usefixtures('no_move_judgement')
 class TestAPlacementOnlyUnderAVisibleNode:
     """validate_shared_move_parent applies the reads' branch rule: a hidden node, or a node under one, is a 403."""
 
@@ -1207,7 +1244,7 @@ class TestAPlacementOnlyUnderAVisibleNode:
     def test_a_hidden_parent_is_a_403_naming_it(self, flask_app: Flask, chain: list[dict[str, Any]]) -> None:
         """The answer a read naming that node gets"""
         with flask_app.test_request_context('/'), pytest.raises(HTTPException) as raised:
-            validate_shared_move_parent(PARENT_ID, self._manager(chain), [DENIED_TYPE_ID])
+            validate_shared_move_parent(PARENT_ID, self._manager(chain), DENYING)
 
         assert raised.value.code == HTTP_FORBIDDEN
         assert raised.value.description == LOCATION_NOT_READABLE_MSG.format(public_id=PARENT_ID)
@@ -1217,7 +1254,7 @@ class TestAPlacementOnlyUnderAVisibleNode:
         manager = self._manager([{'public_id': PARENT_ID, 'type_id': TYPE_ID + 1}])
 
         with flask_app.test_request_context('/'):
-            validate_shared_move_parent(PARENT_ID, manager, [DENIED_TYPE_ID])
+            validate_shared_move_parent(PARENT_ID, manager, DENYING)
 
         manager.get_location_chain.assert_called_once_with(PARENT_ID)
 
@@ -1236,7 +1273,7 @@ class TestAPlacementOnlyUnderAVisibleNode:
         manager = self._manager([])
 
         with flask_app.test_request_context('/'):
-            validate_shared_move_parent(parent, manager, [DENIED_TYPE_ID])
+            validate_shared_move_parent(parent, manager, DENYING)
 
         manager.get_location.assert_not_called()
         manager.get_location_chain.assert_not_called()
@@ -1247,7 +1284,7 @@ class TestAPlacementOnlyUnderAVisibleNode:
         manager.get_location.return_value = None
 
         with flask_app.test_request_context('/'), pytest.raises(HTTPException) as raised:
-            validate_shared_move_parent(PARENT_ID, manager, [DENIED_TYPE_ID])
+            validate_shared_move_parent(PARENT_ID, manager, DENYING)
 
         assert raised.value.code == HTTP_BAD_REQUEST
         manager.get_location_chain.assert_not_called()
@@ -1257,7 +1294,7 @@ class TestAPlacementOnlyUnderAVisibleNode:
         manager = self._manager([{'public_id': PARENT_ID, 'type_id': DENIED_TYPE_ID}], selectable=False)
 
         with flask_app.test_request_context('/'), pytest.raises(HTTPException) as raised:
-            validate_shared_move_parent(PARENT_ID, manager, [DENIED_TYPE_ID])
+            validate_shared_move_parent(PARENT_ID, manager, DENYING)
 
         assert raised.value.code == HTTP_FORBIDDEN
 
@@ -1269,7 +1306,7 @@ class TestAPlacementOnlyUnderAVisibleNode:
 
         with flask_app.test_request_context('/'), \
              patch(f'{HELPER_PATH}.authorize_object_placement'), \
-             patch(f'{HELPER_PATH}.read_denied_type_ids', return_value=[DENIED_TYPE_ID]) as denied:
+             patch(f'{HELPER_PATH}.read_location_scope', return_value=TypeVisibility([DENIED_TYPE_ID])) as denied:
             validate_object_location_moves(BULK_OBJECT_IDS, PARENT_ID, _bulk_objects_manager(objects), manager,
                                            REQUEST_USER)
 
@@ -1283,7 +1320,7 @@ class TestAPlacementOnlyUnderAVisibleNode:
 
         with flask_app.test_request_context('/'), \
              patch(f'{HELPER_PATH}.authorize_object_placement'), \
-             patch(f'{HELPER_PATH}.read_denied_type_ids', return_value=[DENIED_TYPE_ID]), \
+             patch(f'{HELPER_PATH}.read_location_scope', return_value=TypeVisibility([DENIED_TYPE_ID])), \
              pytest.raises(HTTPException) as raised:
             validate_object_location_moves(BULK_OBJECT_IDS, PARENT_ID, _bulk_objects_manager(objects), manager,
                                            REQUEST_USER)
@@ -1332,7 +1369,7 @@ def test_an_unchanged_hidden_parent_is_not_judged(flask_app: Flask) -> None:
     manager.get_location_for_object.return_value = {'public_id': OWN_LOCATION_ID, 'parent': NEW_PARENT_ID}
 
     with flask_app.test_request_context('/'):
-        validate_object_location_change(OBJECT_ID, NEW_PARENT_ID, manager, [DENIED_TYPE_ID])
+        validate_object_location_change(OBJECT_ID, NEW_PARENT_ID, manager, DENYING)
 
     manager.get_location.assert_not_called()
     manager.get_location_chain.assert_not_called()
@@ -1423,10 +1460,10 @@ class TestAuthorizeObjectPlacement:
         cmdb_object, object_type = _placed()
         objects_manager = MagicMock(name='objects_manager')
 
-        with flask_app.test_request_context('/'), patch(f'{HELPER_PATH}.verify_access') as read_check:
+        with flask_app.test_request_context('/'), patch(f'{HELPER_PATH}.verify_type_reachable') as read_check:
             authorize_object_placement(cmdb_object, object_type, objects_manager, REQUEST_USER)
 
-        read_check.assert_called_once_with(object_type, REQUEST_USER, AccessControlPermission.READ)
+        read_check.assert_called_once_with(REQUEST_USER, ScopeOperation.VIEW, object_type.public_id)
         objects_manager.guard_writable_type.assert_called_once_with(
             TYPE_ID, REQUEST_USER, AccessControlPermission.UPDATE, ObjectsManagerGetError, ObjectWriteVerb.UPDATED,
             object_type=object_type,
@@ -1438,7 +1475,7 @@ class TestAuthorizeObjectPlacement:
         objects_manager = MagicMock(name='objects_manager')
 
         with flask_app.test_request_context('/'), \
-             patch(f'{HELPER_PATH}.verify_access', side_effect=AccessDeniedError('no')), \
+             patch(f'{HELPER_PATH}.verify_type_reachable', side_effect=AccessDeniedError('no')), \
              pytest.raises(HTTPException) as raised:
             authorize_object_placement(cmdb_object, object_type, objects_manager, REQUEST_USER)
 
@@ -1450,9 +1487,9 @@ class TestAuthorizeObjectPlacement:
         """Readable, not changeable"""
         cmdb_object, object_type = _placed()
         objects_manager = MagicMock(name='objects_manager')
-        objects_manager.guard_writable_type.side_effect = AccessDeniedError('Protected by ACL permission!')
+        objects_manager.guard_writable_type.side_effect = AccessDeniedError(ACCESS_DENIED_MESSAGE)
 
-        with flask_app.test_request_context('/'), patch(f'{HELPER_PATH}.verify_access'), \
+        with flask_app.test_request_context('/'), patch(f'{HELPER_PATH}.verify_type_reachable'), \
              pytest.raises(HTTPException) as raised:
             authorize_object_placement(cmdb_object, object_type, objects_manager, REQUEST_USER)
 
@@ -1466,7 +1503,7 @@ class TestAuthorizeObjectPlacement:
         refusal = 'Objects cannot be updated because type `t` is deactivated.'
         objects_manager.guard_writable_type.side_effect = AccessDeniedError(refusal)
 
-        with flask_app.test_request_context('/'), patch(f'{HELPER_PATH}.verify_access'), \
+        with flask_app.test_request_context('/'), patch(f'{HELPER_PATH}.verify_type_reachable'), \
              pytest.raises(HTTPException) as raised:
             authorize_object_placement(cmdb_object, object_type, objects_manager, REQUEST_USER)
 
@@ -1522,7 +1559,7 @@ class TestObjectWriteBlocker:
         """READ and UPDATE granted, an active type"""
         _cmdb_object, object_type = _placed()
 
-        with patch(f'{HELPER_PATH}.verify_access'):
+        with patch(f'{HELPER_PATH}.verify_type_reachable'):
             assert object_write_blocker(OBJECT_ID, TYPE_ID, object_type, MagicMock(), REQUEST_USER) is None
 
     def test_the_callers_messages_are_filled_in(self) -> None:
@@ -1531,7 +1568,7 @@ class TestObjectWriteBlocker:
         objects_manager = MagicMock()
         objects_manager.guard_writable_type.side_effect = AccessDeniedError('no')
 
-        with patch(f'{HELPER_PATH}.verify_access'):
+        with patch(f'{HELPER_PATH}.verify_type_reachable'):
             reason = object_write_blocker(OBJECT_ID, TYPE_ID, object_type, objects_manager, REQUEST_USER,
                                           'read {object_id}', 'change {object_id}')
 
@@ -1542,7 +1579,7 @@ class TestObjectWriteBlocker:
         _cmdb_object, object_type = _placed()
         objects_manager = MagicMock()
 
-        with patch(f'{HELPER_PATH}.verify_access', side_effect=AccessDeniedError('no')):
+        with patch(f'{HELPER_PATH}.verify_type_reachable', side_effect=AccessDeniedError('no')):
             reason = object_write_blocker(OBJECT_ID, TYPE_ID, object_type, objects_manager, REQUEST_USER)
 
         assert reason == LINKED_OBJECT_DENIED_MSG.format(object_id=OBJECT_ID)
@@ -1554,6 +1591,87 @@ class TestObjectWriteBlocker:
         objects_manager = MagicMock()
         objects_manager.guard_writable_type.side_effect = AccessDeniedError('The type is deactivated!')
 
-        with patch(f'{HELPER_PATH}.verify_access'):
+        with patch(f'{HELPER_PATH}.verify_type_reachable'):
             assert object_write_blocker(OBJECT_ID, TYPE_ID, object_type, objects_manager, REQUEST_USER) == \
                 'The type is deactivated!'
+
+
+
+class TestTheMoveIsJudgedOnTheObject:
+    """abort_unless_move_allowed - a placement write is the edit of its object, judged on it"""
+
+    MOVED_ID: int = 501
+    OLD_PARENT, NEW_PARENT = 11, 12
+
+    def _object(self) -> CmdbObject:
+        """A placed object"""
+        return CmdbObject.from_data({
+            'public_id': self.MOVED_ID, 'type_id': 5, 'active': True, 'author_id': 1, 'version': '1.0.0',
+            'creation_time': None, 'multi_data_sections': [],
+            'fields': [{'name': 'host', 'value': 'db-1', 'type': 'text'},
+                       {'name': 'loc', 'value': self.OLD_PARENT, 'type': FieldType.LOCATION.value}]})
+
+    def _judge(self, read_refused: bool = False, allowed: bool = True) -> MagicMock:
+        """Runs the judgement with the READ verdict and can() stubbed; answers the can() stub"""
+        judged = MagicMock(return_value=MagicMock(allowed=allowed))
+        object_type = MagicMock()
+        object_type.get_fields.return_value = []
+
+        with patch(f'{HELPER_PATH}.verify_object_allowed',
+                   side_effect=AccessDeniedError('no') if read_refused else None), \
+                patch(f'{HELPER_PATH}.can', judged):
+            abort_unless_move_allowed(self._object(), object_type, self.NEW_PARENT, MagicMock())
+
+        return judged
+
+    def test_an_allowed_move_judges_both_states_as_an_edit(self) -> None:
+        """EDIT, the stored state before, the state placed at the new parent after"""
+        judged = self._judge()
+        _user, operation, before, after = judged.call_args.args
+
+        assert operation.value == 'edit'
+        assert {field['name']: field['value'] for field in before['fields']}['loc'] == self.OLD_PARENT
+        assert {field['name']: field['value'] for field in after['fields']}['loc'] == self.NEW_PARENT
+
+    def test_an_object_the_caller_may_not_read_is_a_403(self) -> None:
+        """The location routes' own message; can() is never asked"""
+        with pytest.raises(HTTPException) as refused:
+            judged = self._judge(read_refused=True)
+            judged.assert_not_called()
+
+        assert refused.value.code == 403
+        assert refused.value.description == LINKED_OBJECT_DENIED_MSG.format(object_id=self.MOVED_ID)
+
+    def test_a_move_the_edit_grant_does_not_cover_is_a_403(self) -> None:
+        """Outside the caller's edit scope, before or after"""
+        with pytest.raises(HTTPException) as refused:
+            self._judge(allowed=False)
+
+        assert refused.value.code == 403
+        assert refused.value.description == LINKED_OBJECT_UPDATE_DENIED_MSG.format(object_id=self.MOVED_ID)
+
+
+
+class TestPlacementUnchanged:
+    """placement_unchanged - an update leaving the placement as it is judges and mirrors nothing about it"""
+
+    @staticmethod
+    def _object(parent: Any) -> dict[str, Any]:
+        """A document with a location field"""
+        return {'fields': [{'name': 'host', 'value': 'a', 'type': 'text'},
+                           {'name': 'loc', 'value': parent, 'type': FieldType.LOCATION.value}]}
+
+    @pytest.mark.parametrize('previous, candidate, name, expected', [
+        (5, 5, None, True),
+        (5, 6, None, False),
+        (5, 5, 'renamed', False),
+        (None, None, None, True),
+        (5, None, None, False),
+    ], ids=['same', 'moved', 'explicit-name', 'both-unplaced', 'unplaced-now'])
+    def test_the_rule(self, previous: Any, candidate: Any, name: str | None, expected: bool) -> None:
+        """Same value and no explicit node name"""
+        assert placement_unchanged(self._object(previous), self._object(candidate), name) is expected
+
+    def test_an_object_without_a_location_field_has_no_placement(self) -> None:
+        """Left to the placement step, which answers None for it"""
+        assert placement_unchanged({'fields': []}, {'fields': []}, None) is False

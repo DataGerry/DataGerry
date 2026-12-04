@@ -807,11 +807,11 @@ class TestManagerFailures:
              patch.object(RackMountsManager, 'get_item', return_value=None):
             assert _mount(rest_api).status_code == HTTPStatus.NOT_FOUND
 
-    def test_a_failed_listing_is_a_400(self, rest_api) -> None:
+    def test_a_failed_listing_is_a_500(self, rest_api) -> None:
         """A failed read of the membership list is reported"""
         with patch.object(RackMountsManager, 'get_mounts_of_rack',
                           side_effect=RackMountsManagerGetError('boom')):
-            assert rest_api.get(f'{ROUTE_URL}/{RACK_ID}/mounts/').status_code == HTTPStatus.BAD_REQUEST
+            assert rest_api.get(f'{ROUTE_URL}/{RACK_ID}/mounts/').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_an_unexpected_listing_error_is_a_500(self, rest_api) -> None:
         """An unanticipated read failure is an internal error"""
@@ -820,13 +820,13 @@ class TestManagerFailures:
 
         assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_a_failed_object_lookup_is_a_400(self, rest_api) -> None:
+    def test_a_failed_object_lookup_is_a_500(self, rest_api) -> None:
         """A failed where-is-this-object lookup is reported"""
         with patch.object(RackMountsManager, 'get_mount_of_object',
                           side_effect=RackMountsManagerGetError('boom')):
             response = rest_api.get(f'{ROUTE_URL}/mounts/object/{OBJECT_ID}')
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_an_unexpected_object_lookup_error_is_a_500(self, rest_api) -> None:
         """An unanticipated lookup failure is an internal error"""
@@ -894,13 +894,13 @@ class TestManagerFailures:
 
         assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_a_failed_overview_read_is_a_400(self, rest_api) -> None:
+    def test_a_failed_overview_read_is_a_500(self, rest_api) -> None:
         """A failed read of the rack's mounts is reported"""
         with patch.object(RackMountsManager, 'get_mounts_of_rack',
                           side_effect=RackMountsManagerGetError('boom')):
             response = rest_api.get(f'{ROUTE_URL}/{RACK_ID}/overview')
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_an_unexpected_overview_error_is_a_500(self, rest_api) -> None:
         """An unanticipated failure while projecting the rack is an internal error"""
@@ -909,13 +909,13 @@ class TestManagerFailures:
 
         assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_a_failed_conflict_read_is_a_400(self, rest_api) -> None:
+    def test_a_failed_conflict_read_is_a_500(self, rest_api) -> None:
         """A failed pre-check read is reported"""
         with patch.object(RackMountsManager, 'get_mounts_in_areas',
                           side_effect=RackMountsManagerGetError('boom')):
             response = rest_api.get(f'{ROUTE_URL}/{RACK_ID}/height_conflicts?height=10')
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_an_unexpected_conflict_error_is_a_500(self, rest_api) -> None:
         """An unanticipated pre-check failure is an internal error"""
@@ -924,11 +924,11 @@ class TestManagerFailures:
 
         assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_a_created_mount_whose_read_back_fails_is_a_400(self, rest_api) -> None:
+    def test_a_created_mount_whose_read_back_fails_is_a_500(self, rest_api) -> None:
         """A read-back failure is distinguished from the write failing"""
         with patch.object(RackMountsManager, 'insert_item', return_value=1), \
              patch.object(RackMountsManager, 'get_item', side_effect=RackMountsManagerGetError('boom')):
-            assert _mount(rest_api).status_code == HTTPStatus.BAD_REQUEST
+            assert _mount(rest_api).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_an_updated_mount_that_cannot_be_read_back_is_a_404(self, rest_api) -> None:
         """A mount that vanished after the update is reported, not returned as null"""
@@ -940,7 +940,7 @@ class TestManagerFailures:
 
         assert response.status_code == HTTPStatus.NOT_FOUND
 
-    def test_an_updated_mount_whose_read_back_fails_is_a_400(self, rest_api) -> None:
+    def test_an_updated_mount_whose_read_back_fails_is_a_500(self, rest_api) -> None:
         """A read-back failure after the update is reported"""
         mount_id = _mount_id(_mount(rest_api))
 
@@ -949,7 +949,7 @@ class TestManagerFailures:
                           side_effect=[_stored_mount(mount_id), RackMountsManagerGetError('boom')]):
             response = rest_api.patch(f'{ROUTE_URL}/{RACK_ID}/mounts/{mount_id}', json={'position': 1})
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_a_refusal_from_the_object_lookup_keeps_its_status(self, rest_api) -> None:
         """
@@ -1473,13 +1473,13 @@ class TestValidateMount:
 
         assert response.status_code == HTTPStatus.BAD_REQUEST
 
-    def test_a_failed_read_is_a_400(self, rest_api) -> None:
+    def test_a_failed_read_is_a_500(self, rest_api) -> None:
         """A database failure is reported, not escaped"""
         with patch.object(RackMountsManager, 'get_mount_of_object',
                           side_effect=RackMountsManagerGetError('boom')):
             response = self._validate(rest_api)
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_an_unexpected_error_is_a_500(self, rest_api) -> None:
         """An unanticipated failure is an internal error"""
@@ -1492,10 +1492,10 @@ class TestValidateMount:
 class TestTheListingUnderANarrowedManager:
     """The mounts manager wraps only its read's typed failure; a bug under it is the server's"""
 
-    def test_a_database_failure_is_a_400(self, rest_api) -> None:
-        """The find's failure is the manager's get error, the route's 400"""
+    def test_a_database_failure_is_a_500(self, rest_api) -> None:
+        """The find's failure is the manager's get error, the route's 500"""
         with patch.object(RackMountsManager, 'find', side_effect=BaseManagerGetError('the read failed')):
-            assert rest_api.get(f'{ROUTE_URL}/{RACK_ID}/mounts/').status_code == HTTPStatus.BAD_REQUEST
+            assert rest_api.get(f'{ROUTE_URL}/{RACK_ID}/mounts/').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_a_programming_error_is_a_500(self, rest_api) -> None:
         """Not dressed up as the 400 a failed read gets"""

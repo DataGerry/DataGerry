@@ -14,48 +14,56 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-The CmdbUserGroups a CmdbType's access control list names must exist
+A type write may carry no ``acl`` - access is managed through the access rules; and its fields' class and audit flag
+only as stored - the Field Protection routes set them (``guard_field_protection``)
 
-``acl.groups.includes`` is keyed by CmdbUserGroup public_id. An entry for a group that does not exist grants nobody,
-so an activated list made only of such entries locks the type - and its objects - for everyone, administrators
-included. The type write routes refuse such an entry (``abort_if_unknown_acl_groups``); the type importer drops it
-instead (``importer_type_repairs.clear_dangling_acl_groups``), since another installation's group ids mean nothing
-here, and a group delete takes the group's entries out of every type ACL (``group_usage_helper``)
+A CmdbType carries no ``acl``: the access engine decides on the scope roles and assignments, and no Type answer shows
+a block. A write sending one is refused (400) - it would change nothing and say otherwise. The write schemas name the
+key (``TYPE_ACL_REFUSED_RULE``) only so the validator keeps it for this refusal instead of dropping it unseen
 """
 from typing import Any
 
-from cmdb.manager import GroupsManager
+from flask import abort
+
+from cmdb.framework.access_rules import protection_problems, template_owned_field_names
+from cmdb.models.type_model import LEGACY_ACL_KEY, CmdbType
 from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
-from cmdb.security.acl.acl_groups import acl_group_ids
-from cmdb.interface.rest_api.routes.routes_helper import abort_on_unknown_references
-from cmdb.interface.rest_api.routes.user_management_routes.cmdb_groups.groups_constants import USER_GROUP_LABEL
+from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_constants import (
+    TYPE_ACL_MANAGED_ELSEWHERE_MESSAGE,
+)
 # -------------------------------------------------------------------------------------------------------------------- #
 
-__all__ = ['abort_if_unknown_acl_groups']
+__all__ = ['abort_if_acl_sent', 'guard_field_protection']
 
 
-def abort_if_unknown_acl_groups(type_data: dict[str, Any], groups_manager: GroupsManager,
-                                stored_acl: Any = None) -> None:
+def abort_if_acl_sent(data: dict[str, Any]) -> None:
     """
-    Refuses a type write whose ``acl`` names a CmdbUserGroup that does not exist
-
-    An entry for a group that does not exist grants nobody, so an activated list made only of such entries locks
-    the type for everyone. On an update only the groups the stored list does not already name are judged: an entry
-    for a missing group that the stored list already carries is inert, and refusing it would make the type
-    unsaveable over an entry the editor may not even be shown. The type importer drops unknown entries instead
-    (``importer_type_repairs.clear_dangling_acl_groups``) - another installation's group ids mean nothing here
+    Refuses a type write sending an ``acl`` - whatever its value, also the old switched-off default
 
     Args:
-        type_data (dict[str, Any]): The type payload, already shape-checked by the write schema
-        groups_manager (GroupsManager): Answers which groups exist, in one read
-        stored_acl (Any): The stored type's ``acl`` on an update; None on a create
+        data (dict[str, Any]): The type payload
 
     Raises:
-        HTTPException: 400 naming the group ids that do not exist
+        HTTPException: 400 when the payload carries the key
     """
-    named: set[int] = set(acl_group_ids(type_data.get(TypeSchemaKey.ACL.value)))
+    if LEGACY_ACL_KEY in data:
+        abort(400, TYPE_ACL_MANAGED_ELSEWHERE_MESSAGE)
 
-    if stored_acl is not None:
-        named -= set(acl_group_ids(stored_acl))
 
-    abort_on_unknown_references(groups_manager, sorted(named), USER_GROUP_LABEL)
+def guard_field_protection(data: dict[str, Any], old_type: CmdbType | None = None) -> None:
+    """
+    Accepts the field classes and audit flags of a type write only as stored, then keeps the stored ones
+
+    Args:
+        data (dict[str, Any]): The type payload after the template reconciliation, changed in place
+        old_type (CmdbType | None): The stored Type; None for a create
+
+    Raises:
+        HTTPException: 400 naming each field sending another class or flag than stored
+    """
+    problems: list[str] = protection_problems(data.get(TypeSchemaKey.FIELDS.value) or [],
+                                              old_type.get_fields() if old_type is not None else [],
+                                              template_owned_field_names(data))
+
+    if problems:
+        abort(400, ' '.join(problems))

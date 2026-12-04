@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Functional tests for the object ACL of the webhook delivery log, through the real REST app
+Functional tests for the object access rules of the webhook delivery log, through the real REST app
 
 The test user's group is denied READ on one type. For an event sent for an object of that type:
 
@@ -32,10 +32,12 @@ from typing import Any
 import pytest
 
 from cmdb.database import MongoDatabaseManager
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.type_model import CmdbType
 from cmdb.models.webhook_model.cmdb_webhook_event import CmdbWebhookEvent
 
 from tests.utils.ipam_doc_builders import make_type_doc
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 ROUTE_URL: str = '/webhook_events'
@@ -49,8 +51,8 @@ ALL_EVENT_IDS: list[int] = [DENIED_EVENT_ID, DENIED_DELETE_EVENT_ID, ALLOWED_EVE
 WEBHOOK_ID: int = 98121
 SECRET_VALUE: str = 'acl-protected-secret'
 PLAIN_VALUE: str = 'readable-value'
-# A group the denied type grants READ - not the test user's
-OTHER_GROUP_ID: str = '2'
+# A group the seeded role grants VIEW on the denied type - not the test user's
+OTHER_GROUP_ID: int = 2
 
 VALUE_KEYS: tuple[str, ...] = ('object_before', 'object_after', 'changes')
 ROW_KEYS: tuple[str, ...] = ('public_id', 'webhook_id', 'operation', 'status', 'response_code')
@@ -74,7 +76,10 @@ def _event(public_id: int, type_id: int, value: str, operation: str = 'UPDATE') 
 
 @pytest.fixture(name='events', autouse=True)
 def fixture_events(database_manager: MongoDatabaseManager, database_name: str):
-    """A denied type with an UPDATE and a DELETE event, an allowed type with one; purged after"""
+    """
+    A denied type with an UPDATE and a DELETE event, an allowed type with one, and the access rules restricting the
+    denied type; purged after
+    """
     types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
     events = database_manager.get_collection(CmdbWebhookEvent.COLLECTION, database_name)
 
@@ -83,15 +88,17 @@ def fixture_events(database_manager: MongoDatabaseManager, database_name: str):
         events.delete_many({'public_id': {'$in': ALL_EVENT_IDS}})
 
     _purge()
-    denied_type = make_type_doc(DENIED_TYPE_ID, 'webhook-acl-denied')
-    denied_type['acl'] = {'activated': True, 'groups': {'includes': {OTHER_GROUP_ID: ['READ']}}}
-    types.insert_many([denied_type, make_type_doc(ALLOWED_TYPE_ID, 'webhook-acl-allowed')])
+    types.insert_many([make_type_doc(DENIED_TYPE_ID, 'webhook-acl-denied'),
+                       make_type_doc(ALLOWED_TYPE_ID, 'webhook-acl-allowed')])
     events.insert_many([
         _event(DENIED_EVENT_ID, DENIED_TYPE_ID, SECRET_VALUE),
         _event(DENIED_DELETE_EVENT_ID, DENIED_TYPE_ID, SECRET_VALUE, operation='DELETE'),
         _event(ALLOWED_EVENT_ID, ALLOWED_TYPE_ID, PLAIN_VALUE),
     ])
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], OTHER_GROUP_ID,
+                                            [DENIED_TYPE_ID], [ScopeOperation.VIEW])
     yield events
+    remove_type_access(database_manager.connector.client[database_name], access)
     _purge()
 
 

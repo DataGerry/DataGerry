@@ -33,6 +33,7 @@ import pytest
 from werkzeug.exceptions import HTTPException
 
 from cmdb.manager.manager_provider_model import ManagerType
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.type_model import SectionType, TypeSchemaKey
 from cmdb.models.type_model.section_key_enum import SectionKey
 from cmdb.models.type_model.section_reference_key_enum import SectionReferenceKey
@@ -53,7 +54,14 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_reference_
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_constants import (
     ReferencedSectionUsageKey,
 )
+from tests.utils.type_acl_engine_stub import decide_by_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
+
+
+@pytest.fixture(autouse=True)
+def _nothing_restricted(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No Type is restricted unless a test says so - the refusals name every dependent"""
+    decide_by_type_access(monkeypatch, {})
 
 PATH: str = 'cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_reference_section_helper'
 
@@ -258,17 +266,39 @@ class TestDescribeSectionDependents:
 
     def test_names_the_label_and_the_id(self) -> None:
         """The message has to be actionable: which type, and where to find it"""
-        assert describe_section_dependents([_dependent()]) == f"'test' (ID:{DEPENDENT_TYPE_ID})"
+        assert describe_section_dependents([_dependent()], _caller()) == f"'test' (ID:{DEPENDENT_TYPE_ID})"
 
     def test_falls_back_to_the_name_without_a_label(self) -> None:
         """A type with no label still has to be identifiable"""
-        assert describe_section_dependents([_dependent(label=None)]) == f"'test' (ID:{DEPENDENT_TYPE_ID})"
+        assert describe_section_dependents([_dependent(label=None)], _caller()) == f"'test' (ID:{DEPENDENT_TYPE_ID})"
 
     def test_joins_several_dependents(self) -> None:
         """Every blocking type is listed, not just the first"""
-        described = describe_section_dependents([_dependent(), _dependent(902, 'second', 'Second')])
+        described = describe_section_dependents([_dependent(), _dependent(902, 'second', 'Second')], _caller())
 
         assert described == f"'test' (ID:{DEPENDENT_TYPE_ID}), 'Second' (ID:902)"
+
+    def test_a_hidden_dependent_is_counted_not_named(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A Type the caller may not read blocks too, but is only counted"""
+        decide_by_type_access(monkeypatch, _readable_by(HIDDEN_DEPENDENT_TYPE_ID, OTHER_GROUP_ID))
+
+        described = describe_section_dependents(
+            [_dependent(), _dependent(HIDDEN_DEPENDENT_TYPE_ID, 'hidden', 'Hidden')], _caller())
+
+        assert described == f"'test' (ID:{DEPENDENT_TYPE_ID}), 1 Type(s) you cannot see"
+        assert 'Hidden' not in described and str(HIDDEN_DEPENDENT_TYPE_ID) not in described
+
+    def test_only_hidden_dependents_are_a_count_alone(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Nothing named at all"""
+        decide_by_type_access(monkeypatch, {
+            HIDDEN_DEPENDENT_TYPE_ID: {OTHER_GROUP_ID: [ScopeOperation.VIEW]},
+            902: {OTHER_GROUP_ID: [ScopeOperation.VIEW]},
+        })
+
+        described = describe_section_dependents(
+            [_dependent(HIDDEN_DEPENDENT_TYPE_ID, 'hidden', 'Hidden'), _dependent(902, 'second', 'Second')], _caller())
+
+        assert described == '2 Type(s) you cannot see'
 
 
 class TestReferencedSectionRemovalBlocker:
@@ -389,6 +419,11 @@ class TestGuardReferencedSectionRemoval:
 class TestBuildReferencedSectionUsagePayload:
     """The pre-check payload."""
 
+    @pytest.fixture(autouse=True)
+    def no_type_restricted(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The access engine answers from no access rule - a test judging dependents registers them"""
+        decide_by_type_access(monkeypatch, {})
+
     def test_reports_the_referencing_types_and_the_blocked_sections(self) -> None:
         """
         The frontend needs both halves: may I delete the type, and may I delete THIS section
@@ -465,14 +500,14 @@ class TestBuildReferencedSectionUsagePayload:
         assert payload[ReferencedSectionUsageKey.COUNT.value] == 0
         assert not payload[ReferencedSectionUsageKey.SECTIONS.value]
 
-    def test_a_hidden_dependent_is_counted_but_not_named(self) -> None:
+    def test_a_hidden_dependent_is_counted_but_not_named(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """
         The guards refuse on every dependent, so COUNT and IN_USE carry it; the caller's group may not READ it,
         so neither REFERENCING_TYPE_IDS nor the section's list names it - the section stays present, empty
         """
         target = _type_with_sections(_section(REFERENCED_SECTION))
         hidden = _dependent_doc([], public_id=HIDDEN_DEPENDENT_TYPE_ID)
-        hidden[TypeSchemaKey.ACL.value] = _acl_granting(OTHER_GROUP_ID)
+        decide_by_type_access(monkeypatch, _readable_by(HIDDEN_DEPENDENT_TYPE_ID, OTHER_GROUP_ID))
 
         with _patch_managers_by_type({ManagerType.TYPES: _types_manager([hidden])}):
             payload = build_referenced_section_usage_payload(_caller(), target)
@@ -482,13 +517,12 @@ class TestBuildReferencedSectionUsagePayload:
         assert payload[ReferencedSectionUsageKey.REFERENCING_TYPE_IDS.value] == []
         assert payload[ReferencedSectionUsageKey.SECTIONS.value] == {REFERENCED_SECTION: []}
 
-    def test_a_readable_dependent_beside_a_hidden_one_is_named(self) -> None:
+    def test_a_readable_dependent_beside_a_hidden_one_is_named(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Only the hidden one is left out of the names; both count"""
         target = _type_with_sections(_section(REFERENCED_SECTION))
         readable = _dependent_doc([])
-        readable[TypeSchemaKey.ACL.value] = _acl_granting(CALLER_GROUP_ID)
         hidden = _dependent_doc([], public_id=HIDDEN_DEPENDENT_TYPE_ID)
-        hidden[TypeSchemaKey.ACL.value] = _acl_granting(OTHER_GROUP_ID)
+        decide_by_type_access(monkeypatch, _readable_by(HIDDEN_DEPENDENT_TYPE_ID, OTHER_GROUP_ID))
 
         with _patch_managers_by_type({ManagerType.TYPES: _types_manager([readable, hidden])}):
             payload = build_referenced_section_usage_payload(_caller(), target)
@@ -499,15 +533,16 @@ class TestBuildReferencedSectionUsagePayload:
                 for entry in payload[ReferencedSectionUsageKey.SECTIONS.value][REFERENCED_SECTION]] == [
                     DEPENDENT_TYPE_ID]
 
-    def test_the_acl_is_read_with_the_dependents(self) -> None:
-        """Judging needs the ACL in the projection - still the one query"""
+    def test_the_type_id_is_read_with_the_dependents(self) -> None:
+        """Judging asks the access engine by the dependent's public_id, so the projection carries it - still the
+        one query"""
         target = _type_with_sections(_section(REFERENCED_SECTION))
         manager = _types_manager()
 
         with _patch_managers_by_type({ManagerType.TYPES: manager}):
             build_referenced_section_usage_payload(_caller(), target)
 
-        assert manager.find.call_args.kwargs['projection'][TypeSchemaKey.ACL.value] == 1
+        assert manager.find.call_args.kwargs['projection'][TypeSchemaKey.PUBLIC_ID.value] == 1
 
 
 HIDDEN_DEPENDENT_TYPE_ID: int = 902
@@ -517,12 +552,12 @@ OTHER_GROUP_ID: int = 6
 
 def _caller() -> SimpleNamespace:
     """The caller; only its group is read when a dependent is judged."""
-    return SimpleNamespace(group_id=CALLER_GROUP_ID)
+    return SimpleNamespace(group_ids=[CALLER_GROUP_ID])
 
 
-def _acl_granting(group_id: int) -> dict[str, Any]:
-    """An activated ACL granting READ to that group alone."""
-    return {'activated': True, 'groups': {'includes': {str(group_id): ['READ']}}}
+def _readable_by(type_id: int, group_id: int) -> dict[int, dict[int, list[ScopeOperation]]]:
+    """Access rules restricting the type, granting READ to that group alone."""
+    return {type_id: {group_id: [ScopeOperation.VIEW]}}
 
 
 # -------------------------------------- referenced-section EMPTYING guard (C) --------------------------------------- #

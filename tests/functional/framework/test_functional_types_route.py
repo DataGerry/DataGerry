@@ -21,7 +21,7 @@ HTTP status codes, schema validation, the uniqueness guard returning 400 on a
 duplicate name, the 404 on a missing id, the JSON envelope returned by GET-list,
 the PUT round-trip, and the DELETE 200 + follow-up 404. The CRUD behavior itself
 is asserted at the manager layer; these tests only verify the route wraps it
-correctly
+correctly. A Type the listings must hide is restricted by seeded access rules
 """
 import json
 from datetime import datetime, timezone
@@ -32,6 +32,7 @@ import pytest
 
 from cmdb.database import MongoDatabaseManager
 from cmdb.manager import TypesManager, ObjectsManager
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.type_model import CmdbType, TypeSchemaKey
 from cmdb.models.type_model.section_type_enum import SectionType
 from cmdb.models.special_type_model.special_type_enum import SpecialType
@@ -60,6 +61,10 @@ from cmdb.errors.manager.types_manager import (
     TypesManagerDeleteError,
 )
 from cmdb.errors.manager.objects_manager import ObjectsManagerGetError
+from tests.utils.type_access_seed import (
+    SeededAccess, lock_types, remove_type_access, remove_type_access_of_types, seed_type_access,
+)
+from cmdb.interface.rest_api.responses.response_parameters.type_parameters import OPERATIONS_RENAMED_MESSAGE
 # -------------------------------------------------------------------------------------------------------------------- #
 
 ROUTE_URL: str = '/types'
@@ -139,7 +144,6 @@ def _type_payload(public_id: int, label: str) -> dict[str, Any]:
             'sections': [{'type': 'section', 'name': 'main', 'label': 'Main', 'fields': [NAME_FIELD]}],
             'summary': {'fields': [NAME_FIELD]},
         },
-        'acl': {'activated': False, 'groups': {'includes': None}},
         'version': SEED_VERSION,
     }
 
@@ -545,7 +549,7 @@ class TestDeleteTypeRelationSides:
             {'public_id': RELATION_ID_SHARED_SIDE})
         assert stored['parent_type_ids'] == [TYPE_ID_RELATION_PARTNER]
 
-    def test_a_failed_relation_read_is_a_400(self, rest_api, monkeypatch) -> None:
+    def test_a_failed_relation_read_is_a_500(self, rest_api, monkeypatch) -> None:
         """The delete cannot tell whether it would empty a side - it is refused with its own message"""
         monkeypatch.setattr(
             RelationsManager, 'find_relations_left_without_types',
@@ -554,7 +558,7 @@ class TestDeleteTypeRelationSides:
 
         response = rest_api.delete(f'{ROUTE_URL}/{TYPE_ID_LAST_RELATION_TYPE}')
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.get_json()['message'] == RELATION_LAST_TYPE_CHECK_FAILED_MESSAGE.format(
             public_id=TYPE_ID_LAST_RELATION_TYPE)
 
@@ -747,13 +751,13 @@ class TestTypeErrorMapping:
 
         assert response.status_code == HTTPStatus.BAD_REQUEST
 
-    def test_insert_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A TypesManagerGetError raised during the uniqueness check maps POST to 400."""
+    def test_insert_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A TypesManagerGetError raised during the uniqueness check maps POST to 500."""
         monkeypatch.setattr(TypesManager, 'get_type', _raiser(TypesManagerGetError('boom')))
 
         response = rest_api.post(f'{ROUTE_URL}/', json=_type_payload(TYPE_ID_FOR_CREATE, ORIGINAL_LABEL))
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_insert_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error from insert_type maps POST to 500."""
@@ -764,17 +768,17 @@ class TestTypeErrorMapping:
         assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     # ---- READ ---- #
-    def test_list_iteration_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A TypesManagerIterationError from iterate maps the list route to 400."""
+    def test_list_iteration_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A TypesManagerIterationError from iterate maps the list route to 500."""
         monkeypatch.setattr(TypesManager, 'iterate', _raiser(TypesManagerIterationError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_overview_iteration_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A TypesManagerIterationError maps the overview route to 400."""
+    def test_overview_iteration_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A TypesManagerIterationError maps the overview route to 500."""
         monkeypatch.setattr(TypesManager, 'iterate', _raiser(TypesManagerIterationError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/overview').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/overview').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_overview_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error maps the overview route to 500."""
@@ -782,11 +786,11 @@ class TestTypeErrorMapping:
 
         assert rest_api.get(f'{ROUTE_URL}/overview').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_get_single_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A TypesManagerGetError from get_type maps the single-get route to 400."""
+    def test_get_single_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A TypesManagerGetError from get_type maps the single-get route to 500."""
         monkeypatch.setattr(TypesManager, 'get_type', _raiser(TypesManagerGetError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/{MISSING_TYPE_ID}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/{MISSING_TYPE_ID}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_get_single_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error from get_type maps the single-get route to 500."""
@@ -794,11 +798,12 @@ class TestTypeErrorMapping:
 
         assert rest_api.get(f'{ROUTE_URL}/{MISSING_TYPE_ID}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_count_objects_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """An ObjectsManagerGetError from count_documents maps the count route to 400."""
+    def test_count_objects_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """An ObjectsManagerGetError from count_documents maps the count route to 500."""
         monkeypatch.setattr(ObjectsManager, 'count_documents', _raiser(ObjectsManagerGetError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/count_objects/{MISSING_TYPE_ID}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/count_objects/{MISSING_TYPE_ID}').status_code \
+            == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_count_objects_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error from count_documents maps the count route to 500."""
@@ -807,19 +812,19 @@ class TestTypeErrorMapping:
         assert rest_api.get(f'{ROUTE_URL}/count_objects/{MISSING_TYPE_ID}').status_code \
             == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_location_field_usage_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A TypesManagerGetError while resolving the type maps the usage route to 400."""
+    def test_location_field_usage_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A TypesManagerGetError while resolving the type maps the usage route to 500."""
         monkeypatch.setattr(TypesManager, 'get_type_instance', _raiser(TypesManagerGetError('boom')))
 
         assert rest_api.get(f'{ROUTE_URL}/location_field_usage/{MISSING_TYPE_ID}').status_code \
-            == HTTPStatus.BAD_REQUEST
+            == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_referenced_section_usage_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A TypesManagerGetError while resolving the type maps the reference-usage route to 400."""
+    def test_referenced_section_usage_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A TypesManagerGetError while resolving the type maps the reference-usage route to 500."""
         monkeypatch.setattr(TypesManager, 'get_type_instance', _raiser(TypesManagerGetError('boom')))
 
         assert rest_api.get(f'{ROUTE_URL}/referenced_section_usage/{MISSING_TYPE_ID}').status_code \
-            == HTTPStatus.BAD_REQUEST
+            == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_referenced_section_usage_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """Any other failure while resolving the type is a 500, not a masked 400."""
@@ -829,13 +834,13 @@ class TestTypeErrorMapping:
             == HTTPStatus.INTERNAL_SERVER_ERROR
 
     # ---- UPDATE ---- #
-    def test_update_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A TypesManagerGetError from the update lookup maps PUT to 400."""
+    def test_update_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A TypesManagerGetError from the update lookup maps PUT to 500."""
         monkeypatch.setattr(TypesManager, 'get_type_instance', _raiser(TypesManagerGetError('boom')))
 
         response = rest_api.put(f'{ROUTE_URL}/{MISSING_TYPE_ID}', json=_type_payload(MISSING_TYPE_ID, UPDATED_LABEL))
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.get_json()['message'] == TYPE_UPDATE_TYPE_READ_FAILED_MESSAGE.format(public_id=MISSING_TYPE_ID)
 
     def test_update_update_error_returns_400(self, rest_api, monkeypatch, database_manager, database_name) -> None:
@@ -867,8 +872,8 @@ class TestTypeErrorMapping:
         finally:
             _drop_type(database_manager, database_name, TYPE_ID_FOR_UPDATE)
 
-    def test_a_guard_read_failure_returns_400(self, rest_api, monkeypatch, database_manager, database_name) -> None:
-        """A read the guards need fails before anything is written: 400 naming the Objects, the Type unchanged"""
+    def test_a_guard_read_failure_returns_500(self, rest_api, monkeypatch, database_manager, database_name) -> None:
+        """A read the guards need fails before anything is written: 500 naming the Objects, the Type unchanged"""
         _insert_type_doc(database_manager, database_name, TYPE_ID_FOR_UPDATE, ORIGINAL_LABEL)
         monkeypatch.setattr(types_update_helper, 'guard_location_field_removal', _raiser(ObjectsManagerGetError('boom')))
 
@@ -876,7 +881,7 @@ class TestTypeErrorMapping:
             response = rest_api.put(
                 f'{ROUTE_URL}/{TYPE_ID_FOR_UPDATE}', json=_type_payload(TYPE_ID_FOR_UPDATE, UPDATED_LABEL)
             )
-            assert response.status_code == HTTPStatus.BAD_REQUEST
+            assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
             assert response.get_json()['message'] == TYPE_UPDATE_OBJECTS_READ_FAILED_MESSAGE.format(
                 public_id=TYPE_ID_FOR_UPDATE,
             )
@@ -912,11 +917,11 @@ class TestTypeErrorMapping:
             _drop_type(database_manager, database_name, TYPE_ID_FOR_UPDATE)
 
     # ---- DELETE ---- #
-    def test_delete_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A TypesManagerGetError from the delete lookup maps DELETE to 400."""
+    def test_delete_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A TypesManagerGetError from the delete lookup maps DELETE to 500."""
         monkeypatch.setattr(TypesManager, 'get_type', _raiser(TypesManagerGetError('boom')))
 
-        assert rest_api.delete(f'{ROUTE_URL}/{MISSING_TYPE_ID}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.delete(f'{ROUTE_URL}/{MISSING_TYPE_ID}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_delete_delete_error_returns_400(self, rest_api, monkeypatch, database_manager, database_name) -> None:
         """A TypesManagerDeleteError maps DELETE to 400."""
@@ -928,15 +933,15 @@ class TestTypeErrorMapping:
         finally:
             _drop_type(database_manager, database_name, TYPE_ID_FOR_DELETE)
 
-    def test_delete_object_count_error_returns_400(
+    def test_delete_object_count_error_returns_500(
         self, rest_api, monkeypatch, database_manager, database_name,
     ) -> None:
-        """An ObjectsManagerGetError while checking deletability maps DELETE to 400."""
+        """An ObjectsManagerGetError while checking deletability maps DELETE to 500."""
         _insert_type_doc(database_manager, database_name, TYPE_ID_FOR_DELETE, ORIGINAL_LABEL)
         monkeypatch.setattr(ObjectsManager, 'count_documents', _raiser(ObjectsManagerGetError('boom')))
 
         try:
-            assert rest_api.delete(f'{ROUTE_URL}/{TYPE_ID_FOR_DELETE}').status_code == HTTPStatus.BAD_REQUEST
+            assert rest_api.delete(f'{ROUTE_URL}/{TYPE_ID_FOR_DELETE}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         finally:
             _drop_type(database_manager, database_name, TYPE_ID_FOR_DELETE)
 
@@ -971,6 +976,38 @@ class TestReferencedSectionGuard:
 
         _drop_type(database_manager, database_name, TYPE_ID_REFERENCED)
         _drop_type(database_manager, database_name, TYPE_ID_DEPENDENT)
+
+    @pytest.fixture(name='dependent_hidden')
+    def fixture_dependent_hidden(self, database_manager: MongoDatabaseManager, database_name: str):
+        """Restricts the dependent Type so nobody - the suite's admin included - may read it; removed afterwards"""
+        database = database_manager.connector.client.get_database(database_name)
+        seeded = lock_types(database, [TYPE_ID_DEPENDENT])
+
+        yield
+
+        remove_type_access(database, seeded)
+
+    @pytest.mark.usefixtures('dependent_hidden')
+    def test_a_hidden_dependent_is_counted_not_named_in_the_removal_refusal(self, rest_api) -> None:
+        """Still refused - the dependent blocks - but neither its label nor its id is told"""
+        payload = _without_section(_referenced_type_payload(), REFERENCED_SECTION_NAME)
+
+        response = rest_api.put(f'{ROUTE_URL}/{TYPE_ID_REFERENCED}', json=payload)
+        message: str = response.get_json()['message']
+
+        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert '1 Type(s) you cannot see' in message
+        assert str(TYPE_ID_DEPENDENT) not in message and "'test'" not in message
+
+    @pytest.mark.usefixtures('dependent_hidden')
+    def test_a_hidden_dependent_is_counted_not_named_in_the_delete_refusal(self, rest_api) -> None:
+        """The Type delete refuses on it the same way"""
+        response = rest_api.delete(f'{ROUTE_URL}/{TYPE_ID_REFERENCED}')
+        message: str = response.get_json()['message']
+
+        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert '1 Type(s) you cannot see' in message
+        assert str(TYPE_ID_DEPENDENT) not in message
 
     def test_removing_the_referenced_section_returns_400(self, rest_api) -> None:
         """Removing the referenced section is refused, naming the dependent Type."""
@@ -1139,9 +1176,9 @@ class TestReferencedSectionGuard:
 # -------------------------------------------------------------------------------------------------------------------- #
 #                                             LISTING FILTERS AND ACCESS CONTROL                                       #
 # -------------------------------------------------------------------------------------------------------------------- #
-def _denied_acl() -> dict[str, Any]:
-    """An activated ACL granting the admin group everything except READ."""
-    return {'activated': True, 'groups': {'includes': {str(ADMIN_GROUP_ID): ['CREATE', 'UPDATE', 'DELETE']}}}
+# The admin group holds everything except VIEW on the denied type, and CREATE + EDIT only on the create-only one
+ALL_BUT_VIEW: list[ScopeOperation] = [ScopeOperation.CREATE, ScopeOperation.EDIT, ScopeOperation.DELETE]
+CREATE_AND_EDIT: list[ScopeOperation] = [ScopeOperation.CREATE, ScopeOperation.EDIT]
 
 
 class TestListingFilterEcho:
@@ -1368,22 +1405,22 @@ class TestListingCategoryFilters:
 
 
 class TestListingAccessControl:
-    """Both listings are restricted to the types the requesting user's group may READ."""
+    """Both listings are restricted to the types the requesting user's group may VIEW."""
 
     @pytest.fixture(autouse=True)
     def _seed(self, database_manager: MongoDatabaseManager, database_name: str):
         """One type the admin group may read and one it may not."""
         types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
-        denied = _type_doc(TYPE_ID_ACL_DENIED, ORIGINAL_LABEL)
-        denied['acl'] = _denied_acl()
-
         types.insert_one(_type_doc(TYPE_ID_UNCATEGORIZED, ORIGINAL_LABEL))
-        types.insert_one(denied)
+        types.insert_one(_type_doc(TYPE_ID_ACL_DENIED, ORIGINAL_LABEL))
+        access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
+                                                [TYPE_ID_ACL_DENIED], ALL_BUT_VIEW)
         yield
+        remove_type_access(database_manager.connector.client[database_name], access)
         types.delete_many({'public_id': {'$in': [TYPE_ID_UNCATEGORIZED, TYPE_ID_ACL_DENIED]}})
 
     def test_a_denied_type_is_absent_from_the_listing(self, rest_api) -> None:
-        """The route enforces the ACL itself - no client-supplied filter is involved."""
+        """The route enforces the access rules itself - no client-supplied filter is involved."""
         response = rest_api.get(f'{ROUTE_URL}/?limit=0')
 
         listed = [result['public_id'] for result in response.get_json()['results']]
@@ -1425,15 +1462,11 @@ class TestListingAccessControl:
         assert response.status_code == HTTPStatus.OK
         assert response.get_json()['results'] == []
 
-    def test_a_deactivated_acl_is_listed(
+    def test_an_unrestricted_type_is_listed(
         self, rest_api, database_manager: MongoDatabaseManager, database_name: str
     ) -> None:
-        """Access control is opt-in: a switched-off ACL restricts nothing."""
-        types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
-        types.update_one(
-            {'public_id': TYPE_ID_ACL_DENIED},
-            {'$set': {'acl': {'activated': False, 'groups': {'includes': {}}}}},
-        )
+        """Access control is opt-in: a Type no role names is not restricted."""
+        remove_type_access_of_types(database_manager.connector.client[database_name], [TYPE_ID_ACL_DENIED])
 
         response = rest_api.get(f'{ROUTE_URL}/?limit=0')
         listed = [result['public_id'] for result in response.get_json()['results']]
@@ -1441,118 +1474,19 @@ class TestListingAccessControl:
         assert TYPE_ID_ACL_DENIED in listed
 
 
-class TestCreateNormalisesTheAcl:
-    """
-    ``POST /types/`` stores the same ``acl`` block every other write path stores
-
-    The insert hands the raw payload to the manager, so without completion here a create without an ``acl``
-    would store a document without one and the first edit would silently add it - two stored shapes for
-    one meaning, decided by whether anyone had edited the type.
-    """
-
-    @staticmethod
-    def _stored_acl(database_manager: MongoDatabaseManager, database_name: str) -> dict[str, Any]:
-        """
-        The acl block as it actually landed in the collection
-
-        Found by the type NAME: the payload cannot choose the id (it is server-owned), and the name
-        is unique.
-        """
-        stored = database_manager.get_collection(CmdbType.COLLECTION, database_name).find_one(
-            {'name': TYPE_NAME_FOR_CREATE}
-        )
-
-        return stored['acl']
-
-    @pytest.fixture(autouse=True)
-    def _cleanup(self, database_manager: MongoDatabaseManager, database_name: str):
-        """Removes the created type after each test."""
-        yield
-        database_manager.get_collection(CmdbType.COLLECTION, database_name)\
-            .delete_many({'name': TYPE_NAME_FOR_CREATE})
-
-    def test_a_payload_without_an_acl_stores_the_default(
-        self, rest_api, database_manager: MongoDatabaseManager, database_name: str
-    ) -> None:
-        """The deactivated, group-less block - access control is opt-in."""
-        payload = _type_payload(TYPE_ID_FOR_CREATE, ORIGINAL_LABEL)
-        del payload['acl']
-
-        response = rest_api.post(f'{ROUTE_URL}/', json=payload)
-
-        assert response.status_code == HTTPStatus.CREATED
-        assert self._stored_acl(database_manager, database_name) == {
-            'activated': False, 'groups': {'includes': {}},
-        }
-
-    def test_a_partial_acl_is_completed_rather_than_refused(
-        self, rest_api, database_manager: MongoDatabaseManager, database_name: str
-    ) -> None:
-        """Groups without the flag is the shape the model and the query most easily read differently."""
-        payload = _type_payload(TYPE_ID_FOR_CREATE, ORIGINAL_LABEL)
-        payload['acl'] = {'groups': {'includes': {str(ADMIN_GROUP_ID): ['READ']}}}
-
-        response = rest_api.post(f'{ROUTE_URL}/', json=payload)
-
-        assert response.status_code == HTTPStatus.CREATED
-        assert self._stored_acl(database_manager, database_name) == {
-            'activated': False,
-            'groups': {'includes': {str(ADMIN_GROUP_ID): ['READ']}},
-        }
-
-    def test_an_activated_acl_survives_the_normalisation(
-        self, rest_api, database_manager: MongoDatabaseManager, database_name: str
-    ) -> None:
-        """Completing the block must not switch anyone's access control off."""
-        payload = _type_payload(TYPE_ID_FOR_CREATE, ORIGINAL_LABEL)
-        payload['acl'] = {'activated': True, 'groups': {'includes': {str(ADMIN_GROUP_ID): ['READ']}}}
-
-        response = rest_api.post(f'{ROUTE_URL}/', json=payload)
-
-        assert response.status_code == HTTPStatus.CREATED
-        assert self._stored_acl(database_manager, database_name) == payload['acl']
-
-    def test_a_null_groups_does_not_become_a_500(
-        self, rest_api, database_manager: MongoDatabaseManager, database_name: str
-    ) -> None:
-        """``GroupACL.from_data`` must not raise on a null groups, and the create path must not inherit one."""
-        payload = _type_payload(TYPE_ID_FOR_CREATE, ORIGINAL_LABEL)
-        payload['acl'] = {'activated': False, 'groups': None}
-
-        response = rest_api.post(f'{ROUTE_URL}/', json=payload)
-
-        assert response.status_code == HTTPStatus.CREATED
-        assert self._stored_acl(database_manager, database_name) == {
-            'activated': False, 'groups': {'includes': {}},
-        }
-
-    def test_the_created_type_reads_back_with_the_same_acl(self, rest_api) -> None:
-        """The response and the stored document agree, so no client sees a different shape."""
-        payload = _type_payload(TYPE_ID_FOR_CREATE, ORIGINAL_LABEL)
-        del payload['acl']
-        created = rest_api.post(f'{ROUTE_URL}/', json=payload)
-
-        body = rest_api.get(f"{ROUTE_URL}/{created.get_json()['result_id']}").get_json()
-
-        assert body['result']['acl'] == {'activated': False, 'groups': {'includes': {}}}
-
-
-class TestListingAclParameter:
-    """``?acl=`` names the permission the listing filter asks about, replacing the READ default."""
+class TestListingOperationsParameter:
+    """``?operations=`` names the operations the listing filter asks about, replacing the view default."""
 
     @pytest.fixture(autouse=True)
     def _seed(self, database_manager: MongoDatabaseManager, database_name: str):
-        """One readable type and one the admin group may CREATE but not READ."""
+        """One viewable type and one the admin group may create and edit but not view."""
         types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
-        create_only = _type_doc(TYPE_ID_ACL_CREATE_ONLY, ORIGINAL_LABEL)
-        create_only['acl'] = {
-            'activated': True,
-            'groups': {'includes': {str(ADMIN_GROUP_ID): ['CREATE', 'UPDATE']}},
-        }
-
         types.insert_one(_type_doc(TYPE_ID_UNCATEGORIZED, ORIGINAL_LABEL))
-        types.insert_one(create_only)
+        types.insert_one(_type_doc(TYPE_ID_ACL_CREATE_ONLY, ORIGINAL_LABEL))
+        access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
+                                                [TYPE_ID_ACL_CREATE_ONLY], CREATE_AND_EDIT)
         yield
+        remove_type_access(database_manager.connector.client[database_name], access)
         types.delete_many({'public_id': {'$in': [TYPE_ID_UNCATEGORIZED, TYPE_ID_ACL_CREATE_ONLY]}})
 
     @staticmethod
@@ -1560,23 +1494,23 @@ class TestListingAclParameter:
         """The public_ids in a listing response."""
         return [result['public_id'] for result in response.get_json()['results']]
 
-    def test_the_default_listing_asks_for_read(self, rest_api) -> None:
-        """Without the parameter nothing changes: a CREATE-only type stays hidden."""
+    def test_the_default_listing_asks_for_view(self, rest_api) -> None:
+        """Without the parameter nothing changes: a create-only type stays hidden."""
         response = rest_api.get(f'{ROUTE_URL}/?limit=0')
 
         assert response.status_code == HTTPStatus.OK
         assert TYPE_ID_ACL_CREATE_ONLY not in self._listed_ids(response)
 
     def test_asking_for_create_lists_the_create_only_type(self, rest_api) -> None:
-        """?acl=CREATE replaces READ - this is what object-add asks for."""
-        response = rest_api.get(f'{ROUTE_URL}/?limit=0&acl=CREATE')
+        """?operations=create replaces view - this is what object-add asks for."""
+        response = rest_api.get(f'{ROUTE_URL}/?limit=0&operations=create')
 
         assert response.status_code == HTTPStatus.OK
         assert TYPE_ID_ACL_CREATE_ONLY in self._listed_ids(response)
 
-    def test_asking_for_read_and_create_requires_both(self, rest_api) -> None:
-        """A comma list is a conjunction, so the CREATE-only type drops out again."""
-        response = rest_api.get(f'{ROUTE_URL}/?limit=0&acl=READ,CREATE')
+    def test_asking_for_view_and_create_requires_both(self, rest_api) -> None:
+        """A comma list is a conjunction, so the create-only type drops out again."""
+        response = rest_api.get(f'{ROUTE_URL}/?limit=0&operations=view,create')
 
         listed = self._listed_ids(response)
 
@@ -1584,41 +1518,48 @@ class TestListingAclParameter:
         assert TYPE_ID_ACL_CREATE_ONLY not in listed
         assert TYPE_ID_UNCATEGORIZED in listed
 
-    def test_the_total_follows_the_requested_permission(self, rest_api) -> None:
+    def test_the_total_follows_the_requested_operation(self, rest_api) -> None:
         """The rule is in the criteria, so the count aggregation asks the same question."""
-        body = rest_api.get(f'{ROUTE_URL}/?limit=0&acl=CREATE').get_json()
+        body = rest_api.get(f'{ROUTE_URL}/?limit=0&operations=create').get_json()
 
         assert body['total'] == len(body['results'])
 
-    def test_an_unlicensed_permission_name_is_refused(self, rest_api) -> None:
-        """An unknown permission would match no group entry and hide everything - so it is a 400."""
-        assert rest_api.get(f'{ROUTE_URL}/?acl=NOPE').status_code == HTTPStatus.BAD_REQUEST
+    @pytest.mark.parametrize('value', ['nope', 'VIEW', 'READ', ''], ids=['unknown', 'upper-case', 'old-name', 'empty'])
+    def test_an_unusable_value_is_refused(self, rest_api, value: str) -> None:
+        """An unknown, upper-case, old or empty value is a 400 naming the operations - never a silent filter"""
+        response = rest_api.get(f'{ROUTE_URL}/', query_string={'operations': value})
 
-    def test_a_lowercase_permission_is_refused(self, rest_api) -> None:
-        """A stored ACL holds the upper-case value; 'read' would silently match nothing."""
-        assert rest_api.get(f'{ROUTE_URL}/?acl=read').status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert 'view, create, edit, delete' in response.get_json()['message']
 
-    def test_an_empty_acl_is_refused(self, rest_api) -> None:
-        """An empty $all matches nothing, so an empty value must not mean 'no restriction'."""
-        assert rest_api.get(f'{ROUTE_URL}/?acl=').status_code == HTTPStatus.BAD_REQUEST
+    @pytest.mark.parametrize('value', ['READ', 'CREATE', 'view'])
+    def test_the_old_parameter_is_refused_naming_the_new_one(self, rest_api, value: str) -> None:
+        """?acl= is no longer read - a client still sending it gets a 400 instead of the view list"""
+        response = rest_api.get(f'{ROUTE_URL}/', query_string={'acl': value})
 
-    def test_a_repeated_key_is_refused_rather_than_silently_narrowed(self, rest_api) -> None:
+        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert OPERATIONS_RENAMED_MESSAGE in response.get_json()['message']
+
+    def test_a_repeated_key_is_answered_as_its_first_value(self, rest_api) -> None:
         """
-        ``?acl=READ&acl=CREATE`` is not how the parameter is spelled
+        ``?operations=create&operations=view`` is not how the parameter is spelled
 
-        ``request.args.to_dict()`` keeps only the first value of a repeated key, so this shape would
-        silently narrow to READ. The first value is a valid permission, so it parses - this pins that
-        the request is *answered as READ*, which is why the documented spelling is a comma list.
+        ``request.args.to_dict()`` keeps only the first value of a repeated key, so this shape is answered as its
+        first value - which is why the documented spelling is a comma list.
         """
-        repeated = rest_api.get(f'{ROUTE_URL}/?limit=0&acl=CREATE&acl=READ')
+        repeated = rest_api.get(f'{ROUTE_URL}/?limit=0&operations=create&operations=view')
 
         assert repeated.status_code == HTTPStatus.OK
         assert TYPE_ID_ACL_CREATE_ONLY in self._listed_ids(repeated)
 
     def test_the_overview_refuses_the_parameter(self, rest_api) -> None:
-        """It always asks for READ, and a parameter accepted and ignored is worse than none."""
-        assert rest_api.get(f'{ROUTE_URL}/overview?acl=CREATE').status_code == HTTPStatus.BAD_REQUEST
+        """It always asks for view, and a parameter accepted and ignored is worse than none."""
+        assert rest_api.get(f'{ROUTE_URL}/overview?operations=create').status_code == HTTPStatus.BAD_REQUEST
 
-    def test_the_overview_tolerates_an_explicit_read(self, rest_api) -> None:
-        """``?acl=READ`` asks the overview for exactly what it already does, so it is not an error."""
-        assert rest_api.get(f'{ROUTE_URL}/overview?limit=0&acl=READ').status_code == HTTPStatus.OK
+    def test_the_overview_tolerates_an_explicit_view(self, rest_api) -> None:
+        """``?operations=view`` asks the overview for exactly what it already does, so it is not an error."""
+        assert rest_api.get(f'{ROUTE_URL}/overview?limit=0&operations=view').status_code == HTTPStatus.OK
+
+    def test_the_overview_refuses_the_old_parameter_too(self, rest_api) -> None:
+        """The same 400 as the listing"""
+        assert rest_api.get(f'{ROUTE_URL}/overview?acl=READ').status_code == HTTPStatus.BAD_REQUEST

@@ -15,7 +15,7 @@
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 # set environment variables
-BUILDVAR_VERSION = 3.3.2
+BUILDVAR_VERSION = 3.3.1
 BIN_PYINSTALLER = pyinstaller
 DATEVAR := $(shell date '+%a %b %d %Y')
 
@@ -157,6 +157,20 @@ bin: requirements buildvars webapp
 		--hidden-import cmdb.database.updater.versions.updater_20261116 \
 		--hidden-import cmdb.database.updater.versions.updater_20261117 \
 		--hidden-import cmdb.database.updater.versions.updater_20261118 \
+		--hidden-import cmdb.database.updater.versions.updater_20261119 \
+		--hidden-import cmdb.database.updater.versions.updater_20261120 \
+		--hidden-import cmdb.database.updater.versions.updater_20261121 \
+		--hidden-import cmdb.database.updater.versions.updater_20261122 \
+		--hidden-import cmdb.database.updater.versions.updater_20261125 \
+		--hidden-import cmdb.database.updater.versions.updater_20261126 \
+		--hidden-import cmdb.database.updater.versions.updater_20261127 \
+		--hidden-import cmdb.database.updater.versions.updater_20261128 \
+		--hidden-import cmdb.database.updater.versions.updater_20261129 \
+		--hidden-import cmdb.database.updater.versions.updater_20261130 \
+		--hidden-import cmdb.database.updater.versions.updater_20261201 \
+		--hidden-import cmdb.database.updater.versions.updater_20261202 \
+		--hidden-import cmdb.database.updater.versions.updater_20261203 \
+		--hidden-import cmdb.database.updater.versions.updater_20261204 \
 		--hidden-import cmdb.framework.exporter \
 		--hidden-import cmdb.framework.exporter.format \
 		--hidden-import cmdb.interface.gunicorn \

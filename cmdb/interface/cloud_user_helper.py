@@ -39,6 +39,7 @@ from flask import current_app
 
 from cmdb.database.database_services import DatabaseUpdater, bring_database_up_to_date
 from cmdb.database.database_services.database_services_constants import TenantSetupLock
+from cmdb.framework.person_sync.sync_hooks import sync_user_outside_request
 from cmdb.manager.system_manager.settings_manager import SettingsManager
 from cmdb.manager.system_manager.settings_section_lock import SectionLockSpec, settings_section_lock
 from cmdb.manager import (
@@ -217,6 +218,9 @@ def _sync_api_cached_user(
     The portal returns a single subscription for an API login. An already-cached user just gets the
     api_key stamped onto the matching subscription; an uncached user is only created when its database
     exists, and then from the FULL subscription list (a second portal call) with the api_key applied.
+    The entry is written as an upsert keyed on the email: requests with the same credentials can run this
+    concurrently, and the "not cached" answer read before the two portal calls is stale by the write - a plain
+    insert would lose to the first request's entry on the unique email index.
     The password of a newly cached user is HMAC-hashed before storage so it matches what
     `CachedUserManager.get_validated_user_data` compares against (which hashes the login password) -
     otherwise the cached entry never validates and every request falls back to the portal.
@@ -260,7 +264,7 @@ def _sync_api_cached_user(
                 sub[CachedSubscriptionKey.API_KEY.value] = x_api_key
                 break
 
-        cached_user_manager.insert_cached_user(full_user_data)
+        cached_user_manager.update_cached_user(email, full_user_data)
 
 
 def _cached_password_is_current(
@@ -301,7 +305,8 @@ def _sync_frontend_cached_user(
     Syncs the cached user for a frontend login (all subscriptions cached)
 
     A new user is cached as-is; an existing cached user is refreshed with the fresh subscription data,
-    restoring any api_key that was previously stored for a given database
+    restoring any api_key that was previously stored for a given database. Both are upserts keyed on the email,
+    so a concurrent request that cached the user first is overwritten rather than answered with a duplicate key
 
     Args:
         cached_user_manager (CachedUserManager): The cached-user store
@@ -310,7 +315,7 @@ def _sync_frontend_cached_user(
         user_exists_in_cache (bool): Whether the user is already cached
     """
     if not user_exists_in_cache:
-        cached_user_manager.insert_cached_user(user_data)
+        cached_user_manager.update_cached_user(email, user_data)
         return
 
     cached_user = cached_user_manager.get_cached_user(email)
@@ -403,7 +408,8 @@ def set_admin_user(user_data: dict[str, Any], subscription: dict[str, Any]) -> N
 
     Creates the admin user in the subscription's database when it is missing - a member of the administrator group
     (``ADMIN_GROUP_ID``) - otherwise updates the existing user's database, api_level and config_items_limit from the
-    subscription. The user is looked up by email. A created user stores
+    subscription. The user is looked up by email, and mirrored into its person afterwards
+    (``sync_user_outside_request``, which never fails the login). A created user stores
     ``user_data['password']`` AS GIVEN: it is already the password's HMAC (``check_user_in_service_portal``
     answers it so), and hashing it again stored a digest no password could ever match. Both numbers
     are converted with int() once, before either branch, so a created and an updated user store the
@@ -438,7 +444,7 @@ def set_admin_user(user_data: dict[str, Any], subscription: dict[str, Any]) -> N
 
     try:
         if not admin_user_from_db:
-            users_manager.insert_user(CmdbUser(
+            admin_user_from_db = CmdbUser(
                 public_id=users_manager.get_next_public_id(inc_id=True),
                 user_name=user_data[CmdbUserKey.USER_NAME.value],
                 email=user_data[CmdbUserKey.EMAIL.value],
@@ -446,10 +452,11 @@ def set_admin_user(user_data: dict[str, Any], subscription: dict[str, Any]) -> N
                 active=True,
                 api_level=api_level,
                 config_items_limit=config_items_limit,
-                group_id=ADMIN_GROUP_ID,
+                group_ids=[ADMIN_GROUP_ID],
                 registration_time=datetime.now(timezone.utc),
                 password=user_data[CmdbUserKey.PASSWORD.value],
-            ), id_from_counter=True)
+            )
+            users_manager.insert_user(admin_user_from_db, id_from_counter=True)
         else:  # Update the database, api-level and config_items_limit of user
             admin_user_from_db.api_level = api_level
             admin_user_from_db.database = subscription[CachedSubscriptionKey.DATABASE.value]
@@ -459,6 +466,10 @@ def set_admin_user(user_data: dict[str, Any], subscription: dict[str, Any]) -> N
     except (UsersManagerInsertError, UsersManagerUpdateError, BaseManagerGetError, KeyError) as err:
         LOGGER.error("[set_admin_user] %s: %s", type(err).__name__, err)
         raise UsersManagerInsertError(err) from err
+
+    # The admin is mirrored into its person - never failing the login
+    sync_user_outside_request(current_app.database_manager, subscription[CachedSubscriptionKey.DATABASE.value],
+                              admin_user_from_db)
 
 
 def retrieve_user(user_data: dict[str, Any], database: str) -> CmdbUser | None:

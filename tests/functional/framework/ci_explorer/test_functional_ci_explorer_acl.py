@@ -14,15 +14,15 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Object-ACL filtering of GET /ci_explorer/items
+Access-rule filtering of GET /ci_explorer/items
 
-Without the object ACL, holding the ciExplorer.view right would be enough to read the label, type
+Without the access rules, holding the ciExplorer.view right would be enough to read the label, type
 and neighbourhood of any object in the database. These tests drive the real route against real
-documents, which is the only way to prove it does not - the decision depends on an ACL stored on a
-CmdbType, and a mock-based test would only assert the filter against itself.
+documents, which is the only way to prove it does not - the decision depends on the stored scope roles
+and assignments, and a mock-based test would only assert the filter against itself.
 
-The locked type carries an activated ACL that names no group, so it denies every user including the
-suite's admin: access control fails closed, and no right bypasses it.
+The locked type is restricted by a role that grants no group anything, so it denies every user including
+the suite's admin: access control fails closed, and no right bypasses it.
 
 Two behaviours are pinned that a reader could reasonably expect to be different:
 
@@ -42,14 +42,15 @@ from cmdb.models.object_model import CmdbObject
 from cmdb.models.type_model import CmdbType
 from cmdb.models.relation_model import CmdbRelation
 from cmdb.models.object_relation_model import CmdbObjectRelation
+from tests.utils.type_access_seed import SeededAccess, lock_types, remove_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 ROUTE_URL: str = '/ci_explorer/items'
 
 # Type ids
-TYPE_OPEN: int = 8010            # no ACL at all - the ordinary case
-TYPE_DEACTIVATED: int = 8011     # an ACL that is present but switched off
-TYPE_LOCKED: int = 8012          # an activated ACL naming no group: denies everyone
+TYPE_OPEN: int = 8010            # no access rule - the ordinary case
+TYPE_DEACTIVATED: int = 8011     # no access rule either - a second open type
+TYPE_LOCKED: int = 8012          # restricted, granted to no group: denies everyone
 
 # Object ids
 OBJ_FOCAL: int = 8100            # of TYPE_OPEN, the focal object of most tests
@@ -65,13 +66,10 @@ OBJ_REL_TO_OFF: int = 8601
 OBJ_REL_TO_LOCKED: int = 8602
 OBJ_REL_LOCKED_TO_OPEN: int = 8603
 
-DEACTIVATED_ACL: dict[str, Any] = {'activated': False, 'groups': {'includes': {}}}
-LOCKED_ACL: dict[str, Any] = {'activated': True, 'groups': {'includes': {}}}
 
-
-def _make_type(public_id: int, name: str, acl: dict[str, Any] | None) -> dict[str, Any]:
-    """Builds a CmdbType; acl of None omits the key entirely, as a pre-ACL type would."""
-    type_document: dict[str, Any] = {
+def _make_type(public_id: int, name: str) -> dict[str, Any]:
+    """Builds a CmdbType."""
+    return {
         'public_id': public_id,
         'name': name,
         'label': name.title(),
@@ -88,11 +86,6 @@ def _make_type(public_id: int, name: str, acl: dict[str, Any] | None) -> dict[st
         'ci_explorer_color': '#1f77b4',
         'version': '1.0.0',
     }
-
-    if acl is not None:
-        type_document['acl'] = acl
-
-    return type_document
 
 
 def _make_object(public_id: int, type_id: int, display_name: str) -> dict[str, Any]:
@@ -134,7 +127,8 @@ def fixture_connector(database_manager) -> MongoConnector:
 
 @pytest.fixture(scope='module', autouse=True)
 def setup_acl_fixture(request, connector: MongoConnector, database_name):
-    """Seeds three types of differing ACL state, their objects and the relations between them."""
+    """Seeds three types - two open, one locked by the access rules - their objects and the relations between
+    them."""
     database = connector.client.get_database(database_name)
     types = database.get_collection(CmdbType.COLLECTION)
     objects = database.get_collection(CmdbObject.COLLECTION)
@@ -142,10 +136,11 @@ def setup_acl_fixture(request, connector: MongoConnector, database_name):
     object_relations = database.get_collection(CmdbObjectRelation.COLLECTION)
 
     types.insert_many([
-        _make_type(TYPE_OPEN, 'acl_open', None),
-        _make_type(TYPE_DEACTIVATED, 'acl_off', DEACTIVATED_ACL),
-        _make_type(TYPE_LOCKED, 'acl_locked', LOCKED_ACL),
+        _make_type(TYPE_OPEN, 'acl_open'),
+        _make_type(TYPE_DEACTIVATED, 'acl_off'),
+        _make_type(TYPE_LOCKED, 'acl_locked'),
     ])
+    access: SeededAccess = lock_types(database, [TYPE_LOCKED])
 
     objects.insert_many([
         _make_object(OBJ_FOCAL, TYPE_OPEN, 'focal'),
@@ -181,6 +176,7 @@ def setup_acl_fixture(request, connector: MongoConnector, database_name):
     ])
 
     def _drop_all() -> None:
+        remove_type_access(database, access)
         types.drop()
         objects.drop()
         relations.drop()
@@ -205,7 +201,7 @@ class TestDeniedNeighbours:
         assert OBJ_NEIGHBOUR_LOCKED not in _child_ids(response.get_json())
 
     def test_the_readable_neighbours_are_untouched(self, rest_api) -> None:
-        """A type with no ACL and one whose ACL is switched off are both open."""
+        """Both types without an access rule are open."""
         response = rest_api.get(f'{ROUTE_URL}?target_id={OBJ_FOCAL}&target_type=CHILD')
 
         assert _child_ids(response.get_json()) == {OBJ_NEIGHBOUR_OPEN, OBJ_NEIGHBOUR_OFF}
@@ -223,7 +219,7 @@ class TestDeniedNeighbours:
         """
         No placeholder node and no count
 
-        A response that said "1 neighbour hidden" would leak exactly what the ACL protects: that the
+        A response that said "1 neighbour hidden" would leak exactly what the access rules protect: that the
         object exists at all.
         """
         body = rest_api.get(f'{ROUTE_URL}?target_id={OBJ_FOCAL}&target_type=CHILD').get_json()
@@ -257,7 +253,7 @@ class TestADeniedFocalObject:
 
 
 class TestAnOpenGraphIsUnaffected:
-    """The common case - no type in scope carries an activated ACL - behaves as it always did."""
+    """The common case - no type in scope is restricted - behaves as it always did."""
 
     def test_the_root_node_of_an_open_type_is_still_returned(self, rest_api) -> None:
         """The filter must not cost a user anything they were always allowed to see."""

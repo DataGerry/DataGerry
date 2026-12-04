@@ -62,6 +62,9 @@ from cmdb.framework.ipam.subnet_unassign import apply_unassign_to_owners, unassi
 from tests.utils.ipam_doc_builders import make_field, make_object_doc, make_type_doc
 # -------------------------------------------------------------------------------------------------------------------- #
 
+# The access engine reads the stored access rules through the ManagerProvider - it needs the REST app's context
+pytestmark = pytest.mark.usefixtures('rest_api_app_context')
+
 SUPERNET_TYPE_ID: int = 9710
 SUBNET_TYPE_ID: int = 9711
 CARRIER_TYPE_ID: int = 9712
@@ -86,10 +89,10 @@ OBJECT_IDS: list[int] = [SUPERNET_A_ID, SUPERNET_B_ID, SUBNET_1_ID, SUBNET_2_ID,
 
 
 class _User:
-    """A stand-in CmdbUser: the ACL reads `group_id`, the edit stamp reads `public_id`."""
+    """A stand-in CmdbUser: the ACL reads `group_ids`, the edit stamp reads `public_id`."""
 
     def __init__(self) -> None:
-        self.group_id: int = 1
+        self.group_ids: list[int] = [1]
         self.public_id: int = EDITOR_ID
 
 

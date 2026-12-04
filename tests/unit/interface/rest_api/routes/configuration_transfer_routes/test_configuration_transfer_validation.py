@@ -45,7 +45,7 @@ from cmdb.framework.configuration_transfer import (
     build_transfer_file,
 )
 from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
-from cmdb.models.type_model import CmdbType
+from cmdb.models.type_model import LEGACY_ACL_KEY, CmdbType
 from cmdb.interface.rest_api.routes.configuration_transfer_routes import configuration_transfer_validation as module
 from cmdb.interface.rest_api.routes.configuration_transfer_routes.configuration_transfer_validation import (
     COMPONENT_VALIDATORS,
@@ -70,6 +70,9 @@ from cmdb.interface.rest_api.routes.configuration_transfer_routes import (
     configuration_transfer_validation_constants as messages,
 )
 # -------------------------------------------------------------------------------------------------------------------- #
+
+# The stored types the import judges against - the system Types are replaced, so they are left out
+NOT_SYSTEM_TYPES: dict = {'system_type': {'$ne': True}}
 
 # What the transfer file is called in its information section
 EXPORT_NAME: str = 'Test export'
@@ -330,8 +333,8 @@ class TestTypes:
         find_import_problems(data, DB_VERSION, context)
 
         entry, manager, locked = type_rule.call_args.args
-        assert TypeSchemaKey.ACL.value not in entry
-        assert entry == {key: value for key, value in untouched.items() if key != TypeSchemaKey.ACL.value}
+        assert LEGACY_ACL_KEY not in entry
+        assert entry == {key: value for key, value in untouched.items() if key != LEGACY_ACL_KEY}
         assert (manager, locked) == (context.types_manager, True)
         assert data[TransferFileKey.COMPONENTS.value][TYPES]['items'][0] == untouched
 
@@ -528,7 +531,7 @@ def test_build_import_context_reads_the_tenant_the_licence_and_the_seeded_templa
     assert context == ImportContext(types_manager=manager, ipam_locked=True,
                                     predefined_templates=({'name': 'dg-a'}, {'name': 'dg-b'}),
                                     stored_types=StoredTypeNames({'stored-type': 7}, frozenset()))
-    manager.find.assert_called_once_with(criteria={}, projection=STORED_TYPE_PROJECTION)
+    manager.find.assert_called_once_with(criteria=NOT_SYSTEM_TYPES, projection=STORED_TYPE_PROJECTION)
     assert context.predefined_template_names == frozenset({'dg-a', 'dg-b'})
     get_manager.assert_called_once_with(module.ManagerType.TYPES, user)
     feature_locked.assert_called_once_with(module.LicenseFeature.IPAM, user)
@@ -706,7 +709,7 @@ class TestStoredTypeNames:
 
         StoredTypeNames.read(manager)
 
-        manager.find.assert_called_once_with(criteria={}, projection=STORED_TYPE_PROJECTION)
+        manager.find.assert_called_once_with(criteria=NOT_SYSTEM_TYPES, projection=STORED_TYPE_PROJECTION)
         assert STORED_TYPE_PROJECTION == {'public_id': 1, 'name': 1, 'special_type': 1, '_id': 0}
 
     def test_a_taken_name_answers_the_stored_type(self) -> None:

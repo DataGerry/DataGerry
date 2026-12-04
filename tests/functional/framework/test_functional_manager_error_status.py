@@ -17,7 +17,8 @@
 Functional coverage for what a route answers when a narrowed manager fails
 
 ``ObjectsManager`` and ``GenericManager`` catch only the failures their calls raise. A database failure - the
-``BaseManager*Error`` of the call - is still the manager's own error and the route's 400 with its message. A
+``BaseManager*Error`` of the call - is still the manager's own error and the route's 400 with its message (a list
+read's iteration failure the route's 500 with it - ``tests.utils.failure_status``). A
 programming error is no longer wrapped into that 400 ("Failed to retrieve ... from the database"): it reaches the
 route's generic tail and answers 500.
 
@@ -40,6 +41,7 @@ from cmdb.models.type_model import CmdbType
 from cmdb.errors.manager import BaseManagerGetError, BaseManagerIterationError
 
 from tests.utils.ipam_doc_builders import make_type_doc
+from tests.utils.failure_status import status_of_a_failure
 # -------------------------------------------------------------------------------------------------------------------- #
 
 TYPE_ID: int = 97101
@@ -101,13 +103,14 @@ def test_a_programming_error_answers_500(rest_api, url: str, manager: type, dele
 
 
 @pytest.mark.parametrize('url, manager, delegate, typed', CASES, ids=CASE_IDS)
-def test_a_database_failure_still_answers_400(rest_api, url: str, manager: type, delegate: str,
-                                              typed: type[Exception]) -> None:
-    """The call's own failure is the manager's error, which the route's table answers 400 with its message"""
+def test_a_database_failure_answers_its_status(rest_api, url: str, manager: type, delegate: str,
+                                                typed: type[Exception]) -> None:
+    """The call's own failure is the manager's error, which the route answers with its message - 400, or 500 for a
+    list read's failure MongoDB did not refuse as a malformed query"""
     with patch.object(manager, delegate, side_effect=typed('the read failed')):
         response = rest_api.get(url)
 
     body: dict[str, Any] = response.get_json()
 
-    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert response.status_code == status_of_a_failure(typed)
     assert body['message']

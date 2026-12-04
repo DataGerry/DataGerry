@@ -64,12 +64,15 @@ from cmdb.interface.route_utils import (
 )
 from cmdb.interface.rest_api.responses.response_parameters import CollectionParameters
 from cmdb.interface.rest_api.responses import UpdateSingleResponse, GetMultiResponse, DefaultResponse
+from cmdb.interface.rest_api.routes.access_routes.access_scope_guard import guard_template_scope_change
+from cmdb.interface.rest_api.routes.access_routes.field_rule_guard import guard_template_rule_change
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_section_templates.section_template_helper import (
     guard_template_fields,
     require_text,
     strip_unknown_template_keys,
     require_params,
     guard_section_template_update,
+    guard_template_sync_targets,
     parse_json_fields,
     coerce_bool,
     coerce_public_id,
@@ -88,6 +91,7 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_section_templates.sect
     TEMPLATE_NAME_TAKEN_MESSAGE,
 )
 from cmdb.interface.rest_api.routes.routes_helper import request_wants_body
+from cmdb.interface.iteration_error_answer import abort_on_iteration_error, abort_on_manager_error
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LOGGER: Logger = getLogger(__name__)
@@ -183,7 +187,7 @@ def create_section_template(params: dict[str, Any], request_user: CmdbUser) -> R
         return DefaultResponse(created_section_template_id).make_response()
     except SectionTemplatesManagerGetError as err:
         LOGGER.error("[create_section_template] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, "Failed to check the name or reserve the ID of the new SectionTemplate!")
+        abort_on_manager_error(err, "Failed to check the name or reserve the ID of the new SectionTemplate!")
     except SectionTemplatesManagerInsertError as err:
         abort_if_too_large(err)
 
@@ -240,7 +244,7 @@ def get_all_section_templates(params: CollectionParameters, request_user: CmdbUs
     except SectionTemplatesManagerIterationError as err:
         abort_if_query_too_slow(err)
         LOGGER.error("[get_all_section_templates] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, "Failed to iterate SectionTemplates!")
+        abort_on_iteration_error(err, "Failed to iterate SectionTemplates!")
 
 
 @section_template_blueprint.route('/<int:public_id>', methods=['GET'])
@@ -278,7 +282,7 @@ def get_section_template(public_id: int, request_user: CmdbUser) -> Response:
         return DefaultResponse(CmdbSectionTemplate.to_json(section_template_instance)).make_response()
     except SectionTemplatesManagerGetError as err:
         LOGGER.error("[get_section_template] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, f"Failed to retrieve SectionTemplate with public_id: {public_id}!")
+        abort_on_manager_error(err, f"Failed to retrieve SectionTemplate with public_id: {public_id}!")
 
 
 @section_template_blueprint.route('/<int:public_id>/count', methods=['GET'])
@@ -329,7 +333,7 @@ def get_global_section_template_count(public_id: int, request_user: CmdbUser) ->
         return DefaultResponse(counts).make_response()
     except SectionTemplatesManagerGetError as err:
         LOGGER.error("[get_global_section_template_count] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, f"Failed to retrieve global SectionTemplate count for ID: {public_id}!")
+        abort_on_manager_error(err, f"Failed to retrieve global SectionTemplate count for ID: {public_id}!")
 
 # --------------------------------------------------- CRUD - UPDATE -------------------------------------------------- #
 
@@ -441,6 +445,11 @@ def update_section_template(params: dict[str, Any], request_user: CmdbUser) -> R
 
         guard_section_template_update(current_template, params)
 
+        # A global template is copied into the Types using it - not into a sync target it would leave unusable
+        guard_template_sync_targets(request_user, section_templates_manager, current_template, params)
+        guard_template_scope_change(request_user, section_templates_manager, current_template, params)
+        guard_template_rule_change(request_user, section_templates_manager, current_template, params)
+
         section_templates_manager.update_section_template(public_id, params)
 
         # Apply changes to all types and objects using the template. The template is already written, so
@@ -460,7 +469,7 @@ def update_section_template(params: dict[str, Any], request_user: CmdbUser) -> R
         return UpdateSingleResponse(True).make_response()
     except SectionTemplatesManagerGetError as err:
         LOGGER.error("[update_section_template] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, f"Failed to retrieve SectionTemplate with ID: {public_id}!")
+        abort_on_manager_error(err, f"Failed to retrieve SectionTemplate with ID: {public_id}!")
     except SectionTemplatesManagerUpdateError as err:
         abort_if_too_large(err)
         LOGGER.error("[update_section_template] %s: %s", type(err).__name__, err, exc_info=True)
@@ -535,7 +544,7 @@ def delete_section_template(public_id: int, request_user: CmdbUser) -> Response:
         return DefaultResponse(ack).make_response()
     except SectionTemplatesManagerGetError as err:
         LOGGER.error("[delete_section_template] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, f"Failed to retrieve SectionTemplate with public_id: {public_id}!")
+        abort_on_manager_error(err, f"Failed to retrieve SectionTemplate with public_id: {public_id}!")
     except SectionTemplatesManagerDeleteError as err:
         LOGGER.error("[delete_section_template] %s: %s", type(err).__name__, err, exc_info=True)
         abort(400, f"Failed to delete SectionTemplate with public_id: {public_id}!")

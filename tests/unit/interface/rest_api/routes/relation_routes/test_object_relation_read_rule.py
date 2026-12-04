@@ -21,7 +21,8 @@ Pins, without an app:
   - every read route of ``object_relation_routes`` - the two relation-tab routes included - asks for
     ``base.framework.objectRelation.view``
   - ``is_object_relation_readable``: a relation is readable when neither stamped type is denied
-  - ``resolve_unreadable_type_ids_or_abort``: the caller's READ-denied types, a failed read a 400
+  - ``resolve_unreadable_type_ids_or_abort``: the Types the caller reaches on no object, its objects judged only
+    under a conditional assignment; a failed read a 400
   - ``read_tab_object_or_abort``: the tabs of a hidden object are a 403, of a missing one a 404, a failed read a 400
   - the default ``user`` group is seeded with both relation view rights the relation tab needs
 """
@@ -33,7 +34,8 @@ from unittest.mock import MagicMock
 import pytest
 from werkzeug.exceptions import HTTPException
 
-from cmdb.interface.rest_api.routes.relation_routes import object_relation_routes, relations_helper
+from cmdb.framework.access_engine import record_read_scope
+from cmdb.interface.rest_api.routes.relation_routes import object_relation_routes
 from cmdb.interface.rest_api.routes.relation_routes.relation_constants import (
     OBJECT_RELATION_ACL_LOOKUP_FAILED_MESSAGE,
     OBJECT_RELATION_TABS_ACCESS_DENIED_MESSAGE,
@@ -43,6 +45,7 @@ from cmdb.interface.rest_api.routes.relation_routes.relation_constants import (
     RelationRight,
 )
 from cmdb.interface.rest_api.routes.relation_routes.relations_helper import (
+    RelationReadScope,
     is_object_relation_readable,
     read_tab_object_or_abort,
     resolve_unreadable_type_ids_or_abort,
@@ -50,7 +53,7 @@ from cmdb.interface.rest_api.routes.relation_routes.relations_helper import (
 from cmdb.models.object_relation_model import ObjectRelationKey
 from cmdb.models.user_management_constants import __USER_GROUP_RIGHTS__ as USER_GROUP_RIGHTS
 from cmdb.models.user_model import CmdbUser
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
 
 from cmdb.errors.manager import BaseManagerGetError, BaseManagerInitError
 from cmdb.errors.manager.objects_manager import ObjectsManagerGetError
@@ -71,7 +74,7 @@ READABLE_TYPE_ID: int = 32
 
 def _reader() -> CmdbUser:
     """The caller"""
-    return CmdbUser(public_id=5, user_name='reader', active=True, group_id=9)
+    return CmdbUser(public_id=5, user_name='reader', active=True, group_ids=[9])
 
 
 def _call_name(call: ast.Call) -> str:
@@ -139,36 +142,46 @@ class TestIsObjectRelationReadable:
             ObjectRelationKey.RELATION_CHILD_TYPE_ID.value: child_type,
         }
 
-        assert is_object_relation_readable(object_relation, [DENIED_TYPE_ID]) is readable
+        assert is_object_relation_readable(object_relation, RelationReadScope([DENIED_TYPE_ID])) is readable
 
     def test_nothing_denied_reads_everything(self) -> None:
         """The common case"""
-        assert is_object_relation_readable({ObjectRelationKey.RELATION_PARENT_TYPE_ID.value: DENIED_TYPE_ID}, [])
+        assert is_object_relation_readable({ObjectRelationKey.RELATION_PARENT_TYPE_ID.value: DENIED_TYPE_ID},
+                                           RelationReadScope([]))
 
 # --------------------------------------- resolve_unreadable_type_ids_or_abort --------------------------------------- #
 
 class TestResolveUnreadableTypeIds:
     """The caller's READ-denied types"""
 
-    def test_answers_the_types_denied_for_read(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """READ, for the caller"""
+    @pytest.mark.parametrize('conditional', [False, True], ids=['by-type', 'conditional'])
+    def test_answers_the_types_reached_on_no_object(self, monkeypatch: pytest.MonkeyPatch,
+                                                    conditional: bool) -> None:
+        """VIEW, for the caller; its objects judged only under a conditional assignment"""
         reader = _reader()
         resolver = MagicMock(return_value=[DENIED_TYPE_ID])
-        monkeypatch.setattr(relations_helper, 'resolve_denied_type_ids', resolver)
+        reach = MagicMock(return_value=MagicMock(conditional=conditional))
+        monkeypatch.setattr(record_read_scope, 'unreachable_type_ids', resolver)
+        monkeypatch.setattr(record_read_scope, 'object_reach', reach)
 
-        assert resolve_unreadable_type_ids_or_abort(reader) == [DENIED_TYPE_ID]
-        resolver.assert_called_once_with(reader, AccessControlPermission.READ)
+        scope = resolve_unreadable_type_ids_or_abort(reader)
 
-    @pytest.mark.parametrize('error', [BaseManagerGetError('down'), BaseManagerInitError('no tenant')],
-                             ids=['read', 'init'])
-    def test_a_failed_read_is_a_400(self, monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
-        """Named, not a 500 - and never read as 'nothing denied'"""
-        monkeypatch.setattr(relations_helper, 'resolve_denied_type_ids', MagicMock(side_effect=error))
+        assert (scope.denied_type_ids, scope.judges_objects, scope.user) == (
+            [DENIED_TYPE_ID], conditional, reader if conditional else None)
+        resolver.assert_called_once_with(reader, ScopeOperation.VIEW)
+        reach.assert_called_once_with(reader, ScopeOperation.VIEW)
+
+    @pytest.mark.parametrize('error, status', [
+        (BaseManagerGetError('down'), 500), (BaseManagerInitError('no tenant'), 400),
+    ], ids=['read', 'init'])
+    def test_a_failed_read_is_named(self, monkeypatch: pytest.MonkeyPatch, error: Exception, status: int) -> None:
+        """Named - a failed read the server's 500, a manager not built the 400 - and never read as 'nothing denied'"""
+        monkeypatch.setattr(record_read_scope, 'unreachable_type_ids', MagicMock(side_effect=error))
 
         with pytest.raises(HTTPException) as exc_info:
             resolve_unreadable_type_ids_or_abort(_reader())
 
-        assert (exc_info.value.code, exc_info.value.description) == (400, OBJECT_RELATION_ACL_LOOKUP_FAILED_MESSAGE)
+        assert (exc_info.value.code, exc_info.value.description) == (status, OBJECT_RELATION_ACL_LOOKUP_FAILED_MESSAGE)
 
 # --------------------------------------------- read_tab_object_or_abort --------------------------------------------- #
 
@@ -178,7 +191,7 @@ class TestReadTabObjectOrAbort:
     @pytest.mark.parametrize('found, error, status, message', [
         (None, AccessDeniedError('no'), 403, OBJECT_RELATION_TABS_ACCESS_DENIED_MESSAGE),
         (None, None, 404, OBJECT_RELATION_TABS_OBJECT_NOT_FOUND_MESSAGE),
-        (None, ObjectsManagerGetError('down'), 400, OBJECT_RELATION_TABS_OBJECT_LOOKUP_FAILED_MESSAGE),
+        (None, ObjectsManagerGetError('down'), 500, OBJECT_RELATION_TABS_OBJECT_LOOKUP_FAILED_MESSAGE),
     ], ids=['hidden', 'missing', 'read-failed'])
     def test_refuses(self, found: Any, error: Exception | None, status: int, message: str) -> None:
         """Each refusal names the object"""

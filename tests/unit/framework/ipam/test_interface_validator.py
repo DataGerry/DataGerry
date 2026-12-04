@@ -33,7 +33,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from cmdb.framework.ipam.reference_disclosure import no_hidden_types
+from cmdb.framework.ipam.reference_disclosure import NO_HIDDEN_OBJECTS, hidden_types_from
 from cmdb.utils import ValidationErrorKey, build_error
 from cmdb.models.object_model import (
     CmdbObjectKey,
@@ -278,7 +278,7 @@ def _typed_object(public_id: int, type_id: int) -> dict[str, Any]:
 def test_collect_collision_errors_names_no_hidden_owner() -> None:
     """Still a collision; neither the id nor the row of an object the writer may not READ"""
     errors = _collect_collision_errors([_typed_object(7, HIDDEN_TYPE_ID)], 42, '10.0.0.5', None, None,
-                                       lambda: frozenset({HIDDEN_TYPE_ID}))
+                                       hidden_types_from({HIDDEN_TYPE_ID}))
 
     assert [error[ValidationErrorKey.MESSAGE] for error in errors] == [
         IP_ALREADY_USED_MSG.format(ip_address='10.0.0.5', subnet_id=42, owner=IP_OWNER_HIDDEN_LABEL),
@@ -288,7 +288,7 @@ def test_collect_collision_errors_names_no_hidden_owner() -> None:
 def test_collect_collision_errors_names_a_readable_owner() -> None:
     """As before"""
     errors = _collect_collision_errors([_typed_object(7, READABLE_TYPE_ID)], 42, '10.0.0.5', None, None,
-                                       lambda: frozenset({HIDDEN_TYPE_ID}))
+                                       hidden_types_from({HIDDEN_TYPE_ID}))
 
     assert errors[0][ValidationErrorKey.MESSAGE] == IP_ALREADY_USED_MSG.format(
         ip_address='10.0.0.5', subnet_id=42, owner=IP_OWNER_READABLE_LABEL.format(object_id=7, row_key=0),
@@ -297,10 +297,10 @@ def test_collect_collision_errors_names_a_readable_owner() -> None:
 
 def test_collect_collision_errors_reads_no_hidden_types_without_a_collision() -> None:
     """The writer's Types are read only for a refusal"""
-    hidden = MagicMock(return_value=frozenset())
+    hidden = MagicMock()
 
     assert not _collect_collision_errors([_typed_object(7, HIDDEN_TYPE_ID)], 42, '10.0.0.9', None, None, hidden)
-    hidden.assert_not_called()
+    assert not hidden.mock_calls
 
 
 def test_collect_collision_errors_skips_excluded_self_row() -> None:
@@ -740,7 +740,7 @@ def test_validate_interface_rows_forwards_exclusion_and_injects_row_index() -> N
         '10.0.0.5',
         OWNER_OBJECT_ID,
         5,
-        no_hidden_types,
+        NO_HIDDEN_OBJECTS,
     )
     assert errors[0][ValidationErrorKey.DETAILS][IpamValidationDetailKey.ROW_INDEX] == 5
 
@@ -935,7 +935,7 @@ def test_validate_complete_row_broken_range_skips_membership_but_still_checks_un
     assert collision_error in errors
     assert membership_error not in errors
     mock_membership.assert_not_called()
-    mock_collision.assert_called_once_with([], SUBNET_OBJECT_ID, '10.0.0.5', OWNER_OBJECT_ID, 4, no_hidden_types)
+    mock_collision.assert_called_once_with([], SUBNET_OBJECT_ID, '10.0.0.5', OWNER_OBJECT_ID, 4, NO_HIDDEN_OBJECTS)
 
 
 def test_validate_complete_row_skips_membership_and_uniqueness_when_ip_invalid() -> None:

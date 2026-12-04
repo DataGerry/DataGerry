@@ -27,9 +27,10 @@ key enum, and the join aliases and response keys through the enums in `isms_repo
 import re
 from typing import Any
 
-from cmdb.utils import Builder
+from cmdb.utils import Builder, is_strict_int
 from cmdb.database.database_constants import LONG_QUERY_TIME_LIMIT_MS, MONGO_ID_FIELD
 from cmdb.manager.base_manager import BaseManager
+from cmdb.manager.objects_summary_helper import PersonLabeller
 from cmdb.interface.rest_api.responses.response_parameters import CollectionParameters
 from cmdb.interface.rest_api.routes.isms_routes.isms_report_constants import (
     CALCULATION_BASIS_SEPARATOR,
@@ -75,10 +76,13 @@ from cmdb.models.extendable_option_model import CmdbExtendableOption, Extendable
 from cmdb.models.object_model import CmdbObject, CmdbObjectKey
 from cmdb.models.object_group_model import CmdbObjectGroup, ObjectGroupKey, ObjectReferenceType
 from cmdb.models.type_model import CmdbType, TypeSchemaKey
-from cmdb.models.person_model import CmdbPerson, PersonKey
-from cmdb.models.person_group_model import CmdbPersonGroup, PersonGroupKey, PersonReferenceType
+from cmdb.models.person_group_model import PersonReferenceType
+from cmdb.models.special_type_model.special_type_enum import SpecialType
+from cmdb.models.special_type_model.person_type_constants import PersonField, PersonGroupField
+from cmdb.framework.person_types.person_object_references import marked_object_lookup
+from cmdb.framework.ipam.reference_disclosure import HiddenObjects
 from cmdb.models.user_model import CmdbUser
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 # -------------------------------------------------------------------------------------------------------------------- #
 
 # Resolved (post-lookup) display fields the RiskAssessment report free-text search matches against.
@@ -463,7 +467,7 @@ def implementation_status_lookup_stages() -> list[dict[str, Any]]:
     ]
 
 
-def object_reference_lookup_stages(denied_type_ids: list[int]) -> list[dict[str, Any]]:
+def object_reference_lookup_stages(object_filter: dict[str, Any]) -> list[dict[str, Any]]:
     """
     Builds the $lookup stages resolving a RiskAssessment's assessed object.
 
@@ -473,20 +477,21 @@ def object_reference_lookup_stages(denied_type_ids: list[int]) -> list[dict[str,
     ``type_id``, the group's ``name`` and the type's ``label`` - a CmdbObject carries its whole ``fields``
     array, and none of it is shown here
 
-    The type join skips the types the reader may not READ, so the label of one is never joined: the object-type
-    column stays absent, and ``?filter=`` / ``?sort=`` - which run on the projected columns inside the aggregation -
-    cannot match or order by it either
+    The object join keeps only an object the reader may see (its object filter inside the join), so the type of a
+    hidden one is never joined: the object-type column stays absent, and ``?filter=`` / ``?sort=`` - which run on the
+    projected columns inside the aggregation - cannot match or order by it either
 
     Args:
-        denied_type_ids (list[int]): The types the reader's group may not READ (``resolve_denied_type_ids``)
+        object_filter (dict[str, Any]): The reader's object filter (``access_engine.scope_filter``); empty when
+            nothing is hidden
 
     Returns:
         list[dict[str, Any]]: The object / object group / type $lookup stages
     """
-    type_pipeline: list[dict[str, Any]] = [Builder.project_({MONGO_ID_FIELD: 0, TypeSchemaKey.LABEL.value: 1})]
+    object_pipeline: list[dict[str, Any]] = [Builder.project_({MONGO_ID_FIELD: 0, CmdbObjectKey.TYPE_ID.value: 1})]
 
-    if denied_type_ids:
-        type_pipeline.insert(0, Builder.match_({TypeSchemaKey.PUBLIC_ID.value: {"$nin": sorted(denied_type_ids)}}))
+    if object_filter:
+        object_pipeline.insert(0, Builder.match_(object_filter))
 
     return [
         Builder.lookup_(
@@ -494,7 +499,7 @@ def object_reference_lookup_stages(denied_type_ids: list[int]) -> list[dict[str,
             RiskAssessmentKey.OBJECT_ID.value,
             CmdbObjectKey.PUBLIC_ID.value,
             ReportAlias.OBJECT.value,
-            pipeline=[Builder.project_({MONGO_ID_FIELD: 0, CmdbObjectKey.TYPE_ID.value: 1})],
+            pipeline=object_pipeline,
         ),
         Builder.lookup_(
             CmdbObjectGroup.COLLECTION,
@@ -508,7 +513,7 @@ def object_reference_lookup_stages(denied_type_ids: list[int]) -> list[dict[str,
             field_path(ReportAlias.OBJECT, CmdbObjectKey.TYPE_ID),
             TypeSchemaKey.PUBLIC_ID.value,
             ReportAlias.OBJECT_TYPE.value,
-            pipeline=type_pipeline,
+            pipeline=[Builder.project_({MONGO_ID_FIELD: 0, TypeSchemaKey.LABEL.value: 1})],
         ),
     ]
 
@@ -567,13 +572,14 @@ def resolve_assessed_objects(
         object_key: str,
         objects_manager: Any,
         request_user: CmdbUser,
-        denied_type_ids: list[int],
+        hidden: HiddenObjects,
+        labeller: PersonLabeller | None = None,
     ) -> None:
     """
     Names every report row's assessed object, then drops the row's ``object_id_ref_type``
 
     An object row's id is replaced by the object's summary line, the whole page resolved in a single batch read
-    as the reader; an object of a type the reader may not READ is blanked, and an id that no longer resolves
+    as the reader; an object the reader may not see is blanked, and an id that no longer resolves
     becomes 'Unknown object'. A group row whose group no longer exists - its
     name projected absent - becomes 'Unknown object group'. A row with no assessed object at all is left
     as it is. The discriminator is internal: both reports answer without it, and it stays available to
@@ -584,7 +590,9 @@ def resolve_assessed_objects(
         object_key (str): The key of the row's object column
         objects_manager (Any): The ObjectsManager the summary lines are read through
         request_user (CmdbUser): The reader the summary lines are read for
-        denied_type_ids (list[int]): The types the reader's group may not READ (``resolve_denied_type_ids``)
+        hidden (HiddenObjects): The objects the reader may not see (``hidden_types_of``)
+        labeller (PersonLabeller | None): The reader's person labeller for the summary lines; None leaves person
+            values out
     """
     object_rows: list[dict[str, Any]] = [
         row for row in rows
@@ -597,10 +605,11 @@ def resolve_assessed_objects(
         with_type=False,
         user=request_user,
         permission=AccessControlPermission.READ,
+        labeller=labeller,
     ) if object_rows else {}
 
     hidden: set[int] = hidden_object_ids(
-        {row[object_key] for row in object_rows} - summaries.keys(), objects_manager, denied_type_ids,
+        {row[object_key] for row in object_rows} - summaries.keys(), objects_manager, hidden,
     )
 
     for row in object_rows:
@@ -613,34 +622,37 @@ def resolve_assessed_objects(
             row[object_key] = UNKNOWN_OBJECT_GROUP_LABEL
 
 
-def hidden_object_ids(unresolved_ids: set[int], objects_manager: Any, denied_type_ids: list[int]) -> set[int]:
+def hidden_object_ids(unresolved_ids: set[int], objects_manager: Any, hidden: HiddenObjects) -> set[int]:
     """
-    Of the object ids the reader's summary read did not resolve, the ones that exist with a type the reader may
-    not READ - the rest are gone (or their type is), and stay 'Unknown object'
+    Of the object ids the reader's summary read did not resolve, the ones that exist but the reader may not see -
+    the rest are gone, and stay 'Unknown object'
 
-    One projected read, and none at all when nothing is unresolved or nothing is denied
+    One projected read of the unresolved objects, judged by ``hidden`` (a conditionally held Type's objects one by
+    one); none at all when nothing is unresolved or nothing is hidden
 
     Args:
         unresolved_ids (set[int]): The object ids without a summary line
         objects_manager (Any): The ObjectsManager the existence read goes through
-        denied_type_ids (list[int]): The types the reader's group may not READ
+        hidden (HiddenObjects): The objects the reader may not see
+
+    Raises:
+        ObjectsManagerGetError: When the existence read fails
+        BaseManagerGetError: When the grants or the objects could not be judged
 
     Returns:
         set[int]: The ids to blank rather than call unknown
     """
-    if not unresolved_ids or not denied_type_ids:
+    if not unresolved_ids or not hidden.hides_anything():
         return set()
 
-    hidden_docs: list[dict[str, Any]] = objects_manager.find_objects(
-        criteria={
-            CmdbObjectKey.PUBLIC_ID.value: {"$in": sorted(unresolved_ids)},
-            CmdbObjectKey.TYPE_ID.value: {"$in": sorted(denied_type_ids)},
-        },
+    existing: list[dict[str, Any]] = objects_manager.find_objects(
+        criteria={CmdbObjectKey.PUBLIC_ID.value: {"$in": sorted(unresolved_ids)}},
         as_dict=True,
-        projection={MONGO_ID_FIELD: 0, CmdbObjectKey.PUBLIC_ID.value: 1},
+        projection={MONGO_ID_FIELD: 0, CmdbObjectKey.PUBLIC_ID.value: 1, CmdbObjectKey.TYPE_ID.value: 1},
     )
 
-    return {doc[CmdbObjectKey.PUBLIC_ID.value] for doc in hidden_docs}
+    return set(hidden.hidden_ids({doc[CmdbObjectKey.PUBLIC_ID.value]: doc.get(CmdbObjectKey.TYPE_ID.value)
+                                  for doc in existing}))
 
 
 def _is_object_id(value: Any) -> bool:
@@ -653,7 +665,7 @@ def _is_object_id(value: Any) -> bool:
     Returns:
         bool: True for an integer that is not a bool
     """
-    return isinstance(value, int) and not isinstance(value, bool)
+    return is_strict_int(value)
 
 
 def risk_matrix_class_lookup_stages(calculation_field: str, cell_field: str, class_field: str) -> list[dict[str, Any]]:
@@ -710,7 +722,7 @@ def risk_matrix_class_lookup_stages(calculation_field: str, cell_field: str, cla
         Builder.unwind_({"path": field_reference(class_field), "preserveNullAndEmptyArrays": True}),
     ]
 
-def risk_assessment_report_stages(denied_type_ids: list[int]) -> list[dict[str, Any]]:
+def risk_assessment_report_stages(object_filter: dict[str, Any]) -> list[dict[str, Any]]:
     """
     Builds the RiskAssessment report's resolve phase: every $lookup, $unwind and rollup stage
 
@@ -724,8 +736,8 @@ def risk_assessment_report_stages(denied_type_ids: list[int]) -> list[dict[str, 
     ``risk_assessment_report_projection_stage()``.
 
     Args:
-        denied_type_ids (list[int]): The types the reader's group may not READ - their labels are not joined
-            (``object_reference_lookup_stages``)
+        object_filter (dict[str, Any]): The reader's object filter - a hidden object's type label and a hidden
+            person's name are not joined (``object_reference_lookup_stages``, ``marked_object_lookup``)
 
     Returns:
         list[dict[str, Any]]: The lookup / unwind / rollup stages, in pipeline order
@@ -741,14 +753,14 @@ def risk_assessment_report_stages(denied_type_ids: list[int]) -> list[dict[str, 
         *implementation_status_lookup_stages(),
 
         # Lookup Object / ObjectGroup / type label for the assessed object
-        *object_reference_lookup_stages(denied_type_ids),
+        *object_reference_lookup_stages(object_filter),
 
         # Step 7: Lookup the Risk Assessor (P)
-        Builder.lookup_(
-            CmdbPerson.COLLECTION,
+        marked_object_lookup(
             RiskAssessmentKey.RISK_ASSESSOR_ID.value,
-            PersonKey.PUBLIC_ID.value,
             ReportAlias.RISK_ASSESSOR_PERSON.value,
+            SpecialType.PERSON,
+            object_filter,
         ),
         Builder.unwind_({
             "path": field_reference(ReportAlias.RISK_ASSESSOR_PERSON),
@@ -756,53 +768,53 @@ def risk_assessment_report_stages(denied_type_ids: list[int]) -> list[dict[str, 
         }),
 
         # Step 8: Lookup Risk Owner (P or PG)
-        Builder.lookup_(
-            CmdbPerson.COLLECTION,
+        marked_object_lookup(
             RiskAssessmentKey.RISK_OWNER_ID.value,
-            PersonKey.PUBLIC_ID.value,
             ReportAlias.RISK_OWNER_PERSON.value,
+            SpecialType.PERSON,
+            object_filter,
         ),
-        Builder.lookup_(
-            CmdbPersonGroup.COLLECTION,
+        marked_object_lookup(
             RiskAssessmentKey.RISK_OWNER_ID.value,
-            PersonGroupKey.PUBLIC_ID.value,
             ReportAlias.RISK_OWNER_GROUP.value,
+            SpecialType.PERSON_GROUP,
+            object_filter,
         ),
 
         # Step 9: Lookup Responsible Person (P or PG)
-        Builder.lookup_(
-            CmdbPerson.COLLECTION,
+        marked_object_lookup(
             RiskAssessmentKey.RESPONSIBLE_PERSONS_ID.value,
-            PersonKey.PUBLIC_ID.value,
             ReportAlias.RESPONSIBLE_PERSON.value,
+            SpecialType.PERSON,
+            object_filter,
         ),
-        Builder.lookup_(
-            CmdbPersonGroup.COLLECTION,
+        marked_object_lookup(
             RiskAssessmentKey.RESPONSIBLE_PERSONS_ID.value,
-            PersonGroupKey.PUBLIC_ID.value,
             ReportAlias.RESPONSIBLE_PERSON_GROUP.value,
+            SpecialType.PERSON_GROUP,
+            object_filter,
         ),
 
         # Step 10: Lookup Auditor (P or PG)
-        Builder.lookup_(
-            CmdbPerson.COLLECTION,
+        marked_object_lookup(
             RiskAssessmentKey.AUDITOR_ID.value,
-            PersonKey.PUBLIC_ID.value,
             ReportAlias.AUDITOR_PERSON.value,
+            SpecialType.PERSON,
+            object_filter,
         ),
-        Builder.lookup_(
-            CmdbPersonGroup.COLLECTION,
+        marked_object_lookup(
             RiskAssessmentKey.AUDITOR_ID.value,
-            PersonGroupKey.PUBLIC_ID.value,
             ReportAlias.AUDITOR_GROUP.value,
+            SpecialType.PERSON_GROUP,
+            object_filter,
         ),
 
         # Step 11: Lookup Interviewed Persons (multiple P)
-        Builder.lookup_(
-            CmdbPerson.COLLECTION,
+        marked_object_lookup(
             RiskAssessmentKey.INTERVIEWED_PERSONS.value,
-            PersonKey.PUBLIC_ID.value,
             ReportAlias.INTERVIEWED_PERSONS_DATA.value,
+            SpecialType.PERSON,
+            object_filter,
         ),
 
         # Step 12: Lookup risk class matrix values for risk_before
@@ -1072,13 +1084,13 @@ def risk_assessment_report_projection_stage() -> dict[str, Any]:
                 {"$eq": [field_reference(RiskAssessmentKey.RISK_OWNER_ID_REF_TYPE), PersonReferenceType.PERSON.value]},
                 {
                     "$ifNull": [
-                        {"$arrayElemAt": [field_reference(ReportAlias.RISK_OWNER_PERSON, PersonKey.DISPLAY_NAME), 0]},
+                        {"$arrayElemAt": [field_reference(ReportAlias.RISK_OWNER_PERSON, PersonField.DISPLAY_NAME), 0]},
                         None
                     ]
                 },
                 {
                     "$ifNull": [
-                        {"$arrayElemAt": [field_reference(ReportAlias.RISK_OWNER_GROUP, PersonGroupKey.NAME), 0]},
+                        {"$arrayElemAt": [field_reference(ReportAlias.RISK_OWNER_GROUP, PersonGroupField.NAME), 0]},
                         None
                     ]
                 }
@@ -1092,14 +1104,16 @@ def risk_assessment_report_projection_stage() -> dict[str, Any]:
                 ]},
                 {
                     "$ifNull": [
-                        {"$arrayElemAt": [field_reference(ReportAlias.RESPONSIBLE_PERSON, PersonKey.DISPLAY_NAME), 0]},
+                        {"$arrayElemAt": [
+                            field_reference(ReportAlias.RESPONSIBLE_PERSON, PersonField.DISPLAY_NAME), 0,
+                        ]},
                         None
                     ]
                 },
                 {
                     "$ifNull": [
                         {"$arrayElemAt": [
-                            field_reference(ReportAlias.RESPONSIBLE_PERSON_GROUP, PersonGroupKey.NAME), 0
+                            field_reference(ReportAlias.RESPONSIBLE_PERSON_GROUP, PersonGroupField.NAME), 0
                         ]},
                         None
                     ]
@@ -1111,13 +1125,13 @@ def risk_assessment_report_projection_stage() -> dict[str, Any]:
                 {"$eq": [field_reference(RiskAssessmentKey.AUDITOR_ID_REF_TYPE), PersonReferenceType.PERSON.value]},
                 {
                     "$ifNull": [
-                        {"$arrayElemAt": [field_reference(ReportAlias.AUDITOR_PERSON, PersonKey.DISPLAY_NAME), 0]},
+                        {"$arrayElemAt": [field_reference(ReportAlias.AUDITOR_PERSON, PersonField.DISPLAY_NAME), 0]},
                         None
                     ]
                 },
                 {
                     "$ifNull": [
-                        {"$arrayElemAt": [field_reference(ReportAlias.AUDITOR_GROUP, PersonGroupKey.NAME), 0]},
+                        {"$arrayElemAt": [field_reference(ReportAlias.AUDITOR_GROUP, PersonGroupField.NAME), 0]},
                         None
                     ]
                 }
@@ -1138,7 +1152,7 @@ def risk_assessment_report_projection_stage() -> dict[str, Any]:
         RiskAssessmentReportKey.ASSIGNED_OBJECT.value: assessed_object_projection(),
         RiskAssessmentReportKey.ASSIGNED_OBJECT_TYPE.value: assessed_object_type_projection(),
         RiskAssessmentReportKey.RISK_ASSESSOR.value: {
-            "$ifNull": [field_reference(ReportAlias.RISK_ASSESSOR_PERSON, PersonKey.DISPLAY_NAME), None]
+            "$ifNull": [field_reference(ReportAlias.RISK_ASSESSOR_PERSON, PersonField.DISPLAY_NAME), None]
         },
         RiskAssessmentReportKey.INTERVIEWED_PERSONS.value: {
             "$cond": {
@@ -1147,7 +1161,7 @@ def risk_assessment_report_projection_stage() -> dict[str, Any]:
                     "$map": {
                         "input": field_reference(ReportAlias.INTERVIEWED_PERSONS_DATA),
                         "as": INTERVIEWED_PERSON_VARIABLE,
-                        "in": variable_reference(INTERVIEWED_PERSON_VARIABLE, PersonKey.DISPLAY_NAME)
+                        "in": variable_reference(INTERVIEWED_PERSON_VARIABLE, PersonField.DISPLAY_NAME)
                     }
                 },
                 "else": None

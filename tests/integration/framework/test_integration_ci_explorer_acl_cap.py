@@ -26,7 +26,9 @@ from typing import Any
 import pytest
 
 from cmdb.database import MongoDatabaseManager
-from cmdb.framework.ci_explorer.access import collect_denied_type_ids, load_denied_type_ids
+from cmdb.framework.access_engine import RecordReadScope
+from cmdb.framework.ci_explorer.access import collect_hidden_object_ids
+from cmdb.framework.ipam.reference_disclosure import hidden_types_of
 from cmdb.framework.ci_explorer.context import CiExplorerGraphRequest, CiExplorerManagers
 from cmdb.framework.ci_explorer.graph import build_ci_explorer_graph
 from cmdb.framework.ci_explorer.locations import collect_location_children_objects
@@ -37,6 +39,7 @@ from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
 from cmdb.errors.ci_explorer import CiExplorerTargetNotFoundError
 from tests.utils import ci_explorer_acl_cap_seed as seed
+from cmdb.models.object_model import CmdbObject
 # -------------------------------------------------------------------------------------------------------------------- #
 
 ADMIN_ID: int = 1
@@ -64,25 +67,24 @@ def _managers(database_manager: MongoDatabaseManager) -> CiExplorerManagers:
     )
 
 
-class TestTheDeniedTypesQuery:
-    """One projected query, the same rule as the per-object pass."""
+class TestTheUnreachedTypesQuery:
+    """The Types reached on no object, the same rule as the per-object pass."""
 
-    def test_it_denies_the_locked_type_and_not_the_open_one(self, database_manager, context: CmdbUser) -> None:
-        """Even the admin: an activated ACL naming no group denies every group"""
-        denied = load_denied_type_ids(TypesManager(database_manager), context)
+    def test_it_denies_the_locked_type_and_not_the_open_one(self, context: CmdbUser) -> None:
+        """Even the admin: a Type restricted with no group granted denies every group"""
+        denied = frozenset(RecordReadScope(context).unreachable_type_ids)
 
         assert seed.LOCKED_TYPE_ID in denied and seed.OPEN_TYPE_ID not in denied
 
-    def test_it_agrees_with_the_per_object_pass_on_every_stored_type(
+    def test_it_agrees_with_the_per_object_pass_on_every_stored_object(
             self, database_manager, database_name, context: CmdbUser) -> None:
-        """Whatever types the database holds, both passes deny the same ones"""
-        stored: dict[int, dict[str, Any]] = {
-            document['public_id']: document
-            for document in database_manager.get_collection(CmdbType.COLLECTION, database_name).find({})
-        }
+        """Whatever objects the database holds, the per-object pass hides exactly those of the unreached Types"""
+        stored: list[dict[str, Any]] = list(database_manager.get_collection(CmdbObject.COLLECTION, database_name).find(
+            {}, {'public_id': 1, 'type_id': 1}))
+        unreached: frozenset[int] = frozenset(RecordReadScope(context).unreachable_type_ids)
 
-        assert load_denied_type_ids(TypesManager(database_manager), context) == \
-            frozenset(collect_denied_type_ids(stored, context))
+        assert collect_hidden_object_ids(stored, hidden_types_of(context)) == frozenset(
+            document['public_id'] for document in stored if document.get('type_id') in unreached)
 
 
 class TestEachSourceReadsReadableNeighboursOnly:
@@ -90,7 +92,7 @@ class TestEachSourceReadsReadableNeighboursOnly:
 
     def test_the_location_children_cap_keeps_the_readable_child(self, database_manager, context: CmdbUser) -> None:
         """The two hidden children have the lowest ids; with them excluded in the read, a cap of 1 keeps the third"""
-        scope = NeighbourTypeScope(denied=load_denied_type_ids(TypesManager(database_manager), context))
+        scope = NeighbourTypeScope(denied=frozenset(RecordReadScope(context).unreachable_type_ids))
 
         children = collect_location_children_objects(
             {'public_id': seed.FOCAL_NODE_ID, 'parent': seed.ROOT_LOCATION_ID, 'object_id': seed.LOCATION_FOCAL_ID},

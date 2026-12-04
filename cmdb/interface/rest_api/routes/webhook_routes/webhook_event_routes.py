@@ -67,9 +67,10 @@ from cmdb.interface.rest_api.responses import DefaultResponse, GetMultiResponse
 from cmdb.interface.rest_api.responses.response_parameters import CollectionParameters
 from cmdb.interface.rest_api.routes.webhook_routes.webhook_constants import WebhookRight
 from cmdb.interface.rest_api.routes.routes_helper import build_searchable_builder_params, request_wants_body
+from cmdb.interface.iteration_error_answer import abort_on_manager_error
+from cmdb.interface.view_denial_answer import view_denial_or_abort
 from cmdb.interface.rest_api.routes.webhook_routes.webhook_event_access import (
     build_event_masking_stage,
-    denied_object_type_ids,
     mask_event_object_values,
 )
 from cmdb.interface.rest_api.routes.webhook_routes.webhook_event_summary import (
@@ -124,7 +125,7 @@ def get_webhook_event(public_id: int, request_user: CmdbUser) -> Response:
 
     Raises:
         HTTPException: 403 when the user lacks the right; 404 when no CmdbWebhookEvent carries the
-            public_id; 400 when the retrieval or the read of the caller's denied types fails; 500 on an
+            public_id; 500 when the retrieval or the read of the caller's denied types fails, or on an
             unexpected error
     """
     try:
@@ -137,13 +138,14 @@ def get_webhook_event(public_id: int, request_user: CmdbUser) -> Response:
             abort(404, f"The Webhook Event with ID: {public_id} was not found!")
 
         visible_event: dict[str, Any] = mask_event_object_values(
-            requested_webhook_event, denied_object_type_ids(request_user),
+            requested_webhook_event,
+            view_denial_or_abort(request_user, f"Could not retrieve Webhook Event with ID: {public_id}!"),
         )
 
         return DefaultResponse(visible_event).make_response()
     except (WebhooksEventManagerGetError, BaseManagerGetError) as err:
         LOGGER.error("[get_webhook_event] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, f"Could not retrieve Webhook Event with ID: {public_id}!")
+        abort_on_manager_error(err, f"Could not retrieve Webhook Event with ID: {public_id}!")
 
 
 @webhook_event_blueprint.route('/', methods=['GET', 'HEAD'])
@@ -193,7 +195,8 @@ def get_webhook_events(params: CollectionParameters, request_user: CmdbUser) -> 
         # The mask first, before the caller's ?filter= stages: what is masked here cannot be matched on after it.
         # The summary projection last: the filter still sees every field, the database sends only the scalars
         builder_params.criteria = build_event_list_criteria(
-            build_event_masking_stage(denied_object_type_ids(request_user)), builder_params.get_criteria(),
+            build_event_masking_stage(view_denial_or_abort(request_user, "Could not retrieve Webhook Events!")),
+            builder_params.get_criteria(),
         )
 
         documents, total = webhook_events_manager.iterate_query(builder_params)
@@ -209,7 +212,7 @@ def get_webhook_events(params: CollectionParameters, request_user: CmdbUser) -> 
     except (WebhooksEventManagerIterationError, BaseManagerIterationError, BaseManagerGetError) as err:
         abort_if_query_too_slow(err)
         LOGGER.error("[get_webhook_events] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, "Could not retrieve Webhook Events!")
+        abort_on_manager_error(err, "Could not retrieve Webhook Events!")
 
 # --------------------------------------------------- CRUD - DELETE -------------------------------------------------- #
 
@@ -253,7 +256,7 @@ def delete_webhook_event(public_id: int, request_user: CmdbUser) -> Response:
         return DefaultResponse(ack).make_response()
     except WebhooksEventManagerGetError as err:
         LOGGER.error("[delete_webhook_event] WebhooksEventManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve Webhook Event with ID: {public_id}!")
+        abort_on_manager_error(err, f"Failed to retrieve Webhook Event with ID: {public_id}!")
     except WebhooksEventManagerDeleteError as err:
         LOGGER.error("[delete_webhook_event] WebhooksEventManagerDeleteError: %s", err, exc_info=True)
         abort(400, f"Failed to delete Webhook Event with ID: {public_id}!")

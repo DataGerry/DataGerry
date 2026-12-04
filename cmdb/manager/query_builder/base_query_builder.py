@@ -19,8 +19,8 @@ Implementation of BaseQueryBuilder
 from logging import Logger, getLogger
 from typing import Any
 
-from cmdb.security.acl.permission import AccessControlPermission
-from cmdb.security.acl.builder import build_acl_pipeline
+from cmdb.models.access_model import AccessControlPermission
+from cmdb.manager.access_engine_reach import access_engine
 from cmdb.models.user_model import CmdbUser
 
 from cmdb.utils import Builder
@@ -67,10 +67,11 @@ class BaseQueryBuilder(Builder):
         ``_sort_value`` field and sorting on that. All other sort keys go through the
         plain ``$sort`` stage.
 
-        The access-control stages are appended directly after the criteria, BEFORE sorting and
-        paginating. That order is what makes pagination correct for a restricted user: skipping
-        first would skip documents out of the unfiltered set, so a page could silently omit rows
-        the user is allowed to see. Filtering first also shrinks the set that has to be sorted.
+        The access-control stages come FIRST - before the criteria, the sort and the page. Before the criteria, as
+        ``BuilderParameters.add_criteria`` places a server rule: a criteria pipeline's own stages (a ``$project``
+        dropping ``type_id``, an ``$addFields`` rewriting it) never decide what the rule sees. Before the sort and
+        the page, so the skipped and limited documents are the ones the user may access - skipping first would skip
+        documents out of the unfiltered set, and a page could silently omit rows the user is allowed to see.
 
         A `projection` on the parameters is the LAST stage: the page is chosen from whole documents, sorted by any
         key, and only what it returns is trimmed - the separate count never sees it.
@@ -78,10 +79,9 @@ class BaseQueryBuilder(Builder):
         Returns:
             list[dict[str, Any]]: The build query
         """
-        self.query = self.__init_query(builder_params.get_criteria())
-
-        if user and permission:
-            self.query.extend(build_acl_pipeline(user, permission))
+        access_stages: list[dict[str, Any]] = access_engine().scope_match_stages(
+            user, access_engine().permission_operations(permission)) if user and permission else []
+        self.query = [*access_stages, *self.__init_query(builder_params.get_criteria())]
 
         self._append_sort_stage(builder_params.get_sort(), builder_params.get_order())
 
@@ -96,26 +96,18 @@ class BaseQueryBuilder(Builder):
         return self.query
 
 
-    def count(self,
-              criteria: dict[str, Any] | list[dict[str, Any]],
-              user: CmdbUser | None = None,
-              permission: AccessControlPermission | None = None) -> list[dict[str, Any]]:
+    def count(self, criteria: dict[str, Any] | list[dict[str, Any]]) -> list[dict[str, Any]]:
         """
-        Count the number of documents
+        Count the number of documents - an access rule is part of the criteria (``BaseManager``
+        ``_apply_acl_to_builder_params``), so the count and the rows it belongs to are filtered alike
 
         Args:
             criteria (dict[str, Any] | list[dict[str, Any]]): Filter for documents
-            user (CmdbUser | None): The user the ACL stages are built for
-            permission (AccessControlPermission | None): The permission the ACL stages check
 
         Returns:
             list[dict[str, Any]]: Query with count stages
         """
         self.query = self.__init_query(criteria)
-
-        if user and permission:
-            self.query.extend(build_acl_pipeline(user, permission))
-
         self.query.append(self.count_('total'))
 
         return self.query

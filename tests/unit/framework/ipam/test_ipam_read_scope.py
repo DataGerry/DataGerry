@@ -16,102 +16,80 @@ Three properties are pinned here, and the third is the one that is easy to get w
   free, the user would try to assign it, and the unscoped write-time check would refuse an address
   they cannot see
 """
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-from cmdb.framework.ipam.read_scope import resolve_read_scope
+from cmdb.framework.ipam.read_scope import UNSCOPED_READ, resolve_read_scope
+from cmdb.framework.ipam.reference_disclosure import NO_HIDDEN_OBJECTS, hidden_types_from
+from cmdb.models.access_model import ScopeOperation
 from cmdb.framework.ipam.subnet_overview.assigned_rows import (
     AssignedField,
     load_assigned_rows_map,
 )
-from cmdb.manager.objects_manager import ObjectsManager
 from cmdb.models.object_model import CmdbObjectKey
 # -------------------------------------------------------------------------------------------------------------------- #
 
 SCOPE_PATH: str = 'cmdb.framework.ipam.read_scope'
+# The object filter is the access engine's record read scope's
+ENGINE_SCOPE_PATH: str = 'cmdb.framework.access_engine.record_read_scope'
 
 ALLOWED_TYPE_ID: int = 11
 DENIED_TYPE_ID: int = 22
-
-
-# -------------------------------------------------------------------------------------------------------------------- #
-#                                            narrow_criteria_by_denied_types                                           #
-# -------------------------------------------------------------------------------------------------------------------- #
-class TestNarrowCriteria:
-    """The pure half of the ACL: excluding denied type_ids from a find criteria."""
-
-    def test_nothing_denied_leaves_the_criteria_alone(self) -> None:
-        """The common case - most installations activate an ACL on few types or none."""
-        criteria = {CmdbObjectKey.PUBLIC_ID.value: 5}
-
-        assert ObjectsManager.narrow_criteria_by_denied_types(criteria, []) is criteria
-        assert ObjectsManager.narrow_criteria_by_denied_types(criteria, None) is criteria
-
-    def test_a_denied_type_is_excluded(self) -> None:
-        """The exclusion the ACL builder produces."""
-        narrowed = ObjectsManager.narrow_criteria_by_denied_types(
-            {CmdbObjectKey.PUBLIC_ID.value: 5}, [DENIED_TYPE_ID],
-        )
-
-        assert narrowed == {
-            '$and': [
-                {CmdbObjectKey.PUBLIC_ID.value: 5},
-                {CmdbObjectKey.TYPE_ID.value: {'$nin': [DENIED_TYPE_ID]}},
-            ],
-        }
-
-    def test_it_does_not_overwrite_a_type_id_the_caller_already_filters_on(self) -> None:
-        """
-        The reason it combines with `$and` instead of merging
-
-        Most IPAM reads filter on `type_id` themselves - "every SUBNET" - and a merge would silently
-        replace the caller's filter with the ACL's, returning objects of every other type instead.
-        """
-        narrowed = ObjectsManager.narrow_criteria_by_denied_types(
-            {CmdbObjectKey.TYPE_ID.value: ALLOWED_TYPE_ID}, [DENIED_TYPE_ID],
-        )
-
-        assert narrowed['$and'][0] == {CmdbObjectKey.TYPE_ID.value: ALLOWED_TYPE_ID}
-        assert narrowed['$and'][1] == {CmdbObjectKey.TYPE_ID.value: {'$nin': [DENIED_TYPE_ID]}}
-
-    def test_the_original_criteria_is_not_mutated(self) -> None:
-        """The caller may reuse its own dict."""
-        criteria = {CmdbObjectKey.PUBLIC_ID.value: 5}
-
-        ObjectsManager.narrow_criteria_by_denied_types(criteria, [DENIED_TYPE_ID])
-
-        assert criteria == {CmdbObjectKey.PUBLIC_ID.value: 5}
+# A reader's scope hiding the objects of DENIED_TYPE_ID - all the row mask asks of it
+DENYING_SCOPE: Any = SimpleNamespace(hidden=hidden_types_from([DENIED_TYPE_ID]))
 
 
 # -------------------------------------------------------------------------------------------------------------------- #
 #                                                  resolve_read_scope                                                  #
 # -------------------------------------------------------------------------------------------------------------------- #
 class TestResolveReadScope:
-    """Turning a request user into the denied-type list, once per request."""
+    """Turning a request user into the read scope, once per request."""
 
     def test_no_user_is_an_unscoped_read(self) -> None:
         """What an invariant check passes, and what it must keep meaning."""
-        assert resolve_read_scope(None) == []
+        assert resolve_read_scope(None) is UNSCOPED_READ
+        assert UNSCOPED_READ.narrow({'a': 1}) == {'a': 1}
+        assert UNSCOPED_READ.hidden is NO_HIDDEN_OBJECTS
 
-    def test_a_user_resolves_through_the_acl_builder(self) -> None:
-        """The scope is the ACL's own answer, not a second implementation of it."""
+    def test_a_user_narrows_through_the_engines_object_filter(self) -> None:
+        """The scope is the engine's own answer for VIEW, not a second implementation of it."""
         user = MagicMock()
 
-        with patch(f'{SCOPE_PATH}.resolve_denied_type_ids', return_value=[DENIED_TYPE_ID]) as resolver:
-            assert resolve_read_scope(user) == [DENIED_TYPE_ID]
+        with patch(f'{ENGINE_SCOPE_PATH}.scope_filter', return_value={'x': 1}) as scope:
+            assert resolve_read_scope(user).narrow({'a': 1}) == {'$and': [{'a': 1}, {'x': 1}]}
 
-        assert resolver.call_args.args[0] is user
+        scope.assert_called_once_with(user, ScopeOperation.VIEW, None)
 
-    def test_it_asks_for_the_read_permission(self) -> None:
-        """A view must not be narrowed by whether the caller could also write."""
-        from cmdb.security.acl.permission import AccessControlPermission
+    def test_a_typed_read_asks_for_the_types_own_filter_once(self) -> None:
+        """Narrowed to one Type, the filter may be that Type's; asked twice, worked out once"""
+        read_scope = resolve_read_scope(MagicMock())
 
-        with patch(f'{SCOPE_PATH}.resolve_denied_type_ids', return_value=[]) as resolver:
-            resolve_read_scope(MagicMock())
+        with patch(f'{ENGINE_SCOPE_PATH}.scope_filter', return_value={'x': 1}) as scope:
+            read_scope.narrow({'type_id': ALLOWED_TYPE_ID}, ALLOWED_TYPE_ID)
+            read_scope.narrow({'type_id': ALLOWED_TYPE_ID}, ALLOWED_TYPE_ID)
 
-        assert resolver.call_args.args[1] == AccessControlPermission.READ
+        scope.assert_called_once()
+        assert scope.call_args.args[2] == ALLOWED_TYPE_ID
+
+    def test_nothing_denied_leaves_the_criteria_alone(self) -> None:
+        """An empty filter adds nothing - the caller's own dict comes back"""
+        criteria: dict[str, Any] = {CmdbObjectKey.TYPE_ID.value: ALLOWED_TYPE_ID}
+
+        with patch(f'{ENGINE_SCOPE_PATH}.scope_filter', return_value={}):
+            assert resolve_read_scope(MagicMock()).narrow(criteria) is criteria
+
+    def test_the_hidden_objects_are_the_readers(self) -> None:
+        """The mask and the person labels judge the reader's objects - through the scope itself, its reads shared"""
+        read_scope = resolve_read_scope(MagicMock())
+
+        with patch(f'{SCOPE_PATH}.HiddenObjects') as hidden:
+            assert read_scope.hidden is hidden.return_value
+            assert read_scope.hidden is hidden.return_value
+
+        hidden.assert_called_once_with(scope=read_scope)
 
 
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -163,13 +141,13 @@ class TestMaskingDeniedRows:
         Dropping it would report 10.0.0.6 as free; the user would try to assign it and the write-time
         check, which is global and stays unscoped, would refuse an address they cannot see.
         """
-        assigned = load_assigned_rows_map(rows_manager, 1, _network(), [DENIED_TYPE_ID])
+        assigned = load_assigned_rows_map(rows_manager, 1, _network(), DENYING_SCOPE)
 
         assert '10.0.0.6' in assigned
 
     def test_the_denied_rows_identity_is_withheld(self, rows_manager: MagicMock) -> None:
         """Owner, its type and the MAC are what the caller may not have."""
-        assigned = load_assigned_rows_map(rows_manager, 1, _network(), [DENIED_TYPE_ID])
+        assigned = load_assigned_rows_map(rows_manager, 1, _network(), DENYING_SCOPE)
         denied = assigned['10.0.0.6']
 
         assert denied[AssignedField.OBJECT_ID] is None
@@ -178,7 +156,7 @@ class TestMaskingDeniedRows:
 
     def test_the_allowed_row_is_untouched(self, rows_manager: MagicMock) -> None:
         """Scoping must narrow what is hidden, not what is shown."""
-        assigned = load_assigned_rows_map(rows_manager, 1, _network(), [DENIED_TYPE_ID])
+        assigned = load_assigned_rows_map(rows_manager, 1, _network(), DENYING_SCOPE)
         allowed = assigned['10.0.0.5']
 
         assert allowed[AssignedField.OBJECT_ID] == 101
@@ -186,7 +164,7 @@ class TestMaskingDeniedRows:
 
     def test_the_masked_row_keeps_its_validity_flag(self, rows_manager: MagicMock) -> None:
         """The overview still counts it as occupied and in-range."""
-        assigned = load_assigned_rows_map(rows_manager, 1, _network(), [DENIED_TYPE_ID])
+        assigned = load_assigned_rows_map(rows_manager, 1, _network(), DENYING_SCOPE)
 
         assert assigned['10.0.0.6'][AssignedField.IS_VALID] is True
 
@@ -211,7 +189,6 @@ class TestTheValidatorsStayUnscoped:
 
         assert 'user=' not in source
         assert 'permission=' not in source
-        assert 'narrow_criteria_by_denied_types' not in source
 
     def test_the_vlan_validator_never_passes_a_user_to_the_manager(self) -> None:
         """Same rule, same reason."""

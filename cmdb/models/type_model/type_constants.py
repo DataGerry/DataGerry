@@ -35,6 +35,10 @@ from cmdb.models.type_model.field_type_enum import FieldType
 from cmdb.utils import BaseStrEnum
 # -------------------------------------------------------------------------------------------------------------------- #
 
+# The key the old type ACL block was stored and sent under - no part of a CmdbType: a type write sending it is refused,
+# an import or a transfer file carrying it has it dropped
+LEGACY_ACL_KEY: str = 'acl'
+
 # Reserved name of the location field. A CmdbType has at most one field of type FieldType.LOCATION
 # and it always carries this name; every consumer that resolves a location value looks it up by it
 DG_LOCATION_FIELD_NAME: str = 'dg_location'
@@ -55,10 +59,28 @@ TEXT_VALUE_MAX_LENGTH: int = 255
 # which one value would crowd a MongoDB document and the change-log entry that copies it
 TEXTAREA_VALUE_MAX_LENGTH: int = 65536
 
-# The length cap of each free-text field kind. A kind missing here has no length cap
+# The most characters a link value may hold - the length every common browser and server reads a URL up to
+LINK_VALUE_MAX_LENGTH: int = 2048
+
+# An icon value: the longest side of the stored PNG, in pixels - an upload is scaled down to it
+ICON_MAX_SIDE: int = 128
+
+# An icon value: the most bytes the stored PNG may hold - a converted icon over it is reduced to 256 colours, then
+# refused. Every object read and change-log entry carries it, so it stays small
+ICON_MAX_BYTES: int = 32 * 1024
+
+# An icon upload: the most bytes the sent image may hold before it is converted
+ICON_MAX_UPLOAD_BYTES: int = 2 * 1024 * 1024
+
+# An icon upload: the most pixels the sent image may declare - checked from its header, before it is decoded, so a
+# small file unpacking into a huge image never reaches memory
+ICON_MAX_SOURCE_PIXELS: int = 4096 * 4096
+
+# The length cap of each free-text field kind (a link is typed too). A kind missing here has no length cap
 FIELD_VALUE_MAX_LENGTHS: dict[FieldType, int] = {
     FieldType.TEXT: TEXT_VALUE_MAX_LENGTH,
     FieldType.TEXTAREA: TEXTAREA_VALUE_MAX_LENGTH,
+    FieldType.LINK: LINK_VALUE_MAX_LENGTH,
 }
 
 
@@ -135,6 +157,12 @@ LEGACY_EXTERNALS_KEY: str = 'external'
 # The pseudo-field an external link may name besides the declared fields - the object's own public_id
 EXTERNAL_LINK_OBJECT_ID: str = 'object_id'
 
+# One ``{}`` placeholder of an external link's href (``str.format`` syntax: an optional index or format spec inside)
+EXTERNAL_LINK_PLACEHOLDER_PATTERN: str = r'\{[^{}]*\}'
+
+# What stands in for each placeholder while the fixed part of an href is judged - a plain word, valid in any position
+EXTERNAL_LINK_PLACEHOLDER_SAMPLE: str = 'x'
+
 
 class ExternalLinkKey(BaseStrEnum):
     """
@@ -179,6 +207,11 @@ class TypeStructureError(BaseStrEnum):
     INVALID_SECTION_TYPES = 'Section(s) with an unknown type: {sections}. Allowed types: {allowed}'
     SUMMARY_FIELD_NOT_DEFINED = 'The summary references field(s) the Type does not define: {names}'
     EXTERNAL_FIELD_NOT_DEFINED = 'External link(s) reference field(s) the Type does not define: {names}'
+    EXTERNAL_HREF_UNSAFE = 'External link(s) with an href that is no safe web address: {links}'
+    ICON_FIELD_AS_TEXT = (
+        'Icon field(s) cannot be shown in the summary line or filled into an external link - an icon is image data, '
+        'not text: {names}'
+    )
     SUMMARY_FIELD_REPEATED = 'The summary names field(s) more than once: {names}'
     BASE_FIELDS_MISSING = 'A {special_type} Type keeps its base field(s): {names}'
     BASE_FIELDS_KIND_CHANGED = 'The base field(s) of a {special_type} Type keep their type: {fields}'

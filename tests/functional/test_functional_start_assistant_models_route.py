@@ -44,7 +44,9 @@ from cmdb.database.database_services.database_services_constants import UpdaterS
 from cmdb.manager import SettingsManager
 from cmdb.manager.manager_provider_model import ManagerProvider
 from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
-from cmdb.models.type_model import CmdbType
+from cmdb.manager import TypesManager
+from cmdb.models.type_model import CmdbType, TypeSchemaKey
+from cmdb.framework.person_types.default_person_types import seed_default_person_types
 from cmdb.interface.rest_api.routes.cmdb_license.license_guard import (
     FEATURE_NOT_LICENSED_MESSAGE,
     LICENSE_FEATURE_LABELS,
@@ -159,9 +161,9 @@ def fixture_users(database_manager: MongoDatabaseManager, database_name: str):
 
     def _user(user_id: int, group_id: int) -> CmdbUser:
         users.insert_one({'public_id': user_id, 'user_name': f'best-practice-{user_id}', 'active': True,
-                          'group_id': group_id, 'registration_time': datetime.now(timezone.utc)})
+                          'group_ids': [group_id], 'registration_time': datetime.now(timezone.utc)})
 
-        return CmdbUser(public_id=user_id, user_name=f'best-practice-{user_id}', active=True, group_id=group_id)
+        return CmdbUser(public_id=user_id, user_name=f'best-practice-{user_id}', active=True, group_ids=[group_id])
 
     _purge()
     groups.insert_one({'public_id': TYPE_ONLY_GROUP_ID, 'name': 'best-practice-type', 'label': 'T',
@@ -316,16 +318,21 @@ def fixture_second_admin(database_manager: MongoDatabaseManager, database_name: 
     users = database_manager.get_collection(CmdbUser.COLLECTION, database_name)
     users.delete_many({'public_id': SECOND_ADMIN_ID})
     users.insert_one({'public_id': SECOND_ADMIN_ID, 'user_name': 'best-practice-admin', 'active': True,
-                      'group_id': ADMIN_GROUP_ID, 'registration_time': datetime.now(timezone.utc)})
+                      'group_ids': [ADMIN_GROUP_ID], 'registration_time': datetime.now(timezone.utc)})
 
-    yield CmdbUser(public_id=SECOND_ADMIN_ID, user_name='best-practice-admin', active=True, group_id=ADMIN_GROUP_ID)
+    yield CmdbUser(public_id=SECOND_ADMIN_ID, user_name='best-practice-admin', active=True, group_ids=[ADMIN_GROUP_ID])
 
     users.delete_many({'public_id': SECOND_ADMIN_ID})
 
 
+# The types a model brings - the default person Types a migration stored are not one of them
+MODEL_TYPES: dict[str, Any] = {TypeSchemaKey.SYSTEM_TYPE.value: {'$ne': True}}
+
+
 def _type_ids(target: Any) -> list[int]:
-    """The types the target holds"""
-    return sorted(document['public_id'] for document in target[CmdbType.COLLECTION].find({}, {'public_id': 1}))
+    """The model types the target holds"""
+    return sorted(document['public_id'] for document in target[CmdbType.COLLECTION].find(MODEL_TYPES,
+                                                                                         {'public_id': 1}))
 
 
 def _decision(target: Any) -> dict[str, Any] | None:
@@ -359,7 +366,7 @@ def fixture_combinable(catalogue: BestPracticeCatalogue, tmp_path: Path,
 
 def _type_names(target: Any) -> dict[str, int]:
     """The types the target holds: name -> public_id"""
-    return {document['name']: document['public_id'] for document in target[CmdbType.COLLECTION].find()}
+    return {document['name']: document['public_id'] for document in target[CmdbType.COLLECTION].find(MODEL_TYPES)}
 
 
 @pytest.mark.usefixtures('catalogue')
@@ -379,6 +386,20 @@ class TestApplyingAModel:
         assert (stored[StartAssistantKey.DECISION.value], stored[StartAssistantKey.MODELS.value],
                 stored[StartAssistantKey.DECIDED_BY.value]) == (
                     StartAssistantDecision.BEST_PRACTICE_MODEL.value, [FIRST_ID], 1)
+
+    def test_a_system_holding_only_its_default_person_types_is_applied_without_them(self, rest_api,
+                                                                                    database_manager, target) -> None:
+        """A migrated system's defaults with no object refuse no apply; the apply removes them and stores none"""
+        seed_default_person_types(TypesManager(database_manager, target.name))
+
+        assert _apply(rest_api, FIRST_ID).status_code == HTTPStatus.OK
+        assert not target[CmdbType.COLLECTION].count_documents({TypeSchemaKey.SYSTEM_TYPE.value: True})
+        assert _type_ids(target) == [COMPANY_TYPE_ID, CUSTOMER_TYPE_ID]
+
+    def test_an_applied_model_brings_no_default_person_type(self, rest_api, target) -> None:
+        """A new system holds no default person Type, and the apply stores none"""
+        assert _apply(rest_api, FIRST_ID).status_code == HTTPStatus.OK
+        assert not target[CmdbType.COLLECTION].count_documents({TypeSchemaKey.SYSTEM_TYPE.value: True})
 
     def test_a_held_configuration_lock_refuses_the_apply(self, rest_api, database_manager, target) -> None:
         """Another import or reset is running: 400, nothing imported, no decision recorded, the lock left alone"""

@@ -64,7 +64,7 @@ def fixture_settings(database_manager: MongoDatabaseManager, database_name: str)
 
     _purge()
     users.insert_one({'public_id': EXISTING_ID, 'user_name': f'settings-{EXISTING_ID}', 'active': True,
-                      'group_id': USER_GROUP_ID, 'registration_time': datetime.now(timezone.utc)})
+                      'group_ids': [USER_GROUP_ID], 'registration_time': datetime.now(timezone.utc)})
     settings.insert_one({**_body(ORPHAN_ID), 'public_id': 889301})
 
     yield settings
@@ -114,13 +114,13 @@ class TestAWriteNeedsTheUser:
 
         refused = rest_api.post(f'/users/{next_id}/settings/', json=_body(next_id))
         created = rest_api.post('/users/', json={'user_name': NEW_USER_NAME, 'password': 'pw', 'active': True,
-                                                 'group_id': USER_GROUP_ID})
+                                                 'group_ids': [USER_GROUP_ID]})
 
         assert _not_found(refused, next_id)
         assert created.get_json()['result_id'] == next_id
         assert rest_api.get(f'/users/{next_id}/settings/').get_json()['results'] == []
 
-    def test_a_failed_user_read_answers_its_own_400(self, rest_api, settings: Any,
+    def test_a_failed_user_read_answers_its_own_500(self, rest_api, settings: Any,
                                                     monkeypatch: pytest.MonkeyPatch) -> None:
         """The check could not be made: refused, nothing stored, the message names the user check"""
         real = UsersManager.get_user
@@ -135,7 +135,7 @@ class TestAWriteNeedsTheUser:
         response = rest_api.post(f'/users/{EXISTING_ID}/settings/', json=_body(EXISTING_ID))
 
         assert (response.status_code, response.get_json()['message']) == (
-            HTTPStatus.BAD_REQUEST, UserSettingMessage.OWNER_CHECK_FAILED)
+            HTTPStatus.INTERNAL_SERVER_ERROR, UserSettingMessage.OWNER_CHECK_FAILED)
         assert not _stored(settings, EXISTING_ID)
 
 

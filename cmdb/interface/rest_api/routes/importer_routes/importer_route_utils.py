@@ -29,8 +29,8 @@ from cmdb.manager import TypesManager
 from cmdb.framework.importer.helper.importer_helper import load_parser_class
 from cmdb.models.user_model import CmdbUser
 from cmdb.models.type_model import CmdbType
-from cmdb.security.acl.builder import build_permitted_types_criteria
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.framework.access_engine import permitted_types_criteria
+from cmdb.models.access_model import ScopeOperation
 from cmdb.interface.rest_api.routes.importer_routes.importer_constants import IMPORTER_KIND_OBJECT
 
 from cmdb.errors.security import AccessDeniedError
@@ -77,32 +77,26 @@ def generate_parsed_output(request_file: FileStorage, file_format: str, parser_c
 
 def verify_import_access(user: CmdbUser, _type: CmdbType, types_manager: TypesManager) -> None:
     """
-    Ensures the user's group may import (read/create/update) objects of the given type
+    Ensures the user may import (view / create / edit) objects of the given type
 
-    The type passes if it has no active ACL, or if the user's group is granted READ + CREATE + UPDATE
-    on it. A type with an active ACL that does not grant the group all three is treated as protected.
-
-    The rule is `build_permitted_types_criteria`, the same one every types listing applies, rather
-    than a query written here, which would be a fourth hand-rolled copy of the ACL
-    rule, and one that read an `acl` carrying no `activated` key differently from the model
-    rule. Asking the shared builder for all three permissions at once is what
-    `?acl=READ,CREATE,UPDATE` does, because `$all` is a conjunction
+    The rule is `access_engine.permitted_types_criteria` - the same one every types listing applies - asked for all
+    three operations at once (all must be held), as `?acl=READ,CREATE,UPDATE` does
 
     Args:
-        user (CmdbUser): The user requesting the import (its group id is checked against the ACL)
+        user (CmdbUser): The user requesting the import
         _type (CmdbType): The type the objects are imported into
-        types_manager (TypesManager): Manager used to re-query the type under the ACL filter
+        types_manager (TypesManager): Manager used to re-query the type under the access filter
 
     Raises:
-        AccessDeniedError: If the type's ACL does not grant the user's group import access
+        AccessDeniedError: If the user may not import into the type
     """
     query = {'$and': [
-        build_permitted_types_criteria(
-            int(user.group_id),
+        permitted_types_criteria(
+            user,
             [
-                AccessControlPermission.READ,
-                AccessControlPermission.CREATE,
-                AccessControlPermission.UPDATE,
+                ScopeOperation.VIEW,
+                ScopeOperation.CREATE,
+                ScopeOperation.EDIT,
             ],
         ),
         {'public_id': _type.public_id},
@@ -112,4 +106,4 @@ def verify_import_access(user: CmdbUser, _type: CmdbType, types_manager: TypesMa
     types_ = types_manager.iterate(builder_params)
 
     if types_.total == 0:
-        raise AccessDeniedError(f'The objects of the type `{_type.name}` are protected by ACL permission!')
+        raise AccessDeniedError(f'The objects of the type `{_type.name}` are protected by the access rules!')

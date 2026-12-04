@@ -29,7 +29,9 @@ from werkzeug.exceptions import HTTPException
 from cmdb.models.log_model import LogInteraction
 from cmdb.models.relation_model import RelationDiffKey, RelationKey
 from cmdb.errors.manager.object_relation_logs_manager import ObjectRelationLogsManagerBuildError
+from cmdb.interface.rest_api.routes.relation_routes import relations_helper
 from cmdb.interface.rest_api.routes.relation_routes.relations_helper import (
+    RelationReadScope,
     abort_if_object_relation_pair_duplicate,
     abort_if_object_relation_pair_taken,
     object_relation_pair,
@@ -344,7 +346,28 @@ class TestCascadeRelationUpdate:
 # --------------------------------------------------- reconcile_object_relations ------------------------------------- #
 
 class TestReconcileObjectRelations:
-    """The relation update's cascade, with one DELETE history entry per instance it deleted"""
+    """
+    The relation update's cascade, with one DELETE history entry per instance it deleted - and the scope blocks of
+    the deleted instances' ends refreshed, also after a failure part-way
+    """
+
+    @pytest.fixture(autouse=True)
+    def _scope_blocks(self, monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+        """The request's scope blocks, stood in"""
+        blocks = MagicMock()
+        monkeypatch.setattr(relations_helper, 'relation_scope_blocks', lambda _user: blocks)
+
+        return blocks
+
+    def test_the_deleted_instances_ends_are_refreshed(self, _scope_blocks: MagicMock) -> None:
+        """What the cascade deleted, handed over"""
+        document = {'public_id': 1, 'relation_parent_id': 5, 'relation_child_id': 6}
+        objects_manager, logs_manager = MagicMock(), MagicMock()
+        objects_manager.delete_invalidated_object_relations.side_effect = self._deleting(document)
+
+        self._removing_parent_b(objects_manager, logs_manager)
+
+        _scope_blocks.try_refresh_endpoints.assert_called_once_with([document])
 
     @staticmethod
     def _removing_parent_b(objects_manager: MagicMock, logs_manager: MagicMock) -> int:
@@ -661,7 +684,7 @@ class TestDeleteObjectRelations:
         stored = {1: {'public_id': 1}, 2: {'public_id': 2}}
         deleted: list[dict[str, Any]] = []
 
-        delete_object_relations(_deleting_manager(stored), [2, 1], deleted, [])
+        delete_object_relations(_deleting_manager(stored), [2, 1], deleted, RelationReadScope([]), {})
 
         assert deleted == [{'public_id': 2}, {'public_id': 1}]
         assert not stored
@@ -670,7 +693,7 @@ class TestDeleteObjectRelations:
         """Another writer deleted it, or it never existed"""
         deleted: list[dict[str, Any]] = []
 
-        delete_object_relations(_deleting_manager({3: {'public_id': 3}}), [3, 4], deleted, [])
+        delete_object_relations(_deleting_manager({3: {'public_id': 3}}), [3, 4], deleted, RelationReadScope([]), {})
 
         assert deleted == [{'public_id': 3}]
 
@@ -680,7 +703,8 @@ class TestDeleteObjectRelations:
         deleted: list[dict[str, Any]] = []
 
         with pytest.raises(BaseManagerDeleteError):
-            delete_object_relations(_deleting_manager(stored, failing_id=2), [1, 2, 3], deleted, [])
+            delete_object_relations(_deleting_manager(stored, failing_id=2), [1, 2, 3], deleted,
+                                    RelationReadScope([]), {})
 
         assert deleted == [{'public_id': 1}]
         assert sorted(stored) == [2, 3]
@@ -872,7 +896,7 @@ class TestGuardRelationFieldIdentifierChange:
         guard_relation_field_identifier_change(RELATION_PUBLIC_ID, _relation_declaring('a'),
                                                _relation_declaring('a', 'b'), _instances(True))
 
-    def test_a_failed_count_is_its_own_400(self) -> None:
+    def test_a_failed_count_is_its_own_500(self) -> None:
         """Before anything is written"""
         manager = MagicMock()
         manager.relation_has_instances.side_effect = BaseManagerGetError('down')
@@ -882,7 +906,7 @@ class TestGuardRelationFieldIdentifierChange:
                                                    _relation_declaring('b'), manager)
 
         assert (exc_info.value.code, exc_info.value.description) == (
-            HTTPStatus.BAD_REQUEST, RELATION_INSTANCE_LOOKUP_FAILED_MESSAGE,
+            HTTPStatus.INTERNAL_SERVER_ERROR, RELATION_INSTANCE_LOOKUP_FAILED_MESSAGE,
         )
 
     def test_a_bug_propagates(self) -> None:

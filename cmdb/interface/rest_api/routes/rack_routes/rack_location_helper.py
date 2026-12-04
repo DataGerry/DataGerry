@@ -43,7 +43,7 @@ This lives in the route layer rather than under cmdb/framework/rack/ because it 
 object<->location mirror helpers, which live here
 """
 from logging import Logger, getLogger
-from typing import Any
+from typing import Any, NamedTuple
 
 from cmdb.manager import LocationsManager, ObjectsManager
 from cmdb.manager.rack_mounts_manager import RackMountsManager
@@ -54,8 +54,10 @@ from cmdb.models.type_model.cmdb_type import CmdbType
 from cmdb.models.user_model import CmdbUser
 
 from cmdb.models.location_model.location_constants import LocationKey
+from cmdb.framework.object_edit import PlannedEdit
 
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_helper import (
+    abort_unless_move_allowed,
     sync_object_location,
     delete_location_with_reparenting,
     extract_object_location_parent,
@@ -64,7 +66,12 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_hel
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_constants import (
     LOCATION_DELETE_UNDO_INCOMPLETE_MSG,
 )
+from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.placement_rules import (
+    plan_placement_rules,
+    write_placement_rules,
+)
 from cmdb.interface.rest_api.routes.routes_helper import undone_on_failure
+from cmdb.utils import is_strict_int
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LOGGER: Logger = getLogger(__name__)
@@ -85,7 +92,130 @@ def is_object_id(value: Any) -> bool:
     Returns:
         bool: True when the value is a usable CmdbObject public_id
     """
-    return isinstance(value, int) and not isinstance(value, bool)
+    return is_strict_int(value)
+
+
+class MemberPlacementRules(NamedTuple):
+    """
+    What the Field Rules set on a member whose location field a membership change writes, with the member's Type
+    """
+    plan: PlannedEdit
+    member_type: CmdbType
+
+
+def mounted_member_parent(rack_node: dict[str, Any] | None, moved_from_rack: bool) -> tuple[bool, int | None]:
+    """
+    Whether a new membership writes the member's location field, and the value it writes
+
+    The same cases as ``handle_mount_created``: a Rack with a node places the member under it; without one only a
+    member moved from another Rack is taken out of the tree (its field cleared); a plain new membership writes nothing
+
+    Args:
+        rack_node (dict[str, Any] | None): The Rack's own CmdbLocation node, None when the Rack is not placed
+        moved_from_rack (bool): True when the object was taken out of another Rack to be mounted here
+
+    Returns:
+        tuple[bool, int | None]: (writes the field, the parent CmdbLocation id it writes - None clears it)
+    """
+    if rack_node:
+        return True, rack_node[LocationKey.PUBLIC_ID.value]
+
+    return moved_from_rack, None
+
+
+def plan_member_placement_rules(request_user: CmdbUser, member_id: Any, parent: int | None,
+                                objects_manager: ObjectsManager) -> MemberPlacementRules | None:
+    """
+    Judges and plans a Rack member's placement as a membership change writes it, before the membership is written
+
+    A membership change that writes the member's location field is the edit of the member it is - judged as the
+    location moves judge it (``abort_unless_move_allowed``): the caller has to read the member and may edit it into
+    the placed state, its conditions judged on the new placement and the location field's class written by a granting
+    role. Then the Field Rules run on that state
+
+    Args:
+        request_user (CmdbUser): The user changing the membership
+        member_id (Any): public_id of the member; anything else is an occupant row, which has no fields
+        parent (int | None): The parent CmdbLocation id the member's location field takes; None clears it
+        objects_manager (ObjectsManager): db interface for CmdbObjects
+
+    Raises:
+        HTTPException: 403 when the caller may not read the member or not change it into the placed state; 400
+            naming the rule whose value the field would refuse
+        ObjectsManagerGetError: If the member or its Type cannot be read
+
+    Returns:
+        MemberPlacementRules | None: What to write after the membership; None when no rule changed anything
+    """
+    if not is_object_id(member_id):
+        return None
+
+    member: dict[str, Any] | None = objects_manager.get_object(member_id)
+
+    if not member:
+        return None
+
+    member_type: CmdbType | None = objects_manager.get_object_type(member[CmdbObjectKey.TYPE_ID.value])
+
+    if member_type is None:
+        return None
+
+    abort_unless_move_allowed(CmdbObject.from_data(member), member_type, parent, request_user)
+
+    plan: PlannedEdit | None = plan_placement_rules(request_user, member, member_type, parent)
+
+    return MemberPlacementRules(plan, member_type) if plan else None
+
+
+def plan_mount_member_rules(request_user: CmdbUser, rack_id: int, member_id: Any, moved_from_rack: bool,
+                            objects_manager: ObjectsManager,
+                            locations_manager: LocationsManager) -> MemberPlacementRules | None:
+    """
+    The Field Rules of a new membership, before it is written - only when it writes the member's location field
+
+    Args:
+        request_user (CmdbUser): The user mounting the member
+        rack_id (int): public_id of the Rack
+        member_id (Any): public_id of the member; anything else is an occupant row, which runs nothing
+        moved_from_rack (bool): True when the object is taken out of another Rack to be mounted here
+        objects_manager (ObjectsManager): db interface for CmdbObjects
+        locations_manager (LocationsManager): db interface for CmdbLocations
+
+    Raises:
+        HTTPException: 400 naming the rule whose value the field would refuse
+        ObjectsManagerGetError | LocationsManagerGetError: If the member, its Type or the Rack's node cannot be read
+
+    Returns:
+        MemberPlacementRules | None: What to write after the mount; None when nothing is
+    """
+    if not is_object_id(member_id):
+        return None
+
+    writes_field, parent = mounted_member_parent(get_rack_location_node(locations_manager, rack_id), moved_from_rack)
+
+    return plan_member_placement_rules(request_user, member_id, parent, objects_manager) if writes_field else None
+
+
+def write_member_placement_rules(objects_manager: ObjectsManager, request_user: CmdbUser, member_id: Any,
+                                 rules: MemberPlacementRules | None, comment: str) -> None:
+    """
+    Writes what the Field Rules set on a member, after its membership change, and records the edit
+
+    Args:
+        objects_manager (ObjectsManager): db interface for CmdbObjects
+        request_user (CmdbUser): The user changing the membership - credited as editor
+        member_id (Any): public_id of the member
+        rules (MemberPlacementRules | None): What ``plan_member_placement_rules`` answered; None writes nothing
+        comment (str): The comment of the change-log entry
+
+    Raises:
+        ObjectsManagerUpdateError: If the write failed
+        AccessDeniedError: If the caller may no longer UPDATE the member's Type
+    """
+    if rules is None:
+        return
+
+    write_placement_rules(objects_manager, request_user, member_id, rules.plan, rules.member_type, comment)
 
 
 def get_rack_location_node(locations_manager: LocationsManager, rack_id: int) -> dict[str, Any] | None:

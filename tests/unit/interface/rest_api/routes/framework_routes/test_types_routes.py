@@ -36,7 +36,7 @@ from werkzeug.exceptions import HTTPException, BadRequest, Forbidden, NotFound
 from cmdb.errors.manager import BaseManagerGetError
 from cmdb.errors.manager.objects_manager import ObjectsManagerGetError
 from cmdb.models.object_model import CmdbObjectKey
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
 from cmdb.errors.manager.types_manager import (
     TypesManagerGetError,
     TypesManagerInsertError,
@@ -245,17 +245,17 @@ class TestGetCmdbTypes:
 
         assert response_ctor.call_args.args[0] == [SAMPLE_TYPE_DICT]
 
-    def test_iteration_error_maps_to_400(
+    def test_iteration_error_maps_to_500(
         self, flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any,
     ) -> None:
-        """A TypesManagerIterationError maps to HTTP 400."""
+        """A TypesManagerIterationError maps to HTTP 500."""
         del patched_manager_provider
         mgr.iterate.side_effect = TypesManagerIterationError('bad')
 
         with patch(f'{ROUTE_PATH}.prepare_builder_parameters'), pytest.raises(HTTPException) as exc_info:
             self._call(flask_app)
 
-        assert exc_info.value.code == HTTP_BAD_REQUEST
+        assert exc_info.value.code == HTTP_SERVER_ERROR
 
     def test_unexpected_error_maps_to_500(
         self, flask_app: Flask, patched_manager_provider: Any,
@@ -289,10 +289,10 @@ class TestGetCmdbTypesOverview:
     """``get_cmdb_types_overview`` composes {type_data, user_data} items from types + user lookup."""
 
     @staticmethod
-    def _params(acl: Any = None) -> MagicMock:
-        """Overview parameters whose ``acl`` is the default READ unless a test says otherwise."""
+    def _params(operations: Any = None) -> MagicMock:
+        """Overview parameters whose ``operations`` is the default view unless a test says otherwise."""
         params = MagicMock()
-        params.acl = acl if acl is not None else [AccessControlPermission.READ]
+        params.operations = operations if operations is not None else [ScopeOperation.VIEW]
 
         return params
 
@@ -304,26 +304,26 @@ class TestGetCmdbTypesOverview:
                 request_user=MagicMock(),
             )
 
-    def test_a_non_read_acl_parameter_is_refused(self, flask_app: Flask, patched_manager_provider: Any) -> None:
-        """The overview always asks for READ, so it refuses the parameter instead of ignoring it."""
+    def test_a_non_view_operations_parameter_is_refused(self, flask_app: Flask, patched_manager_provider: Any) -> None:
+        """The overview always asks for view, so it refuses the parameter instead of ignoring it."""
         del patched_manager_provider
 
         with pytest.raises(HTTPException) as exc_info:
-            self._call(flask_app, self._params([AccessControlPermission.CREATE]))
+            self._call(flask_app, self._params([ScopeOperation.CREATE]))
 
         assert exc_info.value.code == HTTP_BAD_REQUEST
 
-    def test_an_explicit_read_acl_parameter_is_accepted(
+    def test_an_explicit_view_operations_parameter_is_accepted(
         self, flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any,
     ) -> None:
-        """``?acl=READ`` asks for exactly what the route already does."""
+        """``?operations=view`` asks for exactly what the route already does."""
         del patched_manager_provider
         mgr.iterate.return_value = SimpleNamespace(results=[], total=0)
 
         with patch(f'{ROUTE_PATH}.prepare_builder_parameters'), \
              patch(f'{ROUTE_PATH}.build_types_overview_items', return_value=[]), \
              patch(f'{ROUTE_PATH}.GetMultiResponse'):
-            self._call(flask_app, self._params([AccessControlPermission.READ]))
+            self._call(flask_app, self._params([ScopeOperation.VIEW]))
 
         mgr.iterate.assert_called_once()
 
@@ -345,17 +345,17 @@ class TestGetCmdbTypesOverview:
         builder.assert_called_once()
         assert response_ctor.call_args.args[0] is sentinel_items
 
-    def test_iteration_error_maps_to_400(
+    def test_iteration_error_maps_to_500(
         self, flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any,
     ) -> None:
-        """A TypesManagerIterationError maps to HTTP 400."""
+        """A TypesManagerIterationError maps to HTTP 500."""
         del patched_manager_provider
         mgr.iterate.side_effect = TypesManagerIterationError('bad')
 
         with patch(f'{ROUTE_PATH}.prepare_builder_parameters'), pytest.raises(HTTPException) as exc_info:
             self._call(flask_app)
 
-        assert exc_info.value.code == HTTP_BAD_REQUEST
+        assert exc_info.value.code == HTTP_SERVER_ERROR
 
     def test_abort_inside_the_body_keeps_its_status(
         self, flask_app: Flask, patched_manager_provider: Any,
@@ -413,15 +413,15 @@ class TestGetCmdbType:
 
         assert exc_info.value.code == HTTP_NOT_FOUND
 
-    def test_get_error_maps_to_400(self, flask_app: Flask, patched_manager_provider: Any) -> None:
-        """A TypesManagerGetError maps to HTTP 400."""
+    def test_get_error_maps_to_500(self, flask_app: Flask, patched_manager_provider: Any) -> None:
+        """A TypesManagerGetError maps to HTTP 500."""
         del patched_manager_provider
 
         with patch(f'{ROUTE_PATH}.get_type_or_404', side_effect=TypesManagerGetError('x')), \
              pytest.raises(HTTPException) as exc_info:
             self._call(flask_app)
 
-        assert exc_info.value.code == HTTP_BAD_REQUEST
+        assert exc_info.value.code == HTTP_SERVER_ERROR
 
 
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -458,15 +458,15 @@ class TestCountObjectsOfCmdbType:
 
         mgr.count_documents.assert_called_once_with({CmdbObjectKey.TYPE_ID: TYPE_PUBLIC_ID})
 
-    def test_get_error_maps_to_400(self, flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any) -> None:
-        """An ObjectsManagerGetError maps to HTTP 400."""
+    def test_get_error_maps_to_500(self, flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any) -> None:
+        """An ObjectsManagerGetError maps to HTTP 500."""
         del patched_manager_provider
         mgr.count_documents.side_effect = ObjectsManagerGetError('x')
 
         with pytest.raises(HTTPException) as exc_info:
             self._call(flask_app)
 
-        assert exc_info.value.code == HTTP_BAD_REQUEST
+        assert exc_info.value.code == HTTP_SERVER_ERROR
 
     def test_abort_inside_the_body_keeps_its_status(
         self, flask_app: Flask, patched_manager_provider: Any,
@@ -521,8 +521,8 @@ class TestLocationFieldUsage:
         assert payload['count'] == 2
         assert payload['object_public_ids'] == [1, 2]
 
-    def test_objects_error_maps_to_400(self, flask_app: Flask, patched_manager_provider: Any) -> None:
-        """An ObjectsManagerGetError maps to HTTP 400."""
+    def test_objects_error_maps_to_500(self, flask_app: Flask, patched_manager_provider: Any) -> None:
+        """An ObjectsManagerGetError maps to HTTP 500."""
         del patched_manager_provider
 
         with patch(f'{ROUTE_PATH}.get_type_instance_or_404', return_value=MagicMock()), \
@@ -530,7 +530,7 @@ class TestLocationFieldUsage:
              pytest.raises(HTTPException) as exc_info:
             self._call(flask_app)
 
-        assert exc_info.value.code == HTTP_BAD_REQUEST
+        assert exc_info.value.code == HTTP_SERVER_ERROR
 
 
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -562,17 +562,17 @@ class TestLocationFieldUsageErrorMapping:
         assert exc_info.value.code == HTTP_NOT_FOUND
 
     @pytest.mark.parametrize('route,subject', ROUTES, ids=['location_field'])
-    def test_types_get_error_maps_to_400(
+    def test_types_get_error_maps_to_500(
         self, flask_app: Flask, patched_manager_provider: Any, route: Callable[..., Any], subject: str,
     ) -> None:
-        """A TypesManagerGetError maps to HTTP 400."""
+        """A TypesManagerGetError maps to HTTP 500."""
         del patched_manager_provider, subject
 
         with patch(f'{ROUTE_PATH}.get_type_instance_or_404', side_effect=TypesManagerGetError('x')), \
              pytest.raises(HTTPException) as exc_info:
             self._call(flask_app, route)
 
-        assert exc_info.value.code == HTTP_BAD_REQUEST
+        assert exc_info.value.code == HTTP_SERVER_ERROR
 
     @pytest.mark.parametrize('route,subject', ROUTES, ids=['location_field'])
     def test_unexpected_error_maps_to_500_naming_the_subject(
@@ -805,10 +805,10 @@ class TestDeleteCmdbType:
 
         assert exc_info.value.code == HTTP_BAD_REQUEST
 
-    def test_report_count_error_maps_to_400(
+    def test_report_count_error_maps_to_500(
         self, flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any,
     ) -> None:
-        """A BaseManagerGetError (report counting) maps to HTTP 400."""
+        """A BaseManagerGetError (report counting) maps to HTTP 500."""
         del patched_manager_provider
         mgr.get_type.return_value = dict(SAMPLE_TYPE_DICT)
 
@@ -816,7 +816,7 @@ class TestDeleteCmdbType:
              pytest.raises(HTTPException) as exc_info:
             self._call(flask_app)
 
-        assert exc_info.value.code == HTTP_BAD_REQUEST
+        assert exc_info.value.code == HTTP_SERVER_ERROR
 
     def test_unexpected_error_maps_to_500(
         self, flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any,
@@ -835,10 +835,10 @@ class TestDeleteCmdbType:
 # ------------------------------------------------ the uses_ports pre-check ----------------------------------------- #
 
 @pytest.mark.parametrize('error', [ObjectsManagerGetError('boom'), TypesManagerGetError('boom')])
-def test_the_uses_ports_pre_check_maps_a_read_failure_to_400(
+def test_the_uses_ports_pre_check_maps_a_read_failure_to_500(
     flask_app: Flask, patched_manager_provider: Any, error: Exception,
 ) -> None:
-    """The Objects or their Type could not be read: 400 naming what was being determined"""
+    """The Objects or their Type could not be read: 500 naming what was being determined"""
     del patched_manager_provider
 
     with patch(f'{ROUTE_PATH}.get_type_instance_or_404', return_value=MagicMock()), \
@@ -847,7 +847,7 @@ def test_the_uses_ports_pre_check_maps_a_read_failure_to_400(
          pytest.raises(HTTPException) as exc_info:
         _unwrap(get_uses_ports_usage_of_cmdb_type)(public_id=TYPE_PUBLIC_ID, request_user=MagicMock())
 
-    assert exc_info.value.code == HTTP_BAD_REQUEST
+    assert exc_info.value.code == HTTP_SERVER_ERROR
     assert USES_PORTS_USAGE_SUBJECT in exc_info.value.description
 
 
@@ -945,17 +945,17 @@ class TestEveryRouteOnOneTypeJudgesItsAcl:
         type_acl_check.assert_not_called()
         response_ctor.assert_called_once_with(0)
 
-    def test_the_count_maps_a_type_read_error_to_400(
+    def test_the_count_maps_a_type_read_error_to_500(
         self, flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any,
     ) -> None:
-        """The new type read has its own 400"""
+        """The new type read has its own 500"""
         del patched_manager_provider
         mgr.get_type.side_effect = TypesManagerGetError('x')
 
         with pytest.raises(HTTPException) as exc_info:
             self._run(flask_app, count_objects_of_cmdb_type, request_user=MagicMock())
 
-        assert exc_info.value.code == HTTP_BAD_REQUEST
+        assert exc_info.value.code == HTTP_SERVER_ERROR
 
     def test_the_update_asks_about_the_stored_type_before_any_guard(
         self, flask_app: Flask, mgr: MagicMock, patched_manager_provider: Any, type_acl_check: MagicMock,

@@ -42,7 +42,7 @@ from cmdb.framework.exporter.format.zip_export_format import ZipExportFormat
 from cmdb.framework.exporter.writer.base_export_writer import BaseExportWriter
 from cmdb.interface.rest_api.responses.response_parameters.collection_parameters import CollectionParameters
 from cmdb.models.user_model import CmdbUser
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 
 from tests.utils import multi_type_export_seed as seed
 from tests.utils.multi_type_export_seed import (

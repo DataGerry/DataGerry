@@ -36,6 +36,7 @@ from cmdb.utils import BaseStrEnum
 from cmdb.models.category_model.category_constants import CategoryKey
 from cmdb.models.relation_model.relation_constants import RelationKey
 from cmdb.models.section_template_model.section_template_constants import SectionTemplateKey
+from cmdb.models.type_model.type_constants import LEGACY_ACL_KEY
 from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -102,7 +103,7 @@ UNKNOWN_CATEGORY_TYPE: str = "the category '{category}' holds the type ID {targe
 #                                               COMBINING SEVERAL MODELS                                               #
 # -------------------------------------------------------------------------------------------------------------------- #
 
-# What two types of one name may differ in: identity and bookkeeping, the ACL (the import sets its own) and the
+# What two types of one name may differ in: identity and bookkeeping, an old file's ACL (the import drops it) and the
 # description. Everything else - fields, sections, summary, SpecialType, ports, template claims - must be equal
 TYPE_IGNORED_KEYS: frozenset[str] = frozenset({
     TypeSchemaKey.PUBLIC_ID.value,
@@ -111,7 +112,7 @@ TYPE_IGNORED_KEYS: frozenset[str] = frozenset({
     TypeSchemaKey.CREATION_TIME.value,
     TypeSchemaKey.LAST_EDIT_TIME.value,
     TypeSchemaKey.VERSION.value,
-    TypeSchemaKey.ACL.value,
+    LEGACY_ACL_KEY,
     TypeSchemaKey.DESCRIPTION.value,
     TypeSchemaKey.ALIGNMENT_PENDING.value,
     TypeSchemaKey.SYSTEM_TYPE.value,

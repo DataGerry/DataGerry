@@ -30,7 +30,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
 from cmdb.manager.base_manager import BaseManager
+from cmdb.models.object_model import CmdbObject
 from cmdb.manager.base_manager_constants import EMPTY_DELETE_FILTER_MSG
 from cmdb.manager.query_builder import BuilderParameters
 from cmdb.utils import find_cause
@@ -57,6 +59,7 @@ from cmdb.errors.manager import (
 # -------------------------------------------------------------------------------------------------------------------- #
 
 MODULE_PATH: str = 'cmdb.manager.base_manager'
+ENGINE_PATH: str = 'cmdb.framework.access_engine'
 
 COLLECTION: str = 'framework.stub'
 # Another collection of the same database, written by a cross-collection follow-up
@@ -627,9 +630,15 @@ def test_iterate_query_returns_results_and_total() -> None:
     assert result == (docs, 7)
 
 
-def test_iterate_query_delegates_the_data_half_to_aggregate_query() -> None:
-    """The data pipeline is not rebuilt here - iterate_query is aggregate_query plus a count"""
+@pytest.mark.parametrize('collection, records', [(CmdbObject.COLLECTION, False), ('framework.logs', True)],
+                         ids=['objects', 'records'])
+def test_iterate_query_delegates_the_data_half_to_aggregate_query(collection: str, records: bool) -> None:
+    """
+    The data pipeline is not rebuilt here - iterate_query is aggregate_query plus a count; the objects take the
+    object-level filter, any other collection the Type-level one of its stamped records
+    """
     mgr = _mock_manager()
+    mgr.collection = collection
     mgr.aggregate_query.return_value = []
     mgr.query_builder.count.return_value = []
     mgr.aggregate_within_time_limit.return_value = []
@@ -640,7 +649,7 @@ def test_iterate_query_delegates_the_data_half_to_aggregate_query() -> None:
     # The access control has already been put INTO params, so the data half is not given it again -
     # handing it down would restrict the rows and leave the count beside them unrestricted
     mgr.aggregate_query.assert_called_once_with(params)
-    mgr._apply_acl_to_builder_params.assert_called_once_with(params, user, permission)
+    mgr._apply_acl_to_builder_params.assert_called_once_with(params, user, permission, records=records)
     # Only the count pipeline is aggregated directly; the data half went through aggregate_query
     assert mgr.aggregate_within_time_limit.call_count == 1
 
@@ -667,55 +676,65 @@ def test_iterate_query_counts_the_criteria_the_rows_were_read_with() -> None:
 # ------------------------------------------ _apply_acl_to_builder_params -------------------------------------------- #
 
 def test_apply_acl_to_builder_params_without_a_user_adds_nothing() -> None:
-    """Every internal caller reads unscoped, and must not pay for a denied-types query."""
+    """Every internal caller reads unscoped, and must not pay for the access filter."""
     params = MagicMock()
 
-    with patch(f'{MODULE_PATH}.resolve_denied_type_ids') as resolve:
-        BaseManager._apply_acl_to_builder_params(params, None, MagicMock())
+    with patch(f'{ENGINE_PATH}.scope_filter') as scope:
+        BaseManager._apply_acl_to_builder_params(params, None, AccessControlPermission.READ)
 
-    resolve.assert_not_called()
+    scope.assert_not_called()
     params.add_criteria.assert_not_called()
 
 
 def test_apply_acl_to_builder_params_without_a_permission_adds_nothing() -> None:
-    """Both halves of the pair are required, matching acl/helpers.verify_access."""
+    """Both halves of the pair are required, matching access_engine.verify_type_reachable."""
     params = MagicMock()
 
-    with patch(f'{MODULE_PATH}.resolve_denied_type_ids') as resolve:
+    with patch(f'{ENGINE_PATH}.scope_filter') as scope:
         BaseManager._apply_acl_to_builder_params(params, MagicMock(), None)
 
-    resolve.assert_not_called()
+    scope.assert_not_called()
     params.add_criteria.assert_not_called()
 
 
 def test_apply_acl_to_builder_params_adds_nothing_when_no_type_is_denied() -> None:
-    """The common case costs one resolve and no query change at all."""
+    """The common case changes no query at all."""
     params = MagicMock()
 
-    with patch(f'{MODULE_PATH}.resolve_denied_type_ids', return_value=[]):
-        BaseManager._apply_acl_to_builder_params(params, MagicMock(), MagicMock())
+    with patch(f'{ENGINE_PATH}.scope_filter', return_value={}):
+        BaseManager._apply_acl_to_builder_params(params, MagicMock(), AccessControlPermission.READ)
 
     params.add_criteria.assert_not_called()
 
 
-def test_apply_acl_to_builder_params_excludes_the_denied_types() -> None:
-    """The denied ids become the shared exclusion condition, merged into the criteria."""
+@pytest.mark.parametrize('scope_criteria', [{'type_id': {'$nin': [3, 9]}}, {'type_id': {'$in': [4]}}],
+                         ids=['exclusion', 'admission'])
+def test_apply_acl_to_builder_params_merges_the_access_filter(scope_criteria: dict[str, Any]) -> None:
+    """The engine's object filter - an exclusion, or the admission of the granted types when every type is
+    restricted - is merged into the criteria as it comes, once for the rows and the count."""
     params = MagicMock()
+    user = MagicMock()
 
-    with patch(f'{MODULE_PATH}.resolve_denied_type_ids', return_value=[3, 9]):
-        BaseManager._apply_acl_to_builder_params(params, MagicMock(), MagicMock())
+    with patch(f'{ENGINE_PATH}.scope_filter', return_value=scope_criteria) as scope:
+        BaseManager._apply_acl_to_builder_params(params, user, AccessControlPermission.UPDATE)
 
-    params.add_criteria.assert_called_once_with({'type_id': {'$nin': [3, 9]}})
+    scope.assert_called_once_with(user, [ScopeOperation.EDIT])
+    params.add_criteria.assert_called_once_with(scope_criteria)
 
 
-def test_apply_acl_to_builder_params_resolves_the_denied_types_once() -> None:
-    """One projected read per iteration, shared by the rows and the count."""
+def test_apply_acl_to_builder_params_takes_the_type_level_filter_for_records() -> None:
+    """A log or an event stamps a Type, not the object's state: the Type-level filter"""
     params = MagicMock()
+    user = MagicMock()
+    record_criteria: dict[str, Any] = {'type_id': {'$nin': [7]}}
 
-    with patch(f'{MODULE_PATH}.resolve_denied_type_ids', return_value=[3]) as resolve:
-        BaseManager._apply_acl_to_builder_params(params, MagicMock(), MagicMock())
+    with patch(f'{ENGINE_PATH}.scope_filter') as objects, \
+         patch(f'{ENGINE_PATH}.record_scope_filter', return_value=record_criteria) as records:
+        BaseManager._apply_acl_to_builder_params(params, user, AccessControlPermission.READ, records=True)
 
-    resolve.assert_called_once()
+    objects.assert_not_called()
+    records.assert_called_once_with(user, [ScopeOperation.VIEW])
+    params.add_criteria.assert_called_once_with(record_criteria)
 
 
 def test_iterate_query_total_defaults_to_zero_when_count_empty() -> None:
@@ -1364,4 +1383,3 @@ def test_set_public_id_counter_of_wraps_failure() -> None:
 
     with pytest.raises(BaseManagerUpdateError):
         BaseManager.set_public_id_counter_of(mgr, 'objects-counter', 12)
-

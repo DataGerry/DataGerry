@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Functional coverage for the type ACL on an assessed object's name, on every ISMS surface that shows it
+Functional coverage for the access rules on an assessed object's name, on every ISMS surface that shows it
 
 A reader holding the ISMS view rights, but no READ on the type of an assessed object, still sees the assessment -
 the ISMS rights are theirs - but not the object's summary line nor its type label:
@@ -46,6 +46,8 @@ from cmdb.interface.rest_api.routes.isms_routes.isms_report_constants import (
     HIDDEN_OBJECT_LABEL,
     UNKNOWN_OBJECT_LABEL,
 )
+from cmdb.models.access_model import ScopeOperation
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 REPORTS_URL: str = '/isms/reports'
@@ -77,8 +79,7 @@ READER_RIGHTS: list[str] = [
     'base.isms.report.view', 'base.isms.riskAssessment.view', 'base.isms.controlMeasureAssignment.view',
 ]
 
-ADMIN_ALL: dict[str, list[str]] = {str(ADMIN_GROUP_ID): ['CREATE', 'READ', 'UPDATE', 'DELETE']}
-HIDDEN_ACL: dict[str, Any] = {'activated': True, 'groups': {'includes': ADMIN_ALL}}
+ALL_OPERATIONS: list[ScopeOperation] = list(ScopeOperation)
 OPEN_ACL: dict[str, Any] = {'activated': False, 'groups': {'includes': None}}
 NAME_FIELD: str = 'name'
 
@@ -90,11 +91,11 @@ REPORT_COLUMNS: dict[str, tuple[str, str]] = {
 REPORTS: list[str] = list(REPORT_COLUMNS)
 
 
-def _type(public_id: int, label: str, acl: dict[str, Any]) -> dict[str, Any]:
-    """A CmdbType summarised by its one text field, with the given ACL"""
+def _type(public_id: int, label: str) -> dict[str, Any]:
+    """A CmdbType summarised by its one text field, its ACL switched off"""
     return {
         'public_id': public_id, 'name': f'isms-acl-{public_id}', 'label': label, 'author_id': 1, 'active': True,
-        'creation_time': datetime.now(timezone.utc), 'version': '1.0.0', 'acl': acl,
+        'creation_time': datetime.now(timezone.utc), 'version': '1.0.0', 'acl': OPEN_ACL,
         'fields': [{'type': 'text', 'name': NAME_FIELD, 'label': 'Name'}],
         'render_meta': {'icon': 'fa-cube', 'summary': {'fields': [NAME_FIELD]}, 'sections': [
             {'type': 'section', 'name': 'main', 'label': 'Main', 'fields': [NAME_FIELD]}]},
@@ -109,7 +110,7 @@ def _object(public_id: int, type_id: int, name: str) -> dict[str, Any]:
 
 
 SEEDS: dict[str, list[dict[str, Any]]] = {
-    CmdbType.COLLECTION: [_type(OPEN_TYPE_ID, OPEN_LABEL, OPEN_ACL), _type(HIDDEN_TYPE_ID, HIDDEN_LABEL, HIDDEN_ACL)],
+    CmdbType.COLLECTION: [_type(OPEN_TYPE_ID, OPEN_LABEL), _type(HIDDEN_TYPE_ID, HIDDEN_LABEL)],
     CmdbObject.COLLECTION: [_object(OPEN_OBJECT_ID, OPEN_TYPE_ID, OPEN_NAME),
                             _object(HIDDEN_OBJECT_ID, HIDDEN_TYPE_ID, HIDDEN_NAME)],
     IsmsRisk.COLLECTION: [{'public_id': RISK_ID, 'name': 'Acl risk'}],
@@ -126,7 +127,7 @@ SEEDS: dict[str, list[dict[str, Any]]] = {
         {'public_id': READER_GROUP_ID, 'name': READER_NAME, 'label': READER_NAME, 'rights': READER_RIGHTS},
     ],
     CmdbUser.COLLECTION: [{'public_id': READER_ID, 'user_name': READER_NAME, 'active': True,
-                           'group_id': READER_GROUP_ID, 'registration_time': datetime.now(timezone.utc)}],
+                           'group_ids': [READER_GROUP_ID], 'registration_time': datetime.now(timezone.utc)}],
 }
 
 
@@ -138,7 +139,10 @@ def _isms_licensed(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def _seeded(database_manager: MongoDatabaseManager, database_name: str):
-    """The two types, their objects, the assessments and assignments, and the reader; removed again afterwards"""
+    """
+    The two types (the hidden one restricted to the administrators), their objects, the assessments and assignments, and
+    the reader; removed again afterwards
+    """
     collection = partial(database_manager.get_collection, db_name=database_name)
 
     def _purge() -> None:
@@ -149,15 +153,19 @@ def _seeded(database_manager: MongoDatabaseManager, database_name: str):
     for name, docs in SEEDS.items():
         collection(name).insert_many([dict(doc) for doc in docs])
 
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
+                                            [HIDDEN_TYPE_ID], ALL_OPERATIONS)
+
     yield
 
+    remove_type_access(database_manager.connector.client[database_name], access)
     _purge()
 
 
 @pytest.fixture(name='reader')
 def fixture_reader() -> CmdbUser:
     """The seeded reader: the ISMS view rights, no READ on the hidden type"""
-    return CmdbUser(public_id=READER_ID, user_name=READER_NAME, active=True, group_id=READER_GROUP_ID)
+    return CmdbUser(public_id=READER_ID, user_name=READER_NAME, active=True, group_ids=[READER_GROUP_ID])
 
 
 def _report(rest_api, report: str, report_filter: dict[str, Any] | None = None,
@@ -213,7 +221,7 @@ class TestTheReportsAsTheReader:
         assert total == 0
 
     def test_the_administrator_still_sees_the_names(self, rest_api, report: str) -> None:
-        """The ACL is the administrators' own: their rows - and their filter - are unchanged"""
+        """The seeded role is the administrators' own: their rows - and their filter - are unchanged"""
         object_key, type_key = REPORT_COLUMNS[report]
         row = _report(rest_api, report)[0][RA_HIDDEN]
         _, total = _report(rest_api, report, {'public_id': {'$in': ALL_RA_IDS}, type_key: HIDDEN_LABEL})

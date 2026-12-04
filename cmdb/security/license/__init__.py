@@ -16,7 +16,7 @@
 """
 On-premise license feature: offline, signed license files gating features by license tier
 
-Sits beside acl/ auth/ key/ token/ in cmdb/security/. Reproduces OpenCelium's offline license
+Sits beside auth/ key/ token/ in cmdb/security/. Reproduces OpenCelium's offline license
 primitives (RSA public-key decrypt as a homemade signature, HMAC-SHA256 machine binding, Base64 +
 JSON transport) so the same Service Portal tech can issue DataGerry licenses. License gating
 applies to the on-premise deployment only - never the cloud version or its --local test mode.

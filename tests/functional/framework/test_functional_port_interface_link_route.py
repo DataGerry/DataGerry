@@ -25,7 +25,8 @@ The pair of behaviours that defines the feature is asserted end to end here: **c
 already-dangling link is refused, while an existing link going dangling is not**. The second is
 simulated the way it really happens - the interface row is removed from the object by something that
 has nothing to do with ports - and the link must still read, must report itself in the repair list, and
-must still be deletable
+must still be deletable. The repair list shows a dangling link only to a caller who may view its object - the port
+owner - judged per object, so a conditional assignment admits the objects its condition matches
 """
 from http import HTTPStatus
 from typing import Any
@@ -67,6 +68,12 @@ from cmdb.interface.rest_api.routes.port_routes.port_interface_link_constants im
 )
 from cmdb.errors.database import DocumentInsertError, DocumentNetworkError
 from cmdb.interface.rest_api.routes.port_routes.port_route_constants import PORT_CONNECTED_KEY
+from tests.utils.conditional_access_seed import (
+    ConditionalAccessSpec,
+    remove_conditional_access,
+    seed_conditional_access,
+)
+from tests.utils.type_access_seed import lock_types, remove_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 PORTS_URL: str = '/ports'
@@ -80,6 +87,16 @@ HOST_OBJECT_ID: int = 9971
 
 PORT_ID: int = 9980
 OTHER_PORT_ID: int = 9981
+HOST_PORT_ID: int = 9982
+
+# A link stored straight into the collection, far above the ids the route's counter hands out here
+RAW_LINK_ID: int = 99901
+
+# The first public_id of the conditional grant's group, roles, assignments and user
+CONDITIONAL_BASE_ID: int = 99500
+# The name the switch carries (see _object_doc), and one no seeded object carries
+SWITCH_NAME: str = f'host-{SWITCH_OBJECT_ID}'
+UNMATCHED_NAME: str = 'no-such-host'
 
 MISSING_PORT_ID: int = 9998
 MISSING_LINK_ID: int = 9997
@@ -98,7 +115,7 @@ NAME_FIELD: str = 'dg-name'
 
 ALL_TYPE_IDS: list[int] = [PORT_TYPE_ID, HOST_TYPE_ID]
 ALL_OBJECT_IDS: list[int] = [SWITCH_OBJECT_ID, HOST_OBJECT_ID]
-ALL_PORT_IDS: list[int] = [PORT_ID, OTHER_PORT_ID]
+ALL_PORT_IDS: list[int] = [PORT_ID, OTHER_PORT_ID, HOST_PORT_ID]
 
 
 @pytest.fixture(autouse=True)
@@ -690,6 +707,131 @@ class TestDanglingLinks:
         assert len(rest_api.get(f'{LINKS_URL}/dangling').get_json()) == 1
 
 
+
+def _store_dangling_host_link(database_manager: MongoDatabaseManager, database_name: str) -> None:
+    """
+    Stores a port on the host and a link from it to a host row that does not exist - dangling from the start
+
+    Stored straight into the collections: the routes refuse a dangling create, and the host's Type carries no ports
+    """
+    database_manager.get_collection(CmdbPort.COLLECTION, database_name).insert_one(
+        _port_doc(HOST_PORT_ID, HOST_OBJECT_ID, 'eth0'),
+    )
+    database_manager.get_collection(CmdbPortInterfaceLink.COLLECTION, database_name).insert_one({
+        PortInterfaceLinkKey.PUBLIC_ID.value: RAW_LINK_ID,
+        PortInterfaceLinkKey.PORT_ID.value: HOST_PORT_ID,
+        PortInterfaceLinkKey.INTERFACE_OBJECT_ID.value: HOST_OBJECT_ID,
+        PortInterfaceLinkKey.INTERFACE_SECTION_ID.value: IpamSection.INTERFACE.value,
+        PortInterfaceLinkKey.INTERFACE_MULTI_DATA_ID.value: MISSING_ROW_ID,
+        PortInterfaceLinkKey.RELATION_TYPE.value: InterfaceRelationType.PHYSICAL.value,
+        PortInterfaceLinkKey.AUTHOR_ID.value: 1,
+    })
+
+
+def _reported_ids(response) -> list[int]:
+    """The public_ids the dangling report answers, in its order."""
+    return [link[PortInterfaceLinkKey.PUBLIC_ID.value] for link in response.get_json()]
+
+
+@pytest.fixture(name='database')
+def fixture_database(database_manager: MongoDatabaseManager, database_name: str):
+    """The test database, for the access seeds."""
+    return database_manager.connector.client.get_database(database_name)
+
+
+@pytest.fixture(name='lock')
+def fixture_lock(database):
+    """Restricts Types so nobody - the suite's admin included - may view their objects; removed afterwards."""
+    seeded: list[Any] = []
+
+    def _lock(*type_ids: int) -> None:
+        seeded.append(lock_types(database, type_ids))
+
+    yield _lock
+
+    for access in seeded:
+        remove_type_access(database, access)
+
+
+@pytest.fixture(name='conditional_user')
+def fixture_conditional_user(database):
+    """Seeds a user who views the switch's Type only where the name equals the given value; removed afterwards."""
+    seeded: list[Any] = []
+
+    def _seed(value: str) -> Any:
+        access = seed_conditional_access(database, ConditionalAccessSpec(
+            CONDITIONAL_BASE_ID, (PORT_TYPE_ID,), NAME_FIELD, value, full_type_ids=(HOST_TYPE_ID,)))
+        seeded.append(access)
+
+        return access.user
+
+    yield _seed
+
+    for access in seeded:
+        remove_conditional_access(database, access)
+
+
+class TestDanglingReportAccess:
+    """
+    GET /ports/interface_links/dangling lists only the links whose object the caller may view
+
+    The object is the link's port owner - every other link read judges the same object - so the report tells nothing
+    about a device the caller cannot open, not even that one of its links is broken
+    """
+
+    def test_a_link_of_a_hidden_object_is_not_reported(self, rest_api, seeded, lock) -> None:
+        """The switch's Type is denied to everyone, so its broken link is nobody's to see"""
+        _create(rest_api)
+        _break_the_row(seeded)
+        lock(PORT_TYPE_ID)
+
+        response = rest_api.get(f'{LINKS_URL}/dangling')
+
+        assert response.status_code == HTTPStatus.OK
+        assert response.get_json() == []
+
+    def test_only_the_hidden_objects_links_are_dropped(self, rest_api, seeded, lock, database_manager,
+                                                       database_name) -> None:
+        """Two broken links on two objects: the denied host's is dropped, the switch's is still reported"""
+        switch_link_id: int = _created_id(_create(rest_api))
+        _break_the_row(seeded)
+        _store_dangling_host_link(database_manager, database_name)
+        lock(HOST_TYPE_ID)
+
+        assert _reported_ids(rest_api.get(f'{LINKS_URL}/dangling')) == [switch_link_id]
+
+    def test_without_a_lock_both_links_are_reported(self, rest_api, seeded, database_manager, database_name) -> None:
+        """The counterpart of the test above, so its single id is the lock's doing and not the seed's"""
+        switch_link_id: int = _created_id(_create(rest_api))
+        _break_the_row(seeded)
+        _store_dangling_host_link(database_manager, database_name)
+
+        assert sorted(_reported_ids(rest_api.get(f'{LINKS_URL}/dangling'))) == sorted([switch_link_id, RAW_LINK_ID])
+
+    def test_a_link_whose_object_is_gone_is_still_reported(self, rest_api, seeded, lock) -> None:
+        """
+        No object is left to judge the link by, and an orphaned link is what the report is for - even with the
+        object's Type denied to everyone
+        """
+        new_id: int = _created_id(_create(rest_api))
+        seeded.delete_one({'public_id': SWITCH_OBJECT_ID})
+        lock(PORT_TYPE_ID)
+
+        assert _reported_ids(rest_api.get(f'{LINKS_URL}/dangling')) == [new_id]
+
+    @pytest.mark.parametrize('condition_value, reported', [(SWITCH_NAME, True), (UNMATCHED_NAME, False)])
+    def test_a_conditional_grant_is_judged_per_object(self, rest_api, seeded, conditional_user,
+                                                      condition_value: str, reported: bool) -> None:
+        """Held only where the name matches: the switch's link is reported exactly when the condition admits it"""
+        new_id: int = _created_id(_create(rest_api))
+        _break_the_row(seeded)
+        user = conditional_user(condition_value)
+
+        response = rest_api.get(f'{LINKS_URL}/dangling', user=user)
+
+        assert response.status_code == HTTPStatus.OK
+        assert _reported_ids(response) == ([new_id] if reported else [])
+
 # -------------------------------------------------------------------------------------------------------------------- #
 #                                                       UPDATE                                                         #
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -919,14 +1061,14 @@ class TestErrorMapping:
 
         assert _create(rest_api).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_single_read_manager_error_is_400(self, rest_api, monkeypatch) -> None:
+    def test_single_read_manager_error_is_500(self, rest_api, monkeypatch) -> None:
         """A failed read is reported as a bad request, not as a crash."""
         monkeypatch.setattr(
             PortInterfaceLinksManager, 'get_item',
             _raiser(PortInterfaceLinksManagerGetError('boom')),
         )
 
-        assert rest_api.get(f'{LINKS_URL}/1').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{LINKS_URL}/1').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_single_read_unexpected_error_is_500(self, rest_api, monkeypatch) -> None:
         """Anything else is a server error."""
@@ -934,7 +1076,7 @@ class TestErrorMapping:
 
         assert rest_api.get(f'{LINKS_URL}/1').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_port_list_manager_error_is_400(self, rest_api, monkeypatch) -> None:
+    def test_port_list_manager_error_is_500(self, rest_api, monkeypatch) -> None:
         """The per-port list route maps its own manager error."""
         monkeypatch.setattr(
             PortInterfaceLinksManager, 'get_links_of_port',
@@ -943,7 +1085,7 @@ class TestErrorMapping:
 
         response = rest_api.get(f'{PORTS_URL}/{PORT_ID}/interface_links/')
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_port_list_unexpected_error_is_500(self, rest_api, monkeypatch) -> None:
         """Anything else is a server error."""
@@ -957,17 +1099,17 @@ class TestErrorMapping:
 
     @pytest.mark.parametrize('method', ['get_all_link_references', 'get_links_by_ids'],
                              ids=['reference-scan', 'full-read'])
-    def test_dangling_report_manager_error_is_400(self, rest_api, monkeypatch, method: str) -> None:
-        """Either of the report's two reads failing maps to its own manager error's 400"""
+    def test_dangling_report_manager_error_is_500(self, rest_api, monkeypatch, method: str) -> None:
+        """Either of the report's two reads failing maps to its own manager error's 500"""
         monkeypatch.setattr(PortInterfaceLinksManager, method, _raiser(PortInterfaceLinksManagerGetError('boom')))
 
-        assert rest_api.get(f'{LINKS_URL}/dangling').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{LINKS_URL}/dangling').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_dangling_report_database_failure_is_400(self, rest_api, monkeypatch) -> None:
+    def test_dangling_report_database_failure_is_500(self, rest_api, monkeypatch) -> None:
         """The error the database layer really raises, under the manager"""
         monkeypatch.setattr(PortInterfaceLinksManager, 'find', _raiser(BaseManagerGetError('boom')))
 
-        assert rest_api.get(f'{LINKS_URL}/dangling').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{LINKS_URL}/dangling').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_dangling_report_unexpected_error_is_500(self, rest_api, monkeypatch) -> None:
         """Anything else is a server error."""
@@ -1204,9 +1346,10 @@ class TestAssignableInterfaces:
 
         assert ROW_ID in offered
 
-    def test_the_subnet_is_resolved(self, rest_api, _picker_state,
-                                    database_manager: MongoDatabaseManager, database_name: str) -> None:
-        """A reference is a number on the row; the picker shows the network's name"""
+    @pytest.fixture(name='referenced_subnet')
+    def fixture_referenced_subnet(self, _picker_state, database_manager: MongoDatabaseManager,
+                                  database_name: str) -> None:
+        """Stores a named SUBNET and points the switch's first interface row at it"""
         types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
         types.insert_one(_type_doc(SUBNET_TYPE_ID))
         subnet = _object_doc(SUBNET_OBJECT_ID, SUBNET_TYPE_ID)
@@ -1218,10 +1361,32 @@ class TestAssignableInterfaces:
                 'name': InterfaceField.SUBNET.value, 'value': SUBNET_OBJECT_ID, 'type': 'ref'}}},
         )
 
+    @pytest.mark.usefixtures('referenced_subnet')
+    def test_the_subnet_is_resolved(self, rest_api) -> None:
+        """A reference is a number on the row; the picker shows the network's name"""
         row = self._rows(rest_api)[0]
 
         assert row[AssignableInterfaceKey.SUBNET.value][
             AssignableInterfaceSubnetKey.NAME.value] == SUBNET_NAME
+
+    @pytest.mark.usefixtures('referenced_subnet')
+    def test_a_subnet_the_caller_may_not_view_is_answered_as_none(self, rest_api, lock) -> None:
+        """The row stays offered - the port's own object is readable - but the hidden network is not named"""
+        lock(SUBNET_TYPE_ID)
+
+        row = next(row for row in self._rows(rest_api)
+                   if row[AssignableInterfaceKey.INTERFACE_MULTI_DATA_ID.value] == ROW_ID)
+
+        assert row[AssignableInterfaceKey.SUBNET.value] is None
+
+    @pytest.mark.usefixtures('referenced_subnet')
+    def test_the_search_does_not_match_a_hidden_subnets_name(self, rest_api, lock) -> None:
+        """Otherwise ?search= would tell the caller the name it may not read"""
+        lock(SUBNET_TYPE_ID)
+
+        page = rest_api.get(ASSIGNABLE_URL, query_string={'search': SUBNET_NAME}).get_json()
+
+        assert page['total'] == 0
 
     def test_the_search_narrows(self, rest_api) -> None:
         """?search= matches the addresses, the subnet name and the owning device"""
@@ -1249,7 +1414,7 @@ class TestAssignableInterfaces:
 
         assert rest_api.get(ASSIGNABLE_URL).status_code == HTTPStatus.FORBIDDEN
 
-    def test_a_link_read_failure_is_400(self, rest_api, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_a_link_read_failure_is_500(self, rest_api, monkeypatch: pytest.MonkeyPatch) -> None:
         """The exclusion needs the port's links, and a database failure there is recoverable"""
         monkeypatch.setattr(
             PortInterfaceLinksManager,
@@ -1257,7 +1422,7 @@ class TestAssignableInterfaces:
             _raiser(PortInterfaceLinksManagerGetError('boom')),
         )
 
-        assert rest_api.get(ASSIGNABLE_URL).status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(ASSIGNABLE_URL).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_an_unexpected_failure_is_500(self, rest_api, monkeypatch: pytest.MonkeyPatch) -> None:
         """Anything the picker did not anticipate is a server fault, never a 400"""

@@ -146,11 +146,12 @@ class TestTheObjectList:
     @pytest.mark.parametrize('search', ['', f'&search={STRAY_TERM}'], ids=['plain', 'search'])
     def test_a_page_that_reaches_it_is_refused_naming_it(
             self, rest_api, caplog: pytest.LogCaptureFixture, search: str) -> None:
-        """With or without a search: the type's list holds it - refused as before, the log naming it now"""
+        """With or without a search: the type's list holds it - refused as a 500 (a broken document is no client's
+        mistake, as on the search), the log naming it"""
         with caplog.at_level(logging.ERROR):
             response = rest_api.get(f'{OBJECTS_URL}?filter={{"type_id": {TYPE_ID}}}{search}')
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert STRAY_DOCUMENT_ID in _logged(caplog)
 
     def test_a_page_that_does_not_reach_it_is_answered(self, rest_api) -> None:

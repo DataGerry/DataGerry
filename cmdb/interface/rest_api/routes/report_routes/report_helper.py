@@ -42,8 +42,8 @@ from cmdb.manager import ReportsManager
 
 from cmdb.models.type_model import CmdbType, TypeSchemaKey
 from cmdb.models.user_model import CmdbUser
-from cmdb.security.acl.helpers import has_type_document_access
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.framework.access_engine import reachable_records_filter, type_document_reachable, type_id_reachable
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.type_model.field_type_enum import FieldType
 from cmdb.models.reports_model.cmdb_report_category import CmdbReportCategory
 from cmdb.models.reports_model.mds_mode_enum import MdsMode
@@ -58,6 +58,7 @@ from cmdb.interface.rest_api.routes.report_routes.report_constants import (
     REPORT_SELECTED_FIELD_NOT_A_NAME_MSG,
     REPORT_SELECTED_FIELDS_NOT_A_LIST_MSG,
     REPORT_CATEGORY_MISSING_MSG,
+    REPORT_COUNT_TYPE_ACCESS_DENIED_MSG,
     REPORT_NOT_FOUND_MSG,
     REPORT_TARGET_TYPE_ACCESS_DENIED_MSG,
     REPORT_TYPE_ACCESS_DENIED_MSG,
@@ -324,10 +325,28 @@ def resolve_report_type(
     if not report_type:
         abort(400, REPORT_TYPE_MISSING_MSG.format(type_id=type_id))
 
-    if not has_type_document_access(report_type, request_user, AccessControlPermission.READ):
+    # The Type is reached when some of its objects are readable - a run answers exactly those
+    if not type_document_reachable(request_user, ScopeOperation.VIEW, report_type):
         abort(403, REPORT_TARGET_TYPE_ACCESS_DENIED_MSG.format(type_id=type_id))
 
     return CmdbType.from_data(report_type)
+
+
+def abort_unless_type_id_reachable(type_id: int, request_user: CmdbUser) -> None:
+    """
+    Refuses a request about the reports of a CmdbType the caller may read no object of - the rule the report list
+    applies (a report over such a Type is neither listed nor counted), for a route that names the Type by id
+
+    Args:
+        type_id (int): public_id of the CmdbType
+        request_user (CmdbUser): The caller
+
+    Raises:
+        HTTPException: 403 when the caller may read no object of the Type
+        BaseManagerGetError: When the caller's access rules could not be read
+    """
+    if not type_id_reachable(request_user, ScopeOperation.VIEW, type_id):
+        abort(403, REPORT_COUNT_TYPE_ACCESS_DENIED_MSG.format(type_id=type_id))
 
 
 def abort_unless_report_readable(
@@ -339,8 +358,9 @@ def abort_unless_report_readable(
 
     A report has exactly one type - its compiled query is AND-ed with that ``type_id`` - so this one decision is
     what the caller may see of the report: its definition, which names the type's fields and the values its
-    conditions filter on, and its result. The same rule the ACL stage applies to a list: a type without an
-    activated ACL, and a type that no longer exists, deny nobody
+    conditions filter on. A Type the caller reaches on some objects only (a conditional assignment) is enough: its
+    definition is readable, and a run answers only the objects the caller may read. A type that no longer exists
+    denies nobody
 
     Args:
         reports_manager (ReportsManager): db interface used to read the CmdbType collection
@@ -348,7 +368,7 @@ def abort_unless_report_readable(
         request_user (CmdbUser): The caller
 
     Raises:
-        HTTPException: 403 when the caller may not read the objects of the report's type
+        HTTPException: 403 when the caller may read no object of the report's type
 
     Returns:
         dict[str, Any] | None: The report's CmdbType document, for a caller that goes on to use it (the update),
@@ -359,10 +379,27 @@ def abort_unless_report_readable(
         None if type_id is None else read_report_type_document(reports_manager, type_id)
     )
 
-    if report_type and not has_type_document_access(report_type, request_user, AccessControlPermission.READ):
+    if report_type and not type_document_reachable(request_user, ScopeOperation.VIEW, report_type):
         abort(403, REPORT_TYPE_ACCESS_DENIED_MSG.format(public_id=report.get(ReportKey.PUBLIC_ID)))
 
     return report_type
+
+
+def readable_reports_filter(request_user: CmdbUser) -> dict[str, Any]:
+    """
+    The filter of the report list: a report is listed when the caller reaches its Type on some objects - the rule of
+    the single read (``abort_unless_report_readable``)
+
+    Args:
+        request_user (CmdbUser): The caller
+
+    Raises:
+        BaseManagerGetError: When the grants could not be read
+
+    Returns:
+        dict[str, Any]: The filter on the reports' ``type_id``; empty when every Type is reached
+    """
+    return reachable_records_filter(request_user, ScopeOperation.VIEW, ReportKey.TYPE_ID.value)
 
 
 def abort_if_report_category_missing(reports_manager: ReportsManager, report_category_id: int) -> None:

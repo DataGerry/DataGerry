@@ -132,7 +132,9 @@ class TestEmitObjectUpdateEvents:
             emit_object_update_events(MagicMock(), logs_manager, after, after, after, {'new': []}, 'note')
 
         assert render.call_args.args[0] is after
-        assert dumps.call_args.args[0] is rendered
+        # A copy of the render, its writer's operations left out (none here)
+        assert dumps.call_args.args[0].object_information == rendered.object_information
+        assert dumps.call_args.args[0].type_information == rendered.type_information
         kwargs = logs_manager.insert_log.call_args.kwargs
         assert kwargs['render_state'] == b'{"rendered": true}'
         assert kwargs['changes'] == {'new': []}
@@ -269,6 +271,18 @@ class TestBuildObjectLogData:
             'object_id': 5, 'version': '1.0.1', 'user_id': 1, 'user_name': 'admin', 'comment': 'note',
             'render_state': b'{}', 'type_id': RENDERED_TYPE_ID, 'changes': {'old': 1, 'new': 2},
         }
+
+    def test_the_writers_allowed_operations_stay_out_of_the_snapshot(self) -> None:
+        """The stored render is the object - the writer's operations are not; the caller's render is left as it is"""
+        rendered = _rendered()
+        rendered.type_information = {'type_id': RENDERED_TYPE_ID, 'allowed_operations': ['view', 'edit']}
+        dumped: list = []
+
+        with patch(f'{HELPER_PATH}.json.dumps', side_effect=lambda value, **_kwargs: dumped.append(value) or '{}'):
+            build_object_log_data(MagicMock(), 5, '1.0.1', 'note', rendered)
+
+        assert dumped[0].type_information == {'type_id': RENDERED_TYPE_ID}
+        assert rendered.type_information == {'type_id': RENDERED_TYPE_ID, 'allowed_operations': ['view', 'edit']}
 
     def test_an_action_without_changes_stores_no_changes_key(self) -> None:
         """Create, delete and import record no diff"""
@@ -563,8 +577,14 @@ class TestHandleDeleteInvalidObjectRelations:
     @staticmethod
     def _run(relations_manager: MagicMock, logs_manager: MagicMock,
              public_ids: list[int] | None = None) -> None:
-        """Runs the cascade with the two managers handed out by the provider."""
-        with patch(f'{HELPER_PATH}.ManagerProvider.get_manager', side_effect=[relations_manager, logs_manager]):
+        """
+        Runs the cascade with the two managers handed out by the provider, and an objects manager for the scope blocks
+        of the other ends - its reads find nothing, so nothing is written
+        """
+        objects_manager = MagicMock()
+        objects_manager.aggregate_all.return_value = []
+        with patch(f'{HELPER_PATH}.ManagerProvider.get_manager',
+                   side_effect=[relations_manager, logs_manager, objects_manager]):
             handle_delete_invalid_object_relations(MagicMock(), public_ids or [DELETED_OBJECT_ID])
 
     def test_no_objects_resolves_nothing(self) -> None:
@@ -801,9 +821,20 @@ class TestBuildObjectWriteEmitter:
 
         emit.assert_called_once_with(
             request_user, provider.get_manager.return_value, write.before, write.after, write.after, write.changes,
-            EMITTER_COMMENT, shared_lookups=emit.call_args.kwargs['shared_lookups'],
+            EMITTER_COMMENT, shared_lookups=emit.call_args.kwargs['shared_lookups'], rule_changes=None,
         )
         assert isinstance(emit.call_args.kwargs['shared_lookups'], RenderLookups)
+
+    def test_what_the_field_rules_changed_reaches_the_edit_log(self) -> None:
+        """A write a Field Rule changed hands its rule changes on"""
+        rule_changes = [{'rule_id': 1, 'rule_name': 'mark', 'field': 'ref', 'before': 7, 'after': None}]
+        write = _object_write()._replace(rule_changes=rule_changes)
+
+        with patch(f'{HELPER_PATH}.ManagerProvider'), \
+             patch(f'{HELPER_PATH}.emit_object_update_events') as emit:
+            build_object_write_emitter(MagicMock(), EMITTER_COMMENT)(write)
+
+        assert emit.call_args.kwargs['rule_changes'] == rule_changes
 
     def test_every_write_of_the_emitter_shares_one_render_lookup(self) -> None:
         """An IPAM batch renders N edit logs; they read the type and the users once"""

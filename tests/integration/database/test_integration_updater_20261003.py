@@ -33,10 +33,10 @@ import pytest
 from cmdb.database import MongoDatabaseManager
 from cmdb.database.updater.versions.updater_20261003 import INCOMPLETE_ACL_CRITERIA, Update20261003
 from cmdb.models.type_model import CmdbType, TypeSchemaKey
-from cmdb.security.acl.access_control_list import AccessControlList
-from cmdb.security.acl.builder import build_denied_types_criteria
-from cmdb.security.acl.helpers import acl_grants_access
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.framework.access_engine.legacy_type_acl import ACL_FIELD, default_acl_block, normalize_stored_acl
+from cmdb.framework.access_engine.legacy_type_acl import build_denied_types_criteria
+from cmdb.framework.access_engine.legacy_type_acl import acl_grants_access
+from cmdb.models.access_model import AccessControlPermission
 from tests.utils.ipam_doc_builders import make_type_doc
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -59,7 +59,7 @@ INCOMPLETE: dict[int, Any] = {
     97810: {'activated': True, 'groups': None},
 }
 COMPLETE: dict[int, Any] = {
-    97811: AccessControlList.default_json(),
+    97811: default_acl_block(),
     97812: COMPLETE_ON,
 }
 ALL_IDS: list[int] = [*INCOMPLETE, *COMPLETE]
@@ -72,10 +72,10 @@ CREATION_DATE: int = 20261003
 def _type_doc(public_id: int, acl: Any) -> dict[str, Any]:
     """A type with the given stored acl"""
     doc: dict[str, Any] = make_type_doc(public_id, f'acl-shape-{public_id}')
-    doc.pop(TypeSchemaKey.ACL.value, None)
+    doc.pop(ACL_FIELD, None)
 
     if acl is not ABSENT:
-        doc[TypeSchemaKey.ACL.value] = acl
+        doc[ACL_FIELD] = acl
 
     return doc
 
@@ -101,7 +101,7 @@ def fixture_types(database_manager: MongoDatabaseManager, database_name: str):
 
 def _stored_acl(types, public_id: int) -> Any:
     """The stored acl of a seeded type (ABSENT when there is no key)"""
-    return types.find_one({'public_id': public_id}).get(TypeSchemaKey.ACL.value, ABSENT)
+    return types.find_one({'public_id': public_id}).get(ACL_FIELD, ABSENT)
 
 
 def _decisions(types) -> dict[tuple[int, int, str], tuple[bool, bool]]:
@@ -112,14 +112,13 @@ def _decisions(types) -> dict[tuple[int, int, str], tuple[bool, bool]]:
         for permission in AccessControlPermission:
             denied: set[int] = {
                 document['public_id'] for document in types.find(
-                    {'$and': [{'public_id': {'$in': ALL_IDS}}, build_denied_types_criteria(group_id, permission)]},
+                    {'$and': [{'public_id': {'$in': ALL_IDS}}, build_denied_types_criteria([group_id], permission)]},
                 )
             }
             for public_id in ALL_IDS:
                 stored: Any = _stored_acl(types, public_id)
-                acl = AccessControlList.from_data(stored) if isinstance(stored, dict) else None
                 decisions[(public_id, group_id, permission.value)] = (
-                    acl_grants_access(acl, group_id, permission), public_id not in denied,
+                    acl_grants_access(stored, [group_id], permission), public_id not in denied,
                 )
 
     return decisions
@@ -156,7 +155,7 @@ class TestTheRewrite:
 
         _run(database_manager, database_name)
 
-        expected = AccessControlList.normalize_stored(None if before is ABSENT else before)
+        expected = normalize_stored_acl(None if before is ABSENT else before)
         assert _stored_acl(types, public_id) == expected
 
     def test_the_groups_of_an_unswitched_acl_survive(
@@ -208,7 +207,7 @@ class TestTheSingleRead:
         response = rest_api.get('/types/97806')
 
         assert response.status_code == 200
-        assert response.get_json()['result'][TypeSchemaKey.ACL.value] == AccessControlList.default_json()
+        assert response.get_json()['result'][ACL_FIELD] == default_acl_block()
 
 
 class TestTheRun:

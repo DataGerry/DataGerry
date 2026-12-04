@@ -46,7 +46,7 @@ from cmdb.models.location_model.location_constants import RootLocationDefault
 from cmdb.models.object_relation_model import CmdbObjectRelation
 from cmdb.models.relation_model import CmdbRelation
 from cmdb.models.user_model import CmdbUser
-from cmdb.interface.rest_api.routes.relation_routes import relations_helper
+from cmdb.framework.access_engine import record_read_scope
 from cmdb.interface.rest_api.routes.relation_routes.relation_constants import (
     OBJECT_RELATION_ACCESS_DENIED_MESSAGE,
     OBJECT_RELATION_ACL_LOOKUP_FAILED_MESSAGE,
@@ -128,7 +128,7 @@ def fixture_relations(database_manager: MongoDatabaseManager, database_name: str
         _relation(HIDDEN_ONLY_ID, hidden, plain),
     ])
     users.insert_one({
-        'public_id': DEFAULT_USER_ID, 'user_name': DEFAULT_USER_NAME, 'active': True, 'group_id': USER_GROUP_ID,
+        'public_id': DEFAULT_USER_ID, 'user_name': DEFAULT_USER_NAME, 'active': True, 'group_ids': [USER_GROUP_ID],
         'registration_time': datetime.now(timezone.utc),
     })
     yield object_relations
@@ -201,7 +201,7 @@ class TestTheRight:
     def test_the_default_group_reaches_the_tabs(self, rest_api) -> None:
         """Seeded with the right, it reads the tabs of what it may read"""
         default_user = CmdbUser(public_id=DEFAULT_USER_ID, user_name=DEFAULT_USER_NAME, active=True,
-                                group_id=USER_GROUP_ID)
+                                group_ids=[USER_GROUP_ID])
 
         assert _counts(_tabs(rest_api, seed.VISIBLE_ID, user=default_user)) == {PARENT: 1}
 
@@ -234,8 +234,8 @@ class TestTheBaseObject:
         assert response.get_json()['message'] == OBJECT_RELATION_TABS_OBJECT_NOT_FOUND_MESSAGE.format(
             object_id=seed.MISSING_OBJECT_ID)
 
-    def test_a_failed_object_read_is_a_400(self, rest_api, monkeypatch) -> None:
-        """The read is part of the decision - its failure is named, not a 500"""
+    def test_a_failed_object_read_is_a_500(self, rest_api, monkeypatch) -> None:
+        """The read is part of the decision - its failure is named - the route's 500 with its own message"""
         def _fail(*_args: Any, **_kwargs: Any) -> None:
             raise ObjectsManagerGetError('down')
 
@@ -243,7 +243,7 @@ class TestTheBaseObject:
 
         response = _tabs(rest_api, seed.VISIBLE_ID, **_reader())
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.get_json()['message'] == OBJECT_RELATION_TABS_OBJECT_LOOKUP_FAILED_MESSAGE.format(
             object_id=seed.VISIBLE_ID)
 
@@ -282,16 +282,16 @@ class TestTheTabsOfAReadableObject:
         lambda api: api.get(LIST_URL, **_reader()),
         lambda api: api.get(f'/object_relations/{READABLE_ID}', **_reader()),
     ], ids=['tabs', 'instances', 'list', 'single'])
-    def test_a_failed_type_acl_read_is_a_400(self, rest_api, monkeypatch, call: Any) -> None:
+    def test_a_failed_type_acl_read_is_a_500(self, rest_api, monkeypatch, call: Any) -> None:
         """Never read as 'nothing denied'"""
         def _fail(*_args: Any, **_kwargs: Any) -> None:
             raise BaseManagerGetError('down')
 
-        monkeypatch.setattr(relations_helper, 'resolve_denied_type_ids', _fail)
+        monkeypatch.setattr(record_read_scope, 'unreachable_type_ids', _fail)
 
         response = call(rest_api)
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.get_json()['message'] == OBJECT_RELATION_ACL_LOOKUP_FAILED_MESSAGE
 
 

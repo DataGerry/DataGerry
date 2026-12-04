@@ -55,15 +55,20 @@ from cmdb.models.type_model.type_reference import TypeReference
 from cmdb.models.type_model.type_external_link import TypeExternalLink
 from cmdb.models.type_model.type_reference_key_enum import TypeReferenceKey
 from cmdb.errors.models.cmdb_type import CmdbTypeFieldNotFoundError
+from cmdb.framework.person_selector.person_selector_constants import PersonRenderMarker
 from tests.utils.ipam_doc_builders import make_type_doc
 # The render's steps are private methods, and these tests drive them one at a time
 # pylint: disable=protected-access
+from tests.utils.type_acl_engine_stub import decide_by_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 MAIN_TYPE_ID: int = 700
 REF_TYPE_ID: int = 701
+# The render user's group in the tests that restrict a Type - it holds nothing on it
+READER_GROUP_ID: int = 77
 REFSEC_TYPE_ID: int = 702
 MAIN_OBJ_ID: int = 710
+SYNCED_USER_ID: int = 77
 REF_OBJ_ID: int = 711
 REFSEC_OBJ_ID: int = 712
 
@@ -169,7 +174,7 @@ def _managers(monkeypatch) -> SimpleNamespace:
     Patches ManagerProvider.get_manager to hand out per-type mock managers (empty lookups)
 
     The render user's denied types are patched too - nothing denied unless a test sets
-    `managers.denied_type_ids` - so the read scope never reaches the database
+    `managers.object_criteria` - so the read scope never reaches the database
     """
     objects_m = Mock(name='objects_manager')
     types_m = Mock(name='types_manager')
@@ -178,14 +183,15 @@ def _managers(monkeypatch) -> SimpleNamespace:
     types_m.get_types_lookup.return_value = {}
     users_m.get_user_lookup.return_value = {}
 
-    mapping = {ManagerType.OBJECTS: objects_m, ManagerType.TYPES: types_m, ManagerType.USERS: users_m}
+    mapping = {ManagerType.OBJECTS: objects_m, ManagerType.TYPES: types_m, ManagerType.USERS: users_m,
+               ManagerType.SETTINGS: Mock(name='settings_manager')}
     monkeypatch.setattr(
         mr_module.ManagerProvider, 'get_manager',
         staticmethod(lambda manager_type, request_user: mapping[manager_type]),
     )
-    namespace = SimpleNamespace(objects=objects_m, types=types_m, users=users_m, denied_type_ids=[])
+    namespace = SimpleNamespace(objects=objects_m, types=types_m, users=users_m, object_criteria={})
     monkeypatch.setattr(
-        scope_module, 'resolve_denied_type_ids', lambda _user, _permission: namespace.denied_type_ids,
+        scope_module, 'scope_filter', lambda _user, _operations: namespace.object_criteria,
     )
     return namespace
 
@@ -250,6 +256,37 @@ class TestObjectAndTypeInformation:
 
         assert info['object_id'] == MAIN_OBJ_ID
         assert info['author_name'] == ANONYMOUS_NAME
+        assert not {'system_ref', 'group_sync_active'} & set(info)
+
+    @pytest.mark.parametrize('switch', [True, False], ids=['on', 'off'])
+    def test_a_synced_object_carries_its_link_and_the_group_switch(self, managers, switch: bool) -> None:
+        """The screens learn from the render that user management owns the object, and whether groups are locked"""
+        synced = _main_obj()
+        synced.system_ref = {'kind': 'user', 'id': SYNCED_USER_ID}
+        render = _render(managers, [synced], types_cache={MAIN_TYPE_ID: _main_type()})
+
+        with patch.object(mr_module, 'read_sync_settings',
+                          return_value=SimpleNamespace(groups=SimpleNamespace(active=switch))):
+            info = render._generate_object_information(synced)
+
+        assert info['system_ref'] == {'kind': 'user', 'id': SYNCED_USER_ID}
+        assert info['group_sync_active'] is switch
+
+    def test_the_switch_is_read_once_per_render_and_only_for_a_synced_object(self, managers) -> None:
+        """A plain object reads nothing; two synced objects one read"""
+        synced = _main_obj()
+        synced.system_ref = {'kind': 'user_group', 'id': SYNCED_USER_ID}
+        render = _render(managers, [synced], types_cache={MAIN_TYPE_ID: _main_type()})
+
+        with patch.object(mr_module, 'read_sync_settings',
+                          return_value=SimpleNamespace(groups=SimpleNamespace(active=True))) as read:
+            render._generate_object_information(_main_obj())
+            read.assert_not_called()
+
+            render._generate_object_information(synced)
+            render._generate_object_information(synced)
+
+        read.assert_called_once()
 
     def test_type_information_icon_fallback(self, managers) -> None:
         """A type whose render_meta has no icon falls back to an empty icon string."""
@@ -436,6 +473,27 @@ class TestExternals:
 
         assert render._set_externals(obj, _main_type()) == []
 
+    def test_an_external_whose_value_sets_the_scheme_is_left_out(self, managers) -> None:
+        """An href starting with a placeholder filled with a javascript: value is no safe web address"""
+        type_instance = _main_type()
+        type_instance.get_externals()[0].href = '{}'
+        obj = _obj(MAIN_OBJ_ID, MAIN_TYPE_ID, [{'type': FieldType.TEXT, 'name': NAME_FIELD,
+                                                'value': 'javascript:alert(1)'}])
+        render = _render(managers, [], types_cache={MAIN_TYPE_ID: type_instance})
+
+        assert render._set_externals(obj, type_instance) == []
+        assert render._set_externals(_main_obj(), type_instance) == []
+
+    def test_an_external_filled_with_a_web_address_is_kept(self, managers) -> None:
+        """The same template filled with an https value"""
+        type_instance = _main_type()
+        type_instance.get_externals()[0].href = '{}'
+        obj = _obj(MAIN_OBJ_ID, MAIN_TYPE_ID, [{'type': FieldType.TEXT, 'name': NAME_FIELD,
+                                                'value': 'https://wiki.test/page'}])
+        render = _render(managers, [], types_cache={MAIN_TYPE_ID: type_instance})
+
+        assert [link['href'] for link in render._set_externals(obj, type_instance)] == ['https://wiki.test/page']
+
 
 class TestCollectFieldValues:
     """_collect_field_values validates and extracts the values an external link needs."""
@@ -617,6 +675,32 @@ class TestLinkedLookups:
         linked = render.get_all_linked_types()
 
         assert REF_TYPE_ID in linked
+
+    def test_a_hidden_ref_section_target_is_not_loaded(self, managers, monkeypatch) -> None:
+        """A Type the render user reaches no object of brings no definition - the section renders without it"""
+        decide_by_type_access(monkeypatch, {REF_TYPE_ID: {}})
+        managers.types.get_types_lookup.return_value = {REF_TYPE_ID: _ref_type()}
+        render = CmdbMultiRender([], Mock(name='render_user', group_ids=[READER_GROUP_ID]), False)
+        render.types_cache = {REFSEC_TYPE_ID: _refsec_type()}
+
+        assert REF_TYPE_ID not in render.get_all_linked_types()
+
+    def test_a_forged_type_of_a_rendered_object_is_not_loaded(self, managers, monkeypatch) -> None:
+        """An object claiming a hidden Type (a client stage rewrote its type_id) gets no definition to render with"""
+        decide_by_type_access(monkeypatch, {MAIN_TYPE_ID: {}})
+        managers.types.get_types_lookup.return_value = {MAIN_TYPE_ID: _main_type()}
+        render = CmdbMultiRender([_main_obj()], Mock(name='render_user', group_ids=[READER_GROUP_ID]), False)
+
+        assert MAIN_TYPE_ID not in render.types_cache
+        assert render.result() == []
+
+    def test_a_render_without_a_user_keeps_every_type(self, managers) -> None:
+        """An internal render judges nothing"""
+        render = _render(managers, [])
+        render.render_user = None
+        types = {MAIN_TYPE_ID: _main_type()}
+
+        assert render._readable_types(types) is types
 
     def test_linked_objects_empty_without_ref_render(self, managers) -> None:
         """With ref_render off no referenced objects are collected."""
@@ -1230,6 +1314,7 @@ class TestExternalsEdgeCases:
         link.name = EXT_NAME
         type_instance = Mock()
         type_instance.has_externals.return_value = True
+        type_instance.fields = []
         type_instance.get_externals.return_value = [link]
         type_instance.get_external.return_value = None
 
@@ -1246,6 +1331,7 @@ class TestExternalsEdgeCases:
         link.filled_href.side_effect = RuntimeError('bad href')
         type_instance = Mock()
         type_instance.has_externals.return_value = True
+        type_instance.fields = []
         type_instance.get_externals.return_value = [link]
         type_instance.get_external.return_value = link
 
@@ -2098,15 +2184,15 @@ class TestTheReadScopeOfARender:
 
         assert render.read_scope.user is render.render_user
 
-    def test_the_prefetch_leaves_out_the_denied_types(self, managers) -> None:
-        """The bulk load of the referenced objects is narrowed by the user's denied types"""
-        managers.denied_type_ids = [REF_TYPE_ID]
+    def test_the_prefetch_is_narrowed_by_the_users_object_filter(self, managers) -> None:
+        """The bulk load of the referenced objects is narrowed by the user's object filter"""
+        managers.object_criteria = {'type_id': {'$nin': [REF_TYPE_ID]}}
         render = _render(managers, [], types_cache={MAIN_TYPE_ID: _main_type()}, ref_render=True)
         render.to_render_objects = [_main_obj()]
 
         render.get_all_linked_objects()
 
-        render.objects_manager.get_objects_lookup.assert_called_once_with([REF_OBJ_ID], [REF_TYPE_ID])
+        render.objects_manager.get_objects_lookup.assert_called_once_with([REF_OBJ_ID], managers.object_criteria)
 
 class TestTheMdsReferenceOfARenderedObject:
     """get_mds_reference asked for the object the render was built for."""
@@ -2458,3 +2544,55 @@ class TestSharedLookups:
 
         assert render.types_cache is not CmdbMultiRender([self._plain()], Mock(name='render_user')).types_cache
 
+
+class TestPersonValuesInTheRender:
+    """The renderer leaves person values raw and marks what the person pass must rewrite"""
+
+    OWNER: str = 'owner'
+    IDS: list[int] = [61, 62]
+
+    def test_reference_summaries_keep_a_person_value_raw(self) -> None:
+        """The person pass labels it; every other value is text, and the line inputs are text"""
+        ref_type = Mock()
+        ref_type.get_nested_summary_line.return_value = None
+        ref_type.get_nested_summary_fields.return_value = []
+        ref_type.get_summary.return_value.fields = [
+            {FieldKey.NAME.value: self.OWNER, FieldKey.TYPE.value: FieldType.PERSON.value},
+            {FieldKey.NAME.value: NAME_FIELD, FieldKey.TYPE.value: FieldType.NUMBER.value},
+        ]
+        ref_object = SimpleNamespace(fields=[{FieldKey.NAME.value: self.OWNER, FieldKey.VALUE.value: self.IDS},
+                                             {FieldKey.NAME.value: NAME_FIELD, FieldKey.VALUE.value: 5}])
+
+        summaries, values, _ = CmdbMultiRender._build_reference_summaries(ref_type, ref_object, [])
+
+        assert [entry[FieldKey.VALUE.value] for entry in summaries] == [self.IDS, '5']
+        assert values == [str(self.IDS), '5']
+
+    def test_a_link_filled_from_a_person_selector_is_marked(self, managers) -> None:
+        """With the ids it was filled with"""
+        render = _render(managers, [], types_cache={})
+        type_instance = Mock()
+        type_instance.has_externals.return_value = True
+        type_instance.fields = [{FieldKey.TYPE.value: FieldType.PERSON.value, FieldKey.NAME.value: self.OWNER,
+                                 'selectable': ['PERSON'], 'multiple': True}]
+        type_instance.get_externals.return_value = [
+            TypeExternalLink(EXT_NAME, 'https://example.org/{}', 'Label', 'fa-link', [self.OWNER]),
+        ]
+        stored = SimpleNamespace(public_id=1, fields=[{FieldKey.NAME.value: self.OWNER,
+                                                       FieldKey.VALUE.value: self.IDS}])
+
+        [link] = render._set_externals(stored, type_instance)
+
+        assert link[PersonRenderMarker.LINK_IDS.value] == self.IDS
+
+    def test_the_mds_reference_is_handed_to_the_person_pass(self, managers) -> None:
+        """The route's payload is rewritten for the render user"""
+        render = _render(managers, [], types_cache={})
+
+        with patch.object(mr_module, 'apply_person_selector_reference') as person_pass, \
+             patch.object(mr_module, 'hidden_types_of') as hidden:
+            reference = render.get_mds_reference(REF_OBJ_ID)
+
+        person_pass.assert_called_once_with(reference, render.objects_manager, render.types_manager,
+                                            hidden.return_value)
+        hidden.assert_called_once_with(render.render_user)

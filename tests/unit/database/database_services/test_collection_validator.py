@@ -35,6 +35,7 @@ from cmdb.database.database_services.collection_validator import CollectionValid
 
 from cmdb.models.location_model.cmdb_location import CmdbLocation
 from cmdb.models.object_model.cmdb_object import CmdbObject
+from cmdb.models.type_model import CmdbType
 from cmdb.models.reports_model.cmdb_report_category import CmdbReportCategory
 from cmdb.models.isms_model import IsmsRiskMatrix
 from cmdb.models.section_template_model.cmdb_section_template import CmdbSectionTemplate
@@ -456,6 +457,20 @@ def test_seed_default_risk_matrix_keeps_configured_matrix(validator: CollectionV
     dbm.insert.assert_not_called()
     dbm.upsert_set.assert_not_called()
     dbm.update.assert_not_called()
+
+
+def test_a_pass_over_the_types_collection_stores_no_type(
+    validator: CollectionValidator, dbm: MagicMock, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The bring-up seeds no Type: the default person Types are stored only by the migration of old person records"""
+    monkeypatch.setattr(cv_module, 'FRAMEWORK_CLASSES', [CmdbType])
+    validator.init_predefined_templates = MagicMock()
+    validator._reconcile_collection_indexes = MagicMock()
+
+    validator.init_framework_collections([CmdbType.COLLECTION])
+
+    validator._reconcile_collection_indexes.assert_called_once()
+    assert not dbm.mock_calls
 
 
 def test_seed_predefined_extendable_options_inserts_each(validator: CollectionValidator, dbm: MagicMock) -> None:

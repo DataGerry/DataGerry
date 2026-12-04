@@ -32,7 +32,7 @@ tests below are what prove it.
 import pytest
 
 from cmdb.models.group_model import GroupDeleteMode
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import ScopeOperation
 from cmdb.interface.rest_api.responses.response_parameters import (
     CollectionParameters,
     GroupDeletionParameters,
@@ -132,7 +132,7 @@ class TestTypeIterationParametersToDict:
             ParameterKey.ACTIVE.value: True,
             ParameterKey.CATEGORY.value: None,
             ParameterKey.UNCATEGORIZED.value: False,
-            ParameterKey.ACL.value: ['READ'],
+            ParameterKey.OPERATIONS.value: ['view'],
         }
 
 
@@ -202,76 +202,78 @@ class TestTypeIterationParametersCategoryFilters:
         assert ParameterKey.UNCATEGORIZED.value not in params.optional
 
 
-class TestTypeIterationParametersAclFilter:
-    """`acl` names the permissions a listed type must grant, replacing the READ default."""
+class TestTypeIterationParametersOperationsFilter:
+    """`operations` names the operations a listed type must grant, replacing the view default."""
 
-    def test_defaults_to_read(self) -> None:
-        """An ordinary listing asks for READ."""
+    def test_defaults_to_view(self) -> None:
+        """An ordinary listing asks for view."""
         params = TypeIterationParameters.from_data(QUERY_STRING)
 
-        assert params.acl == [AccessControlPermission.READ]
+        assert params.operations == [ScopeOperation.VIEW]
 
-    def test_converts_a_single_permission(self) -> None:
-        """?acl=CREATE replaces READ rather than adding to it."""
-        params = TypeIterationParameters.from_data(QUERY_STRING, **{ParameterKey.ACL.value: 'CREATE'})
+    def test_converts_a_single_operation(self) -> None:
+        """?operations=create replaces view rather than adding to it."""
+        params = TypeIterationParameters.from_data(QUERY_STRING, **{ParameterKey.OPERATIONS.value: 'create'})
 
-        assert params.acl == [AccessControlPermission.CREATE]
+        assert params.operations == [ScopeOperation.CREATE]
 
     def test_converts_a_comma_separated_list(self) -> None:
         """One value, not a repeated key - a repeated key would silently lose all but the first."""
         params = TypeIterationParameters.from_data(
-            QUERY_STRING, **{ParameterKey.ACL.value: 'READ,CREATE,UPDATE'},
+            QUERY_STRING, **{ParameterKey.OPERATIONS.value: 'view,create,edit'},
         )
 
-        assert params.acl == [
-            AccessControlPermission.READ,
-            AccessControlPermission.CREATE,
-            AccessControlPermission.UPDATE,
-        ]
+        assert params.operations == [ScopeOperation.VIEW, ScopeOperation.CREATE, ScopeOperation.EDIT]
 
     def test_tolerates_whitespace_around_the_separator(self) -> None:
-        """`?acl=READ, CREATE` is the same request."""
+        """`?operations=view, create` is the same request."""
         params = TypeIterationParameters.from_data(
-            QUERY_STRING, **{ParameterKey.ACL.value: 'READ, CREATE'},
+            QUERY_STRING, **{ParameterKey.OPERATIONS.value: 'view, create'},
         )
 
-        assert params.acl == [AccessControlPermission.READ, AccessControlPermission.CREATE]
+        assert params.operations == [ScopeOperation.VIEW, ScopeOperation.CREATE]
 
-    @pytest.mark.parametrize('raw', ['', ' ', 'READ,', ',READ'], ids=repr)
+    @pytest.mark.parametrize('raw', ['', ' ', 'view,', ',view'], ids=repr)
     def test_an_empty_entry_is_rejected(self, raw: str) -> None:
-        """An empty $all matches nothing, so an empty value would hide every ACL-carrying type."""
+        """An empty entry would ask for nothing"""
         with pytest.raises(ValueError):
-            TypeIterationParameters.from_data(QUERY_STRING, **{ParameterKey.ACL.value: raw})
+            TypeIterationParameters.from_data(QUERY_STRING, **{ParameterKey.OPERATIONS.value: raw})
 
-    @pytest.mark.parametrize('raw', ['read', 'Read', 'NOPE', 'READ,nope'], ids=repr)
-    def test_an_unknown_permission_is_rejected(self, raw: str) -> None:
-        """Matching is case-sensitive: a stored ACL holds the upper-case value, so 'read' matches nothing."""
+    @pytest.mark.parametrize('raw', ['VIEW', 'View', 'READ', 'CREATE', 'view,nope'], ids=repr)
+    def test_an_unknown_operation_is_rejected(self, raw: str) -> None:
+        """Exact and case-sensitive - the old permission names are no operations"""
         with pytest.raises(ValueError):
-            TypeIterationParameters.from_data(QUERY_STRING, **{ParameterKey.ACL.value: raw})
+            TypeIterationParameters.from_data(QUERY_STRING, **{ParameterKey.OPERATIONS.value: raw})
 
-    def test_the_rejection_names_the_valid_permissions(self) -> None:
+    def test_the_rejection_names_the_valid_operations(self) -> None:
         """The 400 has to say what to send instead."""
-        with pytest.raises(ValueError, match='CREATE'):
-            TypeIterationParameters.from_data(QUERY_STRING, **{ParameterKey.ACL.value: 'nope'})
+        with pytest.raises(ValueError, match='view, create, edit, delete'):
+            TypeIterationParameters.from_data(QUERY_STRING, **{ParameterKey.OPERATIONS.value: 'nope'})
 
     def test_an_already_parsed_list_is_taken_as_given(self) -> None:
-        """An internal caller may hand the permissions over parsed rather than as a query string."""
+        """An internal caller may hand the operations over parsed rather than as a query string."""
         params = TypeIterationParameters.from_data(
-            QUERY_STRING, **{ParameterKey.ACL.value: [AccessControlPermission.CREATE]},
+            QUERY_STRING, **{ParameterKey.OPERATIONS.value: [ScopeOperation.CREATE]},
         )
 
-        assert params.acl == [AccessControlPermission.CREATE]
+        assert params.operations == [ScopeOperation.CREATE]
 
     def test_an_empty_parsed_list_is_rejected_like_an_empty_string(self) -> None:
-        """Empty means the same thing whichever way it arrives: nothing would match."""
+        """Empty means the same thing whichever way it arrives"""
         with pytest.raises(ValueError):
-            TypeIterationParameters.from_data(QUERY_STRING, **{ParameterKey.ACL.value: []})
+            TypeIterationParameters.from_data(QUERY_STRING, **{ParameterKey.OPERATIONS.value: []})
 
-    def test_the_acl_filter_does_not_leak_into_optional(self) -> None:
+    def test_the_filter_does_not_leak_into_optional(self) -> None:
         """It is a named parameter, so it must not also ride along as an optional one."""
-        params = TypeIterationParameters.from_data(QUERY_STRING, **{ParameterKey.ACL.value: 'CREATE'})
+        params = TypeIterationParameters.from_data(QUERY_STRING, **{ParameterKey.OPERATIONS.value: 'create'})
 
-        assert ParameterKey.ACL.value not in params.optional
+        assert ParameterKey.OPERATIONS.value not in params.optional
+
+    @pytest.mark.parametrize('raw', ['READ', 'CREATE', 'view', ''], ids=repr)
+    def test_the_old_name_is_refused_naming_the_new_one(self, raw: str) -> None:
+        """?acl= is no longer read - refused whatever it holds, so a client still sending it learns the new name"""
+        with pytest.raises(ValueError, match="'\\?operations='"):
+            TypeIterationParameters.from_data(QUERY_STRING, **{ParameterKey.ACL.value: raw})
 
 
 class TestGroupDeletionParameters:

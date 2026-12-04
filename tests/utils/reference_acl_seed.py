@@ -26,7 +26,8 @@ may not read, in every way a render resolves a reference
 
 Two users may not read HIDDEN: a member of the default user group, and an EXPORTER whose group holds the
 object export right alone - the default group may not export. The ids are written straight into the
-collections, so the tests can render or request them as they like
+collections - with the access rules restricting HIDDEN - so the tests can render or request them as
+they like
 """
 from datetime import datetime, timezone
 from typing import Any
@@ -34,6 +35,7 @@ from typing import Any
 from cmdb.database import MongoDatabaseManager
 from cmdb.interface.rest_api.routes.exporter_routes.exporter_constants import ExporterRight
 from cmdb.models.group_model import CmdbUserGroup
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID, USER_GROUP_ID
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.type_model import CmdbType
@@ -41,6 +43,7 @@ from cmdb.models.type_model.field_type_enum import FieldType
 from cmdb.models.type_model.section_type_enum import SectionType
 from cmdb.models.user_model import CmdbUser
 from tests.utils.ipam_doc_builders import make_type_doc
+from tests.utils.type_access_seed import remove_type_access_of_types, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 MAIN_TYPE_ID: int = 89301
@@ -105,7 +108,7 @@ def _link(section_name: str, target_id: int | None) -> dict[str, Any]:
 
 
 def _type_docs() -> list[dict[str, Any]]:
-    """MAIN, MID and HIDDEN; only HIDDEN carries an ACL, granting READ to the admin group alone."""
+    """MAIN, MID and HIDDEN; only HIDDEN is restricted, the admin group alone may view it."""
     name: dict[str, Any] = {'type': FieldType.TEXT.value, 'name': NAME_FIELD, 'label': 'Name'}
     defaulted_name: dict[str, Any] = {**name, 'value': DEFAULT_VALUE}
 
@@ -147,7 +150,6 @@ def _type_docs() -> list[dict[str, Any]]:
             _ref_section(NESTED_SECTION, HIDDEN_TYPE_ID),
         ],
     )
-    hidden['acl'] = {'activated': True, 'groups': {'includes': {str(ADMIN_GROUP_ID): ['READ']}}}
 
     return [main, mid, hidden]
 
@@ -173,7 +175,7 @@ def _main_fields(value: str) -> list[dict[str, Any]]:
 
 def _user_doc(public_id: int, user_name: str, group_id: int) -> dict[str, Any]:
     """An active CmdbUser document."""
-    return {'public_id': public_id, 'user_name': user_name, 'active': True, 'group_id': group_id,
+    return {'public_id': public_id, 'user_name': user_name, 'active': True, 'group_ids': [group_id],
             'registration_time': datetime.now(timezone.utc)}
 
 
@@ -181,6 +183,8 @@ def seed(database_manager: MongoDatabaseManager, database_name: str) -> None:
     """Writes the three types, the four objects, the exporter group and the two users."""
     purge(database_manager, database_name)
     database_manager.get_collection(CmdbType.COLLECTION, database_name).insert_many(_type_docs())
+    seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID, [HIDDEN_TYPE_ID],
+                     [ScopeOperation.VIEW])
     database_manager.get_collection(CmdbObject.COLLECTION, database_name).insert_many([
         _object_doc(MAIN_ID, MAIN_TYPE_ID, _main_fields(MAIN_VALUE)),
         _object_doc(SECOND_MAIN_ID, MAIN_TYPE_ID, _main_fields(MAIN_VALUE)),
@@ -198,6 +202,7 @@ def seed(database_manager: MongoDatabaseManager, database_name: str) -> None:
 
 def purge(database_manager: MongoDatabaseManager, database_name: str) -> None:
     """Removes everything `seed` wrote."""
+    remove_type_access_of_types(database_manager.connector.client[database_name], ALL_TYPE_IDS)
     database_manager.get_collection(CmdbType.COLLECTION, database_name).delete_many(
         {'public_id': {'$in': ALL_TYPE_IDS}})
     database_manager.get_collection(CmdbObject.COLLECTION, database_name).delete_many(
@@ -210,12 +215,12 @@ def purge(database_manager: MongoDatabaseManager, database_name: str) -> None:
 
 def default_user() -> CmdbUser:
     """The seeded member of the default 'user' group - may read MAIN and MID, not HIDDEN."""
-    return CmdbUser(public_id=USER_ID, user_name=USER_NAME, active=True, group_id=USER_GROUP_ID)
+    return CmdbUser(public_id=USER_ID, user_name=USER_NAME, active=True, group_ids=[USER_GROUP_ID])
 
 
 def exporter_user() -> CmdbUser:
     """The seeded exporter - may export objects, may not read HIDDEN."""
-    return CmdbUser(public_id=EXPORTER_ID, user_name=EXPORTER_NAME, active=True, group_id=EXPORTER_GROUP_ID)
+    return CmdbUser(public_id=EXPORTER_ID, user_name=EXPORTER_NAME, active=True, group_ids=[EXPORTER_GROUP_ID])
 
 
 def load(database_manager: MongoDatabaseManager, database_name: str, public_id: int) -> CmdbObject:

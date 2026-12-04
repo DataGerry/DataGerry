@@ -28,8 +28,8 @@ Blueprint ``categories_blueprint`` is mounted at ``/rest/categories`` (see
 
 All routes require authentication (JWT or ``x-api-key`` in cloud mode), ApiLevel.ADMIN,
 and the per-route ``base.framework.category.*`` right. Manager-layer errors are translated
-to HTTP 400 (business-rule / lookup failures) or HTTP 500 (unexpected) following the
-codebase convention - 409 is not used here.
+to HTTP 400 (business rules, failed writes, a malformed client query) or HTTP 500 (a failed read, unexpected)
+following the codebase convention - 409 is not used here.
 """
 from logging import Logger, getLogger
 from typing import Any
@@ -43,6 +43,10 @@ from cmdb.manager.query_builder import BuilderParameters
 from cmdb.manager import CategoriesManager
 
 from cmdb.models.user_model import CmdbUser
+from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_operations_helper import (
+    tree_types,
+    with_allowed_operations,
+)
 from cmdb.models.category_model import CategoryKey, CmdbCategory, CategoryTree
 from cmdb.framework.results import IterationResult
 from cmdb.class_schema.write_schema_helper import build_write_schema
@@ -81,6 +85,7 @@ from cmdb.errors.manager.categories_manager import (
     CategoriesManagerTreeInitError,
 )
 from cmdb.interface.rest_api.routes.routes_helper import request_wants_body, pin_public_id
+from cmdb.interface.iteration_error_answer import abort_on_iteration_error, abort_on_manager_error
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LOGGER: Logger = getLogger(__name__)
@@ -157,7 +162,7 @@ def insert_cmdb_category(data: dict[str, Any], request_user: CmdbUser) -> Respon
         abort(400, "Failed to insert the new Category in the database!")
     except CategoriesManagerGetError as err:
         LOGGER.error("[insert_cmdb_category] %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the created Category from the database!")
+        abort_on_manager_error(err, "Failed to retrieve the created Category from the database!")
 
 # ---------------------------------------------------- CRUD - READ --------------------------------------------------- #
 
@@ -172,7 +177,7 @@ def get_cmdb_categories(params: CollectionParameters, request_user: CmdbUser) ->
     GET/HEAD ``/rest/categories/`` - list CmdbCategories (flat list or tree)
 
     When ``params.optional['view'] == CategoryListView.TREE`` the response is a
-    ``CategoryTree`` built from every CmdbCategory + every CmdbType the caller's group may READ under
+    ``CategoryTree`` built from every CmdbCategory + every CmdbType the caller's groups may READ under
     the type ACL (un-paginated); a hidden type is left out of its category. For
     any other view the standard paginated, filtered, sorted listing pipeline is used via
     ``CategoriesManager.iterate``.
@@ -205,8 +210,11 @@ def get_cmdb_categories(params: CollectionParameters, request_user: CmdbUser) ->
 
         if params.optional[CATEGORY_VIEW_PARAM] == CategoryListView.TREE:
             tree: CategoryTree = categories_manager.get_tree(request_user)
+            tree_json: list[dict[str, Any]] = CategoryTree.to_json(tree)
+            tree_type_documents: list[dict[str, Any]] = tree_types(tree_json)
+            with_allowed_operations(tree_type_documents, request_user)
             api_response = GetMultiResponse(
-                CategoryTree.to_json(tree),
+                tree_json,
                 len(tree),
                 params,
                 request.url,
@@ -233,7 +241,7 @@ def get_cmdb_categories(params: CollectionParameters, request_user: CmdbUser) ->
     except CategoriesManagerIterationError as err:
         abort_if_query_too_slow(err)
         LOGGER.error("[get_cmdb_categories] %s", err, exc_info=True)
-        abort(400, "Could not retrieve Categories from database!")
+        abort_on_iteration_error(err, "Could not retrieve Categories from database!")
     except CategoriesManagerTreeInitError as err:
         abort_if_query_too_slow(err)
         LOGGER.error("[get_cmdb_categories] %s", err, exc_info=True)
@@ -283,7 +291,7 @@ def get_cmdb_category(public_id: int, request_user: CmdbUser) -> Response:
         return GetSingleResponse(requested_category, body=body).make_response()
     except CategoriesManagerGetError as err:
         LOGGER.error("[get_cmdb_category] %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the requested Category with ID:{public_id} from the database!")
+        abort_on_manager_error(err, f"Failed to retrieve the requested Category with ID:{public_id} from the database!")
 
 # --------------------------------------------------- CRUD - UPDATE -------------------------------------------------- #
 
@@ -361,7 +369,7 @@ def update_cmdb_category(public_id: int, data: dict[str, Any], request_user: Cmd
         return UpdateSingleResponse(updated_category).make_response()
     except CategoriesManagerGetError as err:
         LOGGER.error("[update_cmdb_category] %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the requested Category with ID:{public_id} from the database!")
+        abort_on_manager_error(err, f"Failed to retrieve the requested Category with ID:{public_id} from the database!")
     except CategoriesManagerUpdateError as err:
         abort_if_too_large(err)
         LOGGER.error("[update_cmdb_category] %s", err, exc_info=True)
@@ -424,7 +432,7 @@ def delete_cmdb_category(public_id: int, request_user: CmdbUser) -> Response:
         return DeleteSingleResponse(raw=to_delete_category).make_response()
     except CategoriesManagerGetError as err:
         LOGGER.error("[delete_cmdb_category] %s", err, exc_info=True)
-        abort(400, "Failed to retrieve a Category from the database!")
+        abort_on_manager_error(err, "Failed to retrieve a Category from the database!")
     except CategoriesManagerUpdateError as err:
         abort_if_too_large(err)
         LOGGER.error("[delete_cmdb_category] %s", err, exc_info=True)

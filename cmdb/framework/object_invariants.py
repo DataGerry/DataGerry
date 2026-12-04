@@ -33,8 +33,9 @@ from cmdb.manager import ObjectsManager, TypesManager
 from cmdb.models.type_model import CmdbType
 
 from cmdb.framework.ipam.enforcement import enforce_object_invariants, format_errors_for_abort
-from cmdb.framework.ipam.reference_disclosure import HiddenTypeIds, no_hidden_types
+from cmdb.framework.ipam.reference_disclosure import HiddenObjects, NO_HIDDEN_OBJECTS
 from cmdb.framework.rack.enforcement import enforce_rack_object_invariants, format_rack_errors_for_abort
+from cmdb.framework.person_sync.sync_lock import enforce_sync_lock
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LOGGER: Logger = getLogger(__name__)
@@ -50,11 +51,12 @@ def enforce_object_write_invariants(
         candidate_object: dict[str, Any],
         previous_object: dict[str, Any] | None = None,
         object_type: CmdbType | None = None,
-        hidden_types: HiddenTypeIds = no_hidden_types) -> str | None:
+        hidden_types: HiddenObjects = NO_HIDDEN_OBJECTS) -> str | None:
     """
     Runs every feature's write invariants against the candidate and returns the abort message
 
-    Currently IPAM (SpecialType objects plus dg-ipam-interface rows on any object) and Rack. Both
+    Currently IPAM (SpecialType objects plus dg-ipam-interface rows on any object), Rack, and the user sync's
+    lock on a synced person or mapped person group (``person_sync.sync_lock``). IPAM and Rack
     normalise the candidate in place before validating, so the caller must pass the very dict it is
     about to persist. Each feature's errors are formatted by that feature, so the message names the
     feature the user actually tripped over; when several features reject the same candidate their
@@ -67,8 +69,8 @@ def enforce_object_write_invariants(
         previous_object (dict[str, Any] | None): The pre-edit document on update; None on insert
         object_type (CmdbType | None): The candidate's type when the caller holds it already - then neither feature
             reads it
-        hidden_types (HiddenTypeIds): The writer's denied Types (``hidden_types_of``) - an IPAM refusal names no object
-            of one. Defaults to none hidden
+        hidden_types (HiddenObjects): The objects the writer may not see (``hidden_types_of``) - an IPAM refusal names
+            none of them. Defaults to none hidden
 
     Returns:
         str | None: The formatted abort message, or None when the candidate is valid
@@ -91,6 +93,9 @@ def enforce_object_write_invariants(
 
     if rack_errors:
         messages.append(format_rack_errors_for_abort(rack_errors))
+
+    if sync_lock_error := enforce_sync_lock(objects_manager, candidate_object, previous_object):
+        messages.append(sync_lock_error)
 
     if not messages:
         return None

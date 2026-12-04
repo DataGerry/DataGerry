@@ -36,7 +36,7 @@ from http import HTTPStatus
 from logging import Logger, getLogger
 from typing import Any, Callable, Collection
 from requests import exceptions as requests_errors
-from flask import request, abort, current_app, has_request_context
+from flask import request, abort, current_app
 from werkzeug.exceptions import HTTPException
 
 from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
@@ -58,7 +58,7 @@ from cmdb.security.token.token_constants import TokenClaim, TokenClaimWrapperKey
 from cmdb.security.token.generator import TokenGenerator
 
 from cmdb.models.user_model import CmdbUser, CmdbUserKey
-from cmdb.models.group_model import CmdbUserGroup
+from cmdb.models.group_model import EffectiveRights
 from cmdb.models.cached_user_model import CachedSubscriptionKey, CachedUserKey
 
 from cmdb.errors.security import (
@@ -72,9 +72,10 @@ from cmdb.errors.security import (
 )
 from cmdb.interface.request_limits_constants import DOCUMENT_TOO_LARGE_RESPONSE_MESSAGE
 from cmdb.interface.query_time_limit import abort_if_query_too_slow
+from cmdb.interface.iteration_error_answer import abort_on_manager_error
 from cmdb.interface.tenant_availability import abort_if_tenant_unavailable
 from cmdb.interface.cloud_user_helper import check_user_in_service_portal, retrieve_user, set_admin_user
-from cmdb.utils import find_cause
+from cmdb.utils import find_cause, request_cache
 from cmdb.errors.database import (
     DocumentTooLargeError,
     TRANSIENT_DATABASE_ERRORS,
@@ -206,14 +207,14 @@ def user_has_right(required_right: str, request_user: CmdbUser) -> bool:
     Determine whether a user holds the specified access right
 
     The user is the one `insert_request_user` resolved for the request - `APIBlueprint.protect` runs
-    below it and hands it in, so nothing here reads the token or the user again. The right is held
-    directly or through an extended (wildcard) right of the user's group. A user whose group no longer
-    exists authenticates but holds no right
+    below it and hands it in, so nothing here reads the token or the user again. The right is held when ANY of the
+    user's groups holds it directly or through an extended (wildcard) right - the union of the groups. A group that no
+    longer exists adds nothing; a user none of whose groups exists authenticates but holds no right
 
-    **The group is read once per request** (`request_group`): `protect`, a route asking a second right and a helper
-    asking a third all answer from that one read. A missing group is kept as missing; a failed read is not kept
+    **The groups are read once per request** (`request_groups`): `protect`, a route asking a second right and a helper
+    asking a third all answer from that one read. Missing groups are kept as missing; a failed read is not kept
 
-    A failure to READ the group is not answered here: it propagates, so a database outage is reported
+    A failure to READ the groups is not answered here: it propagates, so a database outage is reported
     as one instead of as a missing right
 
     Args:
@@ -221,41 +222,38 @@ def user_has_right(required_right: str, request_user: CmdbUser) -> bool:
         request_user (CmdbUser): The authenticated user of the request
 
     Raises:
-        BaseManagerInitError | GroupsManagerGetError: When the user's group could not be read, or a
-            cloud user carries no database to read it from
+        BaseManagerInitError | GroupsManagerGetError: When the user's groups could not be read, or a
+            cloud user carries no database to read them from
 
     Returns:
-        bool: True if the user's group holds the right or an extended right of it, False otherwise
+        bool: True if one of the user's groups holds the right or an extended right of it, False otherwise
     """
-    group: CmdbUserGroup | None = request_group(request_user)
-
-    if group is None:
-        return False
-
-    return group.has_right(required_right) or group.has_extended_right(required_right)
+    return request_groups(request_user).grants(required_right)
 
 
-def request_group(request_user: CmdbUser) -> CmdbUserGroup | None:
+def request_groups(request_user: CmdbUser) -> EffectiveRights:
     """
-    The request user's CmdbUserGroup, read once per request
+    The rights of the request user's CmdbUserGroups, read once per request
 
-    Kept in the request cache under the tenant database and the group id, so an entry can never answer for another
-    tenant's group. A group that does not exist is kept as None - it holds no right, however often it is asked. A
-    failed read is not kept: it raises, and a later question reads again. Outside a request (a unit test, a CLI path)
-    nothing is kept and every call reads
+    One ``$in`` read for all the user's groups (``GroupsManager.get_groups``). Kept in the request cache under the
+    tenant database and the user's group ids, so an entry can never answer for another tenant's groups or for another
+    membership. A group that does not exist is simply not among them - it grants nothing, however often it is asked.
+    A failed read is not kept: it raises, and a later question reads again. Outside a request (a unit test, a CLI
+    path) nothing is kept and every call reads
 
     Args:
         request_user (CmdbUser): The authenticated user of the request
 
     Raises:
-        BaseManagerInitError | GroupsManagerGetError: When the group could not be read, or a cloud user carries no
-            database to read it from
+        BaseManagerInitError | GroupsManagerGetError: When the groups could not be read, or a cloud user carries no
+            database to read them from
 
     Returns:
-        CmdbUserGroup | None: The group, None when no group carries the user's group id
+        EffectiveRights: The union over the user's groups that exist
     """
     cache: dict[Any, Any] | None = request_cache(_REQUEST_GROUP_CACHE_KEY)
-    key: tuple[str | None, Any] = (ManagerProvider.tenant_database(request_user), request_user.group_id)
+    group_ids: tuple[int, ...] = tuple(request_user.group_ids)
+    key: tuple[str | None, tuple[int, ...]] = (ManagerProvider.tenant_database(request_user), group_ids)
 
     if cache is not None and key in cache:
         return cache[key]
@@ -263,12 +261,12 @@ def request_group(request_user: CmdbUser) -> CmdbUserGroup | None:
     # The provider binds the user's tenant database in cloud mode only - a manager given a database
     # uses it in every mode, and an on-premise user carries the model's default name
     groups_manager: GroupsManager = ManagerProvider.get_manager(ManagerType.GROUPS, request_user)
-    group: CmdbUserGroup | None = groups_manager.get_group(request_user.group_id)
+    rights: EffectiveRights = EffectiveRights(groups_manager.get_groups(list(group_ids)))
 
     if cache is not None:
-        cache[key] = group
+        cache[key] = rights
 
-    return group
+    return rights
 
 
 def format_route_message(
@@ -464,16 +462,18 @@ def handle_manager_errors(
         failures: dict[type[Exception], str],
         refusals: dict[type[Exception], str] | None = None) -> Callable[..., Any]:
     """
-    Maps the manager errors a route names onto a 400 with that route's message
+    Maps the manager errors a route names onto an answer with that route's message
 
     The typed arms that sat between a route's body and its generic tail - ``except XxxManagerGetError:
     log; abort(400, "...")`` - are one table per route: an error class and what to say about it. This
     decorator holds that table, so the route states its rules without repeating how to answer them
 
-    ``failures`` are manager operations that went wrong; they are logged as errors with the traceback.
-    ``refusals`` are business rules a manager enforced (e.g. "still used by a Risk"): the request was
-    understood and declined, so they are logged as warnings without a traceback. Both answer 400. The
-    messages are templates over the route's arguments, filled like ``handle_route_errors``' message
+    ``failures`` are manager operations that went wrong; they are logged as errors with the traceback and answered
+    by ``abort_on_manager_error``: a failed read (a get or iteration error) is the server's 500 unless MongoDB refused
+    the client's query as malformed (400), a failed write the 400. ``refusals`` are business rules a manager enforced
+    (e.g. "still used by a Risk"): the request was understood and declined, so they are logged as warnings without a
+    traceback and answer 400. The messages are templates over the route's arguments, filled like
+    ``handle_route_errors``' message
 
     Stack it directly below ``handle_route_errors``: its aborts are HTTPExceptions, which that decorator
     hands through untouched, and every error it does not name still reaches that decorator's 500
@@ -523,15 +523,15 @@ def handle_manager_errors(
                 if error_class is None:
                     raise
 
+                message: str = format_route_message(signature, messages[error_class], args, kwargs)
+
                 if error_class in refusals:
                     LOGGER.warning("[%s] %s: %s", func.__name__, type(err).__name__, err)
-                else:
-                    LOGGER.error("[%s] %s: %s", func.__name__, type(err).__name__, err, exc_info=True)
+                    abort(HTTPStatus.BAD_REQUEST, message)
 
-                abort(
-                    HTTPStatus.BAD_REQUEST,
-                    format_route_message(signature, messages[error_class], args, kwargs),
-                )
+                LOGGER.error("[%s] %s: %s", func.__name__, type(err).__name__, err, exc_info=True)
+                # A failed read is the server's (500) unless MongoDB refused the client's query; a failed write the 400
+                abort_on_manager_error(err, message)
 
         _keep_route_signature(wrapper, signature)
 
@@ -1099,35 +1099,9 @@ def __check_api_level(
 # document. The header parse (which for a bearer token also VALIDATES it, see _validate_bearer) and
 # the decode are therefore memoised for the duration of the request
 _PARSED_TOKEN_CACHE_KEY: str = 'dg_parsed_authorization_headers'
-# The request attribute holding the request user's group, read once per request - see `request_group`
+# The request attribute holding the request user's groups' rights, read once per request - see `request_groups`
 _REQUEST_GROUP_CACHE_KEY: str = 'dg_request_groups'
 _DECODED_TOKEN_CACHE_KEY: str = 'dg_decoded_tokens'
-
-
-def request_cache(key: str) -> dict[str, Any] | None:
-    """
-    Returns the per-request cache under the given key, creating it on first use
-
-    Kept on the REQUEST object, which lives exactly as long as the request. `flask.g` would too, as long as nothing
-    pushes an application context of its own inside the request - and none of the decorators does
-
-    Args:
-        key (str): The request attribute holding the cache
-
-    Returns:
-        dict[str, Any] | None: The cache, or None when there is no request to scope it to (a unit
-            test calling these helpers directly, or a CLI code path)
-    """
-    if not has_request_context():
-        return None
-
-    cache: dict[str, Any] | None = getattr(request, key, None)
-
-    if cache is None:
-        cache = {}
-        setattr(request, key, cache)
-
-    return cache
 
 
 def decode_request_token(token: str | bytes) -> dict[str, Any]:

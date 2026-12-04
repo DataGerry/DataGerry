@@ -31,7 +31,6 @@ from cmdb.manager.license_manager.license_service import LicenseService
 from cmdb.models.isms_model import IsmsControlMeasure, IsmsControlMeasureAssignment, IsmsRiskAssessment, IsmsRisk
 from cmdb.models.object_group_model.cmdb_object_group import CmdbObjectGroup
 from cmdb.models.object_group_model.object_reference_type_enum import ObjectReferenceType
-from cmdb.models.person_model.cmdb_person import CmdbPerson
 from cmdb.models.person_group_model.person_reference_type_enum import PersonReferenceType
 from cmdb.security.license.license_constants import LicenseFeature
 from cmdb.errors.manager.control_measure_assignment_manager import (
@@ -46,6 +45,7 @@ from cmdb.interface.rest_api.routes.isms_routes.isms_routes_constants import (
     IsmsManagerErrorMessage,
 )
 from cmdb.interface.rest_api.routes.isms_routes.isms_routes_helper import manager_error_message
+from tests.utils.person_objects import purge_person_objects, seed_person_objects
 from tests.utils.isms_reference_seed import (
     IMPLEMENTATION_STATE_ID,
     MISSING_OPTION_ID,
@@ -124,8 +124,7 @@ def _cleanup(database_manager: MongoDatabaseManager, database_name: str):
             .delete_many({'public_id': {'$in': ALL_OBJECT_GROUP_IDS}})
         database_manager.get_collection(IsmsControlMeasure.COLLECTION, database_name)\
             .delete_many({'public_id': {'$in': ALL_CONTROL_MEASURE_IDS}})
-        database_manager.get_collection(CmdbPerson.COLLECTION, database_name)\
-            .delete_many({'public_id': {'$in': ALL_PERSON_IDS}})
+        purge_person_objects(database_manager, database_name, ALL_PERSON_IDS)
 
     _purge()
     # Seed what _cma_payload references - the ControlMeasure, the RiskAssessment and the responsible person -
@@ -134,9 +133,7 @@ def _cleanup(database_manager: MongoDatabaseManager, database_name: str):
         {'public_id': CONTROL_MEASURE_ID, 'title': 'Seeded Control', 'control_measure_type': 'CONTROL'}
     )
     _store_risk_assessment(database_manager, database_name, {'public_id': RISK_ASSESSMENT_ID})
-    database_manager.get_collection(CmdbPerson.COLLECTION, database_name).insert_one(
-        {'public_id': RESPONSIBLE_PERSON_ID, 'display_name': 'Responsible'}
-    )
+    seed_person_objects(database_manager, database_name, persons={RESPONSIBLE_PERSON_ID: 'Responsible'})
     yield
     _purge()
 
@@ -348,19 +345,19 @@ class TestErrorMapping:
 
         assert response.status_code == HTTPStatus.BAD_REQUEST
 
-    def test_list_iteration_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A ControlMeasureAssignmentManagerIterationError on list surfaces as 400."""
+    def test_list_iteration_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A ControlMeasureAssignmentManagerIterationError on list surfaces as 500."""
         monkeypatch.setattr(ControlMeasureAssignmentManager, 'iterate_items',
                             _raiser(ControlMeasureAssignmentManagerIterationError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_get_single_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A ControlMeasureAssignmentManagerGetError on get-single surfaces as 400."""
+    def test_get_single_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A ControlMeasureAssignmentManagerGetError on get-single surfaces as 500."""
         monkeypatch.setattr(ControlMeasureAssignmentManager, 'get_item',
                             _raiser(ControlMeasureAssignmentManagerGetError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/{CMA_ID_FOR_GET}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/{CMA_ID_FOR_GET}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_update_error_returns_400(self, rest_api, monkeypatch,
                                      database_manager: MongoDatabaseManager, database_name: str) -> None:
@@ -395,14 +392,15 @@ class TestErrorMapping:
             CONTROL_MEASURE_ASSIGNMENT_LABEL, IsmsManagerErrorMessage.GET_CREATED,
         )
 
-    def test_insert_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A ManagerGetError while re-reading the created assignment surfaces as 400."""
+    def test_insert_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A ManagerGetError while re-reading the created assignment surfaces as 500."""
         monkeypatch.setattr(ControlMeasureAssignmentManager, 'get_missing_control_measure_ids', lambda *_a, **_k: [])
         monkeypatch.setattr(ControlMeasureAssignmentManager, 'insert_item', lambda *_a, **_k: CMA_ID_FOR_GET)
         monkeypatch.setattr(ControlMeasureAssignmentManager, 'get_item',
                             _raiser(ControlMeasureAssignmentManagerGetError('boom')))
 
-        assert rest_api.post(f'{ROUTE_URL}/', json=_cma_payload(CMA_ID_FOR_GET)).status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.post(f'{ROUTE_URL}/', json=_cma_payload(CMA_ID_FOR_GET)).status_code \
+            == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_insert_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error on create surfaces as 500."""
@@ -426,13 +424,13 @@ class TestErrorMapping:
 
         assert rest_api.get(f'{ROUTE_URL}/{CMA_ID_FOR_GET}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_update_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A ManagerGetError during the update existence check surfaces as 400."""
+    def test_update_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A ManagerGetError during the update existence check surfaces as 500."""
         monkeypatch.setattr(ControlMeasureAssignmentManager, 'get_item',
                             _raiser(ControlMeasureAssignmentManagerGetError('boom')))
 
         assert rest_api.put(f'{ROUTE_URL}/{CMA_ID_FOR_UPDATE}',
-                            json=_cma_payload(CMA_ID_FOR_UPDATE)).status_code == HTTPStatus.BAD_REQUEST
+                            json=_cma_payload(CMA_ID_FOR_UPDATE)).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_update_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error while updating surfaces as 500."""
@@ -444,12 +442,12 @@ class TestErrorMapping:
         assert rest_api.put(f'{ROUTE_URL}/{CMA_ID_FOR_UPDATE}',
                             json=_cma_payload(CMA_ID_FOR_UPDATE)).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_delete_get_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A ManagerGetError during the delete existence check surfaces as 400."""
+    def test_delete_get_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A ManagerGetError during the delete existence check surfaces as 500."""
         monkeypatch.setattr(ControlMeasureAssignmentManager, 'get_item',
                             _raiser(ControlMeasureAssignmentManagerGetError('boom')))
 
-        assert rest_api.delete(f'{ROUTE_URL}/{CMA_ID_FOR_DELETE}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.delete(f'{ROUTE_URL}/{CMA_ID_FOR_DELETE}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_delete_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An unexpected error while deleting surfaces as 500."""

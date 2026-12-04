@@ -701,14 +701,14 @@ class TestErrorMapping:
 
         assert response.status_code == HTTPStatus.BAD_REQUEST
 
-    def test_insert_read_back_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A failing read-back of the created relation surfaces as 400."""
+    def test_insert_read_back_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A failing read-back of the created relation surfaces as 500."""
         monkeypatch.setattr(
             ObjectRelationsManager, 'get_object_relation', _raise(ObjectRelationsManagerGetError('boom')),
         )
 
         assert rest_api.post(f'{ROUTE_URL}/',
-                             json=_object_relation_payload()).status_code == HTTPStatus.BAD_REQUEST
+                             json=_object_relation_payload()).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_insert_unreadable_creation_returns_404(self, rest_api, monkeypatch,
                                                     database_manager: MongoDatabaseManager,
@@ -729,13 +729,13 @@ class TestErrorMapping:
         assert rest_api.post(f'{ROUTE_URL}/',
                              json=_object_relation_payload()).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_list_iteration_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """An ObjectRelationsManagerIterationError on list surfaces as 400."""
+    def test_list_iteration_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """An ObjectRelationsManagerIterationError on list surfaces as 500."""
         monkeypatch.setattr(
             ObjectRelationsManager, 'iterate', _raise(ObjectRelationsManagerIterationError('boom')),
         )
 
-        assert rest_api.get(f'{ROUTE_URL}/').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_list_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An error nobody anticipated on list surfaces as 500."""
@@ -749,13 +749,13 @@ class TestErrorMapping:
 
         assert rest_api.get(f'{ROUTE_URL}/').status_code == HTTPStatus.IM_A_TEAPOT
 
-    def test_get_single_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """An ObjectRelationsManagerGetError on the single read surfaces as 400."""
+    def test_get_single_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """An ObjectRelationsManagerGetError on the single read surfaces as 500."""
         monkeypatch.setattr(
             ObjectRelationsManager, 'get_object_relation', _raise(ObjectRelationsManagerGetError('boom')),
         )
 
-        assert rest_api.get(f'{ROUTE_URL}/{MISSING_OR_ID}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/{MISSING_OR_ID}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_get_single_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An error nobody anticipated on the single read surfaces as 500."""
@@ -763,14 +763,15 @@ class TestErrorMapping:
 
         assert rest_api.get(f'{ROUTE_URL}/{MISSING_OR_ID}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_update_read_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A failing read of the relation to update surfaces as 400."""
+    def test_update_read_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A failing read of the relation to update surfaces as 500."""
         monkeypatch.setattr(
             ObjectRelationsManager, 'get_object_relation', _raise(ObjectRelationsManagerGetError('boom')),
         )
 
-        assert rest_api.put(f'{ROUTE_URL}/{MISSING_OR_ID}',
-                            json=_object_relation_payload(MISSING_OR_ID)).status_code == HTTPStatus.BAD_REQUEST
+        response = rest_api.put(f'{ROUTE_URL}/{MISSING_OR_ID}', json=_object_relation_payload(MISSING_OR_ID))
+
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_update_error_returns_400(self, rest_api, monkeypatch,
                                       database_manager: MongoDatabaseManager, database_name: str) -> None:
@@ -811,13 +812,13 @@ class TestErrorMapping:
         finally:
             _purge_object_relation(database_manager, database_name, OR_ID_FOR_DELETE)
 
-    def test_delete_read_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """A failing read of the relation to delete surfaces as 400."""
+    def test_delete_read_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """A failing read of the relation to delete surfaces as 500."""
         monkeypatch.setattr(
             ObjectRelationsManager, 'get_object_relation', _raise(ObjectRelationsManagerGetError('boom')),
         )
 
-        assert rest_api.delete(f'{ROUTE_URL}/{MISSING_OR_ID}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.delete(f'{ROUTE_URL}/{MISSING_OR_ID}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_delete_unexpected_error_returns_500(self, rest_api, monkeypatch) -> None:
         """An error nobody anticipated on the single delete surfaces as 500."""

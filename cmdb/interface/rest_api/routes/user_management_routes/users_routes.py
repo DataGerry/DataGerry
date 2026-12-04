@@ -37,6 +37,9 @@ from cmdb.manager import (
 )
 
 from cmdb.framework.results import IterationResult
+from cmdb.framework.write_ledger import WriteLedger
+from cmdb.framework.person_sync.sync_engine import SyncContext, SyncResult, sync_user, sync_user_deleted
+from cmdb.models.group_model import EffectiveRights
 from cmdb.models.user_model import CmdbUser, CmdbUserKey
 from cmdb.interface.route_utils import (
     abort_if_query_too_slow,
@@ -47,15 +50,22 @@ from cmdb.interface.route_utils import (
     user_has_right,
     verify_api_access,
 )
+from cmdb.interface.rest_api.routes.user_management_routes.group_membership_guard import (
+    abort_if_adding_groups_beyond,
+    added_group_ids,
+)
 from cmdb.interface.rest_api.routes.user_management_routes.users_helper import (
     abort_unless_administrator,
     complete_user_update,
     guard_administrator_create,
     guard_administrator_update,
+    guard_bootstrap_administrator,
     guard_last_administrator,
     guard_user_update,
     is_administrator,
     prepare_cloud_user,
+    with_canonical_group_ids,
+    with_retired_user_keys,
 )
 from cmdb.interface.rest_api.routes.user_management_routes.users_constants import (
     CHANGE_ADMINISTRATOR_PASSWORD_ACTION,
@@ -64,8 +74,10 @@ from cmdb.interface.rest_api.routes.user_management_routes.users_constants impor
     ROUTE_HANDLED_FIELDS,
     USER_CREATED_NOT_READABLE_MESSAGE,
     USER_NAME_TAKEN_MESSAGE,
+    USER_GROUPS_NOT_READABLE_MESSAGE,
     USER_NOT_FOUND_MESSAGE,
     UserAccessRight,
+    UserRightsKey,
 )
 from cmdb.interface.rest_api.api_level_enum import ApiLevel
 from cmdb.interface.rest_api.responses.response_parameters import CollectionParameters
@@ -80,6 +92,7 @@ from cmdb.interface.rest_api.responses import (
     GetSingleResponse,
 )
 
+from cmdb.errors.manager.groups_manager import GroupsManagerGetError
 from cmdb.errors.manager.users_manager import (
     UsersManagerGetError,
     UsersManagerInsertError,
@@ -88,6 +101,8 @@ from cmdb.errors.manager.users_manager import (
     UsersManagerDeleteError,
 )
 from cmdb.interface.rest_api.routes.user_management_routes.cmdb_groups.groups_constants import USER_GROUP_LABEL
+from cmdb.interface.rest_api.routes.user_management_routes.person_sync_hook_helper import write_with_person_sync
+from cmdb.interface.iteration_error_answer import abort_on_iteration_error
 from cmdb.interface.rest_api.routes.routes_helper import (
     abort_on_unknown_references,
     abort_if_duplicate,
@@ -108,9 +123,12 @@ users_blueprint = APIBlueprint('users', __name__)
 
 # The request schema of the update: no defaults and no required keys - a key the body leaves out keeps the stored
 # value (``complete_user_update``) - and without the keys the route takes from elsewhere (``ROUTE_HANDLED_FIELDS``)
-USER_UPDATE_SCHEMA: dict[str, Any] = build_update_schema(
+USER_UPDATE_SCHEMA: dict[str, Any] = with_retired_user_keys(build_update_schema(
     CmdbUser.SCHEMA, {field.value for field in ROUTE_HANDLED_FIELDS}, all_optional=True,
-)
+))
+
+# The request schema of the create - both refuse the retired single ``group_id`` (400) rather than dropping it
+USER_CREATE_SCHEMA: dict[str, Any] = with_retired_user_keys(build_write_schema(CmdbUser.SCHEMA))
 
 # --------------------------------------------------- CRUD - CREATE -------------------------------------------------- #
 
@@ -118,7 +136,7 @@ USER_UPDATE_SCHEMA: dict[str, Any] = build_update_schema(
 @insert_request_user
 @verify_api_access(required_api_level=ApiLevel.SUPER_ADMIN)
 @users_blueprint.protect(auth=True, right=UserAccessRight.ADD.value)
-@users_blueprint.validate(build_write_schema(CmdbUser.SCHEMA))
+@users_blueprint.validate(USER_CREATE_SCHEMA)
 @handle_route_errors("while creating the new User")
 def insert_cmdb_user(data: dict[str, Any], request_user: CmdbUser) -> Response:
     """
@@ -131,7 +149,7 @@ def insert_cmdb_user(data: dict[str, Any], request_user: CmdbUser) -> Response:
         data (CmdbUser.SCHEMA): Data of a new CmdbUser
 
     Raises:
-        HTTPException: 400 when the body fails the schema, the group_id names no UserGroup or the user_name is
+        HTTPException: 400 when the body fails the schema, a group id names no UserGroup or the user_name is
             taken; 403 when a non-administrator names the administrator group; 500 when the insert
             fails for any other reason (an outage is never reported as a taken name), when the created
             user cannot be read back, or on an unexpected error
@@ -144,11 +162,15 @@ def insert_cmdb_user(data: dict[str, Any], request_user: CmdbUser) -> Response:
         security_manager: SecurityManager = ManagerProvider.get_manager(ManagerType.SECURITY, request_user)
         groups_manager: GroupsManager = ManagerProvider.get_manager(ManagerType.GROUPS, request_user)
 
+        data = with_canonical_group_ids(data)
+
         # A user in a group that does not exist authenticates and is refused every right, without a word why
-        abort_on_unknown_references(groups_manager, [data[CmdbUserKey.GROUP_ID.value]], USER_GROUP_LABEL)
+        abort_on_unknown_references(groups_manager, data[CmdbUserKey.GROUP_IDS.value], USER_GROUP_LABEL)
 
         # Only an administrator creates an administrator
         guard_administrator_create(request_user, data)
+        # Nor puts a user into a group holding more than the caller - a new account is no way around it
+        abort_if_adding_groups_beyond(request_user, data[CmdbUserKey.GROUP_IDS.value])
 
         user_password = data['password']
         data['password'] = security_manager.generate_hmac(data['password'])
@@ -168,19 +190,27 @@ def insert_cmdb_user(data: dict[str, Any], request_user: CmdbUser) -> Response:
         taken_message: str = USER_NAME_TAKEN_MESSAGE.format(user_name=user_name)
 
         abort_if_taken(users_manager, {CmdbUserKey.USER_NAME.value: user_name}, taken_message)
+        created: list[CmdbUser] = []
 
-        try:
-            result_id: int = users_manager.insert_user(data)
-        except UsersManagerInsertError as err:
-            # The unique index is what stops a concurrent create of the same name; any other failure of the
-            # insert is the server's (500), never a taken name
-            abort_if_too_large(err)
-            LOGGER.error("[insert_cmdb_user] %s", err, exc_info=True)
-            abort_if_duplicate(err, taken_message)
+        def _insert_and_sync(ledger: WriteLedger, context: SyncContext) -> SyncResult:
+            try:
+                result_id: int = users_manager.insert_user(data)
+            except UsersManagerInsertError as err:
+                # The unique index is what stops a concurrent create of the same name; any other failure of the
+                # insert is the server's (500), never a taken name
+                abort_if_too_large(err)
+                LOGGER.error("[insert_cmdb_user] %s", err, exc_info=True)
+                abort_if_duplicate(err, taken_message)
 
-        created_user: CmdbUser = require_created_item(
-            users_manager.get_user(result_id), USER_CREATED_NOT_READABLE_MESSAGE,
-        )
+            ledger.inserted(users_manager, result_id)
+            created.append(require_created_item(users_manager.get_user(result_id), USER_CREATED_NOT_READABLE_MESSAGE))
+
+            # The user is mirrored into its person in the same breath - a failed sync takes the user back
+            return sync_user(context, ledger, created[0])
+
+        write_with_person_sync(request_user, _insert_and_sync)
+        created_user: CmdbUser = created[0]
+        result_id: int = created_user.public_id
 
         return InsertSingleResponse(CmdbUser.to_public_json(created_user), result_id).make_response()
     except UsersManagerGetError as err:
@@ -204,7 +234,8 @@ def get_cmdb_users(params: CollectionParameters, request_user: CmdbUser) -> Resp
         request_user (CmdbUser): User requesting this data
 
     Raises:
-        HTTPException: 400 if the CmdbUsers could not be read, 503 when the read ran past its time budget, 500 on any
+        HTTPException: 500 if the CmdbUsers could not be read (400 for a malformed filter), 503 when the read ran
+                       past its time budget, 500 on any
                        unexpected error - a lost connection (503) or a lock timeout (423) is answered by the app's
                        handlers
 
@@ -229,7 +260,7 @@ def get_cmdb_users(params: CollectionParameters, request_user: CmdbUser) -> Resp
     except UsersManagerIterationError as err:
         abort_if_query_too_slow(err)
         LOGGER.error("[get_cmdb_users] %s", err, exc_info=True)
-        abort(400, "Could not iterate the requested Users!")
+        abort_on_iteration_error(err, "Could not iterate the requested Users!")
 
 
 @users_blueprint.route('/<int:public_id>', methods=['GET', 'HEAD'])
@@ -247,7 +278,7 @@ def get_cmdb_user(public_id: int, request_user: CmdbUser) -> Response:
         request_user (CmdbUser): User requesting this data
 
     Raises:
-        HTTPException: 400 when the stored user cannot be read (the read failed or the model refuses the document);
+        HTTPException: 500 when the stored user cannot be read (the read failed or the model refuses the document);
                        404 when the user does not exist; 500 on an unexpected error
 
     Returns:
@@ -262,6 +293,54 @@ def get_cmdb_user(public_id: int, request_user: CmdbUser) -> Response:
 
     return GetSingleResponse(CmdbUser.to_public_json(requested_user), body=request_wants_body()).make_response()
 
+
+@users_blueprint.route('/<int:public_id>/rights', methods=['GET', 'HEAD'])
+@insert_request_user
+@verify_api_access(required_api_level=ApiLevel.ADMIN)
+@users_blueprint.protect(auth=True, right=UserAccessRight.VIEW.value, excepted={'public_id': 'public_id'})
+@handle_route_errors("while retrieving the rights of the User with ID: {public_id}")
+@handle_manager_errors({UsersManagerGetError: USER_NOT_READABLE_MESSAGE})
+def get_cmdb_user_rights(public_id: int, request_user: CmdbUser) -> Response:
+    """
+    HTTP `GET`/`HEAD` route for the rights a CmdbUser holds through all of its groups
+
+    The union ``protect`` judges that user's requests by (``EffectiveRights``): every right any of the user's groups
+    holds, each once, in the shape ``GET /groups/<id>`` answers a group's rights in - a wildcard right stays a
+    wildcard. Readable like the user itself: by a holder of ``base.user-management.user.view``, or by the user for
+    their own record. A group the user names that does not exist adds nothing and is not among the ``group_ids``
+
+    Args:
+        public_id (int): public_id of the CmdbUser
+        request_user (CmdbUser): User requesting this data
+
+    Raises:
+        HTTPException: 500 when the stored user cannot be read; 403 when the caller neither holds the right nor reads
+            themselves; 404 when the user does not exist; 500 when the user's groups cannot be read, or on an
+            unexpected error
+
+    Returns:
+        GetSingleResponse: ``public_id``, ``group_ids`` (the groups the rights come from) and ``rights``
+    """
+    users_manager: UsersManager = ManagerProvider.get_manager(ManagerType.USERS, request_user)
+    groups_manager: GroupsManager = ManagerProvider.get_manager(ManagerType.GROUPS, request_user)
+
+    requested_user: CmdbUser | None = users_manager.get_user(public_id)
+
+    if not requested_user:
+        abort(404, USER_NOT_FOUND_MESSAGE.format(public_id=public_id))
+
+    try:
+        rights: EffectiveRights = EffectiveRights(groups_manager.get_groups(requested_user.group_ids))
+    except GroupsManagerGetError as err:
+        LOGGER.error("[get_cmdb_user_rights] %s", err, exc_info=True)
+        abort(500, USER_GROUPS_NOT_READABLE_MESSAGE.format(public_id=public_id))
+
+    return GetSingleResponse({
+        UserRightsKey.PUBLIC_ID.value: public_id,
+        UserRightsKey.GROUP_IDS.value: rights.group_ids,
+        UserRightsKey.RIGHTS.value: rights.rights_json(),
+    }, body=request_wants_body()).make_response()
+
 # --------------------------------------------------- CRUD - UPDATE -------------------------------------------------- #
 
 @users_blueprint.route('/<int:public_id>', methods=['PUT', 'PATCH'])
@@ -275,7 +354,7 @@ def update_cmdb_user(public_id: int, data: dict[str, Any], request_user: CmdbUse
     """
     HTTP `PUT`/`PATCH` route to update a single CmdbUser
 
-    A key the body leaves out keeps the stored value - every key, ``user_name`` and ``group_id`` included, none is
+    A key the body leaves out keeps the stored value - every key, ``user_name`` and ``group_ids`` included, none is
     required (``USER_UPDATE_SCHEMA`` has no defaults and no required keys, and ``complete_user_update`` fills the rest
     from the stored user before any guard runs); a key the body sends replaces the stored value. The
     ``registration_time`` and the ``public_id`` are never taken from the body. PUT and PATCH behave alike. Two kinds of
@@ -293,10 +372,11 @@ def update_cmdb_user(public_id: int, data: dict[str, Any], request_user: CmdbUse
 
     Raises:
         HTTPException: 400 when the body changes a field the caller may not change, carries a password,
-            names a group_id no UserGroup carries (the stored one included - a user left in a deleted group
-            is refused on every save until an administrator picks an existing group),
+            names a group id no UserGroup carries (the stored ones included - a user left in a deleted group
+            is refused on every save until an administrator picks existing groups),
             or renames the user onto a user_name another user holds (by the pre-check or, under a
-            concurrent write, by the unique index), or would demote / deactivate the last active administrator,
+            concurrent write, by the unique index), or would take the bootstrap administrator (public_id 1) out
+            of the administrator group, or would demote / deactivate the last active administrator,
             or when the stored user - or a user the rules read - cannot be read;
             403 when the caller neither holds the right nor edits themselves, or is no administrator and assigns
             the administrator group or changes an administrator's administrative field; 404 when the user does not
@@ -314,8 +394,9 @@ def update_cmdb_user(public_id: int, data: dict[str, Any], request_user: CmdbUse
     if not to_update_user:
         abort(404, USER_NOT_FOUND_MESSAGE.format(public_id=public_id))
 
-    # Before every guard: each judges a whole user, so an omitted key is never a change (nor a demotion)
-    data = complete_user_update(data, to_update_user)
+    # Before every guard: each judges a whole user, so an omitted key is never a change (nor a demotion), and the
+    # groups in their stored order, so a reordered list is no change either
+    data = with_canonical_group_ids(complete_user_update(data, to_update_user))
 
     guard_user_update(
         to_update_user,
@@ -323,13 +404,18 @@ def update_cmdb_user(public_id: int, data: dict[str, Any], request_user: CmdbUse
         # The question protect asked before its carve-out - answered from the group it already read
         may_administer=user_has_right(UserAccessRight.EDIT.value, request_user),
     )
-    # The administrator group is administered by administrators, and never left without an active member
+    # The administrator group is administered by administrators, never left by the bootstrap administrator, and
+    # never left without an active member
     guard_administrator_update(request_user, to_update_user, data)
+    guard_bootstrap_administrator(to_update_user, data)
     guard_last_administrator(users_manager, to_update_user, data)
     pin_public_id(data, public_id)
 
-    # The group the user is written into must exist - a self-edit keeps the stored one, which is checked too
-    abort_on_unknown_references(groups_manager, [data[CmdbUserKey.GROUP_ID.value]], USER_GROUP_LABEL)
+    # Every group the user is written into must exist - a self-edit keeps the stored ones, which are checked too
+    abort_on_unknown_references(groups_manager, data[CmdbUserKey.GROUP_IDS.value], USER_GROUP_LABEL)
+    # No group added beyond the caller - the groups the user keeps are not judged
+    abort_if_adding_groups_beyond(request_user,
+                                  added_group_ids(to_update_user.group_ids, data[CmdbUserKey.GROUP_IDS.value]))
 
     # After the guard: a self-edit has had its user_name pinned to the stored one, which excludes itself
     user_name: str = data[CmdbUserKey.USER_NAME.value]
@@ -338,15 +424,26 @@ def update_cmdb_user(public_id: int, data: dict[str, Any], request_user: CmdbUse
     abort_if_taken(users_manager, {CmdbUserKey.USER_NAME.value: user_name}, taken_message, exclude_id=public_id)
 
     user = CmdbUser.from_data(data=data)
+    # The stored document, digest included, for the undo should the sync fail
+    stored_document: dict[str, Any] | None = users_manager.get_one(public_id)
 
-    try:
-        users_manager.update_user(public_id, user)
-    except UsersManagerUpdateError as err:
-        # A rename that loses the race to a concurrent write is refused by the same unique index; any
-        # other failure of the update is the server's (500)
-        abort_if_too_large(err)
-        LOGGER.error("[update_cmdb_user] %s", err, exc_info=True)
-        abort_if_duplicate(err, taken_message)
+    def _update_and_sync(ledger: WriteLedger, context: SyncContext) -> SyncResult:
+        try:
+            users_manager.update_user(public_id, user)
+        except UsersManagerUpdateError as err:
+            # A rename that loses the race to a concurrent write is refused by the same unique index; any
+            # other failure of the update is the server's (500)
+            abort_if_too_large(err)
+            LOGGER.error("[update_cmdb_user] %s", err, exc_info=True)
+            abort_if_duplicate(err, taken_message)
+
+        ledger.updated(users_manager, public_id, stored_document or {})
+
+        # The person follows its user - a failed sync takes the update back
+        return sync_user(context, ledger, require_created_item(users_manager.get_user(public_id),
+                                                               USER_NOT_READABLE_MESSAGE))
+
+    write_with_person_sync(request_user, _update_and_sync)
 
     return UpdateSingleResponse(CmdbUser.to_public_json(user)).make_response()
 
@@ -431,7 +528,7 @@ def delete_cmdb_user(public_id: int, request_user: CmdbUser) -> Response:
         HTTPException: 400 when the user is the bootstrap administrator or the last active administrator, the
             delete fails, or the stored user - or the other administrators the last-administrator rule counts -
             cannot be read; 403 when a non-administrator deletes an administrator; 404 when the user does not
-            exist (a user that exists but cannot be read is the 400, never this 404)
+            exist (a user that exists but cannot be read is the 500, never this 404)
 
     Returns:
         DeleteSingleResponse: Raw data of the deleted CmdbUser
@@ -450,7 +547,15 @@ def delete_cmdb_user(public_id: int, request_user: CmdbUser) -> Response:
 
         guard_last_administrator(users_manager, to_delete_user, None)
 
-        users_manager.delete_user(public_id)
+        def _sync_and_delete(ledger: WriteLedger, context: SyncContext) -> SyncResult:
+            # The person is unlinked first: the delete is the last write, so a failed delete undoes the sync, and a
+            # deleted user has nothing to undo
+            result: SyncResult = sync_user_deleted(context, ledger, public_id)
+            users_manager.delete_user(public_id)
+
+            return result
+
+        write_with_person_sync(request_user, _sync_and_delete)
 
         return DeleteSingleResponse(raw=CmdbUser.to_public_json(to_delete_user)).make_response()
     except UsersManagerDeleteError as err:

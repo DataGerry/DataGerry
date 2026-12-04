@@ -15,16 +15,51 @@
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
 This class represents an external link
+
+An external link's href is opened with a click, so it has to be a safe web address (``cmdb.utils.url_problem``:
+http or https and a host). It is judged twice: when the type is written, its fixed part (``external_href_problem`` -
+an href starting with a placeholder takes its scheme from the object's values, so only the filled href can be judged),
+and when an object is rendered, the filled href (``filled_href`` refuses an unsafe one). Spaces inside the href are
+allowed - a field value filled in may hold them
 """
 from logging import Logger, getLogger
 from typing import Any
 import re
 
 from cmdb.errors.models.cmdb_type import CmdbTypeExternalFillError, CmdbTypeInitFromDataError
-from cmdb.models.type_model.type_constants import ExternalLinkKey
+from cmdb.models.type_model.type_constants import (
+    EXTERNAL_LINK_PLACEHOLDER_PATTERN,
+    EXTERNAL_LINK_PLACEHOLDER_SAMPLE,
+    ExternalLinkKey,
+)
+from cmdb.utils import UrlProblem, url_problem
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LOGGER: Logger = getLogger(__name__)
+
+
+def external_href_problem(href: Any) -> UrlProblem | None:
+    """
+    Judges the fixed part of an external link's href - each placeholder stands in as a plain word
+
+    An href starting with a placeholder passes: its scheme comes from the object's values, so only the filled href can
+    be judged (``TypeExternalLink.filled_href``)
+
+    Args:
+        href (Any): The href as the type stores it
+
+    Returns:
+        UrlProblem | None: Why the href can never be a safe web address; None when it can be one
+    """
+    if not isinstance(href, str):
+        return UrlProblem.NOT_TEXT
+
+    if re.match(EXTERNAL_LINK_PLACEHOLDER_PATTERN, href):
+        return None
+
+    return url_problem(re.sub(EXTERNAL_LINK_PLACEHOLDER_PATTERN, EXTERNAL_LINK_PLACEHOLDER_SAMPLE, href),
+                       allow_inner_spaces=True)
+
 
 # -------------------------------------------------------------------------------------------------------------------- #
 #                                               TypeExternalLink - CLASS                                               #
@@ -158,12 +193,21 @@ class TypeExternalLink:
             inputs (list[Any]): The field values to substitute, in the order the placeholders expect
 
         Raises:
-            CmdbTypeExternalFillError: When the values do not fit the href's placeholders
+            CmdbTypeExternalFillError: When the values do not fit the href's placeholders, or the filled href is no
+                safe web address (a stored href older than the rule, or a value giving it another scheme) - the
+                message names the template, never the values
 
         Returns:
             str: The filled href; the unchanged href when it carries no placeholders
         """
         try:
-            return self.href.format(*inputs)
+            filled: str = self.href.format(*inputs)
         except Exception as err:
             raise CmdbTypeExternalFillError(f"Href link do not fit with inputs: {self.href}!") from err
+
+        problem: UrlProblem | None = url_problem(filled, allow_inner_spaces=True)
+
+        if problem is not None:
+            raise CmdbTypeExternalFillError(f"The filled href of the template {self.href!r} {problem.value}!")
+
+        return filled

@@ -16,13 +16,16 @@
 """
 Functional coverage for what the rack read routes show a caller who may not read every object
 
-A rack editor - the rack rights and the object view/edit rights - whose group the member type's ACL leaves out:
+A rack editor - the rack rights and the object view/edit rights - whose group the member type's access rules leave
+out:
 
   - the assignable-objects picker offers only what the caller may READ, and its total follows
   - the "in another rack" hint keeps a holding rack's id but blanks its name when the caller may not read racks
   - the overview keeps an unreadable member's row - its slots are occupied - with its summary line and type label
     blank, and tallies its type under a blank legend entry; the height-conflict pre-check reports it the same way
   - an administrator still sees every name
+
+The restricted Types are seeded as access rules - a scope role per restriction, assigned to the administrators
 """
 from datetime import datetime, timezone
 from http import HTTPStatus
@@ -31,7 +34,9 @@ from typing import Any
 import pytest
 
 from cmdb.database import MongoDatabaseManager
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.group_model import CmdbUserGroup
+from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.right_model.right_constants import ObjectRightName
 from cmdb.models.type_model import CmdbType
@@ -55,6 +60,9 @@ from tests.functional.framework.test_functional_rack_locations import (  # noqa:
     _seed_types,
     fixture_collections,
 )
+from tests.utils.type_access_seed import (
+    SeededAccess, remove_type_access, remove_type_access_of_types, seed_type_access,
+)
 # -------------------------------------------------------------------------------------------------------------------- #
 
 RACKS_URL: str = '/racks'
@@ -65,13 +73,9 @@ HIDDEN_OBJECT_ID: int = 89871
 # A second rack type, readable by the administrators only, for a rack the caller may not read
 HIDDEN_RACK_TYPE_ID: int = 89862
 HIDDEN_NAME: str = 'secret-server'
-ADMIN_GROUP: str = '1'
 
-# READ for the administrators only: the editor's group is left out
-ADMIN_ONLY_ACL: dict[str, Any] = {
-    'activated': True, 'groups': {'includes': {ADMIN_GROUP: ['CREATE', 'READ', 'UPDATE', 'DELETE']}},
-}
-OPEN_ACL: dict[str, Any] = {'activated': False, 'groups': {'includes': None}}
+# Every operation, for the administrators only: the editor's group is left out
+ALL_OPERATIONS: list[ScopeOperation] = list(ScopeOperation)
 
 # The candidate height a conflict pre-check is asked about, below the hidden member's slot
 LOW_HEIGHT: int = 5
@@ -94,12 +98,12 @@ def fixture_editor(collections, database_manager: MongoDatabaseManager, database
         locations.delete_many({'object_id': HIDDEN_OBJECT_ID})
         groups.delete_many({'public_id': EDITOR_GROUP_ID})
         users.delete_many({'public_id': EDITOR_ID})
-        types.update_one({'public_id': RACK_TYPE_ID}, {'$set': {'acl': OPEN_ACL}})
+        remove_type_access_of_types(database_manager.connector.client[database_name], [HIDDEN_TYPE_ID, RACK_TYPE_ID])
 
     _purge()
-    hidden_type: dict[str, Any] = _type_doc(HIDDEN_TYPE_ID, 'rack-acl-hidden-member', True)
-    hidden_type['acl'] = ADMIN_ONLY_ACL
-    types.insert_one(hidden_type)
+    types.insert_one(_type_doc(HIDDEN_TYPE_ID, 'rack-acl-hidden-member', True))
+    seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID, [HIDDEN_TYPE_ID],
+                     ALL_OPERATIONS)
     hidden_object: dict[str, Any] = _object_doc(HIDDEN_OBJECT_ID, WITH_LOCATION_TYPE_ID, HIDDEN_NAME, None)
     hidden_object['type_id'] = HIDDEN_TYPE_ID
     objects.insert_one(hidden_object)
@@ -107,9 +111,9 @@ def fixture_editor(collections, database_manager: MongoDatabaseManager, database
                        'rights': [right.value for right in RackRight]
                        + [ObjectRightName.VIEW.value, ObjectRightName.EDIT.value]})
     users.insert_one({'public_id': EDITOR_ID, 'user_name': 'rack-acl-editor', 'active': True,
-                      'group_id': EDITOR_GROUP_ID, 'registration_time': datetime.now(timezone.utc)})
+                      'group_ids': [EDITOR_GROUP_ID], 'registration_time': datetime.now(timezone.utc)})
 
-    yield CmdbUser(public_id=EDITOR_ID, user_name='rack-acl-editor', active=True, group_id=EDITOR_GROUP_ID)
+    yield CmdbUser(public_id=EDITOR_ID, user_name='rack-acl-editor', active=True, group_ids=[EDITOR_GROUP_ID])
 
     _purge()
 
@@ -156,15 +160,17 @@ class TestThePicker:
         types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
         objects = database_manager.get_collection(CmdbObject.COLLECTION, database_name)
         hidden_rack_type: dict[str, Any] = types.find_one({'public_id': RACK_TYPE_ID}, {'_id': 0})
-        types.insert_one(hidden_rack_type | {'public_id': HIDDEN_RACK_TYPE_ID, 'name': 'rack-acl-hidden-rack',
-                                             'acl': ADMIN_ONLY_ACL})
+        types.insert_one(hidden_rack_type | {'public_id': HIDDEN_RACK_TYPE_ID, 'name': 'rack-acl-hidden-rack'})
         objects.update_one({'public_id': OTHER_RACK_ID}, {'$set': {'type_id': HIDDEN_RACK_TYPE_ID}})
+        access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
+                                                [HIDDEN_RACK_TYPE_ID], ALL_OPERATIONS)
 
         try:
             response = rest_api.get(f'{RACKS_URL}/{RACK_ID}/assignable_objects/', query_string={'limit': 0},
                                     user=editor)
             row = next(row for row in response.get_json()['results'] if row['public_id'] == MEMBER_WITH_FIELD_ID)
         finally:
+            remove_type_access(database_manager.connector.client[database_name], access)
             objects.update_one({'public_id': OTHER_RACK_ID}, {'$set': {'type_id': RACK_TYPE_ID}})
             types.delete_many({'public_id': HIDDEN_RACK_TYPE_ID})
 
@@ -175,9 +181,9 @@ class TestThePicker:
         self, rest_api, editor: CmdbUser, database_manager: MongoDatabaseManager, database_name: str,
     ) -> None:
         """The same answer GET /objects/<rack> gives - nothing about the rack, not even what it would offer"""
-        database_manager.get_collection(CmdbType.COLLECTION, database_name).update_one(
-            {'public_id': RACK_TYPE_ID}, {'$set': {'acl': ADMIN_ONLY_ACL}},
-        )
+        # Removed again by the editor fixture's clean-up
+        seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID, [RACK_TYPE_ID],
+                         ALL_OPERATIONS)
 
         response = rest_api.get(f'{RACKS_URL}/{RACK_ID}/assignable_objects/', user=editor)
 
@@ -206,7 +212,7 @@ class TestTheOverview:
                 'count': 1} in overview['types_legend']
 
     def test_the_administrator_sees_the_names(self, rest_api) -> None:
-        """The masking is the caller's ACL, not the rack's"""
+        """The masking is the caller's access, not the rack's"""
         overview = rest_api.get(f'{RACKS_URL}/{RACK_ID}/overview').get_json()
         row = next(row for row in _rows(overview) if row['object_id'] == HIDDEN_OBJECT_ID)
 

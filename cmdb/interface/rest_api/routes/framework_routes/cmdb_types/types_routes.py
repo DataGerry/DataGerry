@@ -34,13 +34,13 @@ Blueprint ``types_blueprint`` is mounted at ``/rest/types`` (see ``init_rest_api
 All routes require authentication (JWT or ``x-api-key`` in cloud mode), ApiLevel.ADMIN and the
 per-route ``base.framework.type.*`` right (see ``TypeRight``). Domain logic lives in ``TypesManager`` and
 the ``types_*_helper`` modules - the update's three steps in ``types_update_helper``; manager-layer errors map
-to HTTP 400 (business-rule / lookup failures) or HTTP 500 (unexpected), following the codebase convention - 409
-is not used.
+to HTTP 400 (business rules, failed writes, a malformed client query) or HTTP 500 (a failed read, unexpected),
+following the codebase convention - 409 is not used.
 
 **Access control**: the two listing routes are additionally filtered by the type ACL. ``GET /types/``
-filters to the types the caller's group holds the requested permissions on (``?acl=``, default READ);
+filters to the types the caller's groups hold the requested permissions on (``?acl=``, default READ);
 ``/types/overview`` always uses READ. Every route naming one type by public_id - the read, the
-pre-checks, the update and the delete - answers 403 unless the caller's group may READ the STORED type
+pre-checks, the update and the delete - answers 403 unless the caller's groups may READ the STORED type
 (``abort_unless_type_readable``), so a type the listing hides is refused by id as well.
 """
 from logging import Logger, getLogger
@@ -51,10 +51,10 @@ from werkzeug import Response
 
 from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
 from cmdb.manager.query_builder import BuilderParameters
-from cmdb.manager import GroupsManager, TypesManager, ObjectsManager, UsersManager, SectionTemplatesManager
+from cmdb.manager import TypesManager, ObjectsManager, UsersManager, SectionTemplatesManager
 
 from cmdb.models.user_model import CmdbUser
-from cmdb.models.type_model import CmdbType, TypeSchemaKey
+from cmdb.models.type_model import LEGACY_ACL_KEY, CmdbType, TypeSchemaKey
 from cmdb.models.type_model.type_constants import TypeRight
 from cmdb.framework.results import IterationResult
 from cmdb.interface.route_utils import (
@@ -65,10 +65,15 @@ from cmdb.interface.route_utils import (
     insert_request_user,
     verify_api_access,
 )
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import ScopeOperation
 from cmdb.interface.rest_api.responses.response_parameters import ParameterKey
 from cmdb.interface.rest_api.api_level_enum import ApiLevel
+from cmdb.interface.rest_api.routes.access_routes.access_scope_guard import guard_scope_type_create
+from cmdb.interface.rest_api.routes.access_routes.field_rule_guard import guard_rule_type_create
 from cmdb.interface.rest_api.routes.routes_helper import request_wants_body, pin_public_id
+from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_operations_helper import (
+    with_allowed_operations,
+)
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_reference_section_helper import (
     build_referenced_section_usage_payload,
 )
@@ -78,9 +83,11 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_structure_
     guard_new_identifiers,
     guard_type_structure,
 )
-from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_acl_helper import abort_if_unknown_acl_groups
+from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_acl_helper import (
+    abort_if_acl_sent,
+    guard_field_protection,
+)
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_helper import (
-    normalize_type_acl,
     refused_type_identity,
     verify_type_is_unique,
     prepare_builder_parameters,
@@ -128,6 +135,7 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_person_sel
 )
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_constants import (
     PERSON_FIELD_USAGE_SUBJECT,
+    TYPE_ACL_REFUSED_RULE,
     TYPE_AUDIT_KEYS,
     TYPE_ALIGNMENT_FAILED_MESSAGE,
     TYPE_NAME_TAKEN_MESSAGE,
@@ -139,6 +147,7 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_constants 
     RELATION_LAST_TYPE_CHECK_FAILED_MESSAGE,
     TYPE_FLAGS_KEPT_WHEN_OMITTED,
 )
+from cmdb.interface.iteration_error_answer import abort_on_iteration_error, abort_on_manager_error
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_update_helper import (
     guard_type_update_changes,
     prepare_type_update_payload,
@@ -165,13 +174,17 @@ types_blueprint = APIBlueprint('types', __name__)
 # The request schema of the type writes: the identity, the alignment and system markers and the four audit keys are the
 # server's.
 # The frontend still sends the audit keys (the loaded Type on an update); the validator drops them silently
-TYPE_WRITE_SCHEMA: dict[str, Any] = build_write_schema(
-    CmdbType.SCHEMA,
-    server_owned={
-        CmdbType.PUBLIC_ID_KEY, TypeSchemaKey.ALIGNMENT_PENDING.value, TypeSchemaKey.SYSTEM_TYPE.value,
-        *TYPE_AUDIT_KEYS,
-    },
-)
+# An `acl` is named only to be refused (`abort_if_acl_sent`) - dropped unseen, the refusal could not happen
+TYPE_WRITE_SCHEMA: dict[str, Any] = {
+    **build_write_schema(
+        CmdbType.SCHEMA,
+        server_owned={
+            CmdbType.PUBLIC_ID_KEY, TypeSchemaKey.ALIGNMENT_PENDING.value, TypeSchemaKey.SYSTEM_TYPE.value,
+            *TYPE_AUDIT_KEYS,
+        },
+    ),
+    LEGACY_ACL_KEY: TYPE_ACL_REFUSED_RULE,
+}
 
 # The request schema of the type update: the write schema, minus the create defaults of the flags an update keeps
 # from the stored Type when the body leaves them out (``keep_omitted_type_flags``)
@@ -208,7 +221,8 @@ def insert_cmdb_type(data: dict[str, Any], request_user: CmdbUser) -> Response:
     The identity is the server's: ``TYPE_WRITE_SCHEMA`` drops a payload ``public_id`` and the counter hands one
     out. The name and a singleton SpecialType are unique - the reads refuse a taken one, and the unique name index
     and the partial unique special_type_singleton index refuse a create that loses the race, with the same 400. A
-    SpecialType that is not offered for a new Type yet (PERSON, PERSON_GROUP) is refused
+    SpecialType that is not offered for a new Type is refused. A Type created here is never a system Type - the two
+    default person Types are the system's (``cmdb.framework.person_types``)
 
     Args:
         data (CmdbType.SCHEMA): Data of the CmdbType which should be inserted
@@ -263,19 +277,21 @@ def insert_cmdb_type(data: dict[str, Any], request_user: CmdbUser) -> Response:
         # A field's default is what every new object starts from, so it has to pass the field's own rules
         guard_field_defaults(data)
 
+        # A role or a Field Rule on every Type covers the new one: its fields may not leave their conditions
+        # unresolvable, nor give a rule a field its value does not fit
+        guard_scope_type_create(request_user, data)
+        guard_rule_type_create(request_user, data)
+
         stamp_type_create_audit(data, request_user)
 
         # Server-owned and dropped from the request: a Type created through the API is never a system Type. Written
         # all the same, so every stored Type carries the key
         data[TypeSchemaKey.SYSTEM_TYPE.value] = False
 
-        # The insert stores the payload as given, so the ACL is completed here - an update and an
-        # import get the same block for free by going through the model
-        normalize_type_acl(data)
-
-        # Every group the ACL names must exist - a list granting only unknown groups locks the type for everyone
-        groups_manager: GroupsManager = ManagerProvider.get_manager(ManagerType.GROUPS, request_user)
-        abort_if_unknown_acl_groups(data, groups_manager)
+        # Access is managed through the access rules - a Type carries no acl
+        abort_if_acl_sent(data)
+        # A field's class and audit flag are set under Field Protection - a new Type's own fields carry none
+        guard_field_protection(data)
 
         verify_type_is_unique(types_manager, data[TypeSchemaKey.NAME], data.get(TypeSchemaKey.SPECIAL_TYPE))
 
@@ -297,10 +313,12 @@ def insert_cmdb_type(data: dict[str, Any], request_user: CmdbUser) -> Response:
             # Re-fetch so cross-wired 'ref_types' written by handle_special_types are in the response
             created_type = types_manager.get_type(result_id) or created_type
 
+        with_allowed_operations([created_type], request_user)
+
         return InsertSingleResponse(created_type, result_id).make_response()
     except TypesManagerGetError as err:
         LOGGER.error("[insert_cmdb_type] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, "Failed to retrieve the created Type from the database!")
+        abort_on_manager_error(err, "Failed to retrieve the created Type from the database!")
     except TypesManagerInsertError as err:
         abort_if_too_large(err)
 
@@ -330,14 +348,15 @@ def get_cmdb_types(params: TypeIterationParameters, request_user: CmdbUser) -> R
     HTTP `GET`/`HEAD` route for getting multiple CmdbTypes
 
     Requires the ``base.framework.type.view`` right and ApiLevel.ADMIN, and the listing is
-    additionally restricted to the CmdbTypes the requesting user's group may access under the type
-    ACL - the right decides whether the screen opens at all, the ACL decides what is in it.
+    additionally restricted to the CmdbTypes the requesting user may access under the access rules - the right
+    decides whether the screen opens at all, the rules decide what is in it.
 
-    ``?acl=`` names the permission that restriction asks about, defaulting to READ. It **replaces**
-    READ rather than adding to it, so ``?acl=CREATE`` answers "the types my group may create an
-    object of", and ``?acl=READ,CREATE`` requires both. Every route that addresses one type by id
-    refuses a type the group may not READ (403), so what this listing hides by default is hidden
-    everywhere.
+    ``?operations=`` names the operations that restriction asks about (``view`` / ``create`` / ``edit`` /
+    ``delete``, the words of ``allowed_operations``), defaulting to ``view``. It **replaces** ``view`` rather than
+    adding to it, so ``?operations=create`` answers "the types I may create an object of", and
+    ``?operations=view,create`` requires both; the old ``?acl=`` is a 400 naming the new parameter. Every route that
+    addresses one type by id refuses a type the user may not view (403), so what this listing hides by default is
+    hidden everywhere.
 
     ``?category=<public_id>`` restricts the listing to the CmdbTypes assigned to that CmdbCategory
     and ``?uncategorized=true`` to the CmdbTypes assigned to none; the two cannot be combined
@@ -363,9 +382,10 @@ def get_cmdb_types(params: TypeIterationParameters, request_user: CmdbUser) -> R
         iteration_result: IterationResult[CmdbType] = types_manager.iterate(
             builder_params,
             request_user,
-            params.acl,
+            params.operations,
         )
         types: list[dict[str, Any]] = [CmdbType.to_json(type) for type in iteration_result.results]
+        with_allowed_operations(types, request_user)
 
         api_response = GetMultiResponse(
             types,
@@ -379,7 +399,7 @@ def get_cmdb_types(params: TypeIterationParameters, request_user: CmdbUser) -> R
     except TypesManagerIterationError as err:
         abort_if_query_too_slow(err)
         LOGGER.error("[get_cmdb_types] %s: %s", type(err), err, exc_info=True)
-        abort(400, "Failed to iterate Types from the database!")
+        abort_on_iteration_error(err, "Failed to iterate Types from the database!")
 
 
 @types_blueprint.route('/overview', methods=['GET', 'HEAD'])
@@ -395,7 +415,7 @@ def get_cmdb_types_overview(params: TypeIterationParameters, request_user: CmdbU
     Returns the filtered CmdbTypes each bundled with its resolved author/editor display block, so
     the overview renders author/editor names without a per-type user lookup (they are resolved in a
     single bulk query). Requires the ``base.framework.type.view`` right and ApiLevel.ADMIN, and is
-    restricted to the CmdbTypes the requesting user's group may READ under the type ACL - the same
+    restricted to the CmdbTypes the requesting user's groups may READ under the type ACL - the same
     rule the plain listing applies, so the two never disagree about what exists.
 
     Unlike ``GET /types/`` this route does **not** take ``?acl=``: it is the type administration
@@ -408,15 +428,16 @@ def get_cmdb_types_overview(params: TypeIterationParameters, request_user: CmdbU
         request_user (CmdbUser): CmdbUser requesting this data
 
     Raises:
-        HTTPException: 400 when ``?acl=`` asks for anything but READ or when the iteration fails;
+        HTTPException: 400 when ``?operations=`` asks for anything but view (or the old ``?acl=`` is sent) or when
+            the iteration fails;
             500 on an unexpected error
 
     Returns:
         GetMultiResponse: The matching CmdbTypes, each as a {type_data, user_data} item
     """
     try:
-        if params.acl != [AccessControlPermission.READ]:
-            abort(400, f"The Types overview cannot be filtered by '{ParameterKey.ACL.value}'!")
+        if params.operations != [ScopeOperation.VIEW]:
+            abort(400, f"The Types overview cannot be filtered by '{ParameterKey.OPERATIONS.value}'!")
 
         types_manager: TypesManager = ManagerProvider.get_manager(ManagerType.TYPES, request_user)
         users_manager: UsersManager = ManagerProvider.get_manager(ManagerType.USERS, request_user)
@@ -426,7 +447,7 @@ def get_cmdb_types_overview(params: TypeIterationParameters, request_user: CmdbU
         iteration_result: IterationResult[CmdbType] = types_manager.iterate(
             builder_params,
             request_user,
-            AccessControlPermission.READ,
+            ScopeOperation.VIEW,
         )
         types: list[dict[str, Any]] = [CmdbType.to_json(type) for type in iteration_result.results]
 
@@ -455,7 +476,7 @@ def get_cmdb_types_overview(params: TypeIterationParameters, request_user: CmdbU
     except TypesManagerIterationError as err:
         abort_if_query_too_slow(err)
         LOGGER.error("[get_cmdb_types_overview] %s: %s", type(err), err, exc_info=True)
-        abort(400, "Failed to iterate Types from the database!")
+        abort_on_iteration_error(err, "Failed to iterate Types from the database!")
 
 
 @types_blueprint.route('/<int:public_id>', methods=['GET', 'HEAD'])
@@ -475,7 +496,7 @@ def get_cmdb_type(public_id: int, request_user: CmdbUser) -> Response:
         request_user (CmdbUser): CmdbUser requesting this data
 
     Raises:
-        HTTPException: 404 when no Type with that public_id exists; 403 when the caller's group may not
+        HTTPException: 404 when no Type with that public_id exists; 403 when the caller's groups may not
             READ it; 400 when the read fails; 500 on an unexpected error
 
     Returns:
@@ -486,11 +507,12 @@ def get_cmdb_type(public_id: int, request_user: CmdbUser) -> Response:
 
         requested_type: dict[str, Any] = get_type_or_404(types_manager, public_id)
         abort_unless_type_readable(requested_type, request_user)
+        with_allowed_operations([requested_type], request_user)
 
         return GetSingleResponse(requested_type, body=request_wants_body()).make_response()
     except TypesManagerGetError as err:
         LOGGER.error("[get_cmdb_type] %s: %s", type(err), err, exc_info=True)
-        abort(400, f"Failed to retrieve the Type with ID: {public_id} from the database!")
+        abort_on_manager_error(err, f"Failed to retrieve the Type with ID: {public_id} from the database!")
 
 
 @types_blueprint.route('/count_objects/<int:public_id>', methods=['GET'])
@@ -508,7 +530,7 @@ def count_objects_of_cmdb_type(public_id: int, request_user: CmdbUser) -> Respon
     CmdbObject of the Type, active or not. A missing Type is not an error - it simply has no objects, so
     the count is 0
 
-    A Type the caller's group may not READ is refused (403), like every route on one Type. The count of a
+    A Type the caller's groups may not READ is refused (403), like every route on one Type. The count of a
     readable Type is the total: an ACL lives on the Type, so its CmdbObjects are readable all or none
 
     Args:
@@ -516,7 +538,7 @@ def count_objects_of_cmdb_type(public_id: int, request_user: CmdbUser) -> Respon
         request_user (CmdbUser): CmdbUser requesting this data
 
     Raises:
-        HTTPException: 403 when the caller's group may not READ the Type; 400 when the Type cannot be read or
+        HTTPException: 403 when the caller's groups may not READ the Type; 500 when the Type cannot be read or
             the count fails; 500 on an unexpected error
 
     Returns:
@@ -534,10 +556,10 @@ def count_objects_of_cmdb_type(public_id: int, request_user: CmdbUser) -> Respon
         return DefaultResponse(count_objects_of_type(objects_manager, public_id)).make_response()
     except TypesManagerGetError as err:
         LOGGER.error("[count_objects_of_cmdb_type] TypesManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the Type with ID: {public_id} from the database!")
+        abort_on_manager_error(err, f"Failed to retrieve the Type with ID: {public_id} from the database!")
     except ObjectsManagerGetError as err:
         LOGGER.error("[count_objects_of_cmdb_type] ObjectsManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to count Objects for Type with ID: {public_id}!")
+        abort_on_manager_error(err, f"Failed to count Objects for Type with ID: {public_id}!")
 
 
 @types_blueprint.route('/location_field_usage/<int:public_id>', methods=['GET'])
@@ -554,15 +576,15 @@ def get_location_field_usage_of_cmdb_type(public_id: int, request_user: CmdbUser
     **both** location guards on update, because both ask whether any object of the Type is placed in
     the location tree: removing the location field (guard_location_field_removal - the frontend's
     ``type.service.ts`` calls this route for it) and turning 'selectable_as_parent' off
-    (guard_selectable_as_parent_change). A Type the caller's group may not READ is refused
+    (guard_selectable_as_parent_change). A Type the caller's groups may not READ is refused
 
     Args:
         public_id (int): public_id of the CmdbType to inspect
         request_user (CmdbUser): CmdbUser requesting this data
 
     Raises:
-        HTTPException: 404 when no Type with that public_id exists; 403 when the caller's group may not
-            READ it; 400 when the Type or its CmdbObjects could not be read; 500 on an unexpected error
+        HTTPException: 404 when no Type with that public_id exists; 403 when the caller's groups may not
+            READ it; 500 when the Type or its CmdbObjects could not be read or on an unexpected error
 
     Returns:
         DefaultResponse: { in_use: bool, count: int, object_public_ids: list[int] }
@@ -575,10 +597,12 @@ def get_location_field_usage_of_cmdb_type(public_id: int, request_user: CmdbUser
         return DefaultResponse(build_location_usage_payload(request_user, target_type)).make_response()
     except ObjectsManagerGetError as err:
         LOGGER.error("[get_location_field_usage_of_cmdb_type] ObjectsManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to determine {LOCATION_FIELD_USAGE_SUBJECT} for Type with ID: {public_id}!")
+        abort_on_manager_error(
+            err, f"Failed to determine {LOCATION_FIELD_USAGE_SUBJECT} for Type with ID: {public_id}!",
+        )
     except TypesManagerGetError as err:
         LOGGER.error("[get_location_field_usage_of_cmdb_type] TypesManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the Type with ID: {public_id} from the database!")
+        abort_on_manager_error(err, f"Failed to retrieve the Type with ID: {public_id} from the database!")
 
 
 @types_blueprint.route('/referenced_section_usage/<int:public_id>', methods=['GET'])
@@ -600,17 +624,17 @@ def get_referenced_section_usage_of_cmdb_type(public_id: int, request_user: Cmdb
     ``sections`` is keyed by section name and carries only the sections that ARE referenced, so a
     section absent from it is free to remove. ``count`` and ``in_use`` count every referencing Type, since
     the guards refuse on all of them; ``referencing_type_ids`` and each section's list NAME only the ones the
-    caller's group may READ, so a section referenced by hidden Types alone is present with an empty list
+    caller's groups may READ, so a section referenced by hidden Types alone is present with an empty list
 
-    A Type the caller's group may not READ is refused
+    A Type the caller's groups may not READ is refused
 
     Args:
         public_id (int): public_id of the CmdbType to inspect
         request_user (CmdbUser): CmdbUser requesting this data
 
     Raises:
-        HTTPException: 404 when no Type with that public_id exists; 403 when the caller's group may not
-            READ it; 400 when the Type or the referencing Types could not be read; 500 on an unexpected error
+        HTTPException: 404 when no Type with that public_id exists; 403 when the caller's groups may not
+            READ it; 500 when the Type or the referencing Types could not be read or on an unexpected error
 
     Returns:
         DefaultResponse: { in_use: bool, count: int, referencing_type_ids: list[int],
@@ -626,7 +650,9 @@ def get_referenced_section_usage_of_cmdb_type(public_id: int, request_user: Cmdb
         return DefaultResponse(payload).make_response()
     except TypesManagerGetError as err:
         LOGGER.error("[get_referenced_section_usage_of_cmdb_type] TypesManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to determine {REFERENCED_SECTION_USAGE_SUBJECT} for Type with ID: {public_id}!")
+        abort_on_manager_error(
+            err, f"Failed to determine {REFERENCED_SECTION_USAGE_SUBJECT} for Type with ID: {public_id}!",
+        )
 
 @types_blueprint.route('/uses_ports_usage/<int:public_id>', methods=['GET'])
 @insert_request_user
@@ -647,15 +673,15 @@ def get_uses_ports_usage_of_cmdb_type(public_id: int, request_user: CmdbUser) ->
 
     Note this read is NOT license-gated, unlike the rest of the feature. Turning the flag off is the
     cleanup direction and is always allowed, so gating the pre-check would blind exactly the users who
-    need it after a license lapsed. A Type the caller's group may not READ is refused
+    need it after a license lapsed. A Type the caller's groups may not READ is refused
 
     Args:
         public_id (int): public_id of the CmdbType to inspect
         request_user (CmdbUser): CmdbUser requesting this data
 
     Raises:
-        HTTPException: 404 when no Type with that public_id exists; 403 when the caller's group may not
-            READ it; 400 when the Type, its Objects or their Ports could not be read; 500 on an unexpected error
+        HTTPException: 404 when no Type with that public_id exists; 403 when the caller's groups may not
+            READ it; 500 when the Type, its Objects or their Ports could not be read or on an unexpected error
 
     Returns:
         DefaultResponse: { in_use: bool, port_count: int, object_count: int }
@@ -668,7 +694,7 @@ def get_uses_ports_usage_of_cmdb_type(public_id: int, request_user: CmdbUser) ->
         return DefaultResponse(build_uses_ports_usage_payload(request_user, target_type)).make_response()
     except (ObjectsManagerGetError, TypesManagerGetError) as err:
         LOGGER.error("[get_uses_ports_usage_of_cmdb_type] ManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to determine {USES_PORTS_USAGE_SUBJECT} for Type with ID: {public_id}!")
+        abort_on_manager_error(err, f"Failed to determine {USES_PORTS_USAGE_SUBJECT} for Type with ID: {public_id}!")
 
 
 @types_blueprint.route('/person_field_usage/<int:public_id>/<string:field_name>', methods=['GET'])
@@ -684,7 +710,7 @@ def get_person_field_usage_of_cmdb_type(public_id: int, field_name: str, request
     one object, or by a kind it no longer selects - while no Object holds what it would no longer allow; the same
     check is enforced server-side on update by ``guard_person_selector_narrowing``. ``objects_with_several`` empty
     means it may hold only one object (else the first Objects holding several); a kind missing from ``kinds_used``
-    may leave ``selectable``. A Type the caller's group may not READ is refused
+    may leave ``selectable``. A Type the caller's groups may not READ is refused
 
     Args:
         public_id (int): public_id of the CmdbType to inspect
@@ -693,7 +719,7 @@ def get_person_field_usage_of_cmdb_type(public_id: int, field_name: str, request
 
     Raises:
         HTTPException: 404 when no Type with that public_id exists or it declares no person selector of that name;
-            403 when the caller's group may not READ it; 400 when the Type or its Objects could not be read; 500 on
+            403 when the caller's groups may not READ it; 500 when the Type or its Objects could not be read or on
             an unexpected error
 
     Returns:
@@ -708,10 +734,11 @@ def get_person_field_usage_of_cmdb_type(public_id: int, field_name: str, request
     except BaseManagerIterationError as err:
         abort_if_query_too_slow(err)
         LOGGER.error("[get_person_field_usage_of_cmdb_type] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, f"Failed to determine {PERSON_FIELD_USAGE_SUBJECT} for Type with ID: {public_id}!")
+        abort_on_iteration_error(
+            err, f"Failed to determine {PERSON_FIELD_USAGE_SUBJECT} for Type with ID: {public_id}!")
     except (BaseManagerGetError, TypesManagerGetError) as err:
         LOGGER.error("[get_person_field_usage_of_cmdb_type] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, f"Failed to determine {PERSON_FIELD_USAGE_SUBJECT} for Type with ID: {public_id}!")
+        abort_on_manager_error(err, f"Failed to determine {PERSON_FIELD_USAGE_SUBJECT} for Type with ID: {public_id}!")
 
 
 # --------------------------------------------------- CRUD - UPDATE -------------------------------------------------- #
@@ -758,7 +785,7 @@ def update_cmdb_type(public_id: int, data: dict[str, Any], request_user: CmdbUse
         request_user (CmdbUser): CmdbUser requesting this data
 
     Raises:
-        HTTPException: 403 when the user lacks the right or the IPAM license, or the caller's group may not
+        HTTPException: 403 when the user lacks the right or the IPAM license, or the caller's groups may not
             READ the stored Type; 404 when the Type does not exist, disappeared before the write, or cannot be
             read back afterwards; 400 when a guard refuses the change (a claimed global template's section
             holding a field the template does not own, or an ``acl`` naming a UserGroup that does not exist and
@@ -800,6 +827,8 @@ def update_cmdb_type(public_id: int, data: dict[str, Any], request_user: CmdbUse
         if not final_type:
             abort(404, TYPE_NOT_READ_BACK_MESSAGE.format(public_id=public_id))
 
+        with_allowed_operations([final_type], request_user)
+
         return UpdateSingleResponse(final_type).make_response()
     except TypesManagerAlignmentError as err:
         # The Type IS saved and carries alignment_pending: one answer for whichever step failed
@@ -827,7 +856,7 @@ def delete_cmdb_type(public_id: int, request_user: CmdbUser) -> Response:
         request_user (CmdbUser): CmdbUser requesting this data
 
     Raises:
-        HTTPException: 403 when the user lacks the right or the IPAM license, or the caller's group may not
+        HTTPException: 403 when the user lacks the right or the IPAM license, or the caller's groups may not
             READ the Type; 404 when no Type with that public_id exists; 400 when CmdbObjects, CmdbReports or a
             reference section still use the Type, it is a CmdbRelation side's only type (the refusal names each
             relation), or a lookup / the deletion fails; 500 on an unexpected error
@@ -861,16 +890,16 @@ def delete_cmdb_type(public_id: int, request_user: CmdbUser) -> Response:
         return DeleteSingleResponse(to_delete_type).make_response()
     except TypesManagerGetError as err:
         LOGGER.error("[delete_cmdb_type] TypesManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the Type with ID: {public_id}!")
+        abort_on_manager_error(err, f"Failed to retrieve the Type with ID: {public_id}!")
     except ObjectsManagerGetError as err:
         LOGGER.error("[delete_cmdb_type] ObjectsManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to count Objects for Type with ID: {public_id}!")
+        abort_on_manager_error(err, f"Failed to count Objects for Type with ID: {public_id}!")
     except RelationsManagerGetError as err:
         LOGGER.error("[delete_cmdb_type] RelationsManagerGetError: %s", err, exc_info=True)
-        abort(400, RELATION_LAST_TYPE_CHECK_FAILED_MESSAGE.format(public_id=public_id))
+        abort_on_manager_error(err, RELATION_LAST_TYPE_CHECK_FAILED_MESSAGE.format(public_id=public_id))
     except BaseManagerGetError as err:
         LOGGER.error("[delete_cmdb_type] BaseManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to count Reports with this Type!")
+        abort_on_manager_error(err, "Failed to count Reports with this Type!")
     except TypesManagerDeleteError as err:
         LOGGER.error("[delete_cmdb_type] TypesManagerDeleteError: %s", err, exc_info=True)
         abort(400, f"Failed to delete the Type with ID: {public_id}!")

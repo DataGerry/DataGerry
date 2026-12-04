@@ -17,7 +17,8 @@
 Helper methods for CmdbSectionTemplate routes
 
 Request-payload validation and coercion helpers shared by the CmdbSectionTemplate CRUD routes, plus
-the guard the update route applies to a stored template. Each helper aborts with HTTP 400 on malformed
+the guards the update route applies to a stored template - its immutable properties, and the user sync's target
+Types it is copied into. Each helper aborts with HTTP 400 on malformed
 input so the route handlers can stay focused on orchestration.
 
 **These helpers are the only validation the write routes have.** ``CmdbSectionTemplate.SCHEMA``
@@ -30,18 +31,30 @@ from typing import Any
 
 from flask import abort
 
+from cmdb.framework.access_rules import protection_problems
+from cmdb.manager import ObjectsManager, SectionTemplatesManager, SettingsManager
+from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
 from cmdb.models.section_template_model.cmdb_section_template import CmdbSectionTemplate
+from cmdb.models.type_model.section_type_enum import SectionType
+from cmdb.models.user_model import CmdbUser
 from cmdb.models.section_template_model.section_template_constants import (
     SECTION_TEMPLATE_TEXT_MAX_LENGTH,
     SECTION_TEMPLATE_WRITE_KEYS,
     SectionTemplateKey,
 )
 from cmdb.framework.object_field_value_rules import find_default_value_errors
+from cmdb.framework.object_icon_values import store_icon_defaults
 from cmdb.framework.field_pattern_rule import find_field_pattern_errors
 from cmdb.framework.object_field_value_constants import FIELD_DEFAULT_ERROR_SEPARATOR
 from cmdb.models.type_model.field_key_enum import FieldKey
 from cmdb.models.type_model.field_type_enum import FieldType
 from cmdb.models.type_model.person_selector_rules import is_person_selector, person_selector_problems
+from cmdb.framework.person_sync.sync_guards import (
+    group_default_template_refusal,
+    guarded_person_type_ids,
+    template_change_refusal,
+)
+from cmdb.framework.person_sync.sync_settings import PersonSyncSettings, read_sync_settings
 from cmdb.utils import str_to_bool
 
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_section_templates.section_templates_constants import (
@@ -121,6 +134,8 @@ def guard_template_fields(fields: list[dict[str, Any]], stored_fields: list[dict
         ambiguous, and the type they are inlined into would be refused for it
       - a ``regex`` the browser and the server read alike (``field_pattern_rule``) - judged before the defaults,
         which are matched against it; on an update only the patterns the update adds or changes
+      - the class and audit flag of each field as stored (``field_protection_rules``) - the Field Protection routes
+        set them, and the stored ones are kept
 
     Args:
         fields (list[dict[str, Any]]): The parsed field list
@@ -130,6 +145,12 @@ def guard_template_fields(fields: list[dict[str, Any]], stored_fields: list[dict
         HTTPException: 400 naming the first rule a field entry breaks
     """
     seen: set[str] = set()
+
+    # A field's class and audit flag are set under Field Protection only - sent back as stored, kept
+    protection: list[str] = protection_problems(fields, stored_fields or [])
+
+    if protection:
+        abort(400, FIELD_DEFAULT_ERROR_SEPARATOR.join(protection))
 
     for field in fields:
         name: Any = field.get(FieldKey.NAME.value)
@@ -164,6 +185,7 @@ def guard_template_fields(fields: list[dict[str, Any]], stored_fields: list[dict
 
     # A template field's default is inlined into every consuming type and written into their objects, so
     # it has to pass the field's own rules like any object value
+    store_icon_defaults(fields)
     default_errors: dict[str, list[str]] = find_default_value_errors(fields)
 
     if default_errors:
@@ -284,3 +306,54 @@ def guard_section_template_update(current_template: CmdbSectionTemplate, params:
     if current_template.name != params[SectionTemplateKey.NAME]:
         abort(400, "The 'name' of a Section Template is not changable - it is what consuming types "
                    "reference it by!")
+
+
+def guard_template_sync_targets(request_user: CmdbUser,
+                                section_templates_manager: SectionTemplatesManager,
+                                current_template: CmdbSectionTemplate,
+                                params: dict[str, Any]) -> None:
+    """
+    Refuses a global template update that would make a Type the user sync writes persons into (a target, or one a
+    linked person lives in) require an unfillable field - or the user group sync's default Type a field beyond the name
+    and members
+
+    A global template's update is copied into every Type carrying its section (``handle_section_template_changes``),
+    past the Type routes' own guard - so it is judged here, before the template is written. Reads the sync settings
+    for a global template only, and the consuming Types only while the sync writes into a Type or a group default is
+    chosen
+
+    Args:
+        request_user (CmdbUser): The user making the request - names the tenant
+        section_templates_manager (SectionTemplatesManager): Reads the Types using the template
+        current_template (CmdbSectionTemplate): The stored template
+        params (dict[str, Any]): The validated update payload, its ``fields`` parsed
+
+    Raises:
+        HTTPException: 400 naming the target Types and the fields
+    """
+    if not current_template.is_global:
+        return
+
+    settings_manager: SettingsManager = ManagerProvider.get_manager(ManagerType.SETTINGS, request_user)
+    objects_manager: ObjectsManager = ManagerProvider.get_manager(ManagerType.OBJECTS, request_user)
+    settings: PersonSyncSettings = read_sync_settings(settings_manager)
+    targets: set[int] = guarded_person_type_ids(settings, objects_manager)
+    group_default: int | None = settings.groups.default_type_id
+
+    if not targets and group_default is None:
+        return
+
+    name: str = params[SectionTemplateKey.NAME]
+    consuming_ids: set[int] = {
+        a_type.public_id for a_type in section_templates_manager.get_types_using_template(name)
+        if a_type.get_section(name) is not None
+    }
+    in_rows: bool = current_template.type == SectionType.MDS_SECTION.value
+    refusal: str | None = (
+        template_change_refusal(name, params[SectionTemplateKey.FIELDS], in_rows, sorted(consuming_ids & targets))
+        or group_default_template_refusal(name, params[SectionTemplateKey.FIELDS], in_rows,
+                                          group_default if group_default in consuming_ids else None)
+    )
+
+    if refusal:
+        abort(400, refusal)

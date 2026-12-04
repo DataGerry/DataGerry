@@ -103,7 +103,6 @@ def _rack_type_payload(public_id: int, selectable_as_parent: bool | None = None)
             }],
             'summary': {'fields': [RackField.NAME.value]},
         },
-        'acl': {'activated': False, 'groups': {'includes': None}},
         'version': SEED_VERSION,
     }
 

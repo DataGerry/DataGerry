@@ -20,7 +20,8 @@ The full-search and quick-search pipelines are built by their real builders and 
 ObjectsManager over documents written straight into the collection, so what is pinned is the MATCH,
 not the pipeline's shape: an object is found by its own values or through a REFERENCE row pointing at
 an object whose own values match - never through a number that happens to equal an object's id, never
-through an object the caller may not read - and a hit comes back exactly as stored. The database-side
+through a location row (it stores a location node's id, not an object's), never through an object the caller
+may not read - and a hit comes back exactly as stored. The database-side
 join a very broad term falls back to must find exactly the same objects - an unset reference row and an
 object without fields among the candidates - and be served by the unique ``public_id`` index: one index
 read per candidate, never a collection scan per candidate
@@ -41,8 +42,9 @@ from cmdb.models.user_model import CmdbUser
 from cmdb.framework.search import search_reference_match
 from cmdb.framework.search.search_constants import SearchFormType
 from cmdb.framework.search.search_param import SearchParam
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
 from tests.utils.ipam_doc_builders import make_type_doc
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 # Every test here reaches the database through ManagerProvider, which reads the REST app's context
@@ -54,7 +56,7 @@ HIDDEN_TYPE_ID: int = 88902
 TARGET_ID: int = 88911          # 'Router-X' - what the other objects point at
 NUMBER_ID: int = 88912          # a number field whose value equals TARGET_ID, and no reference
 REFERRER_ID: int = 88913        # a reference row to TARGET_ID
-LOCATION_REFERRER_ID: int = 88914
+LOCATION_REFERRER_ID: int = 88914  # a location row whose node id equals TARGET_ID
 SECTION_REFERRER_ID: int = 88915
 UNTYPED_REFERRER_ID: int = 88916  # a legacy row carrying TARGET_ID without a 'type'
 EDITED_ID: int = 88917          # edited, with a multi-data section: must come back whole
@@ -68,6 +70,7 @@ ALL_OBJECT_IDS: list[int] = [
     EDITED_ID, HIDDEN_ID, HIDDEN_REFERRER_ID, UNSET_REFERENCE_ID, NO_FIELDS_ID,
 ]
 PUBLIC_ID_INDEX: str = 'public_id'
+VIEW_ONLY: list[ScopeOperation] = [ScopeOperation.VIEW]
 
 
 TARGET_TERM: str = 'Router'
@@ -99,7 +102,7 @@ def _object(public_id: int, rows: list[dict[str, Any]], type_id: int = OPEN_TYPE
 
 @pytest.fixture(autouse=True)
 def _seed(database_manager: MongoDatabaseManager, database_name: str):
-    """Seeds the two types and the objects; removes them after."""
+    """Seeds the two types (the hidden one restricted to the administrators) and the objects; removes them after."""
     types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
     objects = database_manager.get_collection(CmdbObject.COLLECTION, database_name)
 
@@ -108,9 +111,8 @@ def _seed(database_manager: MongoDatabaseManager, database_name: str):
         objects.delete_many({'public_id': {'$in': ALL_OBJECT_IDS}})
 
     _purge()
-    hidden_type: dict[str, Any] = make_type_doc(HIDDEN_TYPE_ID, 'search-ref-hidden')
-    hidden_type['acl'] = {'activated': True, 'groups': {'includes': {str(ADMIN_GROUP_ID): ['READ']}}}
-    types.insert_many([make_type_doc(OPEN_TYPE_ID, 'search-ref-open'), hidden_type])
+    types.insert_many([make_type_doc(OPEN_TYPE_ID, 'search-ref-open'),
+                       make_type_doc(HIDDEN_TYPE_ID, 'search-ref-hidden')])
     objects.insert_many([
         _object(TARGET_ID, [_row('hostname', 'Router-X'), _row(SHARED_FIELD, 'NetOps')]),
         _object(NUMBER_ID, [_row('hostname', 'alpha-host'), _row('rack_units', TARGET_ID, 'number')]),
@@ -125,13 +127,16 @@ def _seed(database_manager: MongoDatabaseManager, database_name: str):
         _object(UNSET_REFERENCE_ID, [_row('hostname', 'eta-host'), _row('uplink', None, 'ref')]),
         {key: value for key, value in _object(NO_FIELDS_ID, []).items() if key != 'fields'},
     ])
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
+                                            [HIDDEN_TYPE_ID], VIEW_ONLY)
     yield
+    remove_type_access(database_manager.connector.client[database_name], access)
     _purge()
 
 
 def _user(group_id: int) -> CmdbUser:
     """A request user of the given group."""
-    return CmdbUser(public_id=1, user_name='search-ref', active=True, group_id=group_id)
+    return CmdbUser(public_id=1, user_name='search-ref', active=True, group_ids=[group_id])
 
 
 def _search(terms: list[str], user: CmdbUser | None = None) -> list[dict[str, Any]]:
@@ -162,10 +167,13 @@ class TestWhatATermFinds:
         """An object pointing at a match is found through it"""
         assert REFERRER_ID in _ids(_search([TARGET_TERM]))
 
-    @pytest.mark.parametrize('referrer', [LOCATION_REFERRER_ID, SECTION_REFERRER_ID], ids=['location', 'ref-section'])
-    def test_every_reference_kind_finds_its_referrer(self, referrer: int) -> None:
-        """A location and a reference section's field point at an object as much as a plain reference"""
-        assert referrer in _ids(_search([TARGET_TERM]))
+    def test_a_reference_section_row_finds_its_referrer(self) -> None:
+        """A reference section's field points at an object as much as a plain reference"""
+        assert SECTION_REFERRER_ID in _ids(_search([TARGET_TERM]))
+
+    def test_a_location_row_finds_nothing_through_an_object(self) -> None:
+        """A location row holds a location node's id - the object carrying the same id is not what it points at"""
+        assert LOCATION_REFERRER_ID not in _ids(_search([TARGET_TERM]))
 
     def test_a_number_equal_to_an_id_finds_nothing(self) -> None:
         """A number field whose value equals the match's id is a number, not a reference"""
@@ -232,7 +240,7 @@ class TestTheJoinFallback:
         assert _ids(_search(terms)) == with_ids
 
     def test_the_join_respects_the_acl(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """The joined objects pass the same ACL stages"""
+        """The joined objects pass the same access stages"""
         monkeypatch.setattr(search_reference_match, 'MAX_REFERENCED_MATCH_IDS', 0)
 
         assert HIDDEN_REFERRER_ID not in _ids(_search([HIDDEN_TERM], user=_user(USER_GROUP_ID)))

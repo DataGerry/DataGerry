@@ -14,19 +14,13 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Functional tests for the shape of a CmdbType's ``acl`` block on every write that stores one
+Functional tests: a CmdbType carries no ``acl`` - access is managed through the access rules
 
-``POST /types/``, ``PUT /types/<id>`` and the type import judge the block by the same rule
-(``get_type_acl_schema``). Pinned:
-
-  - a block the model cannot build (``groups`` / ``includes`` that is no object, a key that is no group id) is a
-    400, not a 500, and stores nothing
-  - a block the model would store scrambled (a permission list sent as a string, an unknown permission) or in a
-    form the two access readers disagree on (a non-boolean ``activated``) is a 400 as well
-  - every shape the frontend sends, and the partial shapes the create path completes, are still accepted
-  - the import refuses such an entry in its partial report, and imports the entries beside it
-  - the type listing answers a stored block in its stored form (string group keys, sorted permission lists)
-    after reading it into the model, for every group it names
+``POST /types/`` and ``PUT /types/<id>`` refuse any ``acl`` - malformed, the old default in any spelling, an activated
+block - with a 400 naming Access & Data Rules, and write nothing; without one they succeed and store none. No Type
+answer carries an ``acl`` (no stored Type carries one either - ``updater_20261201`` removed them). The type import
+drops an uploaded ``acl``: nothing of it is stored, and the report counts the imported entries that carried an
+activated one (``access_not_imported``)
 """
 import json
 from http import HTTPStatus
@@ -35,35 +29,36 @@ from typing import Any
 import pytest
 
 from cmdb.database import MongoDatabaseManager
-from cmdb.models.type_model import CmdbType, TypeSchemaKey
-from cmdb.interface.rest_api.routes.importer_routes.importer_type_constants import TypeImportError
-
+from cmdb.models.type_model import LEGACY_ACL_KEY, CmdbType
+from cmdb.interface.rest_api.routes.importer_routes.importer_type_constants import ACCESS_NOT_IMPORTED_NOTE
+from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_constants import (
+    TYPE_ACL_MANAGED_ELSEWHERE_MESSAGE,
+)
 from tests.functional.framework.test_functional_types_route import _type_payload
 from tests.utils.ipam_doc_builders import make_type_doc
 # -------------------------------------------------------------------------------------------------------------------- #
 
 TYPES_URL: str = '/types/'
 IMPORT_CREATE_URL: str = '/import/type/create/'
-
+IMPORT_UPDATE_URL: str = '/import/type/update/'
 STORED_TYPE_ID: int = 97601
 CREATED_TYPE_NAME: str = 'acl-contract-created'
 STORED_TYPE_NAME: str = 'acl-contract-stored'
 IMPORTED_BAD_NAME: str = 'acl-contract-imported-bad'
 IMPORTED_GOOD_NAME: str = 'acl-contract-imported-good'
 ALL_TYPE_NAMES: list[str] = [CREATED_TYPE_NAME, STORED_TYPE_NAME, IMPORTED_BAD_NAME, IMPORTED_GOOD_NAME]
-
-ACL_KEY: str = TypeSchemaKey.ACL.value
-# The admin group (1) is granted READ too: a type the caller may not read is refused before its body is judged
-ORIGINAL_ACL: dict[str, Any] = {'activated': True, 'groups': {'includes': {'1': ['READ'], '2': ['READ']}}}
-
-MALFORMED_ACLS: list[Any] = [
-    pytest.param({'activated': True, 'groups': 42}, id='groups-no-object'),
-    pytest.param({'activated': True, 'groups': {'includes': [1]}}, id='includes-no-object'),
-    pytest.param({'activated': True, 'groups': {'includes': {'abc': ['READ']}}}, id='key-no-group-id'),
-    pytest.param({'activated': True, 'groups': {'includes': {'1': 'READ,UPDATE'}}}, id='permissions-as-string'),
-    pytest.param({'activated': True, 'groups': {'includes': {'1': ['read', 'X']}}}, id='unknown-permissions'),
-    pytest.param({'activated': 'yes'}, id='flag-string'),
-    pytest.param({'activated': 0, 'groups': {'includes': {}}}, id='flag-zero'),
+ACL_KEY: str = LEGACY_ACL_KEY
+EDITED_LABEL: str = 'Edited'
+IMPORTED_LABEL: str = 'Imported'
+DEFAULT_ACL: dict[str, Any] = {'activated': False, 'groups': {'includes': {}}}
+ACTIVATED_ACL: dict[str, Any] = {'activated': True, 'groups': {'includes': {'2': ['READ', 'UPDATE']}}}
+SENT_ACLS: list[Any] = [
+    pytest.param(DEFAULT_ACL, id='the-old-default'),
+    pytest.param({'activated': False}, id='flag-only'),
+    pytest.param(ACTIVATED_ACL, id='activated'),
+    pytest.param({'activated': True, 'groups': 42}, id='malformed'),
+    pytest.param(None, id='null'),
+    pytest.param({}, id='empty'),
 ]
 
 
@@ -90,111 +85,123 @@ def _create_body(acl: Any) -> dict[str, Any]:
 
 
 def _store_type(types: Any) -> dict[str, Any]:
-    """Stores a type with a valid ACL, bypassing the routes, and answers its body"""
+    """Stores a type bypassing the routes, and answers its body"""
     body = _type_payload(STORED_TYPE_ID, 'ACL contract')
     body['name'] = STORED_TYPE_NAME
-    body[ACL_KEY] = ORIGINAL_ACL
     types.insert_one(dict(body))
 
     return body
 
 
 class TestCreate:
-    """POST /types/ judges the block before the create path completes it"""
+    """POST /types/ refuses any acl"""
 
-    @pytest.mark.parametrize('acl', MALFORMED_ACLS)
-    def test_a_malformed_block_is_refused(self, rest_api, types, acl: Any) -> None:
-        """A 400 naming the acl, and no type stored"""
+    @pytest.mark.parametrize('acl', SENT_ACLS)
+    def test_any_acl_is_refused(self, rest_api, types, acl: Any) -> None:
+        """400 naming Access & Data Rules, no type stored"""
         response = rest_api.post(TYPES_URL, json=_create_body(acl))
 
         assert response.status_code == HTTPStatus.BAD_REQUEST
-        assert ACL_KEY in response.get_json()['message']
+        assert response.get_json()['message'] == TYPE_ACL_MANAGED_ELSEWHERE_MESSAGE
         assert types.count_documents({'name': CREATED_TYPE_NAME}) == 0
 
-    @pytest.mark.parametrize('acl, stored', [
-        ({'activated': True, 'groups': {'includes': {'2': ['READ', 'UPDATE']}}},
-         {'activated': True, 'groups': {'includes': {'2': ['READ', 'UPDATE']}}}),
-        ({'activated': False}, {'activated': False, 'groups': {'includes': {}}}),
-        ({'activated': False, 'groups': None}, {'activated': False, 'groups': {'includes': {}}}),
-        ({'activated': True, 'groups': {'includes': {'2': []}}},
-         {'activated': True, 'groups': {'includes': {'2': []}}}),
-        ({'activated': False, 'whatever': [1]}, {'activated': False, 'groups': {'includes': {}}}),
-    ], ids=['frontend-shape', 'flag-only', 'null-groups', 'granted-nothing', 'unknown-key'])
-    def test_the_shapes_in_use_are_stored_complete(self, rest_api, types, acl: Any, stored: Any) -> None:
-        """Accepted, and completed to the one stored shape"""
-        response = rest_api.post(TYPES_URL, json=_create_body(acl))
+    def test_without_an_acl_the_type_is_created_without_one(self, rest_api, types) -> None:
+        """Nothing stored under the key, nothing answered"""
+        body = _create_body(None)
+        body.pop(ACL_KEY)
+
+        response = rest_api.post(TYPES_URL, json=body)
 
         assert response.status_code == HTTPStatus.CREATED
-        assert types.find_one({'name': CREATED_TYPE_NAME})[ACL_KEY] == stored
+        assert ACL_KEY not in types.find_one({'name': CREATED_TYPE_NAME})
+        assert ACL_KEY not in response.get_json()['raw']
 
 
 class TestUpdate:
-    """PUT /types/<id> judges the block before the model is built from it"""
+    """PUT /types/<id> refuses any acl"""
 
-    @pytest.mark.parametrize('acl', MALFORMED_ACLS)
-    def test_a_malformed_block_is_refused_and_the_stored_acl_kept(self, rest_api, types, acl: Any) -> None:
-        """A 400 before the model is built, and nothing written"""
+    @pytest.mark.parametrize('acl', SENT_ACLS)
+    def test_any_acl_is_refused_and_nothing_written(self, rest_api, types, acl: Any) -> None:
+        """400 naming Access & Data Rules"""
         body = _store_type(types)
 
-        response = rest_api.put(f'{TYPES_URL}{STORED_TYPE_ID}', json={**body, ACL_KEY: acl})
+        response = rest_api.put(f'{TYPES_URL}{STORED_TYPE_ID}', json={**body, ACL_KEY: acl, 'label': EDITED_LABEL})
 
         assert response.status_code == HTTPStatus.BAD_REQUEST
-        assert types.find_one({'public_id': STORED_TYPE_ID})[ACL_KEY] == ORIGINAL_ACL
+        assert response.get_json()['message'] == TYPE_ACL_MANAGED_ELSEWHERE_MESSAGE
+        assert types.find_one({'public_id': STORED_TYPE_ID})['label'] != EDITED_LABEL
 
-    def test_a_well_formed_change_is_applied(self, rest_api, types) -> None:
-        """Granting a second group still works"""
-        body = _store_type(types)
-        # Each permission list is stored sorted, so the expectation is written sorted
-        changed = {'activated': True, 'groups': {'includes': {'2': ['READ'], '1': ['DELETE', 'READ']}}}
+    def test_without_an_acl_the_update_goes_through(self, rest_api, types) -> None:
+        """The Type as answered - which carries no acl - goes back and is written"""
+        _store_type(types)
+        answered: dict[str, Any] = rest_api.get(f'{TYPES_URL}{STORED_TYPE_ID}').get_json()['result']
+        sent: dict[str, Any] = {key: value for key, value in answered.items() if key != 'allowed_operations'}
 
-        response = rest_api.put(f'{TYPES_URL}{STORED_TYPE_ID}', json={**body, ACL_KEY: changed})
+        response = rest_api.put(f'{TYPES_URL}{STORED_TYPE_ID}', json={**sent, 'label': EDITED_LABEL})
 
+        assert ACL_KEY not in answered
         assert response.status_code == HTTPStatus.ACCEPTED
-        assert types.find_one({'public_id': STORED_TYPE_ID})[ACL_KEY] == changed
+        assert types.find_one({'public_id': STORED_TYPE_ID})['label'] == EDITED_LABEL
 
 
 class TestRead:
-    """GET /types/ reads each type into the model and answers the block it writes back"""
+    """No Type answer carries an acl"""
 
-    def test_the_listing_answers_the_stored_form(self, rest_api, types) -> None:
-        """Every group keeps its permissions, keyed by string, each list sorted"""
+    def test_the_listing_and_the_single_read_answer_none(self, rest_api, types) -> None:
+        """Neither the listing nor the single read"""
         body = _store_type(types)
-        # Group 1 is the admin's, which needs READ to see the type in the listing at all
-        unsorted = {'activated': True, 'groups': {'includes': {
-            '1': ['UPDATE', 'READ'], '2': ['DELETE', 'CREATE'], '11': ['DELETE'],
-        }}}
-        types.update_one({'public_id': STORED_TYPE_ID}, {'$set': {ACL_KEY: unsorted}})
 
-        response = rest_api.get(f'{TYPES_URL}?filter={json.dumps({"public_id": body["public_id"]})}')
+        listing = rest_api.get(f'{TYPES_URL}?filter={json.dumps({"public_id": body["public_id"]})}')
+        single = rest_api.get(f'{TYPES_URL}{STORED_TYPE_ID}')
 
-        assert response.status_code == HTTPStatus.OK
-        assert response.get_json()['results'][0][ACL_KEY] == {
-            'activated': True,
-            'groups': {'includes': {'1': ['READ', 'UPDATE'], '2': ['CREATE', 'DELETE'], '11': ['DELETE']}},
-        }
+        assert (listing.status_code, single.status_code) == (HTTPStatus.OK, HTTPStatus.OK)
+        assert ACL_KEY not in listing.get_json()['results'][0]
+        assert ACL_KEY not in single.get_json()['result']
 
 
 class TestImport:
-    """The type import refuses the entry the routes would refuse, and keeps the rest of the batch"""
+    """The type import drops an uploaded acl, and reports the activated ones"""
 
-    def test_a_malformed_block_refuses_only_its_entry(self, rest_api, types) -> None:
-        """Reported in the partial report with what is wrong and where"""
+    @staticmethod
+    def _upload(rest_api, url: str, entries: list[dict[str, Any]]) -> dict[str, Any]:
+        """The import's answer"""
+        response = rest_api.post(url, data={'uploadFile': json.dumps(entries, default=str)},
+                                 content_type='multipart/form-data')
+
+        assert response.status_code == HTTPStatus.OK
+
+        return response.get_json()
+
+    def test_a_create_stores_no_acl_whatever_the_upload_carried(self, rest_api, types) -> None:
+        """Even a malformed block is not judged; the activated one is counted and named in the summary"""
         bad = make_type_doc(0, IMPORTED_BAD_NAME)
         bad.pop('public_id')
         bad[ACL_KEY] = {'activated': True, 'groups': {'includes': {'1': 'READ,UPDATE'}}}
         good = make_type_doc(0, IMPORTED_GOOD_NAME)
         good.pop('public_id')
+        good[ACL_KEY] = DEFAULT_ACL
 
-        response = rest_api.post(
-            IMPORT_CREATE_URL,
-            data={'uploadFile': json.dumps([bad, good], default=str)},
-            content_type='multipart/form-data',
-        )
+        answer = self._upload(rest_api, IMPORT_CREATE_URL, [bad, good])
 
-        assert response.status_code == HTTPStatus.OK
-        errors = [error for failure in response.get_json()['failed_imports'] for error in failure['errors']]
-        assert len(errors) == 1
-        assert errors[0].startswith(TypeImportError.INVALID_ACL.value.split('{', 1)[0])
-        assert 'acl.groups.includes.1' in errors[0]
-        assert types.count_documents({'name': IMPORTED_BAD_NAME}) == 0
-        assert types.count_documents({'name': IMPORTED_GOOD_NAME}) == 1
+        assert (answer['success_imports'], answer['failed_imports'], answer['access_not_imported']) == (2, [], 1)
+        assert ACCESS_NOT_IMPORTED_NOTE.format(count=1) in answer['message']
+        assert all(ACL_KEY not in document for document in types.find({'name': {'$in': ALL_TYPE_NAMES}}))
+
+    def test_an_update_writes_no_acl(self, rest_api, types) -> None:
+        """The uploaded activated acl is counted, not written"""
+        body = _store_type(types)
+
+        answer = self._upload(rest_api, IMPORT_UPDATE_URL, [{**body, ACL_KEY: ACTIVATED_ACL, 'label': IMPORTED_LABEL}])
+
+        assert (answer['success_imports'], answer['access_not_imported']) == (1, 1)
+        stored: dict[str, Any] = types.find_one({'public_id': STORED_TYPE_ID})
+        assert (stored['label'], ACL_KEY in stored) == (IMPORTED_LABEL, False)
+
+    def test_nothing_activated_reports_nothing(self, rest_api, types) -> None:
+        """No note, a zero count"""
+        good = make_type_doc(0, IMPORTED_GOOD_NAME)
+        good.pop('public_id')
+
+        answer = self._upload(rest_api, IMPORT_CREATE_URL, [good])
+
+        assert answer['access_not_imported'] == 0 and 'Access & Data Rules' not in answer['message']

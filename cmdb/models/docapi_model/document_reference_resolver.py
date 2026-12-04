@@ -39,14 +39,15 @@ from cmdb.models.object_model.cmdb_object_key_enum import CmdbObjectKey
 from cmdb.models.type_model.field_key_enum import FieldKey
 from cmdb.models.type_model.field_type_enum import FieldType
 from cmdb.models.type_model.type_constants import DG_LOCATION_FIELD_NAME
-from cmdb.models.docapi_model.docapi_reference_constants import LOCATION_NAME_KEY
 from cmdb.framework.rendering.cmdb_multi_render import CmdbMultiRender
 from cmdb.framework.rendering.render_constants import RenderedFieldKey, RenderObjectInfoKey
 from cmdb.framework.rendering.render_result import RenderResult
 from cmdb.framework.person_selector.selector_values import ids_of
-from cmdb.security.acl.permission import AccessControlPermission
-from cmdb.utils import Builder
+from cmdb.framework.location_names import readable_location_names
+from cmdb.models.access_model import AccessControlPermission
+from cmdb.utils import Builder, is_strict_int
 
+from cmdb.errors.manager import BaseManagerGetError
 from cmdb.errors.manager.objects_manager import ObjectsManagerGetError
 from cmdb.errors.manager.locations_manager import LocationsManagerGetError
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -86,7 +87,7 @@ def followed_reference_id(field: dict[str, Any]) -> int | None:
     if is_location_field(field.get(FieldKey.NAME.value), field_type) or field_type != FieldType.REFERENCE:
         return None
 
-    if isinstance(value, bool) or not isinstance(value, int) or not value:
+    if not is_strict_int(value) or not value:
         return None
 
     return value
@@ -267,24 +268,26 @@ class DocumentReferenceResolver:
 
     def _read_location_name(self, location_id: Any) -> str:
         """
-        Reads one location's name
+        Reads one location's name, when the document's user may see the node
 
         Args:
             location_id (Any): The location's public_id
 
         Returns:
-            str: The location's name; an empty string when it cannot be read
+            str: The location's name; an empty string when it cannot be read or the node - its object or one above
+                it - is hidden from the user
         """
         if self.locations_manager is None:
             self.locations_manager = ManagerProvider.get_manager(ManagerType.LOCATIONS, self.request_user)
 
         try:
-            location: dict[str, Any] | None = self.locations_manager.get_location(location_id)
-        except LocationsManagerGetError:
+            names: dict[int, str] = readable_location_names(self.locations_manager, [location_id], self.request_user)
+        except (LocationsManagerGetError, BaseManagerGetError):
+            # Closed either way: an unreadable name or access rule prints nothing, never a hidden node's name
             LOGGER.error("Failed to resolve location '%s'", location_id)
             return ""
 
-        return location.get(LOCATION_NAME_KEY) if location else ""
+        return names.get(location_id, "")
 
 
     def _readable_objects(self, public_ids: set[int]) -> list[CmdbObject]:

@@ -32,6 +32,8 @@ from ipaddress import IPv4Network, IPv6Network
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+from types import SimpleNamespace
+
 import pytest
 from werkzeug.exceptions import HTTPException
 
@@ -50,7 +52,7 @@ from cmdb.models.special_type_model.ipam_constants import (
     IpamUnassignMode,
 )
 from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 from cmdb.framework.object_edit import ObjectWrite
 from cmdb.framework.ipam.subnet_unassign import (
     _resolve_unassign_mode,
@@ -69,6 +71,8 @@ from cmdb.framework.ipam.subnet_unassign import (
     unassign_ips_from_subnet,
 )
 from cmdb.framework.ipam.references_constants import IPAM_OBJECT_CHECK_PROJECTION, SPECIAL_TYPE_ID_PROJECTION
+from cmdb.models.access_model import ScopeOperation
+from tests.utils.type_acl_engine_stub import no_field_rules
 # -------------------------------------------------------------------------------------------------------------------- #
 
 
@@ -94,6 +98,17 @@ SUBNET_RANGE_V6: str = '2001:db8::/64'
 SUBNET_NETWORK_V6: IPv6Network = IPv6Network(SUBNET_RANGE_V6)
 
 PATH: str = 'cmdb.framework.ipam.subnet_unassign'
+
+
+
+@pytest.fixture(autouse=True)
+def _the_object_judgement_passes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    Every owner / SUBNET is within the caller's edit scope - the judgement is pinned on its own; no Field Rule
+    is stored
+    """
+    monkeypatch.setattr(f'{PATH}.can', lambda *_args, **_kwargs: SimpleNamespace(allowed=True))
+    no_field_rules(monkeypatch)
 
 
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -481,6 +496,42 @@ def test_assert_subnet_exists_returns_the_subnet_doc_on_success() -> None:
     )
 
 
+def test_assert_subnet_exists_reads_through_the_callers_view_filter() -> None:
+    """With a caller, the read is ANDed with the caller's VIEW filter - a hidden subnet then answers the missing 404"""
+    objects_manager = MagicMock()
+    objects_manager.find_objects.return_value = []
+    types_manager = MagicMock()
+    types_manager.get_one_by.return_value = {CmdbObjectKey.PUBLIC_ID: SUBNET_TYPE_ID}
+    request_user = MagicMock()
+    view_filter: dict[str, Any] = {CmdbObjectKey.TYPE_ID: {'$nin': [SUBNET_TYPE_ID]}}
+
+    with patch(f'{PATH}.scope_filter', return_value=view_filter) as scope_mock, \
+         pytest.raises(HTTPException) as exc_info:
+        assert_subnet_exists(objects_manager, types_manager, SUBNET_OBJECT_ID, request_user)
+
+    assert exc_info.value.code == 404
+    scope_mock.assert_called_once_with(request_user, ScopeOperation.VIEW)
+    objects_manager.find_objects.assert_called_once_with(
+        {'$and': [{CmdbObjectKey.PUBLIC_ID: SUBNET_OBJECT_ID}, view_filter]},
+        as_dict=True, projection=IPAM_OBJECT_CHECK_PROJECTION,
+    )
+
+
+def test_assert_subnet_exists_keeps_the_plain_read_when_nothing_is_hidden() -> None:
+    """An empty VIEW filter leaves the read as it was"""
+    objects_manager = MagicMock()
+    objects_manager.find_objects.return_value = [_make_subnet_doc(SUBNET_OBJECT_ID, SUBNET_RANGE)]
+    types_manager = MagicMock()
+    types_manager.get_one_by.return_value = {CmdbObjectKey.PUBLIC_ID: SUBNET_TYPE_ID}
+
+    with patch(f'{PATH}.scope_filter', return_value={}):
+        assert_subnet_exists(objects_manager, types_manager, SUBNET_OBJECT_ID, MagicMock())
+
+    objects_manager.find_objects.assert_called_once_with(
+        {CmdbObjectKey.PUBLIC_ID: SUBNET_OBJECT_ID}, as_dict=True, projection=IPAM_OBJECT_CHECK_PROJECTION,
+    )
+
+
 # -------------------------------------------------------------------------------------------------------------------- #
 #                                              parse_subnet_network                                                    #
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -525,15 +576,15 @@ def test_load_interface_owners_returns_objects_manager_result() -> None:
     objects_manager = MagicMock()
     objects_manager.find_objects.return_value = owners
 
-    assert load_interface_owners(objects_manager, SUBNET_OBJECT_ID) is owners
+    assert load_interface_owners(objects_manager, SUBNET_OBJECT_ID, ['10.0.0.1']) is owners
 
 
-def test_load_interface_owners_queries_with_nested_mds_elem_match_filter() -> None:
-    """Mongo filter nests $elemMatch through multi_data_sections → values → data"""
+def test_load_interface_owners_matches_the_subnet_and_a_requested_ip_in_one_row() -> None:
+    """The row's data must hold the subnet reference AND one of the IPs - only the owners the unassign touches"""
     objects_manager = MagicMock()
     objects_manager.find_objects.return_value = []
 
-    load_interface_owners(objects_manager, SUBNET_OBJECT_ID)
+    load_interface_owners(objects_manager, SUBNET_OBJECT_ID, ['10.0.0.1', '10.0.0.2'])
 
     objects_manager.find_objects.assert_called_once_with(
         {
@@ -543,10 +594,16 @@ def test_load_interface_owners_queries_with_nested_mds_elem_match_filter() -> No
                     CmdbObjectMdsKey.VALUES: {
                         '$elemMatch': {
                             CmdbObjectMdsRowKey.DATA: {
-                                '$elemMatch': {
-                                    CmdbObjectFieldKey.NAME: InterfaceField.SUBNET,
-                                    CmdbObjectFieldKey.VALUE: SUBNET_OBJECT_ID,
-                                },
+                                '$all': [
+                                    {'$elemMatch': {
+                                        CmdbObjectFieldKey.NAME: InterfaceField.SUBNET,
+                                        CmdbObjectFieldKey.VALUE: SUBNET_OBJECT_ID,
+                                    }},
+                                    {'$elemMatch': {
+                                        CmdbObjectFieldKey.NAME: InterfaceField.IP,
+                                        CmdbObjectFieldKey.VALUE: {'$in': ['10.0.0.1', '10.0.0.2']},
+                                    }},
+                                ],
                             },
                         },
                     },
@@ -555,6 +612,14 @@ def test_load_interface_owners_queries_with_nested_mds_elem_match_filter() -> No
         },
         as_dict=True,
     )
+
+
+def test_load_interface_owners_reads_nothing_without_an_ip() -> None:
+    """No IP, no owner to touch - no query"""
+    objects_manager = MagicMock()
+
+    assert load_interface_owners(objects_manager, SUBNET_OBJECT_ID, []) == []
+    objects_manager.find_objects.assert_not_called()
 
 
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -1023,3 +1088,26 @@ def test_unassign_ips_from_subnet_forwards_on_write_to_the_owner_writes() -> Non
         )
 
     assert apply_mock.call_args.args[-1] is on_write
+
+
+
+def test_an_owner_outside_the_edit_scope_is_refused_before_its_write(monkeypatch: pytest.MonkeyPatch) -> None:
+    """403 with the engine's refusal - judged on both states of the owner; nothing written"""
+    judged: list[tuple[Any, ...]] = []
+
+    def _refuse(*args: Any, **_kwargs: Any) -> SimpleNamespace:
+        judged.append(args)
+        return SimpleNamespace(allowed=False)
+
+    monkeypatch.setattr(f'{PATH}.can', _refuse)
+    monkeypatch.setattr(f'{PATH}.refusal_message', lambda _decision: 'outside')
+    objects_manager = MagicMock()
+    owner = _owner_with_target(OWNER_OBJECT_ID, '10.0.0.1')
+
+    with pytest.raises(HTTPException) as refused:
+        apply_unassign_to_owners(objects_manager, [owner], SUBNET_OBJECT_ID, {'10.0.0.1'},
+                                 MagicMock(public_id=EDITOR_ID), IpamUnassignMode.REFERENCE)
+
+    assert (refused.value.code, refused.value.description) == (403, 'outside')
+    objects_manager.update_object.assert_not_called()
+    assert judged[0][1].value == 'edit' and judged[0][2] is owner and judged[0][3] is not owner

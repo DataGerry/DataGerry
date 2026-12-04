@@ -79,7 +79,6 @@ def _type_payload(**overrides: Any) -> dict[str, Any]:
             ],
             'summary': {'fields': ['dg-name']},
         },
-        'acl': {'activated': False, 'groups': {'includes': None}},
     }
     payload.update(overrides)
 

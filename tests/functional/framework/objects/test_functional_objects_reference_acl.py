@@ -14,12 +14,13 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-`GET /objects/references/<id>` - both halves of the listing obey the caller's READ ACL and the caller's filter
+`GET /objects/references/<id>` - both halves of the listing obey the caller's access rules and the caller's filter
 
 The referenced object is the seed's VISIBLE object. It is referenced by a plain ref field (the seed's SUMMARY_REF
 object) and from multi-data-section rows: of a Type only the admin group may read, of a readable Type, of an
 inactive object of that Type - and a decoy holds the id in a text field of a row, which is no reference. Requested
-as a group with the object view right and no READ on the hidden Type, and as the admin
+as a group with the object view right and no VIEW on the hidden Type, and as the admin - the hidden MDS Type is
+restricted by a seeded role granting the admin group VIEW
 """
 from datetime import datetime, timezone
 from http import HTTPStatus
@@ -30,6 +31,7 @@ import pytest
 
 from cmdb.database import MongoDatabaseManager
 from cmdb.interface.rest_api.routes.routes_helper import ONLY_ACTIVE_OBJECTS_PARAM
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.group_model import CmdbUserGroup
 from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
 from cmdb.models.location_model.location_constants import RootLocationDefault
@@ -39,6 +41,7 @@ from cmdb.models.type_model import CmdbType
 from cmdb.models.type_model.field_type_enum import FieldType
 from cmdb.models.type_model.section_type_enum import SectionType
 from tests.utils import location_acl_seed as seed
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 HIDDEN_MDS_TYPE_ID: int = 89581
@@ -60,8 +63,11 @@ MDS_NOTE_FIELD: str = 'row-note'
 URL: str = f'/objects/references/{seed.VISIBLE_ID}'
 FIELD_REFERRER_ID: int = seed.SUMMARY_REF_ID
 
+# The switched-off acl block every MDS Type carries - it decides nothing
+SWITCHED_OFF_ACL: dict[str, Any] = {'activated': False, 'groups': {'includes': {}}}
 
-def _mds_type(public_id: int, acl: dict[str, Any]) -> dict[str, Any]:
+
+def _mds_type(public_id: int) -> dict[str, Any]:
     """A Type with a secret text field and a multi-data section holding a ref field (to VISIBLE) and a text field."""
     return {
         'public_id': public_id, 'name': f'mds-reference-{public_id}', 'label': f'MDS Reference {public_id}',
@@ -82,7 +88,7 @@ def _mds_type(public_id: int, acl: dict[str, Any]) -> dict[str, Any]:
             'summary': {'fields': [SECRET_FIELD]},
             'externals': [],
         },
-        'acl': acl,
+        'acl': SWITCHED_OFF_ACL,
     }
 
 
@@ -113,8 +119,8 @@ def _seeded(database_manager: MongoDatabaseManager, database_name: str):
     seed.seed(database_manager, database_name, RootLocationDefault.PUBLIC_ID)
     _purge(database_manager, database_name)
     database_manager.get_collection(CmdbType.COLLECTION, database_name).insert_many([
-        _mds_type(HIDDEN_MDS_TYPE_ID, {'activated': True, 'groups': {'includes': {str(ADMIN_GROUP_ID): ['READ']}}}),
-        _mds_type(VISIBLE_MDS_TYPE_ID, {'activated': False, 'groups': {'includes': {}}}),
+        _mds_type(HIDDEN_MDS_TYPE_ID),
+        _mds_type(VISIBLE_MDS_TYPE_ID),
     ])
     database_manager.get_collection(CmdbObject.COLLECTION, database_name).insert_many([
         _mds_object(HIDDEN_MDS_ID, HIDDEN_MDS_TYPE_ID, MDS_REF_FIELD, value=HIDDEN_SECRET_VALUE),
@@ -125,7 +131,10 @@ def _seeded(database_manager: MongoDatabaseManager, database_name: str):
     database_manager.get_collection(CmdbUserGroup.COLLECTION, database_name).update_one(
         {'public_id': seed.EDITOR_GROUP_ID}, {'$push': {'rights': ObjectRightName.VIEW.value}},
     )
+    seeded: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
+                                            [HIDDEN_MDS_TYPE_ID], [ScopeOperation.VIEW])
     yield
+    remove_type_access(database_manager.connector.client[database_name], seeded)
     _purge(database_manager, database_name)
     seed.purge(database_manager, database_name)
 
@@ -217,7 +226,7 @@ class TestTheFilterRunsOnTheObjects:
         assert ids == sorted([VISIBLE_MDS_ID, INACTIVE_MDS_ID])
 
     def test_a_type_filter_on_a_hidden_type_answers_nothing_to_the_reader(self, rest_api) -> None:
-        """The filter cannot reach past the ACL"""
+        """The filter cannot reach past the access rules"""
         ids, total, _ = _list(rest_api, as_reader=True, query=_filter({'type_id': HIDDEN_MDS_TYPE_ID}))
 
         assert (ids, total) == ([], 0)

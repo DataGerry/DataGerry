@@ -60,6 +60,7 @@ from cmdb.framework.port.connection_cable_view import attach_cable_views
 from cmdb.manager.extendable_options_manager import ExtendableOptionsManager
 from cmdb.manager.objects_manager import ObjectsManager
 from cmdb.models.extendable_option_model import CmdbExtendableOption, ExtendableOptionKey, OptionType
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.type_model import CmdbType
 from cmdb.models.special_type_model.cable_constants import CableField
@@ -76,6 +77,7 @@ from cmdb.models.port_connection_model import (
     ENDPOINTS_INTERNAL_INDEX_NAME,
 )
 from tests.utils.ipam_doc_builders import make_type_doc
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 # Several tests take the 'connections' fixture purely for its side effect - it builds the declared
 # indexes and clears the collection - and never touch the handle it yields
@@ -967,23 +969,29 @@ def test_resolving_the_connection_releases_the_cable_for_deletion(
     assert collect_cable_usage(manager, [CABLE_CI_ID]) == []
 
 
-# The CmdbType the module's Cable CIs are of - written by the test that needs a real ACL on it
+# The CmdbType the module's Cable CIs are of - written by the test that needs real access rules on it
 CABLE_CI_TYPE_ID: int = 48001
+# How far above the user's highest group the group lies that alone may view the Cable CIs' type
+OTHER_GROUP_OFFSET: int = 1000
 
 
 @pytest.fixture(name='cable_type_denied')
 def fixture_cable_type_denied(database_manager: MongoDatabaseManager, database_name: str, full_access_user):
-    """The Cable CIs' type, with READ granted only to a group the user is not in; removed after"""
+    """
+    The Cable CIs' type, restricted by the seeded access rules to a group the user is not in (it may view it);
+    removed after
+    """
     types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
     types.delete_many({'public_id': CABLE_CI_TYPE_ID})
-    cable_type: dict[str, Any] = make_type_doc(CABLE_CI_TYPE_ID, 'cable-acl-integration')
-    cable_type['acl'] = {
-        'activated': True, 'groups': {'includes': {str(full_access_user.group_id + 1000): ['READ']}},
-    }
-    types.insert_one(cable_type)
+    types.insert_one(make_type_doc(CABLE_CI_TYPE_ID, 'cable-acl-integration'))
+
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name],
+                                            max(full_access_user.group_ids) + OTHER_GROUP_OFFSET, [CABLE_CI_TYPE_ID],
+                                            [ScopeOperation.VIEW])
 
     yield full_access_user
 
+    remove_type_access(database_manager.connector.client[database_name], access)
     types.delete_many({'public_id': CABLE_CI_TYPE_ID})
 
 
@@ -1015,7 +1023,7 @@ def test_a_cable_ci_of_a_type_the_user_may_not_read_is_withheld(
 @pytest.mark.usefixtures('rest_api_app_context')
 def test_the_same_cable_ci_is_shown_to_a_reader(
         connections, manager: PortConnectionsManager, database_manager, cable_assets, full_access_user) -> None:
-    """Without an ACL on the type the user reads every value - the masking costs a reader nothing"""
+    """With the type unrestricted the user reads every value - the masking costs a reader nothing"""
     manager.insert_item(CmdbPortConnection.from_data(_connection_doc(
         CONNECTION_IDS[0], [SERVER_PORT, FRONT_PORT], **{PortConnectionKey.CABLE_CI_ID.value: CABLE_CI_ID},
     )))

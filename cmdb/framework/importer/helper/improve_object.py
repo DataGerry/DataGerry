@@ -17,13 +17,13 @@
 Implementation of ImproveObject
 
 Coerces raw imported values (from CSV/JSON) into the types the CMDB expects: booleans for the
-``active`` property, ``datetime`` for date-typed fields, and ``str`` for text-typed fields.
+``active`` property, ``datetime`` for date-typed fields, and ``str`` for text- and link-typed fields.
 """
 import datetime
 from logging import Logger, getLogger
 from typing import Any
 
-from cmdb.utils import MONGO_DATE_KEY, coerce_mongo_datetime
+from cmdb.framework.object_date_values import stored_date
 
 from cmdb.framework.importer.mapper.map_entry import MapEntry
 from cmdb.models.type_model.field_key_enum import FieldKey
@@ -32,15 +32,9 @@ from cmdb.models.type_model.field_type_enum import FieldType
 
 LOGGER: Logger = getLogger(__name__)
 
-# Date/datetime string formats attempted (in order) when coercing a date-typed field value
-DATE_FORMATS: tuple[str, ...] = (
-    '%Y/%m/%d', '%Y-%m-%d', '%Y.%m.%d', '%Y,%m,%d',
-    '%d/%m/%Y', '%d-%m-%Y', '%d.%m.%Y', '%d,%m,%Y',
-    '%d.%m.%y %H:%M', '%d.%m.%y %H:%M:%S', '%y.%m.%d %H:%M', '%y.%m.%d %H:%M:%S',
-    '%d.%m.%Y %H:%M', '%d.%m.%Y %H:%M:%S', '%Y.%m.%d %H:%M', '%Y.%m.%d %H:%M:%S',
-    '%d-%m-%y %H:%M', '%d-%m-%y %H:%M:%S', '%y-%m-%d %H:%M', '%y-%m-%d %H:%M:%S',
-    '%d-%m-%Y %H:%M', '%d-%m-%Y %H:%M:%S', '%Y-%m-%d %H:%M', '%Y-%m-%d %H:%M:%S',
-)
+# The field kinds whose imported values are stored as text - a number in a link column is judged as the text it reads
+STRINGIFIED_KINDS: frozenset[str] = frozenset({FieldType.TEXT.value, FieldType.LINK.value})
+
 
 # -------------------------------------------------------------------------------------------------------------------- #
 #                                                 ImproveObject - CLASS                                                #
@@ -74,7 +68,7 @@ class ImproveObject:
         """
         Converts the entry's field values to their appropriate types
 
-        Date-typed fields are parsed into ``datetime`` objects and text-typed fields are stringified when
+        Date-typed fields are parsed into ``datetime`` objects and text- and link-typed fields are stringified when
         not already strings - except an absent value, which stays absent rather than becoming the text
         'None'. Boolean coercion (for ``active`` and checkbox fields) is done by the import validator
         (``parse_import_bool``), not here.
@@ -97,7 +91,7 @@ class ImproveObject:
 
             if field_type == FieldType.DATE.value:
                 self.entry[entry_field.get_value()] = self.improve_date(value)
-            elif field_type == FieldType.TEXT.value and value is not None and not isinstance(value, str):
+            elif field_type in STRINGIFIED_KINDS and value is not None and not isinstance(value, str):
                 # An absent value stays absent: stringifying it would store the literal text 'None'
                 self.entry[entry_field.get_value()] = str(value)
 
@@ -118,21 +112,5 @@ class ImproveObject:
         Returns:
             datetime.datetime | Any: The parsed datetime if successful, otherwise the original value
         """
-        if isinstance(value, dict):
-            # The wrapper is read by the shared caster, so an imported date and a date sent by the
-            # frontend are interpreted identically
-            coerced: datetime.datetime | None = coerce_mongo_datetime(value)
-
-            if coerced is not None:
-                return coerced
-
-            LOGGER.debug("[improve_date] Could not convert %s value %s", MONGO_DATE_KEY, value)
-
-        if isinstance(value, str):
-            for fmt in DATE_FORMATS:
-                try:
-                    return datetime.datetime.strptime(value, fmt)
-                except ValueError:
-                    pass
-
-        return value
+        # One rule for every write path: the import stores a date as the REST write does (``object_date_values``)
+        return stored_date(value)

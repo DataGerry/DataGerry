@@ -144,22 +144,22 @@ def _raise(exc: Exception):
 class TestErrorMapping:
     """The routes map manager failures to the documented HTTP statuses."""
 
-    def test_list_iteration_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """An ObjectRelationLogsManagerIterationError on list surfaces as 400."""
+    def test_list_iteration_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """An ObjectRelationLogsManagerIterationError on list surfaces as 500."""
         monkeypatch.setattr(
             ObjectRelationLogsManager, 'iterate', _raise(ObjectRelationLogsManagerIterationError('boom')),
         )
 
-        assert rest_api.get(f'{ROUTE_URL}/').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_get_single_error_returns_400(self, rest_api, monkeypatch) -> None:
-        """An ObjectRelationLogsManagerGetError on get-single surfaces as 400."""
+    def test_get_single_error_returns_500(self, rest_api, monkeypatch) -> None:
+        """An ObjectRelationLogsManagerGetError on get-single surfaces as 500."""
         monkeypatch.setattr(
             ObjectRelationLogsManager, 'get_object_relation_log',
             _raise(ObjectRelationLogsManagerGetError('boom')),
         )
 
-        assert rest_api.get(f'{ROUTE_URL}/{MISSING_LOG_ID}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/{MISSING_LOG_ID}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_delete_error_returns_400(self, rest_api, monkeypatch) -> None:
         """A BaseManagerDeleteError of the atomic read-and-delete (log found) surfaces as 400."""
@@ -170,9 +170,9 @@ class TestErrorMapping:
 
         assert rest_api.delete(f'{ROUTE_URL}/{MISSING_LOG_ID}').status_code == HTTPStatus.BAD_REQUEST
 
-    def test_delete_get_error_returns_400(self, rest_api, monkeypatch) -> None:
+    def test_delete_get_error_returns_500(self, rest_api, monkeypatch) -> None:
         """
-        An ObjectRelationLogsManagerGetError on the DELETE route surfaces as 400
+        An ObjectRelationLogsManagerGetError on the DELETE route surfaces as 500
 
         The delete route reads the log before removing it, so the read can fail on this route too -
         its own arm, distinct from the DeleteError one, and reachable over HTTP.
@@ -182,7 +182,7 @@ class TestErrorMapping:
             _raise(ObjectRelationLogsManagerGetError('boom')),
         )
 
-        assert rest_api.delete(f'{ROUTE_URL}/{MISSING_LOG_ID}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.delete(f'{ROUTE_URL}/{MISSING_LOG_ID}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
 
 class TestUnexpectedErrorMapping:

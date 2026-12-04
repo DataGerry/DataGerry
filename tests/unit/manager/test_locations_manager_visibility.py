@@ -28,6 +28,7 @@ import pytest
 from cmdb.manager.locations_manager import LocationsManager, visible_criteria
 from cmdb.errors.manager import BaseManagerIterationError
 from cmdb.errors.manager.locations_manager import LocationsManagerGetError
+from cmdb.models.location_model import TypeVisibility
 # -------------------------------------------------------------------------------------------------------------------- #
 
 DENIED_TYPE: int = 7
@@ -37,6 +38,7 @@ NODE_ID: int = 10
 HIDDEN_ANCESTOR_ID: int = 5
 VISIBLE_ID: int = 11
 DENIAL: dict[str, Any] = {'type_id': {'$nin': [DENIED_TYPE]}}
+DENYING: TypeVisibility = TypeVisibility([DENIED_TYPE])
 
 
 def _manager() -> MagicMock:
@@ -66,7 +68,7 @@ class TestScopedLevelReads:
         manager = _manager()
         manager.get_many.return_value = []
 
-        LocationsManager.get_child_location_documents(manager, PARENT_ID, [DENIED_TYPE])
+        LocationsManager.get_child_location_documents(manager, PARENT_ID, DENYING)
 
         manager.get_many.assert_called_once_with(criteria={'parent': PARENT_ID, **DENIAL})
 
@@ -75,7 +77,7 @@ class TestScopedLevelReads:
         manager = _manager()
         manager.aggregate_all.return_value = []
 
-        LocationsManager.get_parents_with_children(manager, [PARENT_ID], [DENIED_TYPE])
+        LocationsManager.get_parents_with_children(manager, [PARENT_ID], DENYING)
 
         assert manager.aggregate_all.call_args.args[0][0] == {'$match': {'parent': {'$in': [PARENT_ID]}, **DENIAL}}
 
@@ -85,7 +87,7 @@ class TestScopedLevelReads:
         manager.aggregate_all.return_value = [{'ancestors': [{'public_id': PARENT_ID}]}]
         manager.get_many.return_value = []
 
-        LocationsManager.get_locations_on_path_to(manager, NODE_ID, [DENIED_TYPE])
+        LocationsManager.get_locations_on_path_to(manager, NODE_ID, DENYING)
 
         criteria: dict[str, Any] = manager.get_many.call_args.kwargs['criteria']
         assert criteria['type_id'] == {'$nin': [DENIED_TYPE]}
@@ -104,7 +106,7 @@ class TestScopedSearch:
             {'public_id': VISIBLE_ID, 'name': 'srv-b', 'parent': 1, 'type_id': OTHER_TYPE, 'ancestors': []},
         ]
 
-        result = LocationsManager.search_locations_with_ancestors(manager, 'srv', [DENIED_TYPE])
+        result = LocationsManager.search_locations_with_ancestors(manager, 'srv', DENYING)
 
         assert [location['public_id'] for location in result] == [VISIBLE_ID]
 
@@ -114,31 +116,50 @@ class TestScopedSearch:
         manager.aggregate_within_time_limit.return_value = [
             {'public_id': NODE_ID, 'name': 'secret', 'parent': 1, 'type_id': DENIED_TYPE, 'ancestors': []}]
 
-        assert not LocationsManager.search_locations_with_ancestors(manager, 'secret', [DENIED_TYPE])
+        assert not LocationsManager.search_locations_with_ancestors(manager, 'secret', DENYING)
 
 
 class TestGetLocationChain:
-    """get_location_chain"""
+    """get_location_chain / get_location_chains"""
 
     def test_the_node_then_its_ancestors_projected(self) -> None:
-        """One $graphLookup, two keys"""
+        """One $graphLookup over the ids, three keys"""
         manager = _manager()
         manager.aggregate_all.return_value = [
             {'public_id': NODE_ID, 'type_id': OTHER_TYPE, 'ancestors': [{'public_id': 1, 'type_id': 0}]}]
 
-        chain = LocationsManager.get_location_chain(manager, NODE_ID)
+        chains = LocationsManager.get_location_chains(manager, [NODE_ID])
 
-        assert chain == [{'public_id': NODE_ID, 'type_id': OTHER_TYPE}, {'public_id': 1, 'type_id': 0}]
+        assert chains == {NODE_ID: [{'public_id': NODE_ID, 'type_id': OTHER_TYPE}, {'public_id': 1, 'type_id': 0}]}
         pipeline = manager.aggregate_all.call_args.args[0]
-        assert pipeline[0] == {'$match': {'public_id': NODE_ID}}
-        assert pipeline[-1]['$project'] == {'_id': 0, 'public_id': 1, 'type_id': 1,
-                                            'ancestors.public_id': 1, 'ancestors.type_id': 1}
+        assert pipeline[0] == {'$match': {'public_id': {'$in': [NODE_ID]}}}
+        assert pipeline[-1]['$project'] == {'_id': 0, 'public_id': 1, 'object_id': 1, 'type_id': 1,
+                                            'ancestors.public_id': 1, 'ancestors.object_id': 1,
+                                            'ancestors.type_id': 1}
 
-    def test_a_missing_node_is_an_empty_chain(self) -> None:
+    def test_a_missing_node_is_absent(self) -> None:
         """Nothing to judge"""
         manager = _manager()
         manager.aggregate_all.return_value = []
 
+        assert not LocationsManager.get_location_chains(manager, [NODE_ID])
+
+    def test_no_id_reads_nothing(self) -> None:
+        """An empty selection"""
+        manager = _manager()
+
+        assert not LocationsManager.get_location_chains(manager, [])
+        manager.aggregate_all.assert_not_called()
+
+    def test_the_single_chain_is_the_batch_of_one(self) -> None:
+        """get_location_chain answers the one chain, or an empty one"""
+        manager = _manager()
+        manager.get_location_chains.return_value = {NODE_ID: [{'public_id': NODE_ID}]}
+
+        assert LocationsManager.get_location_chain(manager, NODE_ID) == [{'public_id': NODE_ID}]
+        manager.get_location_chains.assert_called_once_with([NODE_ID])
+
+        manager.get_location_chains.return_value = {}
         assert not LocationsManager.get_location_chain(manager, NODE_ID)
 
     def test_a_failed_read_is_a_get_error_carrying_the_cause(self) -> None:
@@ -148,15 +169,15 @@ class TestGetLocationChain:
         manager.aggregate_all.side_effect = error
 
         with pytest.raises(LocationsManagerGetError) as exc_info:
-            LocationsManager.get_location_chain(manager, NODE_ID)
+            LocationsManager.get_location_chains(manager, [NODE_ID])
 
         assert exc_info.value.__cause__ is error
         assert exc_info.value.args[0] is error
 
     def test_a_programming_error_propagates_as_itself(self) -> None:
-        """Not a failed read - it reaches the route as itself, which answers 500 instead of the read's 400"""
+        """Not a failed read - it reaches the route as itself, which answers 500"""
         manager = _manager()
         manager.aggregate_all.side_effect = RuntimeError('bug')
 
         with pytest.raises(RuntimeError, match='bug'):
-            LocationsManager.get_location_chain(manager, NODE_ID)
+            LocationsManager.get_location_chains(manager, [NODE_ID])

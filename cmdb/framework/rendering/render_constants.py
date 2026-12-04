@@ -115,6 +115,9 @@ class RenderObjectInfoKey(BaseStrEnum):
         ACTIVE: The object's active flag
         VERSION: The object's version string
         SPECIAL_TYPE: The SpecialType marker of the object's type, or an empty value
+        SYSTEM_REF: The user-management record a synced object mirrors (``{kind, id}``); absent on any other object
+        GROUP_SYNC_ACTIVE: Whether the user group sync is switched on - beside SYSTEM_REF only; while it is off a
+            mapped person group and its synced members are not locked
     """
     OBJECT_ID = 'object_id'
     CREATION_TIME = 'creation_time'
@@ -126,6 +129,8 @@ class RenderObjectInfoKey(BaseStrEnum):
     ACTIVE = 'active'
     VERSION = 'version'
     SPECIAL_TYPE = 'special_type'
+    SYSTEM_REF = 'system_ref'
+    GROUP_SYNC_ACTIVE = 'group_sync_active'
 
 
 class RenderTypeInfoKey(BaseStrEnum):
@@ -153,7 +158,10 @@ class RenderTypeInfoKey(BaseStrEnum):
         ICON: The type's render_meta icon, or an empty string when it has none
         ACTIVE: The type's active flag
         VERSION: The type's version string
-        ACL: The type's serialised AccessControlList
+        ALLOWED_OPERATIONS: What the render user may do with objects of the type - ``view`` / ``create`` / ``edit`` /
+            ``delete`` as the access engine allows; what a client shows or hides its actions by
+        FIELD_ACCESS: Per field of the object, ``write`` / ``read`` / ``system`` - what the render user may do with
+            it in an edit of this object; what an object form marks read-only by
         SELECTABLE_AS_PARENT: Whether objects of this type may be a CmdbLocation parent
         USES_PORTS: Whether objects of this type may carry physical ports (Port Connectivity)
         PORT_SECTION_INDEX: Where the ports section is drawn among the type's sections (0 = first).
@@ -168,7 +176,8 @@ class RenderTypeInfoKey(BaseStrEnum):
     ICON = 'icon'
     ACTIVE = 'active'
     VERSION = 'version'
-    ACL = 'acl'
+    ALLOWED_OPERATIONS = 'allowed_operations'
+    FIELD_ACCESS = 'field_access'
     SELECTABLE_AS_PARENT = 'selectable_as_parent'
     USES_PORTS = 'uses_ports'
     PORT_SECTION_INDEX = 'port_section_index'

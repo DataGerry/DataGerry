@@ -23,6 +23,7 @@ invalid-rows-only variant backing the conflict view after a CIDR change
 from typing import Any
 
 from cmdb.manager import ObjectsManager, TypesManager
+from cmdb.manager.objects_summary_helper import PersonLabeller
 from cmdb.models.special_type_model.ipam_constants import (
     SubnetField,
     IpAddressFamily,
@@ -37,7 +38,8 @@ from cmdb.framework.ipam.cidr import (
     assignable_address_count,
 )
 from cmdb.framework.ipam.pagination import clamp_page
-from cmdb.framework.ipam.read_scope import resolve_read_scope
+from cmdb.framework.ipam.read_scope import IpamReadScope, resolve_read_scope
+from cmdb.framework.person_selector.selector_labeller import person_labeller
 from cmdb.framework.ipam.references import load_vlans_by_subnets
 from cmdb.models.user_model import CmdbUser
 from cmdb.framework.ipam.search import active_search
@@ -257,9 +259,9 @@ def build_subnet_overview(
     """
     # Resolved ONCE per request: every read below narrows or masks with the same list, instead of
     # paying the denied-types lookup per query
-    denied_type_ids: list[int] = resolve_read_scope(request_user)
+    read_scope: IpamReadScope = resolve_read_scope(request_user)
 
-    subnet_obj: dict[str, Any] = load_subnet_object(objects_manager, types_manager, public_id, denied_type_ids)
+    subnet_obj: dict[str, Any] = load_subnet_object(objects_manager, types_manager, public_id, read_scope)
     sort_col, sort_dir = parse_sort_args(sort, order)
     status_filter, type_filter_ids = parse_filter_args(status, type_filter)
     network: Network | None = parse_subnet_network(subnet_obj)
@@ -269,7 +271,8 @@ def build_subnet_overview(
 
     is_ipv6: bool = network_family(network) == IpAddressFamily.IPV6
     assignable: int = assignable_address_count(network)
-    assigned: dict[str, dict[str, Any]] = load_assigned_rows_map(objects_manager, public_id, network, denied_type_ids)
+    labeller: PersonLabeller = person_labeller(objects_manager, types_manager, read_scope.hidden)
+    assigned: dict[str, dict[str, Any]] = load_assigned_rows_map(objects_manager, public_id, network, read_scope)
     valid_used: int = sum(1 for info in assigned.values() if info[AssignedField.IS_VALID])
     invalid_count: int = len(assigned) - valid_used
 
@@ -286,14 +289,14 @@ def build_subnet_overview(
             resolve_candidate_ips(
                 network, search, sort_col, sort_dir,
                 status_filter, type_filter_ids,
-                assigned, type_meta, objects_manager, is_ipv6,
+                assigned, type_meta, objects_manager, is_ipv6, labeller,
             ),
-            assigned, type_meta, objects_manager,
+            assigned, type_meta, objects_manager, labeller,
         ),
         IpamOverviewKey.TYPE_DISTRIBUTION: build_type_distribution(assigned, type_meta, assignable, is_ipv6),
         IpamOverviewKey.IP_DISTRIBUTION: build_ip_distribution(network, assigned, type_meta),
         IpamOverviewKey.VLANS: load_vlans_by_subnets(
-            objects_manager, types_manager, [public_id],
+            objects_manager, types_manager, [public_id], read_scope,
         ).get(public_id, []),
         IpamOverviewKey.INVALID_COUNT: invalid_count,
     }
@@ -347,16 +350,16 @@ def build_invalid_ips_overview(
     """
     # Resolved ONCE per request: every read below narrows or masks with the same list, instead of
     # paying the denied-types lookup per query
-    denied_type_ids: list[int] = resolve_read_scope(request_user)
+    read_scope: IpamReadScope = resolve_read_scope(request_user)
 
-    subnet_obj: dict[str, Any] = load_subnet_object(objects_manager, types_manager, public_id, denied_type_ids)
+    subnet_obj: dict[str, Any] = load_subnet_object(objects_manager, types_manager, public_id, read_scope)
     network: Network | None = parse_subnet_network(subnet_obj)
 
     if network is None:
         return _build_broken_state_payload(subnet_obj, page, page_size)
 
     assignable: int = assignable_address_count(network)
-    assigned: dict[str, dict[str, Any]] = load_assigned_rows_map(objects_manager, public_id, network, denied_type_ids)
+    assigned: dict[str, dict[str, Any]] = load_assigned_rows_map(objects_manager, public_id, network, read_scope)
     valid_used: int = sum(1 for info in assigned.values() if info[AssignedField.IS_VALID])
     invalid_count: int = len(assigned) - valid_used
 
@@ -378,13 +381,14 @@ def build_invalid_ips_overview(
             network, assignable, page, page_size,
             invalid_candidates,
             assigned, type_meta, objects_manager,
+            person_labeller(objects_manager, types_manager, read_scope.hidden),
         ),
         IpamOverviewKey.TYPE_DISTRIBUTION: build_type_distribution(
             assigned, type_meta, assignable, network_family(network) == IpAddressFamily.IPV6,
         ),
         IpamOverviewKey.IP_DISTRIBUTION: build_ip_distribution(network, assigned, type_meta),
         IpamOverviewKey.VLANS: load_vlans_by_subnets(
-            objects_manager, types_manager, [public_id],
+            objects_manager, types_manager, [public_id], read_scope,
         ).get(public_id, []),
         IpamOverviewKey.INVALID_COUNT: invalid_count,
     }

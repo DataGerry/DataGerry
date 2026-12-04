@@ -30,7 +30,7 @@ object's view of a cable is the same cable.
 **An INTERNAL pairing draws nothing.** A panel's front-to-rear pairing joins two ports of the SAME
 object, so it is a self-loop - and which face is patched to which is port-level detail the ports panel
 of the object view answers, not a relation between CIs. The same rule covers a cable between two ports
-of one object (Q39).
+of one object.
 
 **A half-patched panel is visible.** A cable landing on a face that was never paired, or on one whose
 rear is not cabled onward, is still a cable between two objects and is still drawn - what stops at the
@@ -195,7 +195,7 @@ def collect_connection_neighbours(
         sorted({far_port_id for _connection, far_port_id in hops}), managers,
     )
 
-    # A far end on the focal object itself is a real cable, but not an edge anyone can draw (Q39)
+    # A far end on the focal object itself is a real cable, but not an edge anyone can draw
     reachable: list[tuple[dict[str, Any], int]] = [
         (connection, owner_by_port[far_port_id])
         for connection, far_port_id in hops
@@ -214,11 +214,11 @@ def collect_connection_neighbours(
     )
 
     # One resolution for every drawn edge; the answer keeps the order of the list it was given
-    # The caller's denied types are already resolved for the whole graph - handed in, not read again; a Cable CI of
-    # one of them answers its id and 'restricted', never its values
+    # The caller's hidden objects are already held for the whole graph - handed in, not worked out again; a Cable CI
+    # the caller may not read answers its id and 'restricted', never its values
     resolved: list[dict[str, Any]] = attach_cable_views(
         [connection for connection, _owner_id in drawn], managers.objects, managers.extendable_options,
-        user=None, denied_type_ids=type_scope.denied,
+        user=None, hidden=type_scope.hidden,
     )
 
     neighbours: list[ConnectionNeighbour] = [

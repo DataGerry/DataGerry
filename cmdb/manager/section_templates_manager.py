@@ -78,7 +78,7 @@ from cmdb.models.section_template_model.section_template_constants import (
     SectionTemplateUsageKey,
 )
 from cmdb.framework.results import IterationResult
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 
 from cmdb.errors.manager import BaseManagerGetError
 from cmdb.errors.manager.types_manager import TypesManagerGetError

@@ -39,7 +39,7 @@ from cmdb.framework.exporter.format.xml_export_format import XmlExportFormat
 from cmdb.framework.exporter.writer.base_export_writer import BaseExportWriter
 from cmdb.interface.rest_api.responses.response_parameters.collection_parameters import CollectionParameters
 from cmdb.models.user_model import CmdbUser
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 from tests.utils import mds_export_seed as seed
 # -------------------------------------------------------------------------------------------------------------------- #
 

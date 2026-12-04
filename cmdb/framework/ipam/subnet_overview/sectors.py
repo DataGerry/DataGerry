@@ -24,6 +24,7 @@ from typing import Any
 from flask import abort
 
 from cmdb.manager import ObjectsManager, TypesManager
+from cmdb.manager.objects_summary_helper import PersonLabeller
 from cmdb.models.special_type_model.ipam_constants import (
     IpAddressFamily,
     IpamDistributionLimits,
@@ -40,6 +41,7 @@ from cmdb.framework.ipam.cidr import (
     assignable_address_count,
 )
 from cmdb.framework.ipam.pagination import clamp_page
+from cmdb.framework.ipam.read_scope import IpamReadScope, UNSCOPED_READ
 from cmdb.framework.ipam.subnet_overview.assigned_rows import (
     AssignedField,
     load_assigned_rows_map,
@@ -184,9 +186,14 @@ def build_subnet_sector_ips(
     sector_start: Any,
     page: int = 1,
     page_size: int = IpamPagination.DEFAULT_PAGE_SIZE,
+    labeller: PersonLabeller | None = None,
+    read_scope: IpamReadScope = UNSCOPED_READ,
 ) -> dict[str, Any]:
     """
     Builds the paginated IP list for a single IP-Verteilung sector of a subnet
+
+    Read through the reader's scope like the subnet overview: a subnet the reader may not see answers the 404 of a
+    missing one, and a row whose owner the reader may not see is masked (address and occupancy kept, owner withheld)
 
     Backs the 'click a heatmap sector' drill-down: instead of the whole subnet, only the IPs of
     the clicked sector are returned. The sector window is derived from the same grid dimensions
@@ -207,11 +214,14 @@ def build_subnet_sector_ips(
         sector_start (Any): The clicked sector's start address (its ip_start from ip_distribution)
         page (int): 1-based page number for the sector's IP list (clamped server-side)
         page_size (int): Page size (clamped to [IpamPagination.MIN_PAGE_SIZE, MAX_PAGE_SIZE])
+        labeller (PersonLabeller | None): The reader's person labeller for the summary lines; None leaves person
+            values out
+        read_scope (IpamReadScope): The reader's scope (``resolve_read_scope``). Defaults to ``UNSCOPED_READ``
 
     Returns:
         dict[str, Any]: {'sector': {ip_start, ip_end}, 'ips': {page, page_size, total, rows}}
     """
-    subnet_obj: dict[str, Any] = load_subnet_object(objects_manager, types_manager, public_id)
+    subnet_obj: dict[str, Any] = load_subnet_object(objects_manager, types_manager, public_id, read_scope)
     network: Network | None = parse_subnet_network(subnet_obj)
 
     if network is None:
@@ -220,7 +230,7 @@ def build_subnet_sector_ips(
     sector_size: int = _require_sector_grid(public_id, network)
     sector_lo, sector_hi = _resolve_sector_bounds(network, sector_start, sector_size)
 
-    assigned: dict[str, dict[str, Any]] = load_assigned_rows_map(objects_manager, public_id, network)
+    assigned: dict[str, dict[str, Any]] = load_assigned_rows_map(objects_manager, public_id, network, read_scope)
     type_meta: dict[int, dict[str, Any]] = resolve_type_meta(types_manager, [
         info[AssignedField.TYPE_ID]
         for info in assigned.values()
@@ -234,7 +244,7 @@ def build_subnet_sector_ips(
         else _sector_assignable_page(network, sector_lo, sector_hi, page, page_size)
     )
 
-    summary_lines: dict[str, str] = resolve_summary_lines_for_ips(page_ips, assigned, objects_manager)
+    summary_lines: dict[str, str] = resolve_summary_lines_for_ips(page_ips, assigned, objects_manager, labeller)
 
     return {
         IpamOverviewKey.SECTOR: {

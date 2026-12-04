@@ -115,7 +115,6 @@ def _type_doc(public_id: int, uses_ports: bool) -> dict[str, Any]:
                           'fields': [NAME_FIELD]}],
             'summary': {'fields': [NAME_FIELD]},
         },
-        'acl': {'activated': False, 'groups': {'includes': None}},
     }
 
 
@@ -680,11 +679,11 @@ class TestErrorMapping:
 
         assert _create(rest_api).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_single_read_manager_error_is_400(self, rest_api, monkeypatch) -> None:
+    def test_single_read_manager_error_is_500(self, rest_api, monkeypatch) -> None:
         """A failed read is reported as a bad request, not as a crash."""
         monkeypatch.setattr(PortsManager, 'get_item', _raiser(PortsManagerGetError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/1').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/1').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_single_read_unexpected_error_is_500(self, rest_api, monkeypatch) -> None:
         """Anything else is a server error."""
@@ -692,11 +691,11 @@ class TestErrorMapping:
 
         assert rest_api.get(f'{ROUTE_URL}/1').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    def test_object_read_manager_error_is_400(self, rest_api, monkeypatch) -> None:
+    def test_object_read_manager_error_is_500(self, rest_api, monkeypatch) -> None:
         """The list route maps its own manager error."""
         monkeypatch.setattr(PortsManager, 'get_ports_of_object', _raiser(PortsManagerGetError('boom')))
 
-        assert rest_api.get(f'{ROUTE_URL}/object/{OWNER_OBJECT_ID}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f'{ROUTE_URL}/object/{OWNER_OBJECT_ID}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_object_read_unexpected_error_is_500(self, rest_api, monkeypatch) -> None:
         """Anything else is a server error."""
@@ -736,19 +735,19 @@ class TestErrorMapping:
         assert rest_api.put(f'{ROUTE_URL}/{new_id}', json=_port_payload()).status_code \
             == HTTPStatus.INTERNAL_SERVER_ERROR
 
-    @pytest.mark.parametrize('manager, method, error', [
-        (PortsManager, 'delete_many', BaseManagerDeleteError('boom')),
-        (PortConnectionsManager, 'delete_many', BaseManagerDeleteError('boom')),
-        (PortInterfaceLinksManager, 'find', BaseManagerGetError('boom')),
+    @pytest.mark.parametrize('manager, method, error, expected', [
+        (PortsManager, 'delete_many', BaseManagerDeleteError('boom'), HTTPStatus.BAD_REQUEST),
+        (PortConnectionsManager, 'delete_many', BaseManagerDeleteError('boom'), HTTPStatus.BAD_REQUEST),
+        (PortInterfaceLinksManager, 'find', BaseManagerGetError('boom'), HTTPStatus.INTERNAL_SERVER_ERROR),
     ], ids=['port-delete', 'connection-delete', 'link-snapshot'])
-    def test_delete_database_failure_is_400_and_the_port_stays(
+    def test_delete_database_failure_answers_its_status_and_the_port_stays(
             self, rest_api, monkeypatch, database_manager: MongoDatabaseManager, database_name: str, manager: type,
-            method: str, error: Exception) -> None:
-        """A failed step of the cascade is a bad request, and the undo leaves the port where it was"""
+            method: str, error: Exception, expected: HTTPStatus) -> None:
+        """A failed delete of the cascade is a bad request, a failed read the server's; the port stays either way"""
         new_id = _create(rest_api).get_json()['result_id']
         monkeypatch.setattr(manager, method, _raiser(error))
 
-        assert rest_api.delete(f'{ROUTE_URL}/{new_id}').status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.delete(f'{ROUTE_URL}/{new_id}').status_code == expected
         assert database_manager.get_collection(CmdbPort.COLLECTION, database_name).count_documents(
             {PortKey.PUBLIC_ID.value: new_id}) == 1
 
@@ -766,16 +765,16 @@ class TestErrorMapping:
         lambda _port_id: f'{ROUTE_URL}/object/{OWNER_OBJECT_ID}',
         lambda _port_id: f'{ROUTE_URL}/object/{OWNER_OBJECT_ID}/overview',
     ], ids=['single', 'object', 'overview'])
-    def test_a_failed_read_of_a_ports_connections_or_links_is_400_like_the_port_read(
+    def test_a_failed_read_of_a_ports_connections_or_links_is_500_like_the_port_read(
             self, rest_api, monkeypatch, manager: type, url_of: Any) -> None:
         """
         A port's answer carries its `connected` flag and its interface links, so their reads fail the same way
-        as the port's own - a 400, not the 500 they answered while only the port read was mapped
+        as the port's own - a 500, not the 500 they answered while only the port read was mapped
         """
         new_id = _create(rest_api).get_json()['result_id']
         monkeypatch.setattr(manager, 'find', _raiser(BaseManagerGetError('boom')))
 
-        assert rest_api.get(url_of(new_id)).status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(url_of(new_id)).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
 
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -846,13 +845,13 @@ class TestUsesPortsGuard:
 
         assert rest_api.get(f'{TYPES_URL}/uses_ports_usage/{PORT_TYPE_ID}').status_code == HTTPStatus.OK
 
-    def test_the_usage_route_manager_error_is_400(self, rest_api, monkeypatch) -> None:
+    def test_the_usage_route_manager_error_is_500(self, rest_api, monkeypatch) -> None:
         """A failed read is reported as a bad request, not as a crash."""
         monkeypatch.setattr(TypesManager, 'get_type_instance',
                             _raiser(TypesManagerGetError('boom')))
 
         assert rest_api.get(f'{TYPES_URL}/uses_ports_usage/{PORT_TYPE_ID}').status_code \
-            == HTTPStatus.BAD_REQUEST
+            == HTTPStatus.INTERNAL_SERVER_ERROR
 
     def test_the_usage_route_unexpected_error_is_500(self, rest_api, monkeypatch) -> None:
         """Anything else is a server error, not a masked 400."""

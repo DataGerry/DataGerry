@@ -46,6 +46,8 @@ import cmdb
 from cmdb.interface.cmdb_app import BaseCmdbApp
 from cmdb.interface.config import app_config, config_name_for_mode
 from cmdb.interface.custom_converters import RegexConverter
+from cmdb.framework.person_sync.sync_hooks import register_sync_events_builder
+from cmdb.interface.rest_api.routes.user_management_routes.person_sync_events_helper import build_sync_events
 from cmdb.interface.rest_api.routes.cmdb_license.license_guard import gate_blueprint
 from cmdb.interface.rest_api.responses.error_handlers import (
     database_connection_failed,
@@ -56,6 +58,7 @@ from cmdb.interface.rest_api.responses.error_handlers import (
 
 from cmdb.manager.system_manager.system_config_reader import SystemConfigReader
 from cmdb.utils import CONTENT_DISPOSITION_HEADER
+from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_field_warnings import FIELD_WARNINGS_HEADER
 from cmdb.database.mongo_error_helper import is_database_outage
 from cmdb.errors.database import DatabaseConnectionError, DocumentLockTimeoutError, DocumentNetworkError
 from cmdb.errors.updater import TenantUpdatesFailedError
@@ -117,8 +120,11 @@ def create_rest_api(database_manager: MongoDatabaseManager) -> BaseCmdbApp:
     # `Content-Disposition` carries the download filename every export route builds
     # (cmdb.framework.exporter.export_filename_helper). A browser can only read a response header that
     # is exposed, so without it a cross-origin frontend - which is exactly the `ng serve` setup the
-    # Angular app is developed in - reads none and falls back to naming downloads itself
-    CORS(app=app, expose_headers=['X-API-Version', 'X-Total-Count', CONTENT_DISPOSITION_HEADER])
+    # Angular app is developed in - reads none and falls back to naming downloads itself.
+    # `X-Field-Warnings` carries an object write's required-field warnings - the only place a create
+    # (which answers its bare id) reports them
+    CORS(app=app, expose_headers=['X-API-Version', 'X-Total-Count', CONTENT_DISPOSITION_HEADER,
+                                  FIELD_WARNINGS_HEADER])
 
     app.config.from_object(app_config[config_name_for_mode(cmdb.__MODE__)])
 
@@ -136,6 +142,9 @@ def create_rest_api(database_manager: MongoDatabaseManager) -> BaseCmdbApp:
         register_converters(app)
         register_error_pages(app)
         register_blueprints(app)
+
+        # A user written outside the user management routes (an LDAP sign-in) is synced with the same change logs
+        register_sync_events_builder(build_sync_events)
 
         if cmdb.__MODE__ != 'TESTING':
             try:
@@ -202,6 +211,7 @@ def register_blueprints(app: BaseCmdbApp) -> None:
     _register_documents_and_ai(app)
     _register_relations(app)
     _register_user_management(app)
+    _register_access(app)
     _register_import_export(app)
     _register_reports_and_webhooks(app)
     _register_isms(app)
@@ -274,6 +284,9 @@ def _register_framework(app: BaseCmdbApp) -> None:
     # pylint: disable=import-outside-toplevel
     from cmdb.interface.rest_api.routes import framework_routes
     from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_routes import objects_blueprint
+    from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_person_groups_routes import (
+        object_person_groups_blueprint,
+    )
     from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_routes import types_blueprint
     from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.special_type_routes import special_types_blueprint
     from cmdb.interface.rest_api.routes.framework_routes.cmdb_categories.categories_routes import categories_blueprint
@@ -285,6 +298,7 @@ def _register_framework(app: BaseCmdbApp) -> None:
     from cmdb.interface.rest_api.routes.framework_routes.cmdb_logs import logs_blueprint
 
     app.register_blueprint(objects_blueprint, url_prefix='/objects')
+    app.register_blueprint(object_person_groups_blueprint, url_prefix='/objects')
     app.register_blueprint(types_blueprint, url_prefix='/types')
     app.register_blueprint(special_types_blueprint, url_prefix='/special_types')
     app.register_blueprint(categories_blueprint, url_prefix='/categories')
@@ -343,7 +357,11 @@ def _register_relations(app: BaseCmdbApp) -> None:
 
 def _register_user_management(app: BaseCmdbApp) -> None:
     """
-    Mounts the users, their settings, the user groups and the rights catalogue
+    Mounts the users, their settings, the user groups, the rights catalogue, the persons and person groups, and the
+    user -> person sync with a user's person
+
+    The persons and person groups are a layer over the objects of the person Types: not licence-gated, the object
+    rights and the Type's ACL decide
 
     Args:
         app (BaseCmdbApp): Flask app the blueprints are mounted on
@@ -353,12 +371,58 @@ def _register_user_management(app: BaseCmdbApp) -> None:
     from cmdb.interface.rest_api.routes.user_management_routes.user_settings_routes import user_settings_blueprint
     from cmdb.interface.rest_api.routes.user_management_routes.cmdb_groups.groups_routes import groups_blueprint
     from cmdb.interface.rest_api.routes.user_management_routes.rights_routes import rights_blueprint
+    from cmdb.interface.rest_api.routes.user_management_routes.persons_routes import person_blueprint
+    from cmdb.interface.rest_api.routes.user_management_routes.person_groups_routes import person_group_blueprint
+    from cmdb.interface.rest_api.routes.user_management_routes.person_sync_routes import (
+        person_sync_blueprint,
+        user_person_blueprint,
+    )
 
     app.register_blueprint(users_blueprint, url_prefix='/users')
     app.register_blueprint(user_settings_blueprint, url_prefix='/users/<int:user_id>/settings')
     app.register_blueprint(groups_blueprint, url_prefix='/groups')
     app.register_blueprint(rights_blueprint, url_prefix='/rights')
+    app.register_blueprint(person_blueprint, url_prefix='/persons')
+    app.register_blueprint(person_group_blueprint, url_prefix='/person_groups')
+    app.register_blueprint(person_sync_blueprint, url_prefix='/person_sync')
+    app.register_blueprint(user_person_blueprint, url_prefix='/users/<int:user_id>/person')
 
+
+def _register_access(app: BaseCmdbApp) -> None:
+    """
+    Mounts the access rules: field classes, scope roles, assignments and saved scope filters under ``/access``, the
+    assignments of one Type, the scope builder's catalogue, the field protection, the
+    Field Rules, the explanations, the change history and the whole rules of the Rule Wizard
+
+    Not licence-gated - every edition carries them
+
+    Args:
+        app (BaseCmdbApp): Flask app the blueprints are mounted on
+    """
+    # pylint: disable=import-outside-toplevel
+    from cmdb.interface.rest_api.routes.access_routes.field_class_routes import field_classes_blueprint
+    from cmdb.interface.rest_api.routes.access_routes.scope_role_routes import scope_roles_blueprint
+    from cmdb.interface.rest_api.routes.access_routes.assignment_routes import assignments_blueprint
+    from cmdb.interface.rest_api.routes.access_routes.scope_filter_routes import scope_filters_blueprint
+    from cmdb.interface.rest_api.routes.access_routes.type_assignment_routes import access_types_blueprint
+    from cmdb.interface.rest_api.routes.access_routes.scope_catalogue_routes import scope_catalogue_blueprint
+    from cmdb.interface.rest_api.routes.access_routes.field_protection_routes import field_protection_blueprint
+    from cmdb.interface.rest_api.routes.access_routes.field_rule_routes import field_rules_blueprint
+    from cmdb.interface.rest_api.routes.access_routes.explain_routes import explain_blueprint
+    from cmdb.interface.rest_api.routes.access_routes.history_routes import access_history_blueprint
+    from cmdb.interface.rest_api.routes.access_routes.access_rule_routes import access_rules_blueprint
+
+    app.register_blueprint(field_classes_blueprint, url_prefix='/access/field_classes')
+    app.register_blueprint(scope_roles_blueprint, url_prefix='/access/scope_roles')
+    app.register_blueprint(assignments_blueprint, url_prefix='/access/assignments')
+    app.register_blueprint(scope_filters_blueprint, url_prefix='/access/scope_filters')
+    app.register_blueprint(access_types_blueprint, url_prefix='/access/types')
+    app.register_blueprint(scope_catalogue_blueprint, url_prefix='/access/scope_catalogue')
+    app.register_blueprint(field_protection_blueprint, url_prefix='/access/field_protection')
+    app.register_blueprint(field_rules_blueprint, url_prefix='/access/field_rules')
+    app.register_blueprint(explain_blueprint, url_prefix='/access')
+    app.register_blueprint(access_history_blueprint, url_prefix='/access/history')
+    app.register_blueprint(access_rules_blueprint, url_prefix='/access/rules')
 
 def _register_import_export(app: BaseCmdbApp) -> None:
     """
@@ -425,26 +489,21 @@ def isms_licensed_mounts() -> tuple[BlueprintMount, ...]:
     The ISMS module and the shared entities it depends on, all gated behind the ISMS licence
 
     The whole ISMS module is a licensed feature, so every route - all methods, reads included - is gated
-    on premise. Persons, person groups and object groups are shared entities ISMS depends on (an
-    assessment's responsible / interviewed persons and risk owner; the object group is the risk scope),
-    so their routes are gated behind ISMS too. They keep their own top-level prefixes rather than moving
-    under ``/isms/``, so the frontend contract is unchanged. The object-delete cascade
-    (``objects_side_effects_helper.handle_delete_from_object_groups``) calls ``ObjectGroupsManager``
-    directly rather than these routes, so the gate does not reach it
+    on premise. Object groups are a shared entity ISMS depends on (the object group is the risk scope),
+    so their routes are gated behind ISMS too (persons and person groups are objects now and are not gated).
+    They keep their own top-level prefixes rather than moving under ``/isms/``, so the frontend contract is
+    unchanged. The object-delete cascade (``objects_side_effects_helper.handle_delete_from_object_groups``)
+    calls ``ObjectGroupsManager`` directly rather than these routes, so the gate does not reach it
 
     Returns:
         tuple[BlueprintMount, ...]: The group's blueprints with their prefixes, in registration order
     """
     # pylint: disable=import-outside-toplevel
     from cmdb.interface.rest_api.routes import framework_routes, isms_routes as isms
-    from cmdb.interface.rest_api.routes.user_management_routes.persons_routes import person_blueprint
-    from cmdb.interface.rest_api.routes.user_management_routes.person_groups_routes import person_group_blueprint
     from cmdb.interface.rest_api.routes.importer_routes.importer_isms_routes import isms_importer_blueprint
 
     return (
         (framework_routes.object_group_blueprint, '/object_groups'),
-        (person_blueprint, '/persons'),
-        (person_group_blueprint, '/person_groups'),
         (isms.isms_config_blueprint, '/isms/config'),
         (isms.risk_class_blueprint, '/isms/risk_classes'),
         (isms.likelihood_blueprint, '/isms/likelihoods'),
@@ -480,8 +539,8 @@ def ipam_licensed_mounts() -> tuple[BlueprintMount, ...]:
     The ``/ipam`` surface (overviews, network tree, validation, assignable lookups) belongs to the feature
     outright. The ``/racks`` surface is Rack View, which the IPAM licence covers as well - a Rack is NOT an
     IPAM type, it is licensed with it (``SpecialType.get_license_gated_types``). The
-    ``/ports`` and ``/port_connections`` surfaces belong to Port Connectivity, gated behind IPAM by
-    decision D6: a type cannot declare ``uses_ports`` without that licence either, so an installation
+    ``/ports`` and ``/port_connections`` surfaces belong to Port Connectivity, gated behind IPAM:
+    a type cannot declare ``uses_ports`` without that licence either, so an installation
     without it has no ports to read and nothing to connect. The data itself stays readable through the
     generic ``/objects`` and ``/types`` routes (guarded separately at write time); only these dedicated
     surfaces are locked

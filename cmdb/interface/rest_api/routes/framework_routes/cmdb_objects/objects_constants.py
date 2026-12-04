@@ -42,7 +42,7 @@ __all__: list[str] = [
     'BULK_PATCH_ACTIVE_NOT_BOOLEAN_MESSAGE',
     'OBJECT_UPDATE_SERVER_OWNED_KEYS',
     'OBJECT_COMMENT_RULE',
-    'DENIED_TYPE_IDS_CACHE_KEY',
+    'LOCATION_SCOPE_CACHE_KEY',
     'OBJECT_UPDATE_SCHEMA',
     'PUT_DROPS_STORED_FIELDS_MESSAGE',
     'PUT_PATH_ID_NOT_LISTED_MESSAGE',
@@ -60,6 +60,10 @@ __all__: list[str] = [
     'ObjectGroupKey',
     'BulkDeleteKey',
     'ObjectLogComment',
+    'PersonGroupsChangeKey',
+    'PERSON_GROUPS_CHANGE_SCHEMA',
+    'PERSON_GROUPS_BOTH_MESSAGE',
+    'PERSON_GROUPS_RESIDUE_MESSAGE',
 ]
 
 # Maximum number of type groups returned for the dashboard chart by the group-by route. The chart shows
@@ -97,8 +101,9 @@ BULK_UPDATE_RESIDUE_MESSAGE: str = (
 )
 # The bulk PATCH (`PATCH /objects/?objectIDs=`) has no path id to fall back on
 OBJECT_IDS_REQUIRED_MESSAGE: str = "A bulk change must name its Objects in 'objectIDs'!"
-# The key of the caller's denied type ids in ObjectWriteContext.read_scope_cache - resolved once per request
-DENIED_TYPE_IDS_CACHE_KEY: str = 'denied_type_ids'
+# The key of the caller's view of the location tree in ObjectWriteContext.read_scope_cache - worked out once per
+# request
+LOCATION_SCOPE_CACHE_KEY: str = 'location_scope'
 # The keys a PUT body may carry but the server always takes from the stored object (or stamps itself). Dropped from
 # the update schema, so the validator purges them; public_id stays, the route pins it
 OBJECT_UPDATE_SERVER_OWNED_KEYS: frozenset[str] = frozenset({
@@ -146,6 +151,11 @@ class ObjectLogComment(BaseStrEnum):
     IMPORTED = 'Object was imported'
     SUBNET_UNASSIGNED_FROM_SUPERNET = 'Subnet unassigned from its supernet'
     IPS_UNASSIGNED_FROM_SUBNET = 'Interface unassigned from a subnet'
+    LOCATION_MOVED = 'Moved in the location tree'
+    MOUNTED_INTO_RACK = 'Mounted into a rack'
+    REMOVED_FROM_RACK = 'Removed from a rack'
+    SYNCED_FROM_USER_MANAGEMENT = 'Synced from user management'
+    UNLINKED_FROM_USER_MANAGEMENT = 'Unlinked from user management'
 
 
 class ObjectViewMode(BaseStrEnum):
@@ -252,6 +262,7 @@ class DeleteCleanupStep(BaseStrEnum):
     RACK = 'rack'
     PORTS = 'ports'
     PERSON_SELECTORS = 'person_selectors'
+    ISMS_PERSON_REFERENCES = 'isms_person_references'
 
 
 # Refusal (HTTP 400) when the single object route is asked for a view mode it does not serve. Names
@@ -275,3 +286,24 @@ SINGLE_OBJECT_VIEW_MODES: tuple[str, ...] = (
 BULK_PATCH_KEYS: frozenset[str] = frozenset({
     ObjectPatchKey.FIELDS.value, ObjectPatchKey.COMMENT.value, CmdbObjectKey.ACTIVE.value,
 })
+
+
+class PersonGroupsChangeKey(BaseStrEnum):
+    """Keys of a `PATCH /objects/<public_id>/person_groups` body - the groups the person joins and leaves"""
+    ADD = 'add'
+    REMOVE = 'remove'
+
+
+# The body of a person's membership change: two lists of group ids, each optional and bounded like a bulk update
+PERSON_GROUPS_CHANGE_SCHEMA: dict[str, Any] = {
+    key.value: {'type': 'list', 'required': False, 'maxlength': MAX_BULK_UPDATE_OBJECTS,
+                'schema': {'type': 'integer'}}
+    for key in PersonGroupsChangeKey
+}
+# Refusal (HTTP 400) of a membership change naming a group both to join and to leave
+PERSON_GROUPS_BOTH_MESSAGE: str = "A PersonGroup may not be both added and removed: {ids}!"
+# The 500 of a membership change that failed part-way and whose undo could not put every written object back - the
+# changed groups, and the person when its own update was part of it
+PERSON_GROUPS_RESIDUE_MESSAGE: str = (
+    "The membership change failed and could not be fully undone - these Objects keep their new values: {residue}"
+)

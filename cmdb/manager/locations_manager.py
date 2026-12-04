@@ -44,7 +44,7 @@ from pymongo.results import UpdateResult
 
 from cmdb.database import MongoDatabaseManager
 from cmdb.database.database_constants import QUERY_TIME_LIMIT_MS
-from cmdb.utils import Builder
+from cmdb.utils import Builder, is_strict_int
 from cmdb.manager.base_manager import BaseManager
 from cmdb.manager.locations_manager_constants import (
     CASE_INSENSITIVE_REGEX_OPTIONS,
@@ -56,8 +56,8 @@ from cmdb.models.location_model.cmdb_location import CmdbLocation
 
 from cmdb.models.location_model.location_constants import LocationKey, RootLocationDefault
 from cmdb.models.location_model.location_utils import sort_locations_by_name, to_location_document
-from cmdb.models.location_model.location_visibility import chain_is_hidden
-from cmdb.security.acl.builder import build_denied_types_condition
+from cmdb.models.location_model.location_visibility import EVERY_NODE_VISIBLE, TypeVisibility
+from cmdb.manager.access_engine_reach import access_engine
 
 from cmdb.errors.manager import (
     BaseManagerGetError,
@@ -100,21 +100,49 @@ def ancestors_lookup_stage() -> dict[str, Any]:
     )
 
 
+def collect_visible_chains(chains: list[list[dict[str, Any]]], hidden: frozenset[int]) -> list[dict[str, Any]]:
+    """
+    Every match and its ancestors as one de-duplicated, name-ordered list - a chain holding a hidden node dropped whole,
+    the synthetic root left out
+
+    Args:
+        chains (list[list[dict[str, Any]]]): Each match followed by its ancestors
+        hidden (frozenset[int]): The public_ids of the nodes hidden from the reader
+
+    Returns:
+        list[dict[str, Any]]: The canonical documents, name-ascending
+    """
+    collected: dict[int, dict[str, Any]] = {}
+
+    for chain in chains:
+        if any(node[LocationKey.PUBLIC_ID.value] in hidden for node in chain):
+            continue
+
+        for location in chain:
+            public_id: int = location[LocationKey.PUBLIC_ID.value]
+
+            if public_id != RootLocationDefault.PUBLIC_ID and public_id not in collected:
+                collected[public_id] = to_location_document(location)
+
+    return sort_locations_by_name(list(collected.values()))
+
+
 def visible_criteria(criteria: dict[str, Any], denied_type_ids: Collection[int]) -> dict[str, Any]:
     """
-    Narrows a node criteria to the nodes of Types the reader may READ
+    Narrows a node criteria by Type - the Types whose nodes are hidden outright left out (``TypeVisibility.
+    excluded_type_ids``); a node judged by its object is judged after the read
 
     Args:
         criteria (dict[str, Any]): The criteria
-        denied_type_ids (Collection[int]): Types the reader may not READ; empty leaves the criteria as it is
+        denied_type_ids (Collection[int]): The Types left out; empty leaves the criteria as it is
 
     Returns:
-        dict[str, Any]: The criteria, with the denied Types excluded when there are any
+        dict[str, Any]: The criteria, with the Types excluded when there are any
     """
     if not denied_type_ids:
         return criteria
 
-    return {**criteria, **build_denied_types_condition(sorted(denied_type_ids))}
+    return {**criteria, **access_engine().excluded_type_ids_criteria(sorted(denied_type_ids))}
 
 
 def descendants_lookup_stage() -> dict[str, Any]:
@@ -151,8 +179,7 @@ def usable_object_ids(documents: list[dict[str, Any]]) -> list[int]:
     """
     return [
         document[LocationKey.OBJECT_ID.value] for document in documents
-        if isinstance(document.get(LocationKey.OBJECT_ID.value), int)
-        and not isinstance(document.get(LocationKey.OBJECT_ID.value), bool)
+        if is_strict_int(document.get(LocationKey.OBJECT_ID.value))
     ]
 
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -263,6 +290,36 @@ class LocationsManager(BaseManager):
             raise LocationsManagerGetError(err) from err
 
 
+    def get_located_object_ids(self, object_ids: list[int]) -> set[int]:
+        """
+        Which of the given CmdbObjects are locations - carry a node in the location tree
+
+        One projected '$in' query over the unique object_id index; only the object ids leave the database
+
+        Args:
+            object_ids (list[int]): public_ids of the CmdbObjects to look up; an empty selection queries nothing
+
+        Raises:
+            LocationsManagerGetError: If the CmdbLocations could not be retrieved
+
+        Returns:
+            set[int]: The given ids that are locations
+        """
+        if not object_ids:
+            return set()
+
+        try:
+            documents: list[dict[str, Any]] = self.find(
+                criteria={LocationKey.OBJECT_ID.value: {'$in': list(object_ids)}},
+                projection={'_id': 0, LocationKey.OBJECT_ID.value: 1},
+            )
+        except BaseManagerGetError as err:
+            LOGGER.error("[get_located_object_ids] BaseManagerGetError: %s", err)
+            raise LocationsManagerGetError(err) from err
+
+        return {document[LocationKey.OBJECT_ID.value] for document in documents}
+
+
     def get_location_names(self, public_ids: list[int]) -> dict[int, str]:
         """
         Retrieves the display name of every given CmdbLocation, keyed by public_id
@@ -342,7 +399,7 @@ class LocationsManager(BaseManager):
     def get_child_location_documents(
             self,
             parent_id: int,
-            denied_type_ids: Collection[int] = ()) -> list[dict[str, Any]]:
+            visibility: TypeVisibility = EVERY_NODE_VISIBLE) -> list[dict[str, Any]]:
         """
         Retrieves the direct children of a CmdbLocation as canonical, name-ordered documents
 
@@ -354,8 +411,8 @@ class LocationsManager(BaseManager):
 
         Args:
             parent_id (int): public_id of the parent CmdbLocation whose children are requested
-            denied_type_ids (Collection[int]): Types the reader may not READ - their nodes are left out (a child
-                is hidden by its own Type only, its ancestors being the caller's business)
+            visibility (TypeVisibility): What the reader may see - a hidden child is left out (judged itself, its
+                ancestors being the caller's business)
 
         Raises:
             LocationsManagerGetError: If the child CmdbLocations could not be retrieved
@@ -365,13 +422,14 @@ class LocationsManager(BaseManager):
         """
         try:
             documents: list[dict[str, Any]] = self.get_many(
-                criteria=visible_criteria({LocationKey.PARENT.value: parent_id}, denied_type_ids),
+                criteria=visible_criteria({LocationKey.PARENT.value: parent_id}, visibility.excluded_type_ids),
             )
         except BaseManagerGetError as err:
             LOGGER.error("[get_child_location_documents] BaseManagerGetError: %s", err)
             raise LocationsManagerGetError(err) from err
 
-        return sort_locations_by_name([to_location_document(document) for document in documents])
+        return sort_locations_by_name([to_location_document(document)
+                                       for document in visibility.visible(documents)])
 
 
     def get_all_descendant_locations(self, public_id: int) -> list[dict[str, Any]]:
@@ -420,7 +478,8 @@ class LocationsManager(BaseManager):
         return result[0].get(descendants_field, [])
 
 
-    def get_parents_with_children(self, parent_ids: list[int], denied_type_ids: Collection[int] = ()) -> set[int]:
+    def get_parents_with_children(self, parent_ids: list[int],
+                                  visibility: TypeVisibility = EVERY_NODE_VISIBLE) -> set[int]:
         """
         Determines which of the given CmdbLocations have at least one direct child
 
@@ -431,8 +490,9 @@ class LocationsManager(BaseManager):
 
         Args:
             parent_ids (list[int]): public_ids of the CmdbLocations to test for children
-            denied_type_ids (Collection[int]): Types the reader may not READ - a child of one does not count, so a
-                node whose only children are hidden shows no expand control
+            visibility (TypeVisibility): What the reader may see - a hidden child does not count, so a node whose
+                only children are hidden shows no expand control; when objects are judged, each parent's children are
+                collected (``public_id``, ``object_id``, ``type_id``) and judged in one batch
 
         Raises:
             LocationsManagerGetError: If the grouped lookup could not be executed
@@ -443,13 +503,26 @@ class LocationsManager(BaseManager):
         if not parent_ids:
             return set()
 
+        children_key: str = LocationLookupField.CHILDREN.value
+        grouped: dict[str, Any] = {children_key: {'$push': {key.value: f'${key.value}' for key in (
+            LocationKey.PUBLIC_ID, LocationKey.OBJECT_ID, LocationKey.TYPE_ID)}}} if visibility.judges_objects else {}
         pipeline: list[dict[str, Any]] = [
-            Builder.match_(visible_criteria(Builder.in_(LocationKey.PARENT.value, parent_ids), denied_type_ids)),
-            Builder.group_(f"${LocationKey.PARENT.value}"),
+            Builder.match_(visible_criteria(Builder.in_(LocationKey.PARENT.value, parent_ids),
+                                            visibility.excluded_type_ids)),
+            Builder.group_(f"${LocationKey.PARENT.value}", grouped),
         ]
 
         try:
-            return {document[MONGO_ID_KEY] for document in self.aggregate_all(pipeline)}
+            documents: list[dict[str, Any]] = self.aggregate_all(pipeline)
+
+            if not visibility.judges_objects:
+                return {document[MONGO_ID_KEY] for document in documents}
+
+            hidden: frozenset[int] = visibility.hidden_nodes(
+                [child for document in documents for child in document[children_key]])
+
+            return {document[MONGO_ID_KEY] for document in documents
+                    if any(child[LocationKey.PUBLIC_ID.value] not in hidden for child in document[children_key])}
         except BaseManagerIterationError as err:
             LOGGER.error("[get_parents_with_children] BaseManagerIterationError: %s", err)
             raise LocationsManagerGetError(err) from err
@@ -458,7 +531,7 @@ class LocationsManager(BaseManager):
     def search_locations_with_ancestors(
             self,
             query: str,
-            denied_type_ids: Collection[int] = (),
+            visibility: TypeVisibility = EVERY_NODE_VISIBLE,
             time_limit_ms: int = QUERY_TIME_LIMIT_MS) -> list[dict[str, Any]]:
         """
         Finds locations whose name matches the query and returns them plus their ancestor chains
@@ -477,13 +550,13 @@ class LocationsManager(BaseManager):
         substrings), so the match stage is a deliberate collection scan bounded by the number of
         locations - typically the smallest collection in the database
 
-        A match that is hidden from the reader - its own Type or an ancestor's denied
-        (``location_visibility.chain_is_hidden``) - is dropped with its whole chain, so neither a hidden node nor
-        a readable one below it is found
+        A match that is hidden from the reader - itself or an ancestor (``TypeVisibility``, every node of every chain
+        judged in one batch) - is dropped with its whole chain, so neither a hidden node nor a readable one below it
+        is found
 
         Args:
             query (str): The search string; an empty/whitespace query yields no matches
-            denied_type_ids (Collection[int]): Types the reader may not READ
+            visibility (TypeVisibility): What the reader may see
             time_limit_ms (int): The server-side time budget, in milliseconds - the term is the client's and the match
                 a collection scan, followed by a $graphLookup per match. Defaults to QUERY_TIME_LIMIT_MS
 
@@ -517,30 +590,15 @@ class LocationsManager(BaseManager):
             LOGGER.error("[search_locations_with_ancestors] BaseManagerIterationError: %s", err)
             raise LocationsManagerIterationError(err) from err
 
-        # collapse every match + its ancestors into a de-duplicated set, dropping the synthetic root
-        collected: dict[int, dict[str, Any]] = {}
+        chains: list[list[dict[str, Any]]] = [[match, *match.pop(ancestors_field, [])] for match in matches]
 
-        for match in matches:
-            ancestors: list[dict[str, Any]] = match.pop(ancestors_field, [])
-
-            if chain_is_hidden([match, *ancestors], denied_type_ids):
-                continue
-
-            for location in [match, *ancestors]:
-                public_id: int = location[LocationKey.PUBLIC_ID.value]
-
-                if public_id == RootLocationDefault.PUBLIC_ID or public_id in collected:
-                    continue
-
-                collected[public_id] = to_location_document(location)
-
-        return sort_locations_by_name(list(collected.values()))
+        return collect_visible_chains(chains, visibility.hidden_nodes([node for chain in chains for node in chain]))
 
 
     def get_locations_on_path_to(
             self,
             public_id: int,
-            denied_type_ids: Collection[int] = ()) -> list[dict[str, Any]]:
+            visibility: TypeVisibility = EVERY_NODE_VISIBLE) -> list[dict[str, Any]]:
         """
         Retrieves the location tree expanded along the ancestor path of a single CmdbLocation
 
@@ -558,12 +616,11 @@ class LocationsManager(BaseManager):
         query over {root} + {ancestors}, returned as canonical, name-ordered documents. Returns an
         empty list when the target does not exist. Requires MongoDB 3.4+ (well within the 7.0 floor)
 
-        The caller judges the path itself (``get_location_chain``); here a sibling of a denied Type is left out
-        of every level
+        The caller judges the path itself (``get_location_chain``); here a hidden sibling is left out of every level
 
         Args:
             public_id (int): public_id of the target CmdbLocation to expand the tree to
-            denied_type_ids (Collection[int]): Types the reader may not READ
+            visibility (TypeVisibility): What the reader may see
 
         Raises:
             LocationsManagerGetError: If the path/level aggregation fails
@@ -604,20 +661,21 @@ class LocationsManager(BaseManager):
 
             # One $in over all sibling levels at once (children of the root + of each ancestor)
             documents: list[dict[str, Any]] = self.get_many(criteria=visible_criteria(
-                {LocationKey.PARENT.value: {'$in': list(expand_parents)}}, denied_type_ids,
+                {LocationKey.PARENT.value: {'$in': list(expand_parents)}}, visibility.excluded_type_ids,
             ))
 
-            return sort_locations_by_name([to_location_document(document) for document in documents])
+            return sort_locations_by_name([to_location_document(document)
+                                       for document in visibility.visible(documents)])
         except (BaseManagerGetError, BaseManagerIterationError) as err:
             LOGGER.error("[get_locations_on_path_to] Exception: %s. Type: %s", err, type(err))
             raise LocationsManagerGetError(err) from err
 
     def get_location_chain(self, public_id: int) -> list[dict[str, Any]]:
         """
-        Retrieves a CmdbLocation and every ancestor of it, each as its public_id and type_id
+        Retrieves a CmdbLocation and every ancestor of it, each as its public_id, object_id and type_id
 
-        What a reader's view of a node is judged on (``location_visibility.chain_is_hidden``): one ``$graphLookup``
-        over the ancestors, projected to the two keys
+        What a reader's view of a node is judged on (``TypeVisibility.chain_hidden``): one ``$graphLookup`` over the
+        ancestors, projected to the three keys
 
         Args:
             public_id (int): public_id of the CmdbLocation
@@ -629,11 +687,35 @@ class LocationsManager(BaseManager):
             list[dict[str, Any]]: The node first, then its ancestors (the synthetic root included); empty when the
                 node does not exist
         """
+        return self.get_location_chains([public_id]).get(public_id, [])
+
+
+    def get_location_chains(self, public_ids: list[int]) -> dict[int, list[dict[str, Any]]]:
+        """
+        Retrieves several CmdbLocations with every ancestor of each, each node as its public_id, object_id and type_id
+
+        The batch form of ``get_location_chain``: one ``$match`` over the ids and one ``$graphLookup`` over the
+        ancestors, projected to the three keys - what a reader's view of a batch of nodes is judged on
+
+        Args:
+            public_ids (list[int]): public_ids of the CmdbLocations; an empty list reads nothing
+
+        Raises:
+            LocationsManagerGetError: If the chains could not be read
+
+        Returns:
+            dict[int, list[dict[str, Any]]]: Per existing node: the node first, then its ancestors (the synthetic root
+                included); a node that does not exist is absent
+        """
+        if not public_ids:
+            return {}
+
         ancestors_field: str = LocationLookupField.ANCESTORS.value
-        identity: dict[str, int] = {LocationKey.PUBLIC_ID.value: 1, LocationKey.TYPE_ID.value: 1}
+        identity: dict[str, int] = {LocationKey.PUBLIC_ID.value: 1, LocationKey.OBJECT_ID.value: 1,
+                                    LocationKey.TYPE_ID.value: 1}
 
         pipeline: list[dict[str, Any]] = [
-            Builder.match_({LocationKey.PUBLIC_ID.value: public_id}),
+            Builder.match_({LocationKey.PUBLIC_ID.value: {'$in': list(public_ids)}}),
             ancestors_lookup_stage(),
             Builder.project_({
                 MONGO_ID_KEY: 0,
@@ -645,15 +727,16 @@ class LocationsManager(BaseManager):
         try:
             matches: list[dict[str, Any]] = self.aggregate_all(pipeline)
         except BaseManagerIterationError as err:
-            LOGGER.error("[get_location_chain] BaseManagerIterationError: %s", err)
+            LOGGER.error("[get_location_chains] BaseManagerIterationError: %s", err)
             raise LocationsManagerGetError(err) from err
 
-        if not matches:
-            return []
+        chains: dict[int, list[dict[str, Any]]] = {}
 
-        ancestors: list[dict[str, Any]] = matches[0].pop(ancestors_field, [])
+        for match in matches:
+            ancestors: list[dict[str, Any]] = match.pop(ancestors_field, [])
+            chains[match[LocationKey.PUBLIC_ID.value]] = [match, *ancestors]
 
-        return [matches[0], *ancestors]
+        return chains
 
 
 # --------------------------------------------------- CRUD - UPDATE -------------------------------------------------- #
@@ -759,7 +842,7 @@ class LocationsManager(BaseManager):
 
         # bool is a subclass of int, so it has to be ruled out explicitly - a 'parent': True would
         # otherwise be written onto every child exactly like a None would
-        if not isinstance(grandparent_id, int) or isinstance(grandparent_id, bool):
+        if not is_strict_int(grandparent_id):
             has_children: bool = (
                 bool(children) if children is not None else public_id in self.get_parents_with_children([public_id])
             )

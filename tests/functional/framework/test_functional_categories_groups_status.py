@@ -17,7 +17,8 @@
 Functional coverage for what the category and group routes answer when their manager fails, and for the right check
 
 The categories and groups managers catch only the failures their calls raise. A database failure - the
-``BaseManager*Error`` of the call - is still the manager's own error and the route's 400; a programming error reaches
+``BaseManager*Error`` of the call - is still the manager's own error and the route's 400 (a list read's iteration
+failure its 500 - ``tests.utils.failure_status``); a programming error reaches
 the route's generic tail and answers 500. The category tree answers a failed read 500 with its own message, and a
 read stopped on its time budget 503.
 
@@ -45,6 +46,7 @@ from cmdb.errors.database import DocumentLockTimeoutError, DocumentNetworkError,
 from cmdb.errors.manager import BaseManagerIterationError
 
 from tests.utils.ipam_doc_builders import make_object_doc, make_type_doc
+from tests.utils.failure_status import status_of_a_failure
 # -------------------------------------------------------------------------------------------------------------------- #
 
 CATEGORIES_URL: str = '/categories/'
@@ -139,13 +141,14 @@ def test_a_programming_error_answers_500(rest_api, url: str, manager: type, dele
 
 
 @pytest.mark.parametrize('url, manager, delegate, typed', CASES, ids=CASE_IDS)
-def test_a_database_failure_still_answers_400(rest_api, url: str, manager: type, delegate: str,
-                                              typed: type[Exception]) -> None:
-    """The call's own failure is the manager's error, which the route answers 400 with a message"""
+def test_a_database_failure_answers_its_status(rest_api, url: str, manager: type, delegate: str,
+                                                typed: type[Exception]) -> None:
+    """The call's own failure is the manager's error, which the route answers with its message - 400, or 500 for a
+    list read's failure MongoDB did not refuse as a malformed query"""
     with patch.object(manager, delegate, side_effect=typed('the read failed')):
         response = rest_api.get(url)
 
-    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert response.status_code == status_of_a_failure(typed)
     assert response.get_json()['message']
 
 
@@ -210,12 +213,12 @@ class TestTheRightCheck:
     ], ids=['network', 'lock-timeout'])
     def test_a_transient_failure_is_try_again(self, rest_api, failure: Exception, status: HTTPStatus) -> None:
         """Answered by the app-wide handlers - not as a failed check"""
-        with patch.object(GroupsManager, 'get_group', side_effect=failure):
+        with patch.object(GroupsManager, 'get_groups', side_effect=failure):
             assert rest_api.get(CATEGORIES_URL).status_code == status
 
     def test_any_other_failure_is_a_failed_check(self, rest_api) -> None:
         """A failed check is not a missing right: 500, never 403"""
-        with patch.object(GroupsManager, 'get_group', side_effect=TypeError(BUG)):
+        with patch.object(GroupsManager, 'get_groups', side_effect=TypeError(BUG)):
             assert rest_api.get(CATEGORIES_URL).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
 

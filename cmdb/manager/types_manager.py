@@ -43,8 +43,8 @@ from cmdb.models.user_model import CmdbUser
 from cmdb.models.special_type_model.special_type_enum import SpecialType
 
 from cmdb.framework.results import IterationResult
-from cmdb.security.acl.builder import build_permitted_types_criteria, resolve_denied_type_ids
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.manager.access_engine_reach import access_engine
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
 
 from cmdb.errors.manager import (
     BaseManagerDeleteError,
@@ -243,19 +243,19 @@ class TypesManager(BaseManager):
         self,
         builder_params: BuilderParameters,
         user: CmdbUser | None = None,
-        permission: AccessControlPermission | list[AccessControlPermission] | None = None
+        operations: ScopeOperation | list[ScopeOperation] | None = None
     ) -> IterationResult[CmdbType]:
         """
         Retrieves multiple CmdbTypes
 
-        Pass ``user`` and ``permission`` to restrict the listing to the types that user's group may
-        access; omit them and every type is returned, which is what the callers that have already
+        Pass ``user`` and ``operations`` to restrict the listing to the types that user may perform them on (on some
+        objects); omit them and every type is returned, which is what the callers that have already
         checked access themselves rely on.
 
         The access-control rule is merged into the **criteria** rather than appended as pipeline
         stages the way an object listing does it, and both differences matter:
 
-        * An object's ACL lives on another collection, so ``build_acl_pipeline`` has to resolve the
+        * An object's ACL lives on another collection, so ``scope_match_stages`` has to resolve the
           denied type ids in a separate query first. A **types** listing queries the collection the
           ACL is stored on, so the same rule is one ``$nor`` over this collection - no extra query
         * ``iterate_query`` runs a second aggregation for the total and builds it from the criteria
@@ -265,9 +265,8 @@ class TypesManager(BaseManager):
         Args:
             builder_params (BuilderParameters): Filter for which CmdbTypes should be retrieved
             user (CmdbUser | None): CmdbUser the request is made for. Defaults to None
-            permission (AccessControlPermission | list[AccessControlPermission] | None): The
-                permission the user's group must hold on a type for it to appear. Several
-                permissions mean **all** of them, matching `$all`. Defaults to None
+            operations (ScopeOperation | list[ScopeOperation] | None): The operation the user must hold on a type for
+                it to appear. Several operations mean **all** of them. Defaults to None
 
         Raises:
             TypesManagerIterationError: When the iteration failed
@@ -275,8 +274,8 @@ class TypesManager(BaseManager):
         Returns:
             IterationResult[CmdbType]: All CmdbTypes matching the filter
         """
-        if user and permission:
-            builder_params.add_criteria(build_permitted_types_criteria(int(user.group_id), permission))
+        if user and operations:
+            builder_params.add_criteria(access_engine().permitted_types_criteria(user, operations))
 
         try:
             aggregation_result, total = self.iterate_query(builder_params)
@@ -295,14 +294,13 @@ class TypesManager(BaseManager):
 
     def get_denied_type_ids(self, user: CmdbUser, permission: AccessControlPermission) -> list[int]:
         """
-        The public_ids of the CmdbTypes the user's group may not access with the permission
-
-        The one projected read ``resolve_denied_type_ids`` makes, raised as this manager's error - for a caller
-        that needs the denial itself, to narrow a read and to mask the rows it returns with one lookup
+        The public_ids of the CmdbTypes the user may not access with the permission - the access engine's answer
+        (``denied_type_ids``), raised as this manager's error - for a caller that needs the denial itself, to
+        narrow a read and to mask the rows it returns with one lookup
 
         Args:
             user (CmdbUser): The CmdbUser the request is made for
-            permission (AccessControlPermission): The permission the user's group must hold
+            permission (AccessControlPermission): The permission the user must hold
 
         Raises:
             TypesManagerGetError: If the denied types could not be read
@@ -311,7 +309,7 @@ class TypesManager(BaseManager):
             list[int]: public_ids of the denied CmdbTypes; empty when the group may access every type
         """
         try:
-            return resolve_denied_type_ids(user, permission)
+            return access_engine().denied_type_ids(user, access_engine().permission_operations(permission))
         except (BaseManagerGetError, BaseManagerInitError) as err:
             LOGGER.error("[get_denied_type_ids] Exception: %s. Type: %s", err, type(err))
             raise TypesManagerGetError(err) from err
@@ -583,6 +581,20 @@ class TypesManager(BaseManager):
         return self._distinct_type_ids(
             {TypeSchemaKey.FIELDS.value: {'$elemMatch': {FieldKey.TYPE.value: FieldType.LOCATION.value}}},
         )
+
+
+    def get_all_type_ids(self) -> list[int]:
+        """
+        The public_ids of every CmdbType, read with one distinct query on the indexed public_id - no type document
+        is loaded
+
+        Raises:
+            TypesManagerGetError: If the lookup fails
+
+        Returns:
+            list[int]: Every Type's public_id, ascending
+        """
+        return sorted(self._distinct_type_ids({}))
 
 
     def get_existing_type_ids(self, public_ids: list[int]) -> set[int]:

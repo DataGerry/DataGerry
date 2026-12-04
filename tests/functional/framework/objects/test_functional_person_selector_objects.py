@@ -16,7 +16,7 @@
 """
 Functional tests for the person selector on the CmdbObject routes
 
-Seeds a person type, a group type, a person type only the admin group may READ, an owning type with ``owner`` (one
+Seeds a person type, a group type, a person type only the admin group may VIEW, an owning type with ``owner`` (one
 person, required) and ``members`` (several persons and groups), and an editor whose group holds the object rights.
 Pinned:
 
@@ -35,6 +35,7 @@ from typing import Any, Iterator
 import pytest
 
 from cmdb.database import MongoDatabaseManager
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.group_model import CmdbUserGroup
 from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
 from cmdb.models.object_model import CmdbObject
@@ -46,6 +47,7 @@ from cmdb.framework.person_selector.person_selector_constants import (
     PersonPickerError,
     PersonSelectorWriteError,
 )
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 OBJECTS_URL: str = '/objects'
@@ -63,16 +65,18 @@ OPS: int = 48413
 EVE: int = 48414
 HOLDER: int = 48421
 CREATED: int = 48422
-OBJECT_IDS: list[int] = [ADA, BOB, OPS, EVE, HOLDER, CREATED]
+HIDDEN_OWNER_HOLDER: int = 48423
+OBJECT_IDS: list[int] = [ADA, BOB, OPS, EVE, HOLDER, CREATED, HIDDEN_OWNER_HOLDER]
 
 EDITOR_GROUP: int = 48431
 EDITOR: int = 48432
 OWNER: str = 'owner'
 MEMBERS: str = 'members'
+PROTECTED_CLASS: str = 'fn-protected'
+ALL_OPERATIONS: list[ScopeOperation] = list(ScopeOperation)
 
 
-def _type(public_id: int, name: str, marker: str = '', fields: list[dict[str, Any]] | None = None,
-          admin_only: bool = False) -> dict[str, Any]:
+def _type(public_id: int, name: str, marker: str = '', fields: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """A type document; a person or group type labels by its base field"""
     fields = fields or [{'type': 'text', 'name': 'display_name' if marker == 'PERSON' else 'name', 'label': 'Label'}]
 
@@ -82,10 +86,7 @@ def _type(public_id: int, name: str, marker: str = '', fields: list[dict[str, An
         'render_meta': {'icon': 'fa-cube', 'summary': {'fields': []}, 'sections': [
             {'type': 'section', 'name': 'main', 'label': 'Main', 'fields': [field['name'] for field in fields]},
         ]},
-        'acl': {'activated': True, 'groups': {'includes': {
-            str(ADMIN_GROUP_ID): ['CREATE', 'READ', 'UPDATE', 'DELETE'],
-        }}}
-        if admin_only else {'activated': False, 'groups': {'includes': None}},
+        'acl': {'activated': False, 'groups': {'includes': None}},
     }
 
 
@@ -107,7 +108,8 @@ def _owning(public_id: int, owner: Any, members: Any) -> dict[str, Any]:
 
 @pytest.fixture(name='seeded')
 def fixture_seeded(database_manager: MongoDatabaseManager, database_name: str) -> Iterator[Any]:
-    """The types, the persons, a holder and the editor; purged before and after"""
+    """The types (the hidden one restricted to the admin group), the persons, a holder and the editor; purged before
+    and after"""
     collections = {kind: database_manager.get_collection(kind.COLLECTION, database_name)
                    for kind in (CmdbType, CmdbObject, CmdbUserGroup, CmdbUser)}
 
@@ -126,7 +128,7 @@ def fixture_seeded(database_manager: MongoDatabaseManager, database_name: str) -
     ]
     collections[CmdbType].insert_many([
         _type(PERSON_TYPE, 'fn-person', 'PERSON'), _type(GROUP_TYPE, 'fn-group', 'PERSON_GROUP'),
-        _type(HIDDEN_TYPE, 'fn-hidden', 'PERSON', admin_only=True), _type(OWNING_TYPE, 'fn-owning', fields=selectors),
+        _type(HIDDEN_TYPE, 'fn-hidden', 'PERSON'), _type(OWNING_TYPE, 'fn-owning', fields=selectors),
     ])
     collections[CmdbObject].insert_many([
         _labelled(ADA, PERSON_TYPE, 'Ada'), _labelled(BOB, PERSON_TYPE, 'Bob'), _labelled(OPS, GROUP_TYPE, 'Ops'),
@@ -136,14 +138,17 @@ def fixture_seeded(database_manager: MongoDatabaseManager, database_name: str) -
     collections[CmdbUserGroup].insert_one({'public_id': EDITOR_GROUP, 'name': 'fn-editors', 'label': 'Editors',
                                            'rights': [right.value for right in ObjectRightName]})
     collections[CmdbUser].insert_one({'public_id': EDITOR, 'user_name': 'fn-editor', 'active': True,
-                                      'group_id': EDITOR_GROUP, 'registration_time': datetime.now(timezone.utc)})
+                                      'group_ids': [EDITOR_GROUP], 'registration_time': datetime.now(timezone.utc)})
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
+                                            [HIDDEN_TYPE], ALL_OPERATIONS)
     yield collections[CmdbObject]
+    remove_type_access(database_manager.connector.client[database_name], access)
     _purge()
 
 
 def _editor() -> dict[str, Any]:
     """The request kwargs sending the editor"""
-    return {'user': CmdbUser(public_id=EDITOR, user_name='fn-editor', active=True, group_id=EDITOR_GROUP)}
+    return {'user': CmdbUser(public_id=EDITOR, user_name='fn-editor', active=True, group_ids=[EDITOR_GROUP])}
 
 
 def _stored(objects: Any, public_id: int) -> dict[str, Any]:
@@ -206,12 +211,52 @@ class TestRenderAndUpdate:
 
         assert fields[MEMBERS]['value'] == [EVE, BOB]
 
+    def test_a_required_selector_holding_only_a_hidden_person_is_not_empty(self, rest_api, seeded) -> None:
+        """The owner is Eve, whom the editor never sees: its form sends no owner - accepted, and Eve stays the owner"""
+        seeded.insert_one({**_owning(HIDDEN_OWNER_HOLDER, EVE, [BOB]), 'creation_time': datetime.now(timezone.utc)})
+
+        response = rest_api.put(f'{OBJECTS_URL}/{HIDDEN_OWNER_HOLDER}',
+                                json=_owning(HIDDEN_OWNER_HOLDER, None, [BOB, OPS]), **_editor())
+
+        assert response.status_code == HTTPStatus.ACCEPTED, response.get_json()
+        assert _stored(seeded, HIDDEN_OWNER_HOLDER) == {OWNER: EVE, MEMBERS: [BOB, OPS]}
+
     def test_sending_back_what_was_seen_keeps_the_hidden_person(self, rest_api, seeded) -> None:
         """The editor adds Ops; Eve, whom it never saw, stays"""
         response = rest_api.put(f'{OBJECTS_URL}/{HOLDER}', json=_owning(HOLDER, ADA, [BOB, OPS]), **_editor())
 
         assert response.status_code == HTTPStatus.ACCEPTED
         assert _stored(seeded, HOLDER) == {OWNER: ADA, MEMBERS: [BOB, OPS, EVE]}
+
+
+class TestAWithheldPersonIsNoChange:
+    """The members selector carries a field class the editor does not write; the editor edits the regular fields"""
+
+    @pytest.fixture(autouse=True)
+    def _classed_members(self, database_manager: MongoDatabaseManager, database_name: str, seeded) -> Iterator[None]:
+        """The owning type's members protected, the editor holding the owning and the person types without the class"""
+        del seeded
+        database = database_manager.connector.client[database_name]
+        database[CmdbType.COLLECTION].update_one({'public_id': OWNING_TYPE, 'fields.name': MEMBERS},
+                                                 {'$set': {'fields.$.protection': PROTECTED_CLASS}})
+        access: SeededAccess = seed_type_access(database, EDITOR_GROUP, [OWNING_TYPE, PERSON_TYPE, GROUP_TYPE],
+                                                ALL_OPERATIONS)
+        yield
+        remove_type_access(database, access)
+
+    def test_sending_back_what_was_seen_writes_no_classed_field(self, rest_api, seeded) -> None:
+        """Eve is withheld from the render and put back before the write check - the members did not change"""
+        response = rest_api.put(f'{OBJECTS_URL}/{HOLDER}', json=_owning(HOLDER, BOB, [BOB]), **_editor())
+
+        assert response.status_code == HTTPStatus.ACCEPTED, response.get_json()
+        assert _stored(seeded, HOLDER) == {OWNER: BOB, MEMBERS: [EVE, BOB]}
+
+    def test_really_changing_the_members_is_still_refused(self, rest_api, seeded) -> None:
+        """Ops added - a classed field written"""
+        response = rest_api.put(f'{OBJECTS_URL}/{HOLDER}', json=_owning(HOLDER, ADA, [BOB, OPS]), **_editor())
+
+        assert response.status_code == HTTPStatus.FORBIDDEN
+        assert _stored(seeded, HOLDER) == {OWNER: ADA, MEMBERS: [EVE, BOB]}
 
 
 class TestDelete:
@@ -264,3 +309,46 @@ class TestPicker:
 
         assert response.status_code == HTTPStatus.BAD_REQUEST
         assert response.get_json()['message'] == PersonPickerError.KINDS.value
+
+
+class TestDeactivatedPersons:
+    """A deactivated person: never offered for a new selection, shown marked where it is still held"""
+
+    def test_it_is_not_offered_but_resolved_marked(self, rest_api, seeded) -> None:
+        """Browsing leaves Bob out; resolving his id answers him, inactive"""
+        seeded.update_one({'public_id': BOB}, {'$set': {'active': False}})
+
+        browsed = rest_api.get(f'{PICKER_URL}?limit=100', **_editor())
+        resolved = rest_api.get(f'{PICKER_URL}?ids={ADA},{BOB}', **_editor()).get_json()['results']
+
+        assert TestPicker._labels(browsed) == ['Ada', 'Ops']
+        assert [(result['label'], result['active']) for result in resolved] == [('Ada', True), ('Bob', False)]
+
+    def test_a_held_one_is_rendered_marked(self, rest_api, seeded) -> None:
+        """The holder still shows Bob, marked inactive; the others are active"""
+        seeded.update_one({'public_id': BOB}, {'$set': {'active': False}})
+
+        fields = {field['name']: field for field in rest_api.get(f'{OBJECTS_URL}/{HOLDER}').get_json()['fields']}
+
+        assert [(person['label'], person['active']) for person in fields[MEMBERS]['persons']] == [
+            ('Eve', True), ('Bob', False)]
+        assert fields[OWNER]['persons'][0]['active'] is True
+
+    def test_it_cannot_be_newly_selected(self, rest_api, seeded) -> None:
+        """A create naming Bob is a 400 naming him; nothing stored"""
+        seeded.update_one({'public_id': BOB}, {'$set': {'active': False}})
+
+        response = rest_api.post(f'{OBJECTS_URL}/', json=_owning(CREATED, BOB, []))
+
+        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.get_json()['message'] == PersonSelectorWriteError.INACTIVE.format(name=OWNER, ids=[BOB])
+        assert seeded.find_one({'public_id': CREATED}) is None
+
+    def test_a_holder_keeping_it_stays_editable(self, rest_api, seeded) -> None:
+        """Bob was chosen before he was deactivated: the holder's update keeps him"""
+        seeded.update_one({'public_id': BOB}, {'$set': {'active': False}})
+
+        response = rest_api.put(f'{OBJECTS_URL}/{HOLDER}', json=_owning(HOLDER, ADA, [EVE, BOB]))
+
+        assert response.status_code == HTTPStatus.ACCEPTED
+        assert _stored(seeded, HOLDER)[MEMBERS] == [EVE, BOB]

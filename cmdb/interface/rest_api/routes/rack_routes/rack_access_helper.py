@@ -24,7 +24,8 @@ which members a caller may touch, the same way it does everywhere else an object
 * **every membership write** - mount (a cross-rack move included, for the rack it leaves as well), re-place,
   unmount - asks READ and UPDATE on the Rack's type, and READ and UPDATE on the member's: joining or leaving a
   rack moves the member in the location tree, which is a placement write (``location_helper.object_write_blocker``,
-  the rule the ``/locations`` writes apply)
+  the rule the ``/locations`` writes apply) - and then on the Rack and the member themselves, their scope
+  conditions judged (``object_scope_blocker``): a conditional grant reaches only the objects it matches
 
 A refusal is a 403 naming the object, decided before anything is written - the same answer ``GET /objects/<id>``
 gives. The dry run (``/mounts/validate``) reports the same reasons the write would refuse with
@@ -38,12 +39,16 @@ from cmdb.models.object_model import CmdbObjectKey
 from cmdb.models.rack_model.rack_mount_constants import RackMountKey
 from cmdb.models.type_model.cmdb_type import CmdbType
 from cmdb.models.user_model import CmdbUser
-from cmdb.security.acl.helpers import verify_access
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.framework.access_engine import object_allows
+from cmdb.models.access_model import ScopeOperation
+from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_constants import (
+    LINKED_OBJECT_DENIED_MSG,
+    LINKED_OBJECT_UPDATE_DENIED_MSG,
+)
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_helper import object_write_blocker
+from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_access_helper import read_object_or_abort
 from cmdb.interface.rest_api.routes.rack_routes.rack_route_constants import RackAccessError
 
-from cmdb.errors.security import AccessDeniedError
 # -------------------------------------------------------------------------------------------------------------------- #
 
 #: The HTTP status of an ACL refusal - the one GET /objects/<id> answers
@@ -62,6 +67,40 @@ def resolve_object_type(cmdb_object: dict[str, Any], objects_manager: ObjectsMan
         CmdbType | None: Its type; None when the type no longer exists
     """
     return objects_manager.get_object_type(cmdb_object.get(CmdbObjectKey.TYPE_ID.value))
+
+
+def object_scope_blocker(
+        cmdb_object: dict[str, Any],
+        request_user: CmdbUser | None,
+        read_denied_message: str,
+        update_denied_message: str) -> str | None:
+    """
+    Why the caller may not change this object itself - its scope conditions judged on it - or None
+
+    The Type-level rule (``object_write_blocker``) answers whether the caller may change *some* objects of the Type;
+    a conditional grant reaches only the objects its conditions match, so the object is judged too: READ, then UPDATE
+    on the stored object
+
+    Args:
+        cmdb_object (dict[str, Any]): The CmdbObject document
+        request_user (CmdbUser | None): The caller; None is an internal caller, which no ACL applies to
+        read_denied_message (str): The reason when READ is refused; ``{object_id}`` is filled in
+        update_denied_message (str): The reason when UPDATE is refused; ``{object_id}`` is filled in
+
+    Returns:
+        str | None: The reason, or None when allowed
+    """
+    if request_user is None:
+        return None
+
+    object_id: Any = cmdb_object.get(CmdbObjectKey.PUBLIC_ID.value)
+
+    for operation, message in ((ScopeOperation.VIEW, read_denied_message),
+                               (ScopeOperation.EDIT, update_denied_message)):
+        if not object_allows(request_user, operation, cmdb_object):
+            return message.format(object_id=object_id)
+
+    return None
 
 
 def rack_access_blocker(
@@ -92,11 +131,11 @@ def rack_access_blocker(
         return object_write_blocker(
             rack_id, rack.get(CmdbObjectKey.TYPE_ID.value), rack_type, objects_manager, request_user,
             RackAccessError.RACK_READ_DENIED.value, RackAccessError.RACK_UPDATE_DENIED.value,
-        )
+        ) or object_scope_blocker(rack, request_user, RackAccessError.RACK_READ_DENIED.value,
+                                  RackAccessError.RACK_UPDATE_DENIED.value)
 
-    try:
-        verify_access(rack_type, request_user, AccessControlPermission.READ)
-    except AccessDeniedError:
+    # The Rack itself is judged - a conditional grant reads exactly the Racks it matches
+    if request_user is not None and not object_allows(request_user, ScopeOperation.VIEW, rack):
         return RackAccessError.RACK_READ_DENIED.format(object_id=rack_id)
 
     return None
@@ -149,7 +188,7 @@ def member_access_blocker(
     return object_write_blocker(
         member.get(CmdbObjectKey.PUBLIC_ID.value), member.get(CmdbObjectKey.TYPE_ID.value), member_type,
         objects_manager, request_user,
-    )
+    ) or object_scope_blocker(member, request_user, LINKED_OBJECT_DENIED_MSG, LINKED_OBJECT_UPDATE_DENIED_MSG)
 
 
 def authorize_member_or_abort(
@@ -221,15 +260,8 @@ def authorize_object_read_or_abort(
         request_user (CmdbUser | None): The caller; None is an internal caller, which no ACL applies to
 
     Raises:
-        HTTPException: 403 when the object exists and its type does not grant READ
+        HTTPException: 403 when the object exists and the caller may not read it
     """
-    cmdb_object: dict[str, Any] | None = objects_manager.get_object(object_id)
-    object_type: CmdbType | None = resolve_object_type(cmdb_object, objects_manager) if cmdb_object else None
-
-    if object_type is None:
-        return
-
-    try:
-        verify_access(object_type, request_user, AccessControlPermission.READ)
-    except AccessDeniedError:
-        abort(ACCESS_DENIED_STATUS, RackAccessError.OBJECT_READ_DENIED.format(object_id=object_id))
+    # The object itself is judged - its Type stored or not; a conditional grant reads exactly the objects it matches
+    read_object_or_abort(object_id, request_user, objects_manager,
+                         RackAccessError.OBJECT_READ_DENIED.format(object_id=object_id))

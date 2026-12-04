@@ -27,7 +27,7 @@ connections, and the owners of the ports at the far ends - and each answer decid
     shows both switches
   - an INTERNAL pairing draws nothing - it joins two ports of one object
   - a half-patched or never-paired face still draws its cable, because the cable is real
-  - Q36 one connection is one edge, Q39 no self-loops
+  - one connection is one edge, no self-loops
   - the cable blocks of all drawn edges are resolved in ONE call, each paired with its own edge; a neighbour the type
     scope or the item_limit drops is not resolved, and a call without a drawn edge resolves nothing
 """
@@ -48,6 +48,7 @@ from cmdb.framework.ci_explorer.connections import (
 from cmdb.models.port_connection_model.port_connection_constants import ConnectionType
 from cmdb.models.port_model.port_constants import PortSide
 from cmdb.framework.ci_explorer.type_scope import NeighbourTypeScope
+from cmdb.framework.ipam.reference_disclosure import hidden_types_from
 # -------------------------------------------------------------------------------------------------------------------- #
 
 MODULE_PATH: str = 'cmdb.framework.ci_explorer.connections'
@@ -514,7 +515,7 @@ class TestThePureHelpers:
         assert [(connection['public_id'], far) for connection, far in hops] == [(10, 2)]
 
     def test_a_cable_that_ends_on_the_focal_object_is_not_a_hop(self) -> None:
-        """Q39, applied where it costs nothing"""
+        """No self-loops, applied where it costs nothing"""
         assert collect_cable_hops([_cable(10, 1, 2)], focal_port_ids={1, 2}) == []
 
     def test_a_cable_naming_no_focal_port_is_not_a_hop(self) -> None:
@@ -626,15 +627,16 @@ class TestOneCableResolution:
     """The cable block of every drawn edge comes from one attach_cable_views call."""
 
     def test_the_graphs_denied_types_are_handed_in_not_read_again(self) -> None:
-        """The scope already holds the caller's denied types; the cable resolution withholds by them"""
-        scope = NeighbourTypeScope(denied=DENIED_CABLE_TYPES)
+        """The scope already holds the caller's hidden objects; the cable resolution withholds by them"""
+        scope = NeighbourTypeScope(denied=DENIED_CABLE_TYPES, hidden=hidden_types_from(DENIED_CABLE_TYPES))
 
         with patch(f'{MODULE_PATH}.attach_cable_views', side_effect=lambda hops, *_a, **_k: hops) as attach:
             collect_connection_neighbours(
                 target_id=SERVER_A, managers=_fan_out(), type_scope=scope, remaining=0, item_limit_active=False,
             )
 
-        assert attach.call_args.kwargs == {'user': None, 'denied_type_ids': DENIED_CABLE_TYPES}
+        assert attach.call_args.kwargs['user'] is None
+        assert attach.call_args.kwargs['hidden'] is scope.hidden
 
     def test_every_drawn_cable_is_resolved_in_one_call(self) -> None:
         """Four edges, one call carrying the four cables in cable order"""

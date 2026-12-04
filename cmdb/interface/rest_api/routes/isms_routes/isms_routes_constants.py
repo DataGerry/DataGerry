@@ -233,9 +233,9 @@ RISK_ASSESSMENT_UNDO_INCOMPLETE_MSG: str = (
 # Refusal (HTTP 400) for an IsmsControlMeasureAssignment naming IsmsControlMeasures that do not exist, formatted
 # with the sorted unknown ids
 UNKNOWN_CONTROL_MEASURES_MSG: str = "Unknown ControlMeasure(s) referenced: {unknown}!"
-# The 400 of that check when the ControlMeasures could not be read - before anything is written
+# The 500 of that check when the ControlMeasures could not be read - before anything is written
 CONTROL_MEASURE_LOOKUP_FAILED_MSG: str = "Failed to check the referenced ControlMeasures in the database!"
-# The 400 of a RiskAssessment update whose stored ControlMeasureAssignments could not be read - before anything is
+# The 500 of a RiskAssessment update whose stored ControlMeasureAssignments could not be read - before anything is
 # written; filled with the RiskAssessment's public_id
 OWNED_ASSIGNMENTS_READ_MSG: str = (
     "Failed to read the ControlMeasureAssignments of the RiskAssessment with ID: {public_id} from the database!"
@@ -250,7 +250,7 @@ UNKNOWN_RISKS_MSG: str = "Unknown Risk(s) referenced: {unknown}!"
 UNKNOWN_ASSESSED_OBJECTS_MSG: str = "Unknown Object(s) referenced: {unknown}!"
 # The same for an assessed CmdbObjectGroup, which carries no ACL: existence alone is judged
 UNKNOWN_ASSESSED_OBJECT_GROUPS_MSG: str = "Unknown ObjectGroup(s) referenced: {unknown}!"
-# The 400 of that check when the assessed objects / groups or the caller's readable types could not be read
+# The 500 of that check when the assessed objects / groups or the caller's readable types could not be read
 ASSESSED_OBJECT_LOOKUP_FAILED_MSG: str = "Failed to check the assessed Objects or ObjectGroups in the database!"
 
 # The 400 of a RiskAssessment write whose risk calculation names an ImpactCategory, an Impact or a Likelihood that
@@ -268,7 +268,7 @@ RISK_CALCULATION_REASON: str = "{field}: {ids}"
 RISK_CALCULATION_REASON_SEPARATOR: str = "; "
 # Joins the keys of a field path inside the RiskAssessment document, as the refusals name it
 RISK_CALCULATION_PATH_SEPARATOR: str = "."
-# The 400 of that check when the ImpactCategories could not be read - before anything is written
+# The 500 of that check when the ImpactCategories could not be read - before anything is written
 IMPACT_CATEGORY_LOOKUP_FAILED_MSG: str = "Failed to check the referenced ImpactCategories in the database!"
 
 
@@ -283,7 +283,7 @@ class RiskCalculationReferenceKind(BaseStrEnum):
 UNKNOWN_OPTIONS_MSG: str = (
     "Unknown {label}(s) referenced: {unknown} - each has to be an option of the {option_type} list!"
 )
-# The 400 of that check when the options could not be read - before anything is written
+# The 500 of that check when the options could not be read - before anything is written
 OPTION_LOOKUP_FAILED_MSG: str = "Failed to check the referenced {label}(s) in the database!"
 
 
@@ -316,6 +316,12 @@ UNKNOWN_PERSON_REFERENCE_TYPE_MSG: str = (
 
 # The 400 a write answers when looking up the documents it references fails, formatted with what they are
 REFERENCE_LOOKUP_FAILED_MSG: str = "Failed to look up the referenced {label} IDs in the database!"
+
+# Refusal (HTTP 403) of a write naming a person or a group whose Type the writer may not READ
+UNREADABLE_PERSON_REFERENCE_MSG: str = "You may not read the {label} ID(s) this write names: {ids}!"
+
+# The label of the persons / the groups as a whole in the lookup refusal
+PERSON_REFERENCES_LABEL: str = 'Person / PersonGroup'
 
 # The 400s of a write whose id lists name a document that does not exist, or name one twice: one reason per field
 # (``ID_REFERENCE_REASON``), every one named, joined by ``ID_REFERENCE_REASON_SEPARATOR``. Filled with the entity
@@ -385,7 +391,7 @@ DUPLICATE_TARGETS_REASON_SEPARATOR: str = "; "
 # The 404 of a duplicate whose source public_id names no stored RiskAssessment
 DUPLICATE_SOURCE_NOT_FOUND_MSG: str = "The RiskAssessment with ID:{public_id} was not found!"
 
-# The 400 of a duplicate when the source's ControlMeasureAssignments, copied onto every duplicate, cannot be read
+# The 500 of a duplicate when the source's ControlMeasureAssignments, copied onto every duplicate, cannot be read
 DUPLICATE_SOURCE_ASSIGNMENTS_READ_MSG: str = (
     "Failed to read the ControlMeasureAssignments of the source RiskAssessment from the database!"
 )

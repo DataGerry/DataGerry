@@ -16,8 +16,10 @@
 """
 Unit tests for cmdb.interface.rest_api.routes.webhook_routes.webhook_delivery_scope
 
-A webhook receives the write of an object only when its owner exists, is active and may READ the object's type.
-Each refusal is checked against a twin that passes, so a test cannot pass because everything is refused
+A webhook receives the write of an object only when its owner exists, is active, reaches the object's Type and may
+READ every state of the object the event carries.
+Each refusal is checked against a twin that passes, so a test cannot pass because everything is refused. The access
+engine answers from the access rules these tests register (``decide_by_type_access``)
 """
 from types import SimpleNamespace
 from typing import Any
@@ -30,7 +32,10 @@ from cmdb.interface.rest_api.routes.webhook_routes.webhook_delivery_scope import
     owner_may_receive,
     scope_webhooks_to_owners,
 )
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.object_model import CmdbObject
+from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
+from tests.utils.type_acl_engine_stub import decide_by_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 READER_GROUP_ID: int = 2
@@ -42,13 +47,24 @@ OTHER_OWNER_ID: int = 32
 
 
 def _owner(group_id: int = READER_GROUP_ID, active: bool = True) -> Any:
-    """A stand-in CmdbUser: the scope reads only active and group_id"""
-    return SimpleNamespace(group_id=group_id, active=active)
+    """A stand-in CmdbUser in one group: the scope reads only active and group_ids"""
+    return SimpleNamespace(group_ids=[group_id], active=active)
 
 
-def _type_readable_by(group_id: int) -> dict[str, Any]:
-    """A CmdbType document whose activated ACL lets one group READ"""
-    return {'acl': {'activated': True, 'groups': {'includes': {str(group_id): ['READ']}}}}
+def _type_readable_by_reader() -> dict[str, Any]:
+    """The CmdbType document of TYPE_AFTER_ID - the access rules let only the reader's group READ it"""
+    return {TypeSchemaKey.PUBLIC_ID.value: TYPE_AFTER_ID}
+
+
+@pytest.fixture(name='engine_reads_the_access_rules', autouse=True)
+def fixture_engine_reads_the_access_rules(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The access engine answers from the rules these tests judge: the reader's group reads TYPE_AFTER_ID, nobody
+    TYPE_BEFORE_ID"""
+    decide_by_type_access(monkeypatch, {TYPE_AFTER_ID: {READER_GROUP_ID: [ScopeOperation.VIEW]}, TYPE_BEFORE_ID: {}})
+
+
+STATE: dict[str, Any] = {'public_id': 1, 'type_id': TYPE_AFTER_ID, 'fields': []}
+HIDDEN_STATE: dict[str, Any] = {'public_id': 1, 'type_id': TYPE_BEFORE_ID, 'fields': []}
 
 
 def _webhook(public_id: int, owner_id: int | None) -> Any:
@@ -91,36 +107,56 @@ class TestEventTypeId:
 # -------------------------------------------------- owner_may_receive ----------------------------------------------- #
 
 class TestOwnerMayReceive:
-    """Exists, active, may READ the type"""
+    """Exists, active, reaches the Type, may READ every state"""
 
     def test_a_reader_receives(self) -> None:
         """The twin every refusal below is measured against"""
-        assert owner_may_receive(_owner(), _type_readable_by(READER_GROUP_ID)) is True
+        assert owner_may_receive(_owner(), _type_readable_by_reader(), (STATE,)) is True
+
+    def test_a_state_the_owner_may_not_read_refuses(self) -> None:
+        """An edit moving the object out of the owner's reach - one state is enough"""
+        assert owner_may_receive(_owner(), _type_readable_by_reader(), (HIDDEN_STATE, STATE)) is False
 
     def test_no_owner_receives_nothing(self) -> None:
         """A deleted or never-recorded owner"""
-        assert owner_may_receive(None, _type_readable_by(READER_GROUP_ID)) is False
+        assert owner_may_receive(None, _type_readable_by_reader()) is False
 
     def test_a_deactivated_owner_receives_nothing(self) -> None:
         """Even of a type the owner's group may read"""
-        assert owner_may_receive(_owner(active=False), _type_readable_by(READER_GROUP_ID)) is False
+        assert owner_may_receive(_owner(active=False), _type_readable_by_reader()) is False
 
     def test_a_deactivated_owner_receives_nothing_without_a_type(self) -> None:
         """Activity is checked before the type"""
         assert owner_may_receive(_owner(active=False), None) is False
 
     def test_an_owner_whose_group_may_not_read_receives_nothing(self) -> None:
-        """The type ACL the object read applies"""
-        assert owner_may_receive(_owner(group_id=OTHER_GROUP_ID), _type_readable_by(READER_GROUP_ID)) is False
+        """The Type gate refuses even an event without states"""
+        assert owner_may_receive(_owner(group_id=OTHER_GROUP_ID), _type_readable_by_reader()) is False
+        assert owner_may_receive(_owner(group_id=OTHER_GROUP_ID), _type_readable_by_reader(),
+                                 (STATE,)) is False
 
     def test_a_type_that_cannot_be_read_back_is_not_refused(self) -> None:
-        """A deleted type: the rule the type ACL stage applies everywhere"""
+        """A deleted type, an event about no object: nothing to judge"""
         assert owner_may_receive(_owner(group_id=OTHER_GROUP_ID), None) is True
 
-    @pytest.mark.parametrize('type_document', [{}, {'acl': {'activated': False}}], ids=['no-acl', 'inactive-acl'])
-    def test_a_type_without_an_active_acl_is_readable(self, type_document: dict[str, Any]) -> None:
-        """The ACL is opt-in"""
+    def test_without_a_type_the_states_are_still_judged(self) -> None:
+        """No Type document is no free pass: a state the owner may not view refuses the delivery, one it may passes"""
+        assert owner_may_receive(_owner(group_id=OTHER_GROUP_ID), None, (STATE,)) is False
+        assert owner_may_receive(_owner(), None, (STATE,)) is True
+
+    def test_an_unrestricted_type_is_readable(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Access rules are opt-in"""
+        decide_by_type_access(monkeypatch, {})
+        type_document: dict[str, Any] = {TypeSchemaKey.PUBLIC_ID.value: TYPE_AFTER_ID}
+
         assert owner_may_receive(_owner(group_id=OTHER_GROUP_ID), type_document) is True
+
+    def test_a_type_read_without_its_public_id_is_refused(self) -> None:
+        """Fail closed: a type document that cannot name its Type is not taken for an unrestricted one"""
+        type_document: dict[str, Any] = _type_readable_by_reader()
+        del type_document[TypeSchemaKey.PUBLIC_ID.value]
+
+        assert owner_may_receive(_owner(), type_document) is False
 
 # ----------------------------------------------- scope_webhooks_to_owners ------------------------------------------- #
 
@@ -132,7 +168,7 @@ class TestScopeWebhooksToOwners:
         webhooks = [_webhook(1, OWNER_ID), _webhook(2, OTHER_OWNER_ID), _webhook(3, OWNER_ID)]
         owners = {OWNER_ID: _owner(), OTHER_OWNER_ID: _owner(group_id=OTHER_GROUP_ID)}
 
-        kept = scope_webhooks_to_owners(webhooks, _type_readable_by(READER_GROUP_ID), owners)
+        kept = scope_webhooks_to_owners(webhooks, _type_readable_by_reader(), owners, (STATE,))
 
         assert [webhook.public_id for webhook in kept] == [1, 3]
 
@@ -141,7 +177,7 @@ class TestScopeWebhooksToOwners:
         webhooks = [_webhook(1, OWNER_ID), _webhook(2, OTHER_OWNER_ID)]
         owners = {OWNER_ID: _owner(group_id=OTHER_GROUP_ID), OTHER_OWNER_ID: _owner()}
 
-        kept = scope_webhooks_to_owners(webhooks, _type_readable_by(READER_GROUP_ID), owners)
+        kept = scope_webhooks_to_owners(webhooks, _type_readable_by_reader(), owners, (STATE,))
 
         assert [webhook.public_id for webhook in kept] == [2]
 

@@ -27,7 +27,7 @@ from werkzeug.datastructures import FileStorage
 from werkzeug.wrappers import Request
 
 from cmdb.manager.query_builder import BuilderParameters
-from cmdb.utils import Builder, find_cause, str_to_bool
+from cmdb.utils import Builder, coerce_whole_number, find_cause, str_to_bool
 from cmdb.errors.database import DocumentDuplicateKeyError
 from cmdb.framework.write_ledger import LedgerResidue, WriteLedger
 from cmdb.models.cmdb_dao import CmdbDAO
@@ -60,6 +60,7 @@ PUBLIC_ID_LIST_NOT_A_LIST_MSG: str = "The public_ids have to be sent as a list, 
 
 # Refusal (HTTP 400) of a boolean query parameter spelled anything but true / false
 BOOLEAN_PARAM_INVALID_MSG: str = "The '{param}' parameter must be 'true' or 'false'!"
+ID_QUERY_PARAM_MESSAGE: str = "The '{name}' parameter must be an id - a whole number from 1, not '{value}'!"
 
 # The query flag asking a list to leave inactive objects out - the frontend sends its 'only active objects' toggle
 ONLY_ACTIVE_OBJECTS_PARAM: str = 'onlyActiveObjCookie'
@@ -131,6 +132,32 @@ def read_boolean_query_param(name: str, default: bool) -> bool:
         bool: The flag
     """
     return read_boolean_value(name, request.args.get(name), default)
+
+
+def read_id_query_param(name: str) -> int | None:
+    """
+    Reads an optional id query parameter - absent is None, present it must be a whole number from 1
+
+    Args:
+        name (str): The query parameter's name
+
+    Raises:
+        HTTPException: 400 naming the parameter when it is no id
+
+    Returns:
+        int | None: The id, or None when the parameter is absent
+    """
+    raw: str | None = request.args.get(name)
+
+    if raw is None:
+        return None
+
+    value: int | None = coerce_whole_number(raw)
+
+    if value is None or value < 1:
+        abort(400, ID_QUERY_PARAM_MESSAGE.format(name=name, value=raw))
+
+    return value
 
 
 def read_boolean_value(name: str, value: Any, default: bool) -> bool:
@@ -477,6 +504,29 @@ def require_created_item(item: ItemT | None, not_readable_message: str) -> ItemT
         abort(HTTPStatus.INTERNAL_SERVER_ERROR, not_readable_message)
 
     return item
+
+
+# What joins the problems of one refused write into its 400
+PROBLEM_SEPARATOR: str = ' '
+
+
+def abort_on_problems(problems: Iterable[str | None]) -> None:
+    """
+    Refuses a write with every problem its rules found; nothing found (no entry, or only None) lets it go on
+
+    The one answer of a write judged by several rules at once, each answering its problem as text or None, so the
+    caller learns everything wrong with the body in one round trip
+
+    Args:
+        problems (Iterable[str | None]): What the rules answered - None for a rule that found nothing
+
+    Raises:
+        HTTPException: 400 naming every problem, in the order given
+    """
+    found: list[str] = [problem for problem in problems if problem]
+
+    if found:
+        abort(HTTPStatus.BAD_REQUEST, PROBLEM_SEPARATOR.join(found))
 
 
 def abort_if_duplicate(err: Exception, duplicate_message: str) -> NoReturn:

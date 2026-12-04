@@ -267,14 +267,16 @@ class TestReadMissingImpactCategories:
         assert read_missing_impact_categories(manager, {CATEGORY_A, CATEGORY_MISSING}) == {CATEGORY_MISSING}
         manager.get_missing_impact_category_ids.assert_called_once_with({CATEGORY_A, CATEGORY_MISSING})
 
-    def test_a_failed_read_is_its_own_400(self) -> None:
+    def test_a_failed_read_is_its_own_500(self) -> None:
         """Not the route's error table"""
         manager: MagicMock = _manager()
         manager.get_missing_impact_category_ids.side_effect = BaseManagerGetError('down')
 
         refusal: HTTPException = _refusal(lambda: read_missing_impact_categories(manager, {CATEGORY_A}))
 
-        assert (refusal.code, refusal.description) == (HTTPStatus.BAD_REQUEST, IMPACT_CATEGORY_LOOKUP_FAILED_MSG)
+        assert (refusal.code, refusal.description) == (
+            HTTPStatus.INTERNAL_SERVER_ERROR, IMPACT_CATEGORY_LOOKUP_FAILED_MSG,
+        )
 
     def test_a_programming_error_propagates(self) -> None:
         """Not a failed read"""

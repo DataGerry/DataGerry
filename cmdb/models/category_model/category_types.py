@@ -22,6 +22,7 @@ positive integer is skipped instead of breaking the read - an unhashable one wou
 category tree and the "uncategorized types" listing answer 500 for every user
 """
 from typing import Any
+from cmdb.utils import is_strict_int
 # -------------------------------------------------------------------------------------------------------------------- #
 
 __all__ = ['is_type_id', 'readable_type_ids']
@@ -37,7 +38,7 @@ def is_type_id(value: Any) -> bool:
     Returns:
         bool: True for a positive integer (a bool is not one)
     """
-    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+    return is_strict_int(value) and value > 0
 
 
 def readable_type_ids(values: Any) -> list[int]:

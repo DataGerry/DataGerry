@@ -31,18 +31,14 @@ SEARCH_REGEX_FLAGS: str = 'ims'
 #: literal (escaped) match. Both must stay in sync so a fallback behaves like a successful compile
 SEARCH_REGEX_RE_FLAGS: int = re.IGNORECASE | re.MULTILINE | re.DOTALL
 
-#: The field every search term matches against: the flattened values of an object's own fields. Shared by the
-#: search and its quick count, which must find the same objects for the same term
-SEARCH_VALUE_FIELD: str = 'fields.value'
-
 
 #: The stored field kinds whose value is another CmdbObject's public_id. Only a row of one of these kinds
 #: makes an object findable through what it references - a number field whose value happens to equal
-#: some object's id is a number, not a reference
+#: some object's id is a number, not a reference. A location row is not one either: it stores the id of a
+#: location node, not of an object
 REFERENCE_FIELD_KINDS: tuple[str, ...] = (
     FieldType.REFERENCE.value,
     FieldType.REF_SECTION.value,
-    FieldType.LOCATION.value,
 )
 
 #: The most referenced-object ids a search term is matched through as a plain `$in` list. The list

@@ -18,28 +18,39 @@ Helper methods shared by the CmdbLocation REST routes
 """
 from copy import deepcopy
 from logging import Logger, getLogger
-from typing import Any, NamedTuple, Collection
+from typing import Any, NamedTuple
 
 from flask import abort
 
 from cmdb.manager import ObjectsManager, LocationsManager
 from cmdb.manager.locations_manager import usable_object_ids
+from cmdb.manager.object_scope_blocks import ObjectScopeBlocks
 
-from cmdb.models.object_model import CmdbObject, CmdbObjectFieldKey, CmdbObjectKey
+from cmdb.models.object_model import CmdbObject, CmdbObjectFieldKey, CmdbObjectKey, CmdbObjectScopeKey
 from cmdb.models.type_model.cmdb_type import CmdbType
 from cmdb.models.type_model.field_type_enum import FieldType
 from cmdb.models.user_model import CmdbUser
 from cmdb.models.location_model.location_node import LocationNode
-from cmdb.framework.rendering.render_list import RenderList
+from cmdb.framework.rendering.cmdb_multi_render import CmdbMultiRender
+from cmdb.framework.rendering.render_lookups import RenderLookups
 from cmdb.framework.rendering.render_result import RenderResult
-from cmdb.security.acl.helpers import verify_access
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.framework.write_ledger import WriteLedger
+from cmdb.framework.access_engine import (
+    AccessDecision,
+    can,
+    classes_of_fields,
+    verify_object_allowed,
+    verify_type_reachable,
+)
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
 from cmdb.models.object_model.object_constants import ObjectWriteVerb
 from cmdb.models.location_model.location_constants import RootLocationDefault, LocationKey
+from cmdb.models.location_model import EVERY_NODE_VISIBLE, TypeVisibility
 
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_read_scope import (
     abort_unless_location_readable,
-    read_denied_type_ids,
+    LocationReadScope,
+    read_location_scope,
 )
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_constants import (
     LINKED_OBJECT_DENIED_MSG,
@@ -160,7 +171,8 @@ def object_write_blocker(
             or None when it is allowed
     """
     try:
-        verify_access(object_type, request_user, AccessControlPermission.READ)
+        # Reached on some objects is enough here: every caller judges the object itself next
+        verify_type_reachable(request_user, ScopeOperation.VIEW, object_type.public_id)
     except AccessDeniedError:
         return read_denied_message.format(object_id=object_id)
 
@@ -207,6 +219,40 @@ def authorize_object_placement(
         abort(403, blocker)
 
 
+def abort_unless_move_allowed(cmdb_object: CmdbObject, object_type: CmdbType, parent: int | None,
+                              request_user: CmdbUser) -> None:
+    """
+    Judges a placement write as the edit of the object it is - on the object, not only its Type
+
+    The caller has to READ the stored object and may EDIT it from the stored state into the state placed at
+    ``parent`` (``can()``, both states with their scope blocks): a conditional edit grant moves only the objects its
+    conditions match, and never one out of them - a ``within`` condition judges the new placement. The location field
+    is the one changed field, so the granting roles have to write it
+
+    Args:
+        cmdb_object (CmdbObject): The object as stored
+        object_type (CmdbType): Its resolved CmdbType - the fields' classes are read from it
+        parent (int | None): The new parent CmdbLocation id, or None to remove the placement
+        request_user (CmdbUser): The caller
+
+    Raises:
+        HTTPException: 403 when the caller may not read the object, or may not change it into the moved state
+    """
+    before: dict[str, Any] = CmdbObject.to_json(cmdb_object)
+
+    try:
+        verify_object_allowed(request_user, ScopeOperation.VIEW, before)
+    except AccessDeniedError:
+        abort(403, LINKED_OBJECT_DENIED_MSG.format(object_id=cmdb_object.get_public_id()))
+
+    after: dict[str, Any] = CmdbObject.to_json(with_location_parent(cmdb_object, parent))
+    decision: AccessDecision = can(request_user, ScopeOperation.EDIT, before, after,
+                                   field_classes=classes_of_fields(object_type.get_fields()))
+
+    if not decision.allowed:
+        abort(403, LINKED_OBJECT_UPDATE_DENIED_MSG.format(object_id=cmdb_object.get_public_id()))
+
+
 def read_placeable_object(
         object_id: int,
         objects_manager: ObjectsManager,
@@ -239,14 +285,37 @@ def read_placeable_object(
     return PlacementTarget(linked_object, object_type)
 
 
+def placed_document(object_doc: dict[str, Any], parent: int | None) -> dict[str, Any]:
+    """
+    A copy of an object document as a placement leaves it - every location-kind field holding ``parent``
+
+    The one rule of a placement on an object's fields (``with_location_parent`` builds on it); the field entries are
+    copied, so the stored document is left as it was whatever is later written into the copy
+
+    Args:
+        object_doc (dict[str, Any]): The stored object document
+        parent (int | None): The parent CmdbLocation id the placement stores; None clears it
+
+    Returns:
+        dict[str, Any]: The placed copy
+    """
+    fields: list[Any] = [
+        {**entry, CmdbObjectFieldKey.VALUE.value: parent}
+        if isinstance(entry, dict) and entry.get(CmdbObjectFieldKey.TYPE.value) == FieldType.LOCATION
+        else dict(entry) if isinstance(entry, dict) else entry
+        for entry in object_doc.get(CmdbObjectKey.FIELDS.value) or []
+    ]
+
+    return {**object_doc, CmdbObjectKey.FIELDS.value: fields}
+
+
 def with_location_parent(cmdb_object: CmdbObject, parent: int | None) -> CmdbObject:
     """
     Answers a copy of an object as it reads once its location field is pointed at ``parent``
 
-    The in-memory twin of ``ObjectsManager.set_location_field_for_objects``: every field of the location
-    kind takes the new value. A caller that read the object before that write hands this on, so what is
-    derived from it - the node name, when the location field is a summary field - matches the stored
-    object without reading it again
+    The in-memory twin of ``ObjectsManager.set_location_field_for_objects`` (``placed_document`` on the object's
+    document). A caller that read the object before that write hands this on, so what is derived from it - the node
+    name, when the location field is a summary field - matches the stored object without reading it again
 
     Args:
         cmdb_object (CmdbObject): The object as read before the write; left untouched
@@ -255,14 +324,8 @@ def with_location_parent(cmdb_object: CmdbObject, parent: int | None) -> CmdbObj
     Returns:
         CmdbObject: The copy carrying the new placement
     """
-    # The serialised form still shares the field entries with the object, so it is copied whole
-    placed: CmdbObject = CmdbObject.from_data(deepcopy(CmdbObject.to_json(cmdb_object)))
-
-    for field in placed.fields:
-        if isinstance(field, dict) and field.get(CmdbObjectFieldKey.TYPE) == FieldType.LOCATION:
-            field[CmdbObjectFieldKey.VALUE.value] = parent
-
-    return placed
+    # The serialised form still shares its nested values with the object, so it is copied whole
+    return CmdbObject.from_data(placed_document(deepcopy(CmdbObject.to_json(cmdb_object)), parent))
 
 
 def is_explicit_location_name(raw_name: str | None) -> bool:
@@ -278,27 +341,30 @@ def is_explicit_location_name(raw_name: str | None) -> bool:
     return raw_name not in ('', None)
 
 
-def derive_location_name(cmdb_object: CmdbObject, request_user: CmdbUser) -> str:
+def derive_location_name(cmdb_object: CmdbObject, request_user: CmdbUser,
+                         object_type: CmdbType | None = None) -> str:
     """
     Derives a CmdbLocation's name from its object: the rendered summary line, else ``ObjectID: <id>``
 
     Rendered without reference expansion: the summary line is built from the object's own values, so
-    loading what the object references would only cost queries. An object whose type cannot be read
-    renders nothing, and takes the fallback name too
+    loading what the object references would only cost queries. The object's Type, when the caller holds it, is
+    handed to the render as already read: the name is stored data the write itself authorized, so it is derived from
+    the Type whoever writes (the render keeps only the Types its user may read among those it loads itself). An
+    object whose type cannot be read renders nothing, and takes the fallback name too
 
     Args:
         cmdb_object (CmdbObject): The linked CmdbObject, already read by the caller
         request_user (CmdbUser): The user the summary line is rendered for
+        object_type (CmdbType | None): The object's Type when the caller holds it. Defaults to None
 
     Returns:
         str: The derived name
     """
-    rendered_list: list[RenderResult | dict[str, Any]] = RenderList(
-        [cmdb_object], request_user,
-    ).render_result_list(raw=True)
+    known: RenderLookups = RenderLookups(types={object_type.public_id: object_type} if object_type else {})
+    rendered_list: list[RenderResult] = CmdbMultiRender([cmdb_object], request_user, shared_lookups=known).result()
 
     if rendered_list:
-        summary_line: str | None = rendered_list[0]['summary_line']
+        summary_line: str | None = rendered_list[0].summary_line
 
         if summary_line not in ('', None):
             return summary_line
@@ -371,7 +437,7 @@ def build_location_forest(
 def build_location_level(
         child_locations: list[dict[str, Any]],
         locations_manager: LocationsManager,
-        denied_type_ids: Collection[int] = ()) -> list[dict[str, Any]]:
+        visibility: TypeVisibility = EVERY_NODE_VISIBLE) -> list[dict[str, Any]]:
     """
     Serialises one level of the location tree, flagging which nodes have children of their own
 
@@ -385,14 +451,13 @@ def build_location_level(
     Args:
         child_locations (list[dict[str, Any]]): The CmdbLocation dicts of a single tree level
         locations_manager (LocationsManager): db interface used for the grouped children lookup
-        denied_type_ids (Collection[int]): Types the reader may not READ - a child of one does not make a node
-            expandable
+        visibility (TypeVisibility): What the reader may see (``read_location_scope``)
 
     Returns:
         list[dict[str, Any]]: The level's nodes, each with an added ``has_children`` boolean
     """
     node_ids: list[int] = [location[LocationKey.PUBLIC_ID.value] for location in child_locations]
-    parents_with_children: set[int] = locations_manager.get_parents_with_children(node_ids, denied_type_ids)
+    parents_with_children: set[int] = locations_manager.get_parents_with_children(node_ids, visibility)
 
     nodes: list[dict[str, Any]] = []
 
@@ -407,6 +472,28 @@ def build_location_level(
 
 
 # ------------------------------------------ OBJECT-DRIVEN LOCATION SYNC --------------------------------------------- #
+
+def placement_unchanged(previous_object: dict[str, Any], new_data: dict[str, Any], location_name: str | None) -> bool:
+    """
+    Whether an update leaves the object's placement as it is - the same location value and no explicit node name
+
+    Such an update neither moves the object nor renames its node, so nothing about the placement is judged or mirrored
+    again: an update judges only what it changes - also a stored placement that became invalid since
+    no longer blocks an unrelated edit
+
+    Args:
+        previous_object (dict[str, Any]): The stored object
+        new_data (dict[str, Any]): The candidate document
+        location_name (str | None): The transient node name the write carries; None when it carries none
+
+    Returns:
+        bool: True when both carry a location field with the same value and no name is given
+    """
+    had_field, previous_parent = extract_object_location_parent(previous_object.get(CmdbObjectKey.FIELDS.value) or [])
+    has_field, parent = extract_object_location_parent(new_data.get(CmdbObjectKey.FIELDS.value) or [])
+
+    return had_field and has_field and parent == previous_parent and location_name is None
+
 
 def extract_object_location_parent(fields: list[dict[str, Any]]) -> tuple[bool, int | None]:
     """
@@ -442,7 +529,7 @@ def extract_object_location_parent(fields: list[dict[str, Any]]) -> tuple[bool, 
 def validate_shared_move_parent(
         parent: int | None,
         locations_manager: LocationsManager,
-        denied_type_ids: list[int]) -> None:
+        visibility: TypeVisibility) -> None:
     """
     Validates the target parent of a placement change - the half that does not depend on the object
 
@@ -459,8 +546,7 @@ def validate_shared_move_parent(
     Args:
         parent (int | None): The new parent CmdbLocation id, or None to remove the placement
         locations_manager (LocationsManager): db interface for CmdbLocations
-        denied_type_ids (list[int]): The Types the caller's group may not READ (``read_denied_type_ids``); empty
-            when nothing is denied, which costs no read
+        visibility (TypeVisibility): What the reader may see (``read_location_scope``)
 
     Raises:
         HTTPException: 400 when the parent does not exist or is not selectable as a parent; 403 when the parent, or a
@@ -474,7 +560,7 @@ def validate_shared_move_parent(
     if not parent_location:
         abort(400, f"The selected parent Location (ID:{parent}) does not exist!")
 
-    abort_unless_location_readable(locations_manager, parent, denied_type_ids)
+    abort_unless_location_readable(locations_manager, parent, visibility)
 
     if not parent_location.get(LocationKey.TYPE_SELECTABLE.value, True):
         abort(400, f"The selected parent Location (ID:{parent}) is not selectable as a parent!")
@@ -484,7 +570,7 @@ def validate_object_location_change(
         object_id: int,
         parent: int | None,
         locations_manager: LocationsManager,
-        denied_type_ids: list[int]) -> None:
+        visibility: TypeVisibility) -> None:
     """
     Validates a pending change to an object's location placement, aborting 400 (or 403) when invalid
 
@@ -500,7 +586,7 @@ def validate_object_location_change(
         object_id (int): public_id of the CmdbObject whose location is changing
         parent (int | None): The new parent CmdbLocation id, or None to remove the placement
         locations_manager (LocationsManager): db interface for CmdbLocations
-        denied_type_ids (list[int]): The Types the caller's group may not READ (``read_denied_type_ids``)
+        visibility (TypeVisibility): What the reader may see (``read_location_scope``)
 
     Raises:
         HTTPException: 400 when the parent does not exist, is not selectable as a parent, or the
@@ -511,7 +597,7 @@ def validate_object_location_change(
     if not is_new_parent(existing, parent):
         return
 
-    validate_shared_move_parent(parent, locations_manager, denied_type_ids)
+    validate_shared_move_parent(parent, locations_manager, visibility)
     abort_if_location_cycle(existing, parent, locations_manager)
 
 
@@ -593,14 +679,13 @@ def delete_location_with_reparenting(
             write already made undone
         werkzeug.exceptions.InternalServerError: When a failure's undo could not finish - the 500 names the
             writes still in effect
+        BaseManagerGetError | BaseManagerIterationError | BaseManagerUpdateError: If the scope blocks of the objects
+            below the node could not be refreshed - the delete itself stands
 
     Returns:
         bool: True if the location was deleted
     """
     public_id: int = location[LocationKey.PUBLIC_ID.value]
-    # 'parent' is nullable in the schema; a node without one is refused by delete_location below,
-    # unless it has no children at all - in which case there is no object field to re-point either
-    grandparent_id: int | None = location.get(LocationKey.PARENT.value)
 
     # Everything the three writes change, read BEFORE the first of them: the node itself, its direct children
     # (whose parent the promotion rewrites) and the objects owning those children (whose field is re-pointed)
@@ -610,29 +695,74 @@ def delete_location_with_reparenting(
 
     # All-or-nothing by compensation (MongoDB transactions need a replica set): each write is recorded before it
     # runs, so a failure part-way puts the children back under this node, the node back, and the object fields
-    # back at it - and the request fails with the error it hit
-    with undone_on_failure(LOCATION_DELETE_UNDO_INCOMPLETE_MSG) as ledger:
-        for child in children:
-            ledger.updated(locations_manager, child[LocationKey.PUBLIC_ID.value], child)
+    # back at it - and the request fails with the error it hit. The scope blocks below the node follow the tree as it
+    # ends up - removed, or put back by the undo
+    scoped_ids: list[int] = [*usable_object_ids([location]), *child_object_ids]
 
-        if stored_node:
-            ledger.deleted(locations_manager, public_id, stored_node)
+    try:
+        with undone_on_failure(LOCATION_DELETE_UNDO_INCOMPLETE_MSG) as ledger:
+            ack: bool = _delete_and_reparent(ledger, location, stored_node, children, locations_manager,
+                                             objects_manager)
+    except BaseException:
+        # The undo re-points the fields before it restores the node, so the blocks it left were computed against a
+        # half-restored tree: recompute them against the restored one. Best-effort - the request fails with its error
+        ObjectScopeBlocks(objects_manager).try_refresh_naming(scoped_ids, (CmdbObjectScopeKey.LOCATIONS,))
+        raise
 
-        # promotes the child location NODES onto the grandparent, then removes this node
-        ack: bool = locations_manager.delete_location(public_id, stored_node, children)
+    ObjectScopeBlocks(objects_manager).refresh_naming(scoped_ids, (CmdbObjectScopeKey.LOCATIONS,))
 
-        if child_object_ids:
-            # Only the location field is put back - a full-object snapshot would also overwrite any other edit
-            # made to one of these objects in the meantime
-            ledger.compensated(
-                CmdbObject.COLLECTION,
-                f"the location field of CmdbObject(s) {child_object_ids}",
-                undo=lambda: objects_manager.set_location_field_for_objects(child_object_ids, public_id),
-                verify=lambda: location_fields_point_at(objects_manager, child_object_ids, public_id),
-            )
+    return ack
 
-            # keep the mirrored object fields in sync with the re-parented nodes
-            objects_manager.set_location_field_for_objects(child_object_ids, grandparent_id)
+
+def _delete_and_reparent(
+        ledger: WriteLedger,
+        location: dict[str, Any],
+        stored_node: dict[str, Any] | None,
+        children: list[dict[str, Any]],
+        locations_manager: LocationsManager,
+        objects_manager: ObjectsManager) -> bool:
+    """
+    The three ledgered writes of a location delete: the children promoted, the node removed, the object fields
+    re-pointed - each recorded before it runs
+
+    Args:
+        ledger (WriteLedger): Records every write, so a failure part-way is undone
+        location (dict[str, Any]): The CmdbLocation to delete
+        stored_node (dict[str, Any] | None): The node as stored
+        children (list[dict[str, Any]]): Its direct children as stored
+        locations_manager (LocationsManager): db interface for CmdbLocations
+        objects_manager (ObjectsManager): db interface for CmdbObjects
+
+    Returns:
+        bool: True if the location was deleted
+    """
+    public_id: int = location[LocationKey.PUBLIC_ID.value]
+    # 'parent' is nullable in the schema; a node without one is refused by delete_location below,
+    # unless it has no children at all - in which case there is no object field to re-point either
+    grandparent_id: int | None = location.get(LocationKey.PARENT.value)
+    child_object_ids: list[int] = usable_object_ids(children)
+
+    for child in children:
+        ledger.updated(locations_manager, child[LocationKey.PUBLIC_ID.value], child)
+
+    if stored_node:
+        ledger.deleted(locations_manager, public_id, stored_node)
+
+    # promotes the child location NODES onto the grandparent, then removes this node
+    ack: bool = locations_manager.delete_location(public_id, stored_node, children)
+
+    if child_object_ids:
+        # Only the location field is put back - a full-object snapshot would also overwrite any other edit
+        # made to one of these objects in the meantime
+        ledger.compensated(
+            CmdbObject.COLLECTION,
+            f"the location field of CmdbObject(s) {child_object_ids}",
+            undo=lambda: objects_manager.set_location_field_for_objects(child_object_ids, public_id),
+            verify=lambda: location_fields_point_at(objects_manager, child_object_ids, public_id),
+        )
+
+        # keep the mirrored object fields in sync with the re-parented nodes
+        objects_manager.set_location_field_for_objects(child_object_ids, grandparent_id)
 
     return ack
 
@@ -721,12 +851,11 @@ def validate_object_location_move(
     """
     Read-only validation of a placement move; returns the object and its type for the caller to reuse
 
-    Reads the object and refuses a caller who may not move it (``read_placeable_object``), then confirms the
-    object declares a location field and the target placement is legal (parent exists, is readable by the caller,
-    is selectable-as-parent, no cycle - via validate_object_location_change). The type is the one the read resolved,
-    read once. Writes
-    nothing. The bulk move (``validate_object_location_moves``) runs the same checks with the batch's shared
-    reads hoisted
+    Reads the object and refuses a caller who may not move it (``read_placeable_object``, then the move judged as an
+    edit of the object - ``abort_unless_move_allowed``), then confirms the object declares a location field and the
+    target placement is legal (parent exists, is readable by the caller, is selectable-as-parent, no cycle - via
+    validate_object_location_change). The type is the one the read resolved, read once. Writes nothing. The bulk move
+    (``validate_object_location_moves``) runs the same checks with the batch's shared reads hoisted
 
     Args:
         object_id (int): public_id of the CmdbObject to move
@@ -744,9 +873,10 @@ def validate_object_location_move(
         PlacementTarget: The moved object and its resolved CmdbType (reused by move_object_location)
     """
     target: PlacementTarget = read_placeable_object(object_id, objects_manager, request_user)
+    abort_unless_move_allowed(target.cmdb_object, target.object_type, parent, request_user)
 
     abort_if_not_placeable(target.cmdb_object)
-    validate_object_location_change(object_id, parent, locations_manager, read_denied_type_ids(request_user))
+    validate_object_location_change(object_id, parent, locations_manager, read_location_scope(request_user))
 
     return target
 
@@ -765,7 +895,8 @@ def validate_object_location_moves(
 
     - the objects are fetched in ONE ``$in`` query instead of one read per object
     - each distinct type is resolved ONCE, and the caller's READ + UPDATE on it is decided once
-      (``authorize_object_placement``), however many objects of it are in the batch
+      (``authorize_object_placement``), however many objects of it are in the batch; each object is then judged
+      itself - READ, and the move as an edit (``abort_unless_move_allowed``)
     - the target parent is the same for the entire batch, so its existence, readability (the caller's denied
       Types are resolved once) and selectable-as-parent checks run once rather than per object; the per-object
       cycle check still runs individually, because it depends on where each object currently sits
@@ -812,9 +943,12 @@ def validate_object_location_moves(
             authorize_object_placement(current_object, object_type, objects_manager, request_user)
             types_by_id[type_id] = object_type
 
+        # The Type allows moving some of its objects; this one has to be among them
+        abort_unless_move_allowed(current_object, types_by_id[type_id], parent, request_user)
+
     # The caller's denied Types, once for the batch: the parent is shared, and so is the question whether it may be seen
-    denied_type_ids: list[int] = read_denied_type_ids(request_user)
-    validate_shared_move_parent(parent, locations_manager, denied_type_ids)
+    visibility: LocationReadScope = read_location_scope(request_user)
+    validate_shared_move_parent(parent, locations_manager, visibility)
 
     validated_targets: dict[int, PlacementTarget] = {}
 
@@ -849,8 +983,9 @@ def move_object_location(
     updates BOTH sides of the object<->location mirror: the object's location field value and its
     CmdbLocation node (created / re-parented / removed by sync_object_location, which promotes the
     node's children onto its own parent when the placement is removed). ``parent`` None removes the
-    placement. This is a targeted placement change - it deliberately does NOT bump the object
-    version or emit an edit log / webhook (unlike the full object-edit pipeline)
+    placement. This is a targeted placement change - it does NOT bump the object version or emit an edit log /
+    webhook itself; when a Field Rule fires on the move, the routes write its values afterwards and record the edit
+    (``placement_rules``)
 
     Args:
         object_id (int): public_id of the CmdbObject to move
@@ -922,7 +1057,7 @@ def sync_object_location(
 
         # The stored object is read only when the name has to be derived from it
         resolved_name: str = location_name if is_explicit_location_name(location_name) else derive_location_name(
-            cmdb_object or read_linked_object(object_id, objects_manager, None), request_user,
+            cmdb_object or read_linked_object(object_id, objects_manager, None), request_user, object_type,
         )
 
         if existing:
@@ -937,6 +1072,9 @@ def sync_object_location(
                 'type_selectable': object_type.selectable_as_parent,
                 'name': resolved_name,
             })
+
+        # The object's own chain, and the chain of every object placed below it
+        ObjectScopeBlocks(objects_manager).refresh_naming([object_id], (CmdbObjectScopeKey.LOCATIONS,))
     except Exception as err:
         LOGGER.error("[sync_object_location] Failed to sync Location for Object ID:%s: %s. Type: %s",
                      object_id, err, type(err))

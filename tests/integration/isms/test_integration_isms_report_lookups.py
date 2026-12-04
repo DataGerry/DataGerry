@@ -19,7 +19,7 @@ Integration tests for the shared ISMS report lookup builders against a real Mong
 ``object_reference_lookup_stages`` joins only the one key each report column reads - not the CmdbObject's
 ``fields`` - and never the label of a type the reader may not READ; ``risk_reference_lookup_stages`` keeps an
 assessment whose risk no longer exists. ``resolve_assessed_objects`` blanks an object of a type the reader may
-not READ, read through the real ObjectsManager and the real ACL
+not READ, read through the real ObjectsManager and the real access rules
 """
 from datetime import datetime, timezone
 from typing import Any
@@ -34,8 +34,8 @@ from cmdb.models.object_group_model import CmdbObjectGroup
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
-from cmdb.security.acl.builder import resolve_denied_type_ids
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.framework.ipam.reference_disclosure import hidden_types_of
+from cmdb.models.access_model import ScopeOperation
 from cmdb.utils import Builder
 from cmdb.interface.rest_api.routes.isms_routes.isms_report_constants import (
     HIDDEN_OBJECT_LABEL,
@@ -49,6 +49,7 @@ from cmdb.interface.rest_api.routes.isms_routes.isms_report_helper import (
 )
 
 from tests.utils.ipam_doc_builders import make_type_doc
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 TYPE_ID: int = 99581
@@ -61,20 +62,20 @@ TYPE_LABEL: str = 'Lookup Server'
 GROUP_NAME: str = 'Lookup Group'
 FIELD_VALUE: str = 'must not be joined'
 MISSING_OBJECT_ID: int = 99588
-# A group no ACL names: denied every type with an activated ACL, and the type here has one
+# A group no seeded role is assigned to: denied every restricted type, and the type here is one
 READER_GROUP_ID: int = 99587
 OBJECT_KEY: str = 'object'
-ADMIN_ONLY_ACL: dict[str, Any] = {
-    'activated': True, 'groups': {'includes': {str(ADMIN_GROUP_ID): ['CREATE', 'READ', 'UPDATE', 'DELETE']}},
-}
+ALL_OPERATIONS: list[ScopeOperation] = list(ScopeOperation)
 
 
 @pytest.fixture(name='assessments')
 def fixture_assessments(database_manager: MongoDatabaseManager, database_name: str):
-    """An object (with a field), a group sharing its id, a risk, and two assessments; removed again"""
+    """
+    An object (with a field) of a Type restricted to the administrators by a seeded role, a group sharing
+    its id, a risk, and two assessments; removed again
+    """
     seeds: dict[str, list[dict[str, Any]]] = {
-        CmdbType.COLLECTION: [{**make_type_doc(TYPE_ID, 'isms-lookup-server'), 'label': TYPE_LABEL,
-                               'acl': ADMIN_ONLY_ACL}],
+        CmdbType.COLLECTION: [{**make_type_doc(TYPE_ID, 'isms-lookup-server'), 'label': TYPE_LABEL}],
         CmdbObject.COLLECTION: [{'public_id': OBJECT_ID, 'type_id': TYPE_ID, 'active': True, 'author_id': 1,
                                  'creation_time': datetime.now(timezone.utc),
                                  'fields': [{'name': 'dg-name', 'value': FIELD_VALUE}]}],
@@ -97,8 +98,12 @@ def fixture_assessments(database_manager: MongoDatabaseManager, database_name: s
     for collection, docs in seeds.items():
         database_manager.get_collection(collection, database_name).insert_many([dict(doc) for doc in docs])
 
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID, [TYPE_ID],
+                                            ALL_OPERATIONS)
+
     yield database_manager.get_collection(IsmsRiskAssessment.COLLECTION, database_name)
 
+    remove_type_access(database_manager.connector.client[database_name], access)
     _purge()
 
 
@@ -109,7 +114,7 @@ def _run(assessments, public_id: int, stages: list[dict[str, Any]]) -> list[dict
 
 def test_each_join_keeps_only_the_key_the_report_reads(assessments) -> None:
     """The object brings its type_id, the group its name, the type its label - nothing else"""
-    joined = _run(assessments, ASSESSMENT_ID, object_reference_lookup_stages([]))[0]
+    joined = _run(assessments, ASSESSMENT_ID, object_reference_lookup_stages({}))[0]
 
     assert joined[ReportAlias.OBJECT.value] == [{'type_id': TYPE_ID}]
     assert joined[ReportAlias.OBJECT_GROUP.value] == [{'name': GROUP_NAME}]
@@ -132,43 +137,43 @@ def test_a_resolving_risk_is_joined(assessments) -> None:
     assert rows[0][ReportAlias.RISK.value]['name'] == 'Lookup risk'
 
 
-def test_the_label_of_a_denied_type_is_not_joined(assessments) -> None:
-    """The object is still joined - its id must reach the resolver - but its type's label is not"""
-    joined = _run(assessments, ASSESSMENT_ID, object_reference_lookup_stages([TYPE_ID]))[0]
+def test_the_label_of_a_hidden_object_is_not_joined(assessments) -> None:
+    """Outside the reader's filter, the object brings no type, so no label - the assessment's own id stays"""
+    joined = _run(assessments, ASSESSMENT_ID, object_reference_lookup_stages({'type_id': {'$nin': [TYPE_ID]}}))[0]
 
-    assert joined[ReportAlias.OBJECT.value] == [{'type_id': TYPE_ID}]
+    assert joined[ReportAlias.OBJECT.value] == []
     assert joined[ReportAlias.OBJECT_TYPE.value] == []
+    assert joined['object_id'] == OBJECT_ID
 
 
-def test_the_label_of_another_denied_type_does_not_matter(assessments) -> None:
-    """Only the object's own type decides"""
-    joined = _run(assessments, ASSESSMENT_ID, object_reference_lookup_stages([TYPE_ID + 1]))[0]
+def test_a_filter_admitting_the_object_joins_its_label(assessments) -> None:
+    """Only the object itself decides"""
+    joined = _run(assessments, ASSESSMENT_ID, object_reference_lookup_stages({'type_id': {'$nin': [TYPE_ID + 1]}}))[0]
 
     assert joined[ReportAlias.OBJECT_TYPE.value] == [{'label': TYPE_LABEL}]
 
 
 def _resolved(rest_api, database_manager: MongoDatabaseManager, group_id: int) -> list[Any]:
     """The seeded object and a missing one, resolved for a member of the group - denied types read from Mongo"""
-    reader = CmdbUser(public_id=1, user_name='isms-lookup-reader', active=True, group_id=group_id)
+    reader = CmdbUser(public_id=1, user_name='isms-lookup-reader', active=True, group_ids=[group_id])
     rows: list[dict[str, Any]] = [{OBJECT_KEY: OBJECT_ID, 'object_id_ref_type': 'OBJECT'},
                                   {OBJECT_KEY: MISSING_OBJECT_ID, 'object_id_ref_type': 'OBJECT'}]
 
     with rest_api.application.test_request_context():
-        denied: list[int] = resolve_denied_type_ids(reader, AccessControlPermission.READ)
-        resolve_assessed_objects(rows, OBJECT_KEY, ObjectsManager(database_manager), reader, denied)
+        resolve_assessed_objects(rows, OBJECT_KEY, ObjectsManager(database_manager), reader, hidden_types_of(reader))
 
     return [row[OBJECT_KEY] for row in rows]
 
 
 @pytest.mark.usefixtures('assessments')
 def test_an_object_of_a_type_the_reader_may_not_read_is_blank(rest_api, database_manager) -> None:
-    """The real ACL denies the type: the object is blank, the missing one still 'Unknown object'"""
+    """The real access rules deny the type: the object is blank, the missing one still 'Unknown object'"""
     assert _resolved(rest_api, database_manager, READER_GROUP_ID) == [HIDDEN_OBJECT_LABEL, UNKNOWN_OBJECT_LABEL]
 
 
 @pytest.mark.usefixtures('assessments')
 def test_an_administrator_gets_the_summary_line(rest_api, database_manager) -> None:
-    """The ACL grants the administrators READ: the object is named"""
+    """The seeded role grants the administrators VIEW: the object is named"""
     named, missing = _resolved(rest_api, database_manager, ADMIN_GROUP_ID)
 
     assert named not in (HIDDEN_OBJECT_LABEL, UNKNOWN_OBJECT_LABEL)

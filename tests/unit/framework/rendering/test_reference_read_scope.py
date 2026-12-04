@@ -16,7 +16,7 @@
 """
 Unit tests for cmdb.framework.rendering.reference_read_scope.ReferenceReadScope
 
-Pure tests: the denied-types read is patched. Pins that the scope asks for READ, reads the denied types
+Pure tests: the object-filter read is patched. Pins that the scope asks for READ, works out the user's object filter
 lazily and only once, reads nothing without a user, and starts with nothing recorded
 """
 from typing import Any
@@ -26,54 +26,54 @@ import pytest
 
 from cmdb.framework.rendering import reference_read_scope as scope_module
 from cmdb.framework.rendering.reference_read_scope import ReferenceReadScope
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
 # -------------------------------------------------------------------------------------------------------------------- #
 
-DENIED_TYPE_IDS: list[int] = [11, 12]
+OBJECT_FILTER: dict[str, Any] = {'type_id': {'$nin': [11, 12]}}
 
 
 @pytest.fixture(name='reads')
 def fixture_reads(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, Any]]:
-    """Records every denied-types read; each answers DENIED_TYPE_IDS."""
+    """Records every object-filter read; each answers OBJECT_FILTER."""
     reads: list[tuple[Any, Any]] = []
 
-    def _resolve(user: Any, permission: Any) -> list[int]:
-        reads.append((user, permission))
-        return list(DENIED_TYPE_IDS)
+    def _resolve(user: Any, operations: Any) -> dict[str, Any]:
+        reads.append((user, operations))
+        return dict(OBJECT_FILTER)
 
-    monkeypatch.setattr(scope_module, 'resolve_denied_type_ids', _resolve)
+    monkeypatch.setattr(scope_module, 'scope_filter', _resolve)
 
     return reads
 
 
-class TestTheDeniedTypes:
-    """denied_type_ids."""
+class TestTheObjectFilter:
+    """object_criteria."""
 
-    def test_they_are_the_users_read_denials(self, reads: list[tuple[Any, Any]]) -> None:
-        """Read for the scope's user and the READ permission"""
+    def test_it_is_the_users_read_filter(self, reads: list[tuple[Any, Any]]) -> None:
+        """Worked out for the scope's user and the READ permission"""
         user = Mock(name='user')
 
-        assert ReferenceReadScope(user).denied_type_ids == DENIED_TYPE_IDS
-        assert reads == [(user, AccessControlPermission.READ)]
+        assert ReferenceReadScope(user).object_criteria == OBJECT_FILTER
+        assert reads == [(user, [ScopeOperation.VIEW])]
 
-    def test_they_are_read_lazily(self, reads: list[tuple[Any, Any]]) -> None:
-        """A scope nobody asks costs no query - a render without references never pays it"""
+    def test_it_is_read_lazily(self, reads: list[tuple[Any, Any]]) -> None:
+        """A scope nobody asks costs nothing - a render without references never pays it"""
         ReferenceReadScope(Mock(name='user'))
 
         assert not reads
 
-    def test_they_are_read_once(self, reads: list[tuple[Any, Any]]) -> None:
+    def test_it_is_read_once(self, reads: list[tuple[Any, Any]]) -> None:
         """Every later ask is answered from the first read"""
         scope = ReferenceReadScope(Mock(name='user'))
 
         for _ in range(3):
-            assert scope.denied_type_ids == DENIED_TYPE_IDS
+            assert scope.object_criteria == OBJECT_FILTER
 
         assert len(reads) == 1
 
-    def test_without_a_user_nothing_is_denied(self, reads: list[tuple[Any, Any]]) -> None:
-        """No user reads unscoped, as everywhere else in the object layer - and queries nothing"""
-        assert ReferenceReadScope(None).denied_type_ids == []
+    def test_without_a_user_nothing_is_narrowed(self, reads: list[tuple[Any, Any]]) -> None:
+        """No user reads unscoped, as everywhere else in the object layer - and reads nothing"""
+        assert ReferenceReadScope(None).object_criteria == {}
         assert not reads
 
 

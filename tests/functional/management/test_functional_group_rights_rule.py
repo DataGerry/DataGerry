@@ -173,16 +173,16 @@ class TestRepairOfAStoredBadGroup:
         groups.insert_one({'public_id': BROKEN_GROUP_ID,
                            **_payload(f'group-{BROKEN_GROUP_ID}', [{}, GROUP_VIEW_RIGHT])})
         users.insert_one({'public_id': MEMBER_USER_ID, 'user_name': f'user-{MEMBER_USER_ID}', 'active': True,
-                          'group_id': BROKEN_GROUP_ID, 'password': 'hashed-stub'})
+                          'group_ids': [BROKEN_GROUP_ID], 'password': 'hashed-stub'})
 
         yield SimpleNamespace(public_id=MEMBER_USER_ID)
 
         users.delete_many({'public_id': MEMBER_USER_ID})
 
     def test_locked_before_the_repair(self, rest_api, member) -> None:
-        """GET and DELETE answer 400, and the member's own request a 500"""
-        assert rest_api.get(f'{ROUTE_URL}/{BROKEN_GROUP_ID}').status_code == HTTPStatus.BAD_REQUEST
-        assert rest_api.delete(f'{ROUTE_URL}/{BROKEN_GROUP_ID}').status_code == HTTPStatus.BAD_REQUEST
+        """GET and DELETE answer 500, and the member's own request a 500"""
+        assert rest_api.get(f'{ROUTE_URL}/{BROKEN_GROUP_ID}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+        assert rest_api.delete(f'{ROUTE_URL}/{BROKEN_GROUP_ID}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert rest_api.get(
             f'{ROUTE_URL}/{BROKEN_GROUP_ID}', user=member,
         ).status_code == HTTPStatus.INTERNAL_SERVER_ERROR

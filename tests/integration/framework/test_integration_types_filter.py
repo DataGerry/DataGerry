@@ -30,6 +30,10 @@ from cmdb.database import MongoDatabaseManager
 from cmdb.manager.types_manager import TypesManager
 from cmdb.manager.query_builder.builder_parameters import BuilderParameters
 from cmdb.models.type_model import CmdbType
+from cmdb.models.access_model import ScopeOperation
+from cmdb.models.group_model import ADMIN_GROUP_ID
+from cmdb.models.user_model import CmdbUser
+from tests.utils.type_access_seed import remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 NAME_FIELD: str = 'type-field'
@@ -136,3 +140,50 @@ class TestIteratePagination:
 
         assert [one_type.public_id for one_type in result.results] == EXPECTED_SECOND_PAGE_IDS
         assert result.total == EXPECTED_ACTIVE_COUNT
+
+
+# -------------------------------------------------------------------------------------------------------------------- #
+#                                         the operations a listed Type must grant                                      #
+# -------------------------------------------------------------------------------------------------------------------- #
+
+CREATE_ONLY_TYPE_ID: int = ACTIVE_TYPE_IDS[0]
+ADMIN: CmdbUser = CmdbUser(public_id=1, user_name='admin', active=True, group_ids=[ADMIN_GROUP_ID])
+
+
+@pytest.fixture(name='create_only')
+def fixture_create_only(database_manager: MongoDatabaseManager, database_name: str):
+    """The first seeded Type restricted to create + edit for the administrators - they may not view it"""
+    database = database_manager.connector.client.get_database(database_name)
+    seeded = seed_type_access(database, ADMIN_GROUP_ID, [CREATE_ONLY_TYPE_ID],
+                              [ScopeOperation.CREATE, ScopeOperation.EDIT])
+
+    yield
+
+    remove_type_access(database, seeded)
+
+
+def _listed(types_manager: TypesManager, operations: Any) -> set[int]:
+    """The seeded active Types listed for the administrator under the operations"""
+    result = types_manager.iterate(BuilderParameters(ACTIVE_FILTER, limit=0), ADMIN, operations)
+
+    return {type_.public_id for type_ in result.results}
+
+
+@pytest.mark.usefixtures('rest_api_app_context', 'create_only')
+class TestOperationsFilter:
+    """``TypesManager.iterate`` with operations, against real access rules"""
+
+    def test_view_leaves_the_create_only_type_out(self, types_manager: TypesManager) -> None:
+        """The default question"""
+        assert CREATE_ONLY_TYPE_ID not in _listed(types_manager, ScopeOperation.VIEW)
+
+    def test_create_lists_it(self, types_manager: TypesManager) -> None:
+        """What object-add asks"""
+        assert CREATE_ONLY_TYPE_ID in _listed(types_manager, [ScopeOperation.CREATE])
+
+    def test_several_operations_must_all_hold(self, types_manager: TypesManager) -> None:
+        """view + create: the create-only Type drops out, the others stay"""
+        listed: set[int] = _listed(types_manager, [ScopeOperation.VIEW, ScopeOperation.CREATE])
+
+        assert CREATE_ONLY_TYPE_ID not in listed
+        assert set(ACTIVE_TYPE_IDS[1:]) <= listed

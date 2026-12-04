@@ -61,6 +61,7 @@ import requests
 from cmdb.database.json_codec import default
 from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
 from cmdb.manager import TypesManager, UsersManager, WebhooksManager, WebhooksEventManager
+from cmdb.framework.object_icon_values import without_icon_data
 from cmdb.interface.rest_api.routes.webhook_routes.webhook_destination import (
     configured_allowed_hosts,
     refused_destination_reason,
@@ -74,10 +75,10 @@ from cmdb.class_schema.write_schema_helper import build_write_schema
 from cmdb.models.user_model import CmdbUser
 from cmdb.models.webhook_model.cmdb_webhook_model import CmdbWebhook
 from cmdb.models.webhook_model.webhook_event_type_enum import WebhookEventType
-from cmdb.utils import str_to_bool
+from cmdb.utils import request_cache, str_to_bool
 from cmdb.interface.blueprints.schema_error_format import describe_schema_errors
 from cmdb.interface.rest_api.routes.webhook_routes.webhook_constants import (
-    EVENT_TYPE_ACL_CACHE_KEY,
+    EVENT_TYPE_CACHE_KEY,
     SUBSCRIBED_WEBHOOKS_CACHE_KEY,
     WEBHOOK_OWNERS_CACHE_KEY,
     WEBHOOK_ACTIVE_DEFAULT,
@@ -96,12 +97,11 @@ from cmdb.interface.rest_api.routes.webhook_routes.webhook_constants import (
     WEBHOOK_TEXT_NOT_A_STRING_MSG,
     WEBHOOK_URL_NO_HOST_MSG,
     WEBHOOK_URL_DESTINATION_MSG,
-    TYPE_ACL_PROJECTION,
+    EVENT_TYPE_PROJECTION,
     WEBHOOK_URL_SCHEME_MSG,
 )
 from cmdb.models.webhook_model.webhook_constants import WebhookKey
 from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
-from cmdb.interface.route_utils import request_cache
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LOGGER: Logger = getLogger(__name__)
@@ -310,6 +310,8 @@ def build_webhook_payload(
     """
     Builds the event payload sent to webhook endpoints and stored as a CmdbWebhookEvent.
 
+    An icon's image is sent as ``[icon]`` (``object_icon_values.without_icon_data``) - before, after and in the changes
+
     Args:
         operation (WebhookEventType): The operation that triggered the event
         object_before (dict[str, Any] | None): Object state before the change
@@ -322,9 +324,9 @@ def build_webhook_payload(
     return {
         'event_time': datetime.now(timezone.utc),
         'operation': operation,
-        'object_before': object_before,
-        'object_after': object_after,
-        'changes': changes,
+        'object_before': without_icon_data(object_before),
+        'object_after': without_icon_data(object_after),
+        'changes': without_icon_data(changes),
     }
 
 
@@ -428,27 +430,27 @@ def read_subscribed_webhooks(request_user: CmdbUser, operation: WebhookEventType
 
 def read_event_type_document(request_user: CmdbUser, type_id: int | None) -> dict[str, Any] | None:
     """
-    Reads the ACL of the CmdbType an event is about - once per type per request
+    Reads the CmdbType an event is about - its public_id, once per type per request
 
     Args:
         request_user (CmdbUser): The user whose request triggered the event (selects the tenant)
         type_id (int | None): The object's type
 
     Returns:
-        dict[str, Any] | None: The type's document (its ``acl`` only), or None when there is no type to read (a
+        dict[str, Any] | None: The type's document (its ``public_id`` only), or None when there is no type to read (a
             missing type is remembered as None too)
     """
     if type_id is None:
         return None
 
-    cache: dict[str, Any] | None = request_cache(EVENT_TYPE_ACL_CACHE_KEY)
+    cache: dict[str, Any] | None = request_cache(EVENT_TYPE_CACHE_KEY)
 
     if cache is not None and type_id in cache:
         return cache[type_id]
 
     types_manager: TypesManager = ManagerProvider.get_manager(ManagerType.TYPES, request_user)
     found: list[dict[str, Any]] = types_manager.find(
-        criteria={TypeSchemaKey.PUBLIC_ID.value: type_id}, projection=TYPE_ACL_PROJECTION,
+        criteria={TypeSchemaKey.PUBLIC_ID.value: type_id}, projection=EVENT_TYPE_PROJECTION,
     )
     type_document: dict[str, Any] | None = found[0] if found else None
 
@@ -527,6 +529,7 @@ def send_webhook_event(
                 webhooks,
                 read_event_type_document(request_user, event_type_id(object_before, object_after)),
                 read_webhook_owners(request_user, webhooks),
+                tuple(state for state in (object_before, object_after) if state),
             )
 
         if not webhooks:

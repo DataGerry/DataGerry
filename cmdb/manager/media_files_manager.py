@@ -66,6 +66,7 @@ from cmdb.manager.gridfs_helper import (
     raise_gridfs_time_limit_failure,
 )
 from cmdb.utils import Builder
+from cmdb.models.object_model import CmdbObject, CmdbObjectKey
 
 from cmdb.framework.results import IterationResult
 from cmdb.framework.media_library.media_file import MediaFile
@@ -100,9 +101,13 @@ LOGGER: Logger = getLogger(__name__)
 # ``gridfs_helper.delete_gridfs_files``, which names the chunk collection itself
 MEDIA_FILES_COLLECTION: str = f'{MediaFile.COLLECTION}{GRIDFS_FILES_SUFFIX}'
 
-# What a subtree walk reads of each entry: its GridFS _id (what the delete removes) and its public_id (what its
-# children name as their parent)
-SUBTREE_PROJECTION: dict[str, int] = {MONGO_ID_FIELD: 1, MediaFileKey.PUBLIC_ID.value: 1}
+# What a subtree walk reads of each entry: its GridFS _id (what the delete removes), its public_id (what its
+# children name as their parent) and its references (a folder holding a file the deleter may not see is not deleted)
+# The joins of the visible-files read, and its count
+_EXISTING_REFERENCES: str = '_existing_references'
+_ADMITTED_REFERENCES: str = '_admitted_references'
+_VISIBLE_COUNT: str = 'total'
+SUBTREE_PROJECTION: dict[str, int] = {MONGO_ID_FIELD: 1, MediaFileKey.PUBLIC_ID.value: 1, MEDIA_FILE_REFERENCE_PATH: 1}
 
 # What a delete reads of the entry: only the GridFS _id it removes
 FILE_ID_PROJECTION: dict[str, int] = {MONGO_ID_FIELD: 1}
@@ -566,6 +571,108 @@ class MediaFilesManager(BaseManager):
             raise gridfs_failure(err, MediaFileManagerGetError) from err
 
         return IterationResult(results, total)
+
+    def get_many_visible_media_files(
+            self,
+            metadata: dict[str, Any],
+            object_filter: dict[str, Any],
+            limit: int = 0,
+            skip: int = 0,
+            sort: list[tuple[str, int]] | None = None,
+    ) -> IterationResult[dict[str, Any]]:
+        """
+        ``get_many_media_files`` for a reader who may not see every object: the files attached only to objects outside
+        ``object_filter`` are left out of the page and the total
+
+        A file is hidden when it has references, at least one of them names an existing object, and none of those
+        objects passes the filter (a file is as readable as **any** object it is attached to). One aggregation on the
+        files collection - two joins on the indexed object ``public_id`` (the existing referenced objects, and one the
+        filter admits), then the sort and the page; a cut page is counted by a second one. Each runs under
+        ``QUERY_TIME_LIMIT_MS``
+
+        Args:
+            metadata (dict[str, Any]): The list's own filter on the file documents
+            object_filter (dict[str, Any]): The CmdbObject filter of what the reader may see
+            limit (int): Maximum number of files to return; 0 for all. Defaults to 0
+            skip (int): Number of matching files to skip. Defaults to 0
+            sort (list[tuple[str, int]] | None): ``(key, direction)`` pairs; None keeps the storage order
+
+        Raises:
+            MediaFileManagerGetError: If the files could not be read, or a stored file document can not be read as a
+                MediaFile - around a ``DocumentQueryTimeLimitError`` when a read ran past its budget
+
+        Returns:
+            IterationResult[dict[str, Any]]: The page of visible MediaFiles and the number of visible matching files
+        """
+        visible: list[dict[str, Any]] = self._visible_files_stages(metadata, object_filter)
+        page: list[dict[str, Any]] = [*visible, *([Builder.sort_(dict(sort))] if sort else []),
+                                      *([Builder.skip_(skip)] if skip else []),
+                                      *([Builder.limit_(limit)] if limit else []),
+                                      Builder.project_({_EXISTING_REFERENCES: 0, _ADMITTED_REFERENCES: 0})]
+
+        try:
+            results: list[dict[str, Any]] = [MediaFile.to_json(MediaFile.from_data(document))
+                                             for document in self._aggregate_files(page)]
+        except (MediaFile.INIT_FROM_DATA_ERROR, MediaFile.TO_JSON_ERROR) as err:
+            LOGGER.error("[get_many_visible_media_files] a stored file can not be read: %s", err)
+            raise MediaFileManagerGetError(err) from err
+
+        if not limit and not skip:
+            return IterationResult(results, len(results))
+
+        counted: list[dict[str, Any]] = self._aggregate_files([*visible, Builder.count_(_VISIBLE_COUNT)])
+
+        return IterationResult(results, counted[0][_VISIBLE_COUNT] if counted else 0)
+
+
+    @staticmethod
+    def _visible_files_stages(metadata: dict[str, Any], object_filter: dict[str, Any]) -> list[dict[str, Any]]:
+        """
+        The stages keeping the files of ``metadata`` a reader limited to ``object_filter`` may see: no existing
+        referenced object, or one the filter admits
+
+        Args:
+            metadata (dict[str, Any]): The list's own filter on the file documents
+            object_filter (dict[str, Any]): The CmdbObject filter of what the reader may see
+
+        Returns:
+            list[dict[str, Any]]: The stages
+        """
+        id_only: dict[str, Any] = Builder.project_({MONGO_ID_FIELD: 0, CmdbObjectKey.PUBLIC_ID.value: 1})
+
+        return [
+            Builder.match_(metadata),
+            Builder.lookup_(CmdbObject.COLLECTION, MEDIA_FILE_REFERENCE_PATH, CmdbObjectKey.PUBLIC_ID.value,
+                            _EXISTING_REFERENCES, [Builder.limit_(1), id_only]),
+            Builder.lookup_(CmdbObject.COLLECTION, MEDIA_FILE_REFERENCE_PATH, CmdbObjectKey.PUBLIC_ID.value,
+                            _ADMITTED_REFERENCES, [Builder.match_(object_filter), Builder.limit_(1), id_only]),
+            Builder.match_({'$or': [{f'{_EXISTING_REFERENCES}.0': {'$exists': False}},
+                                    {f'{_ADMITTED_REFERENCES}.0': {'$exists': True}}]}),
+        ]
+
+
+    def _aggregate_files(self, pipeline: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """
+        Runs an aggregation on the file documents under ``QUERY_TIME_LIMIT_MS``
+
+        Args:
+            pipeline (list[dict[str, Any]]): The stages
+
+        Raises:
+            MediaFileManagerGetError: If the read failed - around a ``DocumentQueryTimeLimitError`` past its budget
+
+        Returns:
+            list[dict[str, Any]]: Every result
+        """
+        try:
+            return list(self.dbm.get_collection(MEDIA_FILES_COLLECTION, self.db_name).aggregate(
+                pipeline, maxTimeMS=QUERY_TIME_LIMIT_MS))
+        except ExecutionTimeout as err:
+            LOGGER.warning("[_aggregate_files] the read ran past %s ms: %s", QUERY_TIME_LIMIT_MS, err)
+            raise_gridfs_time_limit_failure(err, QUERY_TIME_LIMIT_MS, MediaFileManagerGetError)
+        except GRIDFS_DRIVER_ERRORS as err:
+            LOGGER.error("[_aggregate_files] %s: %s", type(err).__name__, err)
+            raise gridfs_failure(err, MediaFileManagerGetError) from err
 
 # --------------------------------------------------- CRUD - UPDATE -------------------------------------------------- #
 

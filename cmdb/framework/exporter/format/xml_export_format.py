@@ -27,6 +27,8 @@ from cmdb.models.object_model.cmdb_object_key_enum import (
     CmdbObjectMdsRowKey,
 )
 from cmdb.models.type_model.field_key_enum import FieldKey
+from cmdb.models.type_model.field_type_enum import FieldType
+from cmdb.framework.object_icon_values import icon_text_value
 from cmdb.framework.exporter.format.base_exporter_format import (
     BaseExporterFormat,
     TYPE_INFO_LABEL_KEY,
@@ -297,10 +299,13 @@ class XmlExportFormat(BaseExporterFormat):
             view (str): The view type for rendering
 
         Returns:
-            dict[str, Any]: A dictionary of field names and their rendered values, in the type's field order
+            dict[str, Any]: A dictionary of field names and their rendered values, in the type's field order - an
+                icon's as ``ICON_TEXT_PLACEHOLDER``
         """
         return {
-            field.get(FieldKey.NAME.value): BaseExporterFormat.summary_renderer(obj, field, view)
+            field.get(FieldKey.NAME.value): icon_text_value(field)
+            if field.get(FieldKey.TYPE.value) == FieldType.ICON.value
+            else BaseExporterFormat.summary_renderer(obj, field, view)
             for field in obj.fields
         }
 
@@ -374,7 +379,7 @@ class XmlExportFormat(BaseExporterFormat):
             cmdb_object (Element): The parent `<object>` element
             obj (RenderResult): The object whose multi-data sections are serialized
         """
-        sections = BaseExporterFormat.serialize_multi_data_sections(obj.multi_data_sections)
+        sections = BaseExporterFormat.serialize_multi_data_sections(obj.multi_data_sections, as_text=True)
 
         if not sections:
             return

@@ -50,6 +50,7 @@ FILE_LEVELS: dict[str, str] = {
     'framework_routes/cmdb_extendable_options/extendable_option_routes.py': ADMIN,
     'framework_routes/cmdb_locations/location_routes.py': ADMIN,
     'framework_routes/cmdb_objects/objects_routes.py': ADMIN,
+    'framework_routes/cmdb_objects/objects_person_groups_routes.py': ADMIN,
     'framework_routes/cmdb_section_templates/section_template_routes.py': ADMIN,
     'framework_routes/cmdb_types/types_routes.py': ADMIN,
     'framework_routes/object_groups_routes.py': ADMIN,
@@ -89,6 +90,20 @@ FILE_LEVELS: dict[str, str] = {
     # The tenant setup and the user writes: the account's own level
     'setup_routes/setup_routes.py': SUPER_ADMIN,
     'user_management_routes/users_routes.py': SUPER_ADMIN,
+    'user_management_routes/person_sync_routes.py': SUPER_ADMIN,
+    # The access rules are the tenant's setup like the sync: the writes need the account's own level
+    'access_routes/field_class_routes.py': SUPER_ADMIN,
+    'access_routes/scope_role_routes.py': SUPER_ADMIN,
+    'access_routes/scope_filter_routes.py': SUPER_ADMIN,
+    'access_routes/assignment_routes.py': SUPER_ADMIN,
+    'access_routes/access_rule_routes.py': SUPER_ADMIN,
+    # Its one route reads, like every read of the access rules: ADMIN
+    'access_routes/type_assignment_routes.py': ADMIN,
+    'access_routes/scope_catalogue_routes.py': ADMIN,
+    'access_routes/field_protection_routes.py': SUPER_ADMIN,
+    'access_routes/field_rule_routes.py': SUPER_ADMIN,
+    'access_routes/explain_routes.py': ADMIN,
+    'access_routes/history_routes.py': ADMIN,
     # Rebuilds or wipes the tenant's whole configuration
     'configuration_transfer_routes/configuration_transfer_routes.py': SUPER_ADMIN,
     # The feature and presentation surfaces: never the cloud API key
@@ -159,7 +174,31 @@ ROUTE_EXCEPTIONS: dict[str, dict[str, str]] = {
     'user_management_routes/users_routes.py': {
         'get_cmdb_users': ADMIN,
         'get_cmdb_user': ADMIN,
+        'get_cmdb_user_rights': ADMIN,
     },
+    # The same for the person sync: its reads and a user's person are ADMIN reads
+    'user_management_routes/person_sync_routes.py': {
+        'get_user_sync': ADMIN,
+        'get_group_sync': ADMIN,
+        'get_user_person': ADMIN,
+        'check_user_sync_route': ADMIN,
+    },
+    # Reading the access rules is an ADMIN read
+    'access_routes/field_class_routes.py': {'get_field_classes': ADMIN, 'get_field_class': ADMIN,
+                                            'get_field_class_usage': ADMIN},
+    'access_routes/scope_role_routes.py': {'get_scope_roles': ADMIN, 'get_scope_role': ADMIN,
+                                           'get_scope_role_usage': ADMIN},
+    'access_routes/scope_filter_routes.py': {'get_scope_filters': ADMIN, 'get_scope_filter': ADMIN},
+    'access_routes/assignment_routes.py': {'get_assignments': ADMIN, 'get_assignment': ADMIN,
+                                           'get_assignment_usage': ADMIN,
+                                           # Judges a scope, writes nothing - a read of the access rules
+                                           'check_assignment_scope': ADMIN, 'simulate_assignment_route': ADMIN},
+    'access_routes/field_protection_routes.py': {'get_field_protection': ADMIN, 'test_field_pattern': ADMIN},
+    'access_routes/field_rule_routes.py': {'get_field_rules': ADMIN, 'get_field_rule': ADMIN,
+                                           'check_field_rule': ADMIN},
+    'access_routes/history_routes.py': {'update_access_history_settings': SUPER_ADMIN},
+    # The Rule Wizard's dry run writes nothing - a read of the access rules
+    'access_routes/access_rule_routes.py': {'check_access_rule': ADMIN},
 }
 
 # Routes that declare no level at all: (file, function) -> why

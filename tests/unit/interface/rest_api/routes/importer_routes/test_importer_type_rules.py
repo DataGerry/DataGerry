@@ -23,13 +23,16 @@ rules that can only be answered against the stored type. Every rule returns a me
 raising, so no Flask app and no database are involved - the manager is a stub throughout.
 """
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 
 from cmdb.models.type_model import TypeSchemaKey, DG_LOCATION_FIELD_NAME
 from cmdb.models.special_type_model.special_type_enum import SpecialType
 from cmdb.interface.rest_api.routes.importer_routes.importer_type_constants import TypeImportError
+from cmdb.interface.rest_api.routes.importer_routes import importer_type_rules
 from cmdb.interface.rest_api.routes.importer_routes.importer_type_rules import (
+    unknown_field_class_error,
     special_type_license_error,
     uses_ports_license_error,
     validate_create_special_type,
@@ -39,7 +42,6 @@ from cmdb.interface.rest_api.routes.importer_routes.importer_type_rules import (
     type_name_conflict_error,
     stored_type_update_blocker,
     as_public_id,
-    acl_shape_error,
     new_identifiers_error,
 )
 from cmdb.models.type_model.type_constants import (
@@ -587,16 +589,17 @@ class TestValidateCreateSpecialType:
         assert SpecialType.SUBNET.value in result  # the message lists what is allowed
 
     @pytest.mark.parametrize('special_type', [SpecialType.PERSON, SpecialType.PERSON_GROUP], ids=str)
-    def test_a_member_that_is_not_creatable_is_rejected(self, special_type: SpecialType) -> None:
-        """PERSON and PERSON_GROUP have no schema for a new Type yet"""
+    def test_a_member_that_is_not_creatable_is_rejected(self, special_type: SpecialType,
+                                                         monkeypatch: pytest.MonkeyPatch) -> None:
+        """A member without a schema for a new Type (none today, so the set is narrowed here) is refused"""
+        monkeypatch.setattr(SpecialType, 'get_creatable_types', classmethod(lambda _cls: frozenset({SpecialType.RACK})))
         entry = {TypeSchemaKey.SPECIAL_TYPE.value: special_type.value}
 
         assert validate_create_special_type(entry, StubTypesManager(), ipam_locked=False) == \
             TypeImportError.SPECIAL_TYPE_NOT_CREATABLE.format(special_type=special_type.value)
 
-    def test_a_claimed_marker_several_types_may_carry_is_not_refused(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_a_claimed_marker_several_types_may_carry_is_not_refused(self) -> None:
         """Only a singleton is taken by an existing carrier - checked without reading the database"""
-        monkeypatch.setattr(SpecialType, 'is_creatable', classmethod(lambda _cls, _value: True))
         types_manager = StubTypesManager(special_type_claimed=True)
         entry = {TypeSchemaKey.SPECIAL_TYPE.value: SpecialType.PERSON.value}
 
@@ -1103,52 +1106,6 @@ class TestTheImportRefusesAnIdentifierRename:
         assert stored_type_update_blocker(IMPORTER, stored_type(), stored_type(), False) == 'identifier'
 
 
-class TestAclShapeError:
-    """An uploaded type's acl block is judged by the routes' rule, before the repairs complete it"""
-
-    @pytest.mark.parametrize('entry', [
-        {},
-        {'acl': None},
-        {'acl': {'activated': True, 'groups': {'includes': {'1': ['READ', 'UPDATE']}}}},
-        {'acl': {'activated': False, 'groups': {'includes': None}}},
-        {'acl': {'activated': False, 'whatever': [1]}},
-        'not-an-entry',
-    ], ids=['no-acl', 'null-acl', 'grants', 'null-includes', 'unknown-key', 'not-a-dict'])
-    def test_usable_or_absent_blocks_pass(self, entry: Any) -> None:
-        """Absent and null are left to the default-block repair; an unknown key is purged as on the routes"""
-        assert acl_shape_error(entry) is None
-
-    @pytest.mark.parametrize('acl, path', [
-        ({'groups': 42}, 'acl.groups'),
-        ({'groups': {'includes': {'1': 'READ,UPDATE'}}}, 'acl.groups.includes.1'),
-        ({'groups': {'includes': {'abc': ['READ']}}}, 'acl.groups.includes.abc'),
-        ({'activated': 'yes'}, 'acl.activated'),
-        ('not-a-dict', 'acl'),
-    ], ids=['groups-no-object', 'permissions-as-string', 'key-no-id', 'flag-string', 'block-no-object'])
-    def test_a_malformed_block_is_reported_with_its_path(self, acl: Any, path: str) -> None:
-        """The entry is refused with what is wrong and where, like any other import rule"""
-        message = acl_shape_error({'name': 'broken', 'acl': acl})
-
-        assert message.startswith(TypeImportError.INVALID_ACL.value.split('{', 1)[0])
-        assert path in message
-
-    def test_the_create_and_update_rules_both_run_it(self) -> None:
-        """A bad block refuses the entry on either verb, before anything is assigned or written"""
-        entry = {'name': 'broken', 'acl': {'groups': 42}}
-        types_manager = StubTypesManager()
-
-        created = create_type_from_entry(dict(entry), types_manager, no_templates(), IMPORTER)
-        updated = update_type_from_entry(
-            {**entry, TypeSchemaKey.PUBLIC_ID.value: EXISTING_PUBLIC_ID}, types_manager, no_templates(), IMPORTER,
-        )
-
-        lead: str = TypeImportError.INVALID_ACL.value.split('{', 1)[0]
-
-        assert created.startswith(lead)
-        assert updated.startswith(lead)
-
-
-
 # -------------------------------------------------------------------------------------------------------------------- #
 #                                           the identifier rule in the import                                          #
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -1207,3 +1164,32 @@ class TestStoredTypeUpdateBlockerIdentifiers:
 
         assert stored_type_update_blocker(IMPORTER, old_type, new_type, False) == \
             TypeIdentifierError.SURROUNDING_WHITESPACE.format(kind=IdentifierKind.FIELD.value, name=' ram')
+
+
+class TestUnknownFieldClass:
+    """An imported Type naming a field class the database lacks is refused"""
+
+    @staticmethod
+    def _entry(*classes: str) -> dict[str, Any]:
+        """A Type entry with one field per class"""
+        return {'fields': [{'name': f'f{index}', 'protection': name} for index, name in enumerate(classes)]}
+
+    def test_an_unknown_class_is_named(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The existing one and system pass"""
+        classes = MagicMock()
+        classes.find_existing_names.return_value = {'compliance'}
+        monkeypatch.setattr(importer_type_rules.ManagerProvider, 'get_manager', lambda *_args: classes)
+
+        message = unknown_field_class_error(self._entry('compliance', 'gone', 'system'), MagicMock())
+
+        assert message == TypeImportError.UNKNOWN_FIELD_CLASSES.value.format(classes=['gone'])
+        classes.find_existing_names.assert_called_once_with(['compliance', 'gone'])
+
+    @pytest.mark.parametrize('entry', [{'fields': []}, {'fields': [{'name': 'a', 'protection': 'system'}]}, 'x'],
+                             ids=['no-class', 'system-only', 'no-entry'])
+    def test_nothing_to_look_up(self, monkeypatch: pytest.MonkeyPatch, entry: Any) -> None:
+        """No read at all"""
+        monkeypatch.setattr(importer_type_rules.ManagerProvider, 'get_manager',
+                            lambda *_args: pytest.fail('no read expected'))
+
+        assert unknown_field_class_error(entry, MagicMock()) is None

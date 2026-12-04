@@ -35,8 +35,9 @@ from cmdb.models.docapi_model.document_reference_resolver import (
 )
 from cmdb.models.type_model.field_type_enum import FieldType
 from cmdb.models.type_model.type_constants import DG_LOCATION_FIELD_NAME
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission
 from cmdb.errors.manager.objects_manager import ObjectsManagerGetError
+from cmdb.errors.manager import BaseManagerGetError
 from cmdb.errors.manager.locations_manager import LocationsManagerGetError
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -358,31 +359,30 @@ class TestLocationName:
             provider.get_manager.assert_not_called()
 
     def test_read_once_per_document(self) -> None:
-        """Two location fields naming one location: one read"""
+        """Two location fields naming one location: one read, for the document's user"""
         resolver = _resolver()
 
-        with patch(f'{MODULE}.ManagerProvider') as provider:
-            provider.get_manager.return_value.get_location.return_value = {'name': 'Berlin'}
-
+        with patch(f'{MODULE}.ManagerProvider') as provider, \
+             patch(f'{MODULE}.readable_location_names', return_value={LOCATION_ID: 'Berlin'}) as names:
             assert resolver.location_name(LOCATION_ID) == resolver.location_name(LOCATION_ID) == 'Berlin'
-            provider.get_manager.return_value.get_location.assert_called_once_with(LOCATION_ID)
+            names.assert_called_once_with(provider.get_manager.return_value, [LOCATION_ID], resolver.request_user)
 
             resolver.location_name(LOCATION_ID + 1)
 
             # a second location is read with the same manager
             provider.get_manager.assert_called_once()
 
-    @pytest.mark.parametrize('answer', [None, LocationsManagerGetError('boom')])
-    def test_not_found_or_failed_is_empty(self, answer: Any) -> None:
-        """Blank in the document, not a crash"""
+    @pytest.mark.parametrize('answer', [{}, LocationsManagerGetError('boom'), BaseManagerGetError('rules')],
+                             ids=['hidden-or-missing', 'failed-read', 'failed-access-read'])
+    def test_hidden_missing_or_failed_is_empty(self, answer: Any) -> None:
+        """Blank in the document, not a crash - and never a hidden node's name"""
         resolver = _resolver()
 
-        with patch(f'{MODULE}.ManagerProvider') as provider:
-            location_read = provider.get_manager.return_value.get_location
+        with patch(f'{MODULE}.ManagerProvider'), patch(f'{MODULE}.readable_location_names') as names:
             if isinstance(answer, Exception):
-                location_read.side_effect = answer
+                names.side_effect = answer
             else:
-                location_read.return_value = answer
+                names.return_value = answer
 
             assert resolver.location_name(LOCATION_ID) == ""
 

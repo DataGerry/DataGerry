@@ -122,6 +122,7 @@ from cmdb.interface.rest_api.routes.ci_explorer_routes.ci_explorer_helper import
     load_ci_explorer_entity,
 )
 from cmdb.interface.rest_api.routes.cmdb_license.license_guard import feature_locked
+from cmdb.interface.iteration_error_answer import abort_on_iteration_error, abort_on_manager_error
 from cmdb.interface.rest_api.routes.routes_helper import (
     pin_public_id,
     read_boolean_query_param,
@@ -193,7 +194,7 @@ def insert_cmdb_ci_explorer_profile(data: dict[str, Any], request_user: CmdbUser
         abort(400, "Failed to insert the new CiExplorer Profile in the database!")
     except CiExplorerProfileManagerGetError as err:
         LOGGER.error("[insert_cmdb_ci_explorer_profile] CiExplorerProfileManagerGetError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve the created CiExplorer Profile from the database!")
+        abort_on_manager_error(err, "Failed to retrieve the created CiExplorer Profile from the database!")
 
 # ---------------------------------------------------- CRUD - READ --------------------------------------------------- #
 
@@ -247,7 +248,7 @@ def get_cmdb_ci_explorer_profiles(params: CollectionParameters, request_user: Cm
     except CiExplorerProfileManagerIterationError as err:
         abort_if_query_too_slow(err)
         LOGGER.error("[get_cmdb_ci_explorer_profiles] CiExplorerProfileManagerIterationError: %s", err, exc_info=True)
-        abort(400, "Failed to retrieve CiExplorer Profiles from the database!")
+        abort_on_iteration_error(err, "Failed to retrieve CiExplorer Profiles from the database!")
 
 
 @ci_explorer_blueprint.route('/items', methods=['GET'])
@@ -268,7 +269,7 @@ def get_ci_explorer_nodes_edges(request_user: CmdbUser) -> Response:  # pylint: 
     See that function's docstring for the full response shape
 
     The right is not the only check: the graph is filtered against the requesting user's **object
-    ACL** as well, so a neighbour of a CmdbType the user's group may not read is omitted from the
+    ACL** as well, so a neighbour of a CmdbType the user's groups may not read is omitted from the
     payload without any trace, and a focal object they may not read answers **404** - the same answer
     a target that does not exist gets, because a 403 would confirm that it does
 
@@ -415,7 +416,7 @@ def update_type_label_field(public_id: int, data: dict[str, Any], request_user: 
         request_user (CmdbUser): User requesting this data
 
     Raises:
-        HTTPException: 403 when the user lacks the right or the caller's group may not READ the Type;
+        HTTPException: 403 when the user lacks the right or the caller's groups may not READ the Type;
                        400 when the body is invalid, the nominated field is not one the Type offers,
                        or the TypesManager fails;
                        404 when the Type does not exist; 500 on an unexpected failure
@@ -436,7 +437,7 @@ def update_type_label_field(public_id: int, data: dict[str, Any], request_user: 
             "Type",
         )
 
-        # A Type the caller's group may not READ is refused here as on every route that addresses one Type
+        # A Type the caller's groups may not READ is refused here as on every route that addresses one Type
         abort_unless_type_readable(target_type, request_user)
 
         # The nomination has to name a field of THIS Type, or the graph shows unlabelled nodes with
@@ -460,7 +461,7 @@ def update_type_label_field(public_id: int, data: dict[str, Any], request_user: 
     except (TypesManagerGetError, TypesManagerUpdateError) as err:
         abort_if_too_large(err)
         LOGGER.error("[update_type_label_field] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, f"Failed to update the CI Explorer label field for Type-ID: {public_id}!")
+        abort_on_manager_error(err, f"Failed to update the CI Explorer label field for Type-ID: {public_id}!")
 
 # --------------------------------------------------- CRUD - UPDATE -------------------------------------------------- #
 
@@ -519,7 +520,9 @@ def update_cmdb_ci_explorer_profile(public_id: int, data: dict[str, Any], reques
         return UpdateSingleResponse(stored).make_response()
     except CiExplorerProfileManagerGetError as err:
         LOGGER.error("[update_cmdb_ci_explorer_profile] CiExplorerProfileManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the CiExplorer Profile with ID: {public_id} from the database!")
+        abort_on_manager_error(
+            err, f"Failed to retrieve the CiExplorer Profile with ID: {public_id} from the database!",
+        )
     except CiExplorerProfileManagerUpdateError as err:
         abort_if_too_large(err)
         LOGGER.error("[update_cmdb_ci_explorer_profile] CiExplorerProfileManagerUpdateError: %s", err, exc_info=True)
@@ -569,4 +572,4 @@ def delete_cmdb_ci_explorer_profile(public_id: int, request_user: CmdbUser) -> R
         abort(400, f"Failed to delete the CiExplorer Profile with ID:{public_id}!")
     except CiExplorerProfileManagerGetError as err:
         LOGGER.error("[delete_cmdb_ci_explorer_profile] CiExplorerProfileManagerGetError: %s", err, exc_info=True)
-        abort(400, f"Failed to retrieve the CiExplorer Profile with ID:{public_id} from the database!")
+        abort_on_manager_error(err, f"Failed to retrieve the CiExplorer Profile with ID:{public_id} from the database!")

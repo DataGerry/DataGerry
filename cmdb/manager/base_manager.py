@@ -26,9 +26,10 @@ from cmdb.manager.query_builder import BaseQueryBuilder, BuilderParameters
 from cmdb.manager.other_collection_access_mixin import OtherCollectionAccessMixin
 from cmdb.manager.public_id_counter_access_mixin import PublicIdCounterAccessMixin
 
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
+from cmdb.models.object_model.cmdb_object import CmdbObject
 from cmdb.models.user_model import CmdbUser
-from cmdb.security.acl.builder import build_denied_types_condition, resolve_denied_type_ids
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.manager.access_engine_reach import access_engine
 
 from cmdb.database.database_constants import PUBLIC_ID_FIELD
 from cmdb.manager.base_manager_constants import EMPTY_DELETE_FILTER_MSG
@@ -47,6 +48,9 @@ from cmdb.errors.manager import (
     BaseManagerDeleteError,
     BaseManagerIterationError,
 )
+
+# The collection whose documents are CmdbObjects - their access judges scope conditions, every other one's its type_id
+OBJECTS_COLLECTION: str = CmdbObject.COLLECTION
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LOGGER: Logger = getLogger(__name__)
@@ -247,34 +251,38 @@ class BaseManager(OtherCollectionAccessMixin, PublicIdCounterAccessMixin):
     def _apply_acl_to_builder_params(
         builder_params: BuilderParameters,
         user: CmdbUser | None = None,
-        permission: AccessControlPermission | None = None
+        permission: AccessControlPermission | None = None,
+        records: bool = False
     ) -> None:
         """
-        Narrows a query's criteria to the CmdbTypes the user's group may access
+        Narrows a query's criteria to the CmdbTypes the user's groups may access
 
         **The criteria, not the pipeline**, and that is the whole point. A paginated read runs two
         aggregations - the rows and the count - and the count is built from the criteria alone, so an
         access rule appended as pipeline stages filters the rows and leaves the total beside them
         unfiltered. Putting it in the criteria makes one rule govern both.
 
-        Resolving the denied types costs one projected query against `framework.types`; it is skipped
-        entirely when no user or no permission was given, which is how every internal caller reads.
-        Nothing is added when the group is denied nothing, which is the common case
+        The criteria is the access engine's object filter (``scope_filter``) for CmdbObjects - their scope
+        conditions judged - and the Type-only filter on ``type_id`` (``record_scope_filter``) for every other
+        collection (logs, ...), which carries no object state to judge a condition on. It is skipped
+        entirely when no user or no permission was given, which is how every internal caller reads. Nothing is added
+        when the user is denied nothing, which is the common case
 
         Args:
             builder_params (BuilderParameters): The parameters to narrow, modified in place
             user (CmdbUser | None): The user making the request. Defaults to None
             permission (AccessControlPermission | None): Permission to check. Defaults to None
+            records (bool): Whether the collection holds records rather than CmdbObjects. Defaults to False
         """
         if not user or not permission:
             return
 
-        denied_type_ids: list[int] = resolve_denied_type_ids(user, permission)
+        operations: list[ScopeOperation] = access_engine().permission_operations(permission)
+        scope_criteria: dict[str, Any] = access_engine().record_scope_filter(user, operations) if records \
+            else access_engine().scope_filter(user, operations)
 
-        if not denied_type_ids:
-            return
-
-        builder_params.add_criteria(build_denied_types_condition(denied_type_ids))
+        if scope_criteria:
+            builder_params.add_criteria(scope_criteria)
 
 
     def iterate_query(
@@ -308,7 +316,8 @@ class BaseManager(OtherCollectionAccessMixin, PublicIdCounterAccessMixin):
             tuple[list[dict[str, Any]], int]: The aggregation results and the total document count
         """
         try:
-            self._apply_acl_to_builder_params(builder_params, user, permission)
+            self._apply_acl_to_builder_params(builder_params, user, permission,
+                                              records=self.collection != OBJECTS_COLLECTION)
         except (BaseManagerGetError, BaseManagerInitError) as err:
             raise BaseManagerIterationError(err) from err
 

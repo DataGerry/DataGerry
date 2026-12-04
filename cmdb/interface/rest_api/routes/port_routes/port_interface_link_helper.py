@@ -32,13 +32,16 @@ from flask import abort
 from cmdb.manager import ObjectsManager, TypesManager
 from cmdb.manager.port_interface_links_manager import PortInterfaceLinksManager
 from cmdb.manager.ports_manager import PortsManager
+from cmdb.framework.ipam.reference_disclosure import HiddenObjects
+from cmdb.framework.access_engine import admitted_object_ids
+from cmdb.framework.person_selector.selector_labeller import person_labeller
 
 from cmdb.models.port_interface_link_model import InterfaceRelationType, PortInterfaceLinkKey
 from cmdb.models.object_model.cmdb_object_key_enum import CmdbObjectKey
 from cmdb.models.special_type_model.ipam_constants import IpamSection
 from cmdb.models.user_model import CmdbUser
 
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
 
 from cmdb.utils import coerce_whole_number
 
@@ -50,6 +53,7 @@ from cmdb.framework.port.assignable_interfaces import (
 from cmdb.framework.port.interface_links import find_interface_row, resolve_link_row
 
 from cmdb.interface.rest_api.routes.port_routes.port_interface_link_constants import (
+    INTERFACE_OBJECT_PROJECTION,
     INTERFACE_ROW_KEY,
     PORT_INTERFACE_LINKS_KEY,
     LINK_ALREADY_EXISTS_MESSAGE,
@@ -475,10 +479,12 @@ def read_interface_objects(
         objects_manager: ObjectsManager,
         links: list[dict[str, Any]]) -> dict[int, dict[str, Any]]:
     """
-    Reads every CmdbObject the given links point at, once each
+    Reads every CmdbObject the given links point at - all of them in one query, each only as much as a row lookup reads
 
-    Backs the dangling-link report, which judges each link against the object holding its row. Objects
-    that no longer exist are simply absent from the mapping, which the report reads as 'gone'
+    Backs the dangling-link report, which judges each link against the object holding its row: one ``$in`` over the
+    indexed ``public_id``, projected to the id, the Type and the multi-data sections (``INTERFACE_OBJECT_PROJECTION``),
+    whatever the number of linked devices. Objects that no longer exist are simply absent from the mapping, which the
+    report reads as 'gone'
 
     Args:
         objects_manager (ObjectsManager): db interface for CmdbObjects
@@ -492,15 +498,52 @@ def read_interface_objects(
         if isinstance(link.get(PortInterfaceLinkKey.INTERFACE_OBJECT_ID.value), int)
     }
 
-    resolved: dict[int, dict[str, Any]] = {}
+    if not object_ids:
+        return {}
 
-    for object_id in object_ids:
-        interface_object: dict[str, Any] | None = objects_manager.get_object(object_id)
+    found: list[dict[str, Any]] = objects_manager.find_objects(
+        {CmdbObjectKey.PUBLIC_ID.value: {'$in': sorted(object_ids)}}, as_dict=True,
+        projection=INTERFACE_OBJECT_PROJECTION,
+    )
 
-        if interface_object:
-            resolved[object_id] = interface_object
+    return {document[CmdbObjectKey.PUBLIC_ID.value]: document for document in found
+            if isinstance(document.get(CmdbObjectKey.PUBLIC_ID.value), int)}
 
-    return resolved
+
+def drop_links_of_hidden_objects(
+        links: list[dict[str, Any]],
+        interface_objects: dict[int, dict[str, Any]],
+        request_user: CmdbUser) -> list[dict[str, Any]]:
+    """
+    Keeps the links whose CmdbObject the caller may view - the list counterpart of a single link read
+
+    A link's interface object is its port's owner (a port may only link its own object's interfaces), so judging
+    that object is the owner check every other link read performs. The objects are judged per object, together, in
+    one read (``admitted_object_ids``), so a conditional assignment admits the objects its condition matches. A link
+    whose object is gone is kept: no object is left whose access could be judged, and an orphaned link is what the
+    dangling report exists to show
+
+    Args:
+        links (list[dict[str, Any]]): The links to judge, each carrying at least its interface_object_id
+        interface_objects (dict[int, dict[str, Any]]): The existing CmdbObjects the links name, keyed by public_id
+        request_user (CmdbUser): The caller
+
+    Raises:
+        BaseManagerGetError: When the caller's access rules or the objects could not be read
+
+    Returns:
+        list[dict[str, Any]]: The links the caller may see, in the order given
+    """
+    object_key: str = PortInterfaceLinkKey.INTERFACE_OBJECT_ID.value
+    existing_ids: set[int] = {
+        link[object_key] for link in links if link.get(object_key) in interface_objects
+    }
+    admitted: frozenset[int] = admitted_object_ids(request_user, ScopeOperation.VIEW, existing_ids)
+
+    return [
+        link for link in links
+        if link.get(object_key) not in interface_objects or link.get(object_key) in admitted
+    ]
 
 
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -536,7 +579,8 @@ def read_assignable_candidate_objects(
 def read_assignable_lookups(
         objects_manager: ObjectsManager,
         types_manager: TypesManager,
-        candidate_objects: list[dict[str, Any]]) -> tuple[dict[int, str], dict[int, str]]:
+        candidate_objects: list[dict[str, Any]],
+        hidden_types: HiddenObjects) -> tuple[dict[int, str], dict[int, str]]:
     """
     Bulk-resolves the type labels and summary lines the picker rows display
 
@@ -547,6 +591,7 @@ def read_assignable_lookups(
         objects_manager (ObjectsManager): db interface for CmdbObjects
         types_manager (TypesManager): db interface for CmdbTypes
         candidate_objects (list[dict[str, Any]]): The candidate CmdbObject documents
+        hidden_types (HiddenObjects): The objects the caller may not see - a hidden person is left out of the lines
 
     Returns:
         tuple[dict[int, str], dict[int, str]]: ({type_id: label}, {object public_id: summary line})
@@ -568,16 +613,51 @@ def read_assignable_lookups(
     }
     summary_lines: dict[int, str] = objects_manager.get_summary_lines_lookup(
         object_ids, object_docs=candidate_objects,
+        labeller=person_labeller(objects_manager, types_manager, hidden_types),
     )
 
     return type_labels, summary_lines
+
+
+def read_visible_subnet_names(
+        objects_manager: ObjectsManager,
+        candidate_objects: list[dict[str, Any]],
+        hidden_types: HiddenObjects) -> dict[int, str]:
+    """
+    Reads the names of the SUBNETs the candidate rows reference - only those the caller may see, so a hidden subnet
+    is answered as no subnet and its name can neither be read nor matched by the picker's search
+
+    Args:
+        objects_manager (ObjectsManager): db interface for CmdbObjects
+        candidate_objects (list[dict[str, Any]]): The objects whose interface rows are offered
+        hidden_types (HiddenObjects): The objects the caller may not see
+
+    Raises:
+        BaseManagerGetError: When the grants, a condition's references or the subnets could not be read
+
+    Returns:
+        dict[int, str]: {subnet public_id: name} of every visible referenced subnet that carries a name
+    """
+    subnet_ids: list[int] = referenced_subnet_ids(candidate_objects)
+
+    if not subnet_ids:
+        return {}
+
+    criteria: dict[str, Any] = {CmdbObjectKey.PUBLIC_ID.value: {'$in': subnet_ids}}
+    visible_criteria: dict[str, Any] = hidden_types.object_criteria()
+
+    if visible_criteria:
+        criteria = {'$and': [criteria, visible_criteria]}
+
+    return build_subnet_lookup(objects_manager.find_objects(criteria, as_dict=True))
 
 
 def read_assignable_interface_rows(
         objects_manager: ObjectsManager,
         types_manager: TypesManager,
         port_interface_links_manager: PortInterfaceLinksManager,
-        port: dict[str, Any]) -> list[dict[str, Any]]:
+        port: dict[str, Any],
+        hidden_types: HiddenObjects) -> list[dict[str, Any]]:
     """
     Reads and shapes every interface row the picker may offer for one CmdbPort
 
@@ -590,6 +670,7 @@ def read_assignable_interface_rows(
         types_manager (TypesManager): db interface for CmdbTypes
         port_interface_links_manager (PortInterfaceLinksManager): db interface for the links
         port (dict[str, Any]): The CmdbPort the interface would be linked to
+        hidden_types (HiddenObjects): The objects the caller may not see (``read_assignable_lookups``)
 
     Returns:
         list[dict[str, Any]]: The offerable rows, shaped and ordered, before search and pagination
@@ -604,13 +685,10 @@ def read_assignable_interface_rows(
         for link in port_interface_links_manager.get_links_of_port(port.get(PortKey.PUBLIC_ID.value))
     }
 
-    type_labels, summary_lines = read_assignable_lookups(objects_manager, types_manager, candidate_objects)
-    subnet_names: dict[int, str] = build_subnet_lookup(
-        objects_manager.find_objects(
-            {CmdbObjectKey.PUBLIC_ID.value: {'$in': referenced_subnet_ids(candidate_objects)}},
-            as_dict=True,
-        ),
+    type_labels, summary_lines = read_assignable_lookups(
+        objects_manager, types_manager, candidate_objects, hidden_types,
     )
+    subnet_names: dict[int, str] = read_visible_subnet_names(objects_manager, candidate_objects, hidden_types)
 
     return build_assignable_interface_rows(
         candidate_objects, linked_rows, type_labels, summary_lines, subnet_names,

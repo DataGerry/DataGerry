@@ -27,6 +27,7 @@ from flask import abort
 
 from cmdb.database.database_constants import LONG_QUERY_TIME_LIMIT_MS
 from cmdb.manager import ObjectsManager, TypesManager
+from cmdb.manager.objects_summary_helper import PersonLabeller
 from cmdb.utils import Builder
 from cmdb.models.special_type_model.special_type_enum import SpecialType
 from cmdb.models.special_type_model.ipam_constants import (
@@ -51,6 +52,7 @@ from cmdb.framework.ipam.cidr import (
 )
 from cmdb.framework.ipam.references import field_value_expr, resolve_special_type_id
 from cmdb.framework.ipam.references_constants import IPAM_OBJECT_CHECK_PROJECTION
+from cmdb.framework.ipam.read_scope import IpamReadScope, UNSCOPED_READ
 # -------------------------------------------------------------------------------------------------------------------- #
 
 
@@ -75,7 +77,7 @@ def load_subnet_object(
     objects_manager: ObjectsManager,
     types_manager: TypesManager,
     public_id: int,
-    denied_type_ids: list[int] | None = None,
+    read_scope: IpamReadScope | None = None,
 ) -> dict[str, Any]:
     """
     Loads the SUBNET CmdbObject by public_id, aborting with structured HTTP errors when the
@@ -96,12 +98,10 @@ def load_subnet_object(
     if subnet_type_id is None:
         abort(400, "No SUBNET CmdbType is defined; cannot build subnet overview!")
 
-    # Narrowed by the caller's ACL when one applies: a SUBNET whose CmdbType the group may not read
-    # must be a 404 here, exactly as it is through /objects, rather than a readable IP table
+    # Narrowed by the caller's object filter when one applies: a SUBNET the caller may not read must be a 404 here,
+    # exactly as it is through /objects, rather than a readable IP table. Untyped - see read_scope
     candidates: list[dict[str, Any]] = objects_manager.find_objects(
-        ObjectsManager.narrow_criteria_by_denied_types(
-            {CmdbObjectKey.PUBLIC_ID: public_id}, denied_type_ids,
-        ),
+        (read_scope or UNSCOPED_READ).narrow({CmdbObjectKey.PUBLIC_ID: public_id}),
         as_dict=True,
         projection=IPAM_OBJECT_CHECK_PROJECTION,
     )
@@ -121,7 +121,7 @@ def load_assigned_rows_map(
     objects_manager: ObjectsManager,
     subnet_object_id: int,
     network: Network,
-    denied_type_ids: list[int] | None = None,
+    read_scope: IpamReadScope | None = None,
     *,
     time_limit_ms: int = LONG_QUERY_TIME_LIMIT_MS,
 ) -> dict[str, dict[str, Any]]:
@@ -149,7 +149,7 @@ def load_assigned_rows_map(
         subnet_object_id (int): public_id of the subnet
         network (Network): The parsed subnet network, used to compute the per-row
             is_valid flag (rows whose IP is outside the network become is_valid=False)
-        denied_type_ids (list[int] | None): Types whose rows the reader may not see; None for none
+        read_scope (IpamReadScope | None): The reader's scope (``resolve_read_scope``); None reads unscoped
         time_limit_ms (int): The server-side time budget, in milliseconds. Keyword only. Defaults to
             LONG_QUERY_TIME_LIMIT_MS
 
@@ -197,25 +197,41 @@ def load_assigned_rows_map(
         }),
     ]
 
+    rows: list[dict[str, Any]] = objects_manager.aggregate_objects_within_time_limit(pipeline, time_limit_ms)
+    # The carriers the reader may not see, judged together - a conditionally granted Type's carriers read once
+    hidden_carriers: frozenset[Any] = (read_scope or UNSCOPED_READ).hidden.hidden_ids(
+        {row.get(AssignedField.OBJECT_ID): row.get(AssignedField.TYPE_ID) for row in rows})
+
+    return assigned_rows_by_ip(rows, network, hidden_carriers)
+
+
+def assigned_rows_by_ip(rows: list[dict[str, Any]], network: Network,
+                        hidden_carriers: frozenset[Any]) -> dict[str, dict[str, Any]]:
+    """
+    The overview's entries of the aggregated interface rows, keyed by canonical IP - a row without a parseable IP left
+    out
+
+    Args:
+        rows (list[dict[str, Any]]): The aggregation's rows
+        network (Network): The subnet's network (whether a row's IP lies in it)
+        hidden_carriers (frozenset[Any]): The carriers the reader may not see
+
+    Returns:
+        dict[str, dict[str, Any]]: {ip_str: entry} (``assigned_row_entry``)
+    """
     out: dict[str, dict[str, Any]] = {}
 
-    for row in objects_manager.aggregate_objects_within_time_limit(pipeline, time_limit_ms):
+    for row in rows:
         row_ip: Any = row.get(AssignedField.IP)
+        parsed_ip: Address | None = parse_ip(row_ip) if isinstance(row_ip, str) else None
 
-        if not isinstance(row_ip, str):
-            continue
-
-        parsed_ip: Address | None = parse_ip(row_ip)
-
-        if parsed_ip is None:
-            continue
-
-        out[str(parsed_ip)] = assigned_row_entry(row, ip_in_network(parsed_ip, network), denied_type_ids)
+        if parsed_ip is not None:
+            out[str(parsed_ip)] = assigned_row_entry(row, ip_in_network(parsed_ip, network), hidden_carriers)
 
     return out
 
 
-def assigned_row_entry(row: dict[str, Any], is_valid: bool, denied_type_ids: list[int] | None) -> dict[str, Any]:
+def assigned_row_entry(row: dict[str, Any], is_valid: bool, hidden_carriers: frozenset[Any]) -> dict[str, Any]:
     """
     Builds the overview's entry for one assigned interface row
 
@@ -226,14 +242,14 @@ def assigned_row_entry(row: dict[str, Any], is_valid: bool, denied_type_ids: lis
     Args:
         row (dict[str, Any]): The aggregation's row - owner public_id, owner type_id, IP, MAC
         is_valid (bool): Whether the row's IP lies inside the subnet's network
-        denied_type_ids (list[int] | None): Types whose rows the reader may not see; None for none
+        hidden_carriers (frozenset[Any]): The carriers the reader may not see (``HiddenObjects.hidden_ids``)
 
     Returns:
         dict[str, Any]: The entry - object_id, type_id and mac withheld (None) for a hidden carrier; mac None when it
             is absent or empty
     """
     row_mac: Any = row.get(AssignedField.MAC)
-    is_denied: bool = bool(denied_type_ids) and row.get(AssignedField.TYPE_ID) in denied_type_ids
+    is_denied: bool = row.get(AssignedField.OBJECT_ID) in hidden_carriers
 
     return {
         AssignedField.OBJECT_ID: None if is_denied else row.get(AssignedField.OBJECT_ID),
@@ -340,6 +356,7 @@ def resolve_summary_lines_for_ips(
     candidate_ips: list[str],
     assigned: dict[str, dict[str, Any]],
     objects_manager: ObjectsManager,
+    labeller: PersonLabeller | None = None,
 ) -> dict[str, str]:
     """
     Batch-resolves summary lines for the assigned IPs among the candidates, keyed by IP
@@ -358,6 +375,8 @@ def resolve_summary_lines_for_ips(
         assigned (dict[str, dict[str, Any]]): {ip_str: row_info} as produced by
             ``load_assigned_rows_map``
         objects_manager (ObjectsManager): db interface for CmdbObjects
+        labeller (PersonLabeller | None): The reader's person labeller for the summary lines; None leaves person
+            values out
 
     Returns:
         dict[str, str]: {ip_str: summary_line} for every candidate IP whose owner resolved
@@ -371,7 +390,7 @@ def resolve_summary_lines_for_ips(
     if not owner_ids:
         return {}
 
-    summaries: dict[int, str] = objects_manager.get_summary_lines_lookup(owner_ids, with_type=True)
+    summaries: dict[int, str] = objects_manager.get_summary_lines_lookup(owner_ids, with_type=True, labeller=labeller)
 
     return {
         ip: summaries[assigned[ip][AssignedField.OBJECT_ID]]

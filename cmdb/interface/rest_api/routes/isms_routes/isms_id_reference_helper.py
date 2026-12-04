@@ -26,7 +26,7 @@ boolean) and these checks hold to what is stored, before anything is written:
 
 Within one document an id is named once: a repeated id is refused before anything is read. Every unknown id is named
 with its field in one 400, so a client fixes the whole payload at once; each referenced collection is read once, with
-a projected ``$in``. A failed read is its own 400
+a projected ``$in``. A failed read is its own 500
 """
 from collections import Counter
 from logging import Logger, getLogger
@@ -39,6 +39,7 @@ from cmdb.models.isms_model import IsmsImpact, IsmsProtectionGoal, IsmsThreat, I
 from cmdb.models.isms_model.isms_impact_category_constants import ImpactCategoryKey, ImpactDescriptionKey
 from cmdb.models.isms_model.isms_risk_constants import RiskKey
 from cmdb.errors.manager import BaseManagerGetError
+from cmdb.interface.iteration_error_answer import abort_on_manager_error
 from cmdb.interface.rest_api.routes.isms_routes.isms_routes_constants import (
     ID_REFERENCE_REASON,
     ID_REFERENCE_REASON_SEPARATOR,
@@ -98,7 +99,7 @@ def id_reasons(fields: list[tuple[str, list[int]]]) -> str:
 
 def read_missing_ids(manager: Any, collection: str, ids: list[int], label: IsmsEntityLabel) -> set[int]:
     """
-    The ids no document of a collection carries, one projected read; a failed read answers its own 400
+    The ids no document of a collection carries, one projected read; a failed read answers its own 500
 
     Args:
         manager (Any): A manager of the database, anything with ``get_many_from_other_collection``
@@ -107,7 +108,7 @@ def read_missing_ids(manager: Any, collection: str, ids: list[int], label: IsmsE
         label (IsmsEntityLabel): What the ids name, for the failed read's message
 
     Raises:
-        werkzeug.exceptions.BadRequest: Aborts with 400 when the documents could not be read
+        werkzeug.exceptions.HTTPException: Aborts with 500 when the documents could not be read
 
     Returns:
         set[int]: The ids not stored
@@ -123,7 +124,7 @@ def read_missing_ids(manager: Any, collection: str, ids: list[int], label: IsmsE
         )
     except BaseManagerGetError as err:
         LOGGER.error("[read_missing_ids] %s: %s", type(err).__name__, err, exc_info=True)
-        abort(400, REFERENCE_LOOKUP_FAILED_MSG.format(label=label.singular))
+        abort_on_manager_error(err, REFERENCE_LOOKUP_FAILED_MSG.format(label=label.singular))
 
     return set(ids) - {document.get(PUBLIC_ID_FIELD) for document in stored}
 

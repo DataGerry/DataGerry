@@ -16,16 +16,13 @@
 """
 Implementation of UserManagementRight
 """
-from cmdb.models.right_model.base_right import BaseRight, DefaultLevelRight
-from cmdb.models.right_model.levels_enum import Levels
+from cmdb.models.right_model.base_right import BaseRight
 # -------------------------------------------------------------------------------------------------------------------- #
 
-class UserManagementRight(DefaultLevelRight):
+class UserManagementRight(BaseRight):
     """
     Base class UserManagement rights
     """
-    MIN_LEVEL = Levels.SECURE
-    MAX_LEVEL = Levels.DANGER
     PREFIX = f'{BaseRight.PREFIX}.user-management'
 
 
@@ -33,8 +30,6 @@ class UserRight(UserManagementRight):
     """
     Base class for CmdbUsers rights
     """
-    MIN_LEVEL = Levels.SECURE
-    MAX_LEVEL = Levels.DANGER
     PREFIX = f'{UserManagementRight.PREFIX}.user'
 
 
@@ -42,24 +37,11 @@ class GroupRight(UserManagementRight):
     """
     Base class for CmdbUserGroups rights
     """
-    MIN_LEVEL = Levels.SECURE
-    MAX_LEVEL = Levels.DANGER
     PREFIX = f'{UserManagementRight.PREFIX}.group'
 
 
-class PersonRight(UserManagementRight):
+class SyncRight(UserManagementRight):
     """
-    Base class for CmdbPerson rights
+    Base class for the rights on the user and user group sync into person and person group objects
     """
-    MIN_LEVEL = Levels.SECURE
-    MAX_LEVEL = Levels.DANGER
-    PREFIX = f'{UserManagementRight.PREFIX}.person'
-
-
-class PersonGroupRight(UserManagementRight):
-    """
-    Base class for CmdbPersonGroup rights
-    """
-    MIN_LEVEL = Levels.SECURE
-    MAX_LEVEL = Levels.DANGER
-    PREFIX = f'{UserManagementRight.PREFIX}.personGroup'
+    PREFIX = f'{UserManagementRight.PREFIX}.sync'

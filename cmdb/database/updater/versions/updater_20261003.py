@@ -18,14 +18,14 @@ Database update 20261003: stores every CmdbType's ``acl`` as the complete block
 
 Every write path stores a complete ``{'activated': <bool>, 'groups': {'includes': {...}}}`` - the type create through
 ``normalize_type_acl``, the update and the import through the model, the start assistant through
-``AccessControlList.default_json``. A CmdbType stored before that may still carry an older shape: no ``acl`` at all,
+``legacy_type_acl.default_acl_block``. A CmdbType stored before that may still carry an older shape: no ``acl`` at all,
 an ``acl`` without ``activated`` (or a null one), or one without ``groups`` - typically ``{'activated': False}``, what
 the type builder sent before the create normalised it. A shape that is no document at all, or a null ``groups`` /
 ``includes``, is covered too.
 
-All of them already read as "grants" in both readers (``acl/helpers.acl_grants_access`` and
-``acl/builder.build_denied_types_criteria``), so this is housekeeping: each is rewritten to
-``AccessControlList.normalize_stored`` - the block the readers take it for - and no access decision changes. What it
+All of them already read as "grants" in both readers (``legacy_type_acl.acl_grants_access`` and
+``legacy_type_acl.build_denied_types_criteria``), so this is housekeeping: each is rewritten to
+``legacy_type_acl.normalize_stored_acl`` - the block the readers take it for - and no access decision changes. What it
 buys is one shape in the collection, so a query, a document read during a support call and ``GET /types/<id>``
 (which answers the stored document) all see the same structure.
 
@@ -40,15 +40,13 @@ from pymongo import UpdateOne
 from cmdb.database.updater.base_database_update import BaseDatabaseUpdate
 
 from cmdb.models.type_model import CmdbType, TypeSchemaKey
-from cmdb.security.acl.access_control_list import AccessControlList
-from cmdb.security.acl.acl_constants import AclKey
+from cmdb.framework.access_engine.legacy_type_acl import ACL_FIELD, AclKey, normalize_stored_acl
 
 from cmdb.errors.updater import UpdaterException
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LOGGER: Logger = getLogger(__name__)
 
-ACL_FIELD: str = TypeSchemaKey.ACL.value
 ACTIVATED_PATH: str = f'{ACL_FIELD}.{AclKey.ACTIVATED.value}'
 GROUPS_PATH: str = f'{ACL_FIELD}.{AclKey.GROUPS.value}'
 INCLUDES_PATH: str = f'{GROUPS_PATH}.{AclKey.INCLUDES.value}'
@@ -105,7 +103,7 @@ class Update20261003(BaseDatabaseUpdate):
             operations: list[UpdateOne] = [
                 UpdateOne(
                     {TypeSchemaKey.PUBLIC_ID.value: document[TypeSchemaKey.PUBLIC_ID.value], **INCOMPLETE_ACL_CRITERIA},
-                    {'$set': {ACL_FIELD: AccessControlList.normalize_stored(document.get(ACL_FIELD))}},
+                    {'$set': {ACL_FIELD: normalize_stored_acl(document.get(ACL_FIELD))}},
                 )
                 for document in documents
             ]

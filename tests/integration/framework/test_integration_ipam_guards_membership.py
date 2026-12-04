@@ -62,11 +62,14 @@ from cmdb.framework.ipam.enforcement import (
     enforce_object_invariants,
 )
 from cmdb.framework.ipam.supernet_membership import unassign_subnets_from_supernet
-from cmdb.security.acl.acl_constants import AclKey
-from cmdb.security.acl.permission import AccessControlPermission
+from cmdb.models.access_model import ScopeOperation
 from cmdb.utils import ValidationErrorKey
 from tests.utils.ipam_doc_builders import make_field, make_object_doc, make_type_doc
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
+
+# The access engine reads the stored access rules through the ManagerProvider - it needs the REST app's context
+pytestmark = pytest.mark.usefixtures('rest_api_app_context')
 
 SUPERNET_TYPE_ID: int = 9610
 SUBNET_TYPE_ID: int = 9611
@@ -493,10 +496,10 @@ def test_unassign_subnets_clears_the_reference_with_a_real_write(
 
 
 # -------------------------------------------------------------------------------------------------------------------- #
-#                                 the SUBNET type's ACL is enforced on the batch detach                                #
+#                            the SUBNET type's access rules are enforced on the batch detach                           #
 # -------------------------------------------------------------------------------------------------------------------- #
-READER_GROUP_ID: int = 4242    # granted READ only -> may not detach
-EDITOR_GROUP_ID: int = 4243    # granted READ + UPDATE -> may detach
+READER_GROUP_ID: int = 4242    # granted VIEW only -> may not detach
+EDITOR_GROUP_ID: int = 4243    # granted VIEW + EDIT -> may detach
 ACL_USER_ID: int = 77           # credited as editor of the detach
 
 ACL_SUBNET_ID: int = 9627      # detached by the permitted-path test, so no other test depends on it
@@ -504,43 +507,32 @@ ACL_SUBNET_RANGE: str = '10.4.0.0/16'
 
 
 class _AclUser:
-    """A stand-in CmdbUser - the ACL decision reads `group_id`, the edit stamp reads `public_id`."""
+    """A stand-in CmdbUser - the access decision reads `group_ids`, the edit stamp reads `public_id`."""
 
     def __init__(self, group_id: int) -> None:
-        self.group_id: int = group_id
+        self.group_ids: list[int] = [group_id]
         self.public_id: int = ACL_USER_ID
 
 
 @pytest.fixture(name='acl_on_subnet_type')
 def fixture_acl_on_subnet_type(database_manager: MongoDatabaseManager, database_name: str):
     """
-    Activates an ACL on the real SUBNET CmdbType and seeds one more subnet assigned to SUPERNET_A
+    Restricts the real SUBNET CmdbType by seeded access rules and seeds one more subnet assigned to SUPERNET_A
 
-    The ACL is stored on the **type**, because that is where an ACL lives - which is exactly what
-    lets one check cover a whole batch of subnets. Both are removed again afterwards so the rest of
-    the module keeps running against an unrestricted type and its own topology.
+    The rules name the **type**, which is exactly what lets one check cover a whole batch of subnets: one seeded
+    role grants the reader group VIEW, another the editor group VIEW + EDIT. All of it is removed again afterwards
+    so the rest of the module keeps running against an unrestricted type and its own topology.
     """
-    types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
     objects = database_manager.get_collection(CmdbObject.COLLECTION, database_name)
-    acl = {
-        AclKey.ACTIVATED.value: True,
-        AclKey.GROUPS.value: {
-            AclKey.INCLUDES.value: {
-                str(READER_GROUP_ID): [AccessControlPermission.READ.value],
-                str(EDITOR_GROUP_ID): [
-                    AccessControlPermission.READ.value,
-                    AccessControlPermission.UPDATE.value,
-                ],
-            },
-        },
-    }
+    database = database_manager.connector.client[database_name]
 
-    types.update_one({CmdbObjectKey.PUBLIC_ID.value: SUBNET_TYPE_ID}, {'$set': {'acl': acl}})
     objects.insert_one(_subnet_doc(ACL_SUBNET_ID, 'guard-sub-acl', ACL_SUBNET_RANGE, SUPERNET_A_ID))
+    access: SeededAccess = seed_type_access(database, READER_GROUP_ID, [SUBNET_TYPE_ID], [ScopeOperation.VIEW]).merged(
+        seed_type_access(database, EDITOR_GROUP_ID, [SUBNET_TYPE_ID], [ScopeOperation.VIEW, ScopeOperation.EDIT]))
 
     yield
 
-    types.update_one({CmdbObjectKey.PUBLIC_ID.value: SUBNET_TYPE_ID}, {'$unset': {'acl': ''}})
+    remove_type_access(database, access)
     objects.delete_one({CmdbObjectKey.PUBLIC_ID.value: ACL_SUBNET_ID})
 
 
@@ -572,7 +564,7 @@ def test_unassign_still_runs_for_a_group_the_acl_grants_update(
     """
     A guard that refuses everyone is not a working guard
 
-    The ACL is activated here too, so the permitted path goes through the real decision rather than
+    The type is restricted here too, so the permitted path goes through the real decision rather than
     round the outside of it.
     """
     result = unassign_subnets_from_supernet(

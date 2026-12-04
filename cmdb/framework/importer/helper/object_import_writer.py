@@ -25,17 +25,19 @@ refused or interrupted write leaves the stored object exactly as it was. It is a
 (``plan_overwrite``): who created it and when are kept, the importer is stamped as its editor, and its version is
 bumped by what changed
 """
+from collections.abc import Collection
 from typing import Any
 
 from pymongo.results import UpdateResult
 
 from cmdb.manager import ObjectsManager
 from cmdb.manager.objects_manager import OBJECT_DOCUMENT_ERRORS
-from cmdb.models.object_model import CmdbObject, CmdbObjectKey
+from cmdb.manager.object_scope_blocks import ObjectScopeBlocks
+from cmdb.models.object_model import CmdbObject, CmdbObjectFieldKey, CmdbObjectKey, OBJECT_SYNC_KEYS
 from cmdb.models.user_model import CmdbUser
 from cmdb.framework.object_edit import PlannedEdit, build_edit_stamp, plan_object_edit
 
-from cmdb.errors.manager import BaseManagerUpdateError
+from cmdb.errors.manager import BaseManagerIterationError, BaseManagerUpdateError
 from cmdb.errors.manager.objects_manager import ObjectsManagerInsertError, ObjectsManagerUpdateError
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -79,6 +81,7 @@ def insert_new_objects(objects_manager: ObjectsManager, documents: list[dict[str
 
     Raises:
         BaseManagerGetError: If the ids could not be reserved - nothing was written
+        BaseManagerIterationError: If the objects' scope blocks could not be computed - nothing was written
         BaseManagerInsertError: If the insert failed as a whole - which objects were written is not known
         DocumentLockTimeoutError / DocumentNetworkError: A transient failure of the insert, as above
 
@@ -91,6 +94,7 @@ def insert_new_objects(objects_manager: ObjectsManager, documents: list[dict[str
         document[CmdbObjectKey.PUBLIC_ID.value] = public_id
 
     serialised, positions, failures = serialise_new_objects(documents)
+    ObjectScopeBlocks(objects_manager).stamp(serialised)
 
     for index, error in objects_manager.insert_many_reporting(serialised).items():
         failures[positions[index]] = error
@@ -101,19 +105,25 @@ def insert_new_objects(objects_manager: ObjectsManager, documents: list[dict[str
 def plan_overwrite(
         stored: dict[str, Any],
         imported: dict[str, Any],
-        request_user: CmdbUser) -> tuple[dict[str, Any], dict[str, Any]]:
+        request_user: CmdbUser,
+        kept_fields: Collection[str] = ()) -> tuple[dict[str, Any], dict[str, Any]]:
     """
     Builds the document an overwrite stores in place of the stored object, and the diff its EDIT log records
 
     The overwrite is an edit of the stored object, recorded the way the object PUT records one: the stored
     ``author_id`` and ``creation_time`` are kept, ``last_edit_time`` / ``editor_id`` name the importer, and the
-    stored version is bumped by what changed - kept when nothing did. Every other key is the imported row's.
+    stored version is bumped by what changed - kept when nothing did. The sync's keys (``OBJECT_SYNC_KEYS``) are
+    the stored object's: the overwrite replaces the whole document, so a synced object would otherwise lose its
+    link. So are the top-level fields named in ``kept_fields`` - the ``system`` fields the file does not provide: no
+    user writes them, so a value the row leaves out is the stored one, not an empty one the write check would refuse
+    as changed. Every other key is the imported row's.
     Neither argument is changed
 
     Args:
         stored (dict[str, Any]): The stored object being overwritten
         imported (dict[str, Any]): The normalised imported object, carrying the same public_id
         request_user (CmdbUser): The user running the import
+        kept_fields (Collection[str]): The top-level fields whose stored entry the replacement keeps. Defaults to none
 
     Raises:
         ObjectsManagerUpdateError: If the model cannot hold the stored or the imported object
@@ -128,6 +138,17 @@ def plan_overwrite(
     replacement[CmdbObjectKey.VERSION.value] = stored.get(CmdbObjectKey.VERSION.value)
     replacement.update(build_edit_stamp(request_user))
 
+    for sync_key in OBJECT_SYNC_KEYS:
+        replacement.pop(sync_key, None)
+
+        if sync_key in stored:
+            replacement[sync_key] = stored[sync_key]
+
+    if kept_fields:
+        replacement[CmdbObjectKey.FIELDS.value] = with_stored_entries(
+            replacement.get(CmdbObjectKey.FIELDS.value) or [], stored.get(CmdbObjectKey.FIELDS.value) or [],
+            set(kept_fields))
+
     try:
         planned: PlannedEdit = plan_object_edit(stored, replacement)
     except OBJECT_DOCUMENT_ERRORS as err:
@@ -138,12 +159,39 @@ def plan_overwrite(
     return replacement, planned.changes
 
 
+def with_stored_entries(entries: list[Any], stored_entries: list[Any], names: set[str]) -> list[Any]:
+    """
+    Field entries with the named ones taken from the stored object - its value where it has one, none where it has none
+
+    Args:
+        entries (list[Any]): The imported field entries
+        stored_entries (list[Any]): The stored field entries
+        names (set[str]): The fields kept as stored
+
+    Returns:
+        list[Any]: The entries in their imported order, the named ones the stored copies (a named field the import did
+            not carry appended)
+    """
+    def name_of(entry: Any) -> Any:
+        return entry.get(CmdbObjectFieldKey.NAME.value) if isinstance(entry, dict) else None
+
+    stored_by_name: dict[Any, Any] = {name_of(entry): entry for entry in stored_entries if name_of(entry) in names}
+    kept: list[Any] = [dict(stored_by_name[name_of(entry)]) if name_of(entry) in stored_by_name else entry
+                       for entry in entries
+                       if name_of(entry) not in names or name_of(entry) in stored_by_name]
+    present: set[Any] = {name_of(entry) for entry in kept}
+
+    return kept + [dict(entry) for name, entry in stored_by_name.items() if name not in present]
+
+
 def replace_stored_object(objects_manager: ObjectsManager, document: dict[str, Any]) -> bool:
     """
     Writes an object over the stored object of its public_id with one atomic replace
 
     The whole stored document is replaced and its ``_id`` kept: a key the document lacks is gone afterwards, and
-    a failed write changes nothing. The types were guarded by the caller - nothing here reads them
+    a failed write changes nothing. The sync's keys the document carries are written as they are - the model does
+    not hold the fingerprint, so its round trip alone would drop it. The types were guarded by the caller - nothing
+    here reads them
 
     Args:
         objects_manager (ObjectsManager): Replaces the object
@@ -158,8 +206,10 @@ def replace_stored_object(objects_manager: ObjectsManager, document: dict[str, A
     """
     try:
         stored_form: dict[str, Any] = CmdbObject.to_json(CmdbObject.from_data(document))
+        stored_form.update({key: document[key] for key in OBJECT_SYNC_KEYS if key in document})
+        ObjectScopeBlocks(objects_manager).stamp([stored_form])
         result: UpdateResult = objects_manager.replace(document[CmdbObjectKey.PUBLIC_ID.value], stored_form)
-    except (BaseManagerUpdateError, *OBJECT_DOCUMENT_ERRORS) as err:
+    except (BaseManagerIterationError, BaseManagerUpdateError, *OBJECT_DOCUMENT_ERRORS) as err:
         raise ObjectsManagerUpdateError(err) from err
 
     return result.matched_count > 0
