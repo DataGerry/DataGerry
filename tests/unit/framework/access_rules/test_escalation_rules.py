@@ -29,6 +29,7 @@ from cmdb.framework.access_rules import (
     AccessRuleMessage,
     ReachPart,
     beyond_reach,
+    delegable_scopes,
     delegation_problem,
     own_reach_problem,
     types_beyond,
@@ -57,6 +58,22 @@ FINANCE_GRANTS: AccessGrants = build_grants(
     [{'public_id': 41, 'group_id': CALLER_GROUP_ID, 'role_id': 33, 'scope': '*'}],
     [{'public_id': 33, 'types': [SERVER_TYPE_ID], 'operations': ['view', 'edit'], 'write_regular_fields': False,
       'field_classes': [FINANCE_CLASS]}],
+    [CALLER_GROUP_ID],
+)
+
+
+SITE_A: dict[str, int] = {'within': 107}
+SITE_B: dict[str, int] = {'within': 108}
+ACTIVE: dict[str, Any] = {'field': 'status', 'op': 'equals', 'value': 'active'}
+# The caller views and edits routers only within site A (43), views them within site A + active (44) and views
+# servers in full (42)
+SCOPED_GRANTS: AccessGrants = build_grants(
+    [{'public_id': 42, 'group_id': CALLER_GROUP_ID, 'role_id': 34, 'scope': '*'},
+     {'public_id': 43, 'group_id': CALLER_GROUP_ID, 'role_id': 35, 'scope': [SITE_A]},
+     {'public_id': 44, 'group_id': CALLER_GROUP_ID, 'role_id': 36, 'scope': [ACTIVE, SITE_A]}],
+    [{'public_id': 34, 'types': [SERVER_TYPE_ID], 'operations': ['view'], 'write_regular_fields': False},
+     {'public_id': 35, 'types': [ROUTER_TYPE_ID], 'operations': ['view', 'edit'], 'write_regular_fields': False},
+     {'public_id': 36, 'types': [ROUTER_TYPE_ID], 'operations': ['view'], 'write_regular_fields': False}],
     [CALLER_GROUP_ID],
 )
 
@@ -165,3 +182,42 @@ class TestDelegationProblem:
         assert problem == AccessRuleMessage.BEYOND_DELEGATION.value.format(
             role_id=NEW_ROLE_ID, beyond=ReachPart.SEPARATOR.value.join(['view on Types [12]', 'edit on Types [12]']))
 
+
+class TestWithinAScope:
+    """A role the caller holds only within a condition, handed on with a scope carrying it"""
+
+    @pytest.mark.parametrize('scope, within', [
+        ([SITE_A], True), ([ACTIVE, SITE_A], True), ('*', False), ([SITE_B], False), ([ACTIVE], False),
+    ], ids=['same-condition', 'narrower', 'every-object', 'other-site', 'other-condition'])
+    def test_delegation_within_the_scope(self, scope: Any, within: bool) -> None:
+        """Contained conditions only - never wider"""
+        problem = delegation_problem(SCOPED_GRANTS, NEW_ROLE_ID, _role([ROUTER_TYPE_ID], ['view', 'edit']), scope)
+
+        assert (problem is None) is within
+
+    def test_own_reach_within_the_scope(self) -> None:
+        """The same measure for the caller's own group"""
+        role = _role([ROUTER_TYPE_ID], ['edit'])
+
+        assert own_reach_problem(SCOPED_GRANTS, NEW_ROLE_ID, role, [CALLER_GROUP_ID], [CALLER_GROUP_ID],
+                                 [SITE_A]) is None
+        refusal: str = AccessRuleMessage.BEYOND_OWN_REACH.value.format(role_id=NEW_ROLE_ID,
+                                                                       beyond=f"edit on Types [{ROUTER_TYPE_ID}]")
+
+        assert own_reach_problem(SCOPED_GRANTS, NEW_ROLE_ID, role, [CALLER_GROUP_ID], [CALLER_GROUP_ID]) == refusal
+
+
+class TestDelegableScopes:
+    """delegable_scopes - the smallest scopes a role may be handed on with"""
+
+    def test_a_role_within_the_unconditional_grants(self) -> None:
+        """Any scope"""
+        assert delegable_scopes(SCOPED_GRANTS, _role([SERVER_TYPE_ID], ['view'])) == ['*']
+
+    def test_the_smallest_condition_list(self) -> None:
+        """Site A alone - site A + active carries it and is left out"""
+        assert delegable_scopes(SCOPED_GRANTS, _role([ROUTER_TYPE_ID], ['view'])) == [[SITE_A]]
+
+    def test_a_role_beyond_in_every_scope(self) -> None:
+        """Delete is granted nowhere"""
+        assert not delegable_scopes(SCOPED_GRANTS, _role([ROUTER_TYPE_ID], ['delete']))

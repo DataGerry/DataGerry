@@ -19,7 +19,9 @@ Functional tests: delegated assignments through the real REST app
 A delegate (``base.access.view`` + ``base.access.assignment.delegate``, no edit right) views servers. They create,
 change and delete assignments only whose scope role stays within that - before and after the write; a role editing
 routers is beyond them, whichever group it is for. An administrator (an editor) is not judged. ``?within_reach=true``
-lists only the roles the caller may hand out. Without either right an assignment write is refused naming both
+lists only the roles the caller may hand out, each with its smallest scopes. Without either right an assignment write
+is refused naming both. A delegate holding the router role only where the status is active hands it on with a scope
+carrying that condition - never wider
 """
 from datetime import datetime, timezone
 from http import HTTPStatus
@@ -283,3 +285,58 @@ class TestAssignedRoleUpdate:
 
         assert response.status_code == HTTPStatus.ACCEPTED, response.get_json()
         assert self._operations(database, PLAIN_SERVERS_ROLE) == ['view', 'edit']
+
+
+SCOPED_ASSIGNMENT: int = 9946
+ACTIVE: dict[str, Any] = {'field': 'status', 'op': 'equals', 'value': 'active'}
+IN_FULDA: dict[str, Any] = {'field': 'site', 'op': 'equals', 'value': 'fulda'}
+ROUTER_FIELDS: list[dict[str, Any]] = [{'name': name, 'label': name, 'type': 'text'} for name in ('status', 'site')]
+
+
+@pytest.fixture(name='scoped_delegate')
+def fixture_scoped_delegate(database: Any) -> None:
+    """The routers carry a status and a site; the delegate edits routers only where the status is active"""
+    database[CmdbType.COLLECTION].update_one({'public_id': ROUTER_TYPE_ID}, {'$set': {'fields': ROUTER_FIELDS}})
+    database[CmdbAccessAssignment.COLLECTION].insert_one(
+        {**_assignment(SCOPED_ASSIGNMENT, DELEGATE_GROUP_ID, EDIT_ROUTERS_ROLE), 'scope': [ACTIVE]})
+
+
+@pytest.mark.usefixtures('scoped_delegate')
+class TestScopedDelegation:
+    """A role held within a condition is handed on within it"""
+
+    @staticmethod
+    def _assign_within(rest_api: Any, scope: Any) -> Any:
+        """The delegate assigns the router role to the plain group with a scope"""
+        return rest_api.post(ASSIGNMENTS_URL, json={'group_id': PLAIN_GROUP_ID, 'role_id': EDIT_ROUTERS_ROLE,
+                                                    'scope': scope}, **_delegate())
+
+    @pytest.mark.parametrize('scope', [[ACTIVE], [ACTIVE, IN_FULDA]], ids=['same-condition', 'narrower'])
+    def test_a_scope_carrying_the_condition_is_assigned(self, rest_api, scope: list[dict[str, Any]]) -> None:
+        """Whatever it reaches, the delegate's condition matches"""
+        response = self._assign_within(rest_api, scope)
+
+        assert response.status_code == HTTPStatus.CREATED, response.get_json()
+
+    @pytest.mark.parametrize('scope', ['*', [IN_FULDA]], ids=['every-object', 'other-condition'])
+    def test_a_wider_scope_is_refused(self, rest_api, database: Any, scope: Any) -> None:
+        """Named like any role beyond; nothing stored"""
+        response = self._assign_within(rest_api, scope)
+
+        assert (response.status_code, response.get_json()['message']) == (HTTPStatus.FORBIDDEN, BEYOND)
+        assert database[CmdbAccessAssignment.COLLECTION].count_documents({'group_id': PLAIN_GROUP_ID}) == 0
+
+    def test_widening_a_scoped_assignment_is_refused(self, rest_api) -> None:
+        """The scope after the write is judged too"""
+        created: int = self._assign_within(rest_api, [ACTIVE]).get_json()['result_id']
+
+        response = rest_api.put(f'{ASSIGNMENTS_URL}/{created}', json={'scope': '*'}, **_delegate())
+
+        assert (response.status_code, response.get_json()['message']) == (HTTPStatus.FORBIDDEN, BEYOND)
+
+    def test_the_list_answers_the_scope_each_role_needs(self, rest_api) -> None:
+        """The server role with any scope, the router role with its condition"""
+        response = rest_api.get(ROLES_URL, query_string={'within_reach': 'true'}, **_delegate())
+
+        assert {role['public_id']: role['delegable_scopes'] for role in response.get_json()['results']} == {
+            VIEW_SERVERS_ROLE: ['*'], EDIT_ROUTERS_ROLE: [[ACTIVE]]}

@@ -33,6 +33,7 @@ from cmdb.manager import (
     AccessAssignmentsManager,
     FieldClassesManager,
     GroupsManager,
+    LocationsManager,
     ScopeRolesManager,
     TypesManager,
 )
@@ -52,7 +53,10 @@ from cmdb.models.user_model import CmdbUser
 from cmdb.framework.access_engine import forget_grants
 from cmdb.interface.rest_api.routes.routes_helper import undone_on_failure
 from cmdb.interface.rest_api.routes.access_routes.access_change_guard import guard_assignment_write
-from cmdb.interface.rest_api.routes.access_routes.access_delegation import abort_if_assignment_beyond_caller
+from cmdb.interface.rest_api.routes.access_routes.access_delegation import (
+    DelegatedRole,
+    abort_if_assignment_beyond_caller,
+)
 from cmdb.interface.rest_api.routes.access_routes.access_delete_cascade import abort_unless_right
 from cmdb.interface.rest_api.routes.access_routes.access_history_helper import ChangeContext, record_changes
 from cmdb.interface.rest_api.routes.access_routes.access_routes_helper import insert_or_400
@@ -196,8 +200,10 @@ def _with_assignment(request_user: CmdbUser, body: dict[str, Any], types: TypesM
     sent: dict[str, Any] = {key: body[key] for key in (AccessAssignmentKey.GROUP_ID.value,
                                                        AccessAssignmentKey.SCOPE.value,
                                                        AccessAssignmentKey.DESCRIPTION.value) if key in body}
+    locations: LocationsManager = ManagerProvider.get_manager(ManagerType.LOCATIONS, request_user)
     payload: dict[str, Any] = assignment_payload(assignments, groups, reader,
-                                                 {**sent, AccessAssignmentKey.ROLE_ID.value: role_id}, types=types)
+                                                 {**sent, AccessAssignmentKey.ROLE_ID.value: role_id}, types=types,
+                                                 locations=locations)
     guard_scope_rule_fields(request_user, reader, role_id, payload[AccessAssignmentKey.SCOPE.value])
 
     return JudgedRule(role, reused, payload, reader)
@@ -216,8 +222,9 @@ def _abort_if_beyond_caller(request_user: CmdbUser, judged: JudgedRule) -> None:
         HTTPException: 403 naming what lies beyond
     """
     named: int | str = judged.role_id if judged.reused else f"'{judged.role[ScopeRoleKey.NAME.value]}'"
-    abort_if_assignment_beyond_caller(request_user, judged.assignment[AccessAssignmentKey.GROUP_ID.value], named,
-                                      judged.role, [judged.role_id] if judged.reused else [], judged.roles)
+    delegated: list[DelegatedRole] = [(judged.role_id, judged.assignment[AccessAssignmentKey.SCOPE.value])] \
+        if judged.reused else []
+    abort_if_assignment_beyond_caller(request_user, judged.assignment, named, judged.role, delegated, judged.roles)
 
 
 def write_rule(request_user: CmdbUser, judged: JudgedRule, comment: str | None) -> dict[str, Any]:

@@ -106,4 +106,4 @@ def verify_import_access(user: CmdbUser, _type: CmdbType, types_manager: TypesMa
     types_ = types_manager.iterate(builder_params)
 
     if types_.total == 0:
-        raise AccessDeniedError(f'The objects of the type `{_type.name}` are protected by ACL permission!')
+        raise AccessDeniedError(f'The objects of the type `{_type.name}` are protected by the access rules!')

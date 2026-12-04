@@ -19,7 +19,8 @@ Unit tests for scope_compiler.scope_grammar - the shape of a scope and its canon
 Pinned: '*' and well-formed lists pass; every shape problem is named (not a list, empty, over the cap, not a block,
 unknown keys, no field, unknown operator, a value where none is taken / missing, list and pair arity, a document or
 non-finite number as a value, a text over the cap, a bad relative date); the canonical form sorts the conditions and
-the in / not_in values (each once) and keeps a between pair in order
+the in / not_in values (each once) and keeps a between pair in order; ``within_location_ids`` answers the position and
+the id of every well-formed within, nothing for anything else
 """
 from typing import Any
 
@@ -32,7 +33,9 @@ from cmdb.framework.scope_compiler import (
     ScopeMessage,
     canonical_blocks,
     is_relative_date,
+    scope_holds_conditions,
     scope_shape_problems,
+    within_location_ids,
 )
 from cmdb.framework.scope_compiler.scope_compiler_constants import MAX_SCOPE_INTEGER
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -164,3 +167,37 @@ class TestCanonicalBlocks:
 def test_is_relative_date(value: Any, expected: bool) -> None:
     """Only the relative form"""
     assert is_relative_date(value) is expected
+
+
+@pytest.mark.parametrize('scope, expected', [
+    ([{'within': 5}, BLOCK, {'within': 7}], [(1, 5), (3, 7)]),
+    ('*', []),
+    ([BLOCK], []),
+    ([{'within': True}, {'within': 0}, {'within': '5'}, {'within': 5, 'extra': 1}, 'not-a-block'], []),
+    ({'within': 5}, []),
+], ids=['two-within', 'every-object', 'no-within', 'malformed-within', 'not-a-list'])
+def test_within_location_ids(scope: Any, expected: list[tuple[int, int]]) -> None:
+    """Positions counted from 1; the shape check reports the rest"""
+    assert within_location_ids(scope) == expected
+
+
+SITE_A: dict[str, int] = {'within': 107}
+ACTIVE: dict[str, Any] = {'field': 'status', 'op': 'equals', 'value': 'active'}
+MINE: dict[str, Any] = {'field': 'owner', 'op': 'equals', 'value': {'user': 'person'}}
+
+
+@pytest.mark.parametrize('scope, conditions, expected', [
+    ([SITE_A], [SITE_A], True),
+    ([ACTIVE, SITE_A], [SITE_A], True),
+    ([{'value': 'active', 'op': 'equals', 'field': 'status'}], [ACTIVE], True),
+    ([ACTIVE], [SITE_A], False),
+    ([SITE_A], [SITE_A, ACTIVE], False),
+    ('*', [SITE_A], False),
+    ([SITE_A], [], False),
+    ([MINE, SITE_A], [MINE], False),
+    ([{'within': 108}], [SITE_A], False),
+], ids=['same', 'narrower', 'key-order', 'other-condition', 'missing-one', 'every-object', 'no-condition',
+        'user-token', 'other-value'])
+def test_scope_holds_conditions(scope: Any, conditions: list[dict[str, Any]], expected: bool) -> None:
+    """Exact containment on the stored spelling; a user token is held by no scope"""
+    assert scope_holds_conditions(scope, conditions) is expected

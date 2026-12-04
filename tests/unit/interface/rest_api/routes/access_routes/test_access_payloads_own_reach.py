@@ -63,7 +63,18 @@ def test_an_own_group_reached_beyond_is_a_403(reads: tuple[MagicMock, MagicMock]
 
     assert (raised.value.code, raised.value.description) == (HTTPStatus.FORBIDDEN, PROBLEM)
     load.assert_called_once_with(caller)
-    rule.assert_called_once_with('grants', ROLE_ID, ROLE, [OWN_GROUP_ID], [OWN_GROUP_ID])
+    rule.assert_called_once_with('grants', ROLE_ID, ROLE, [OWN_GROUP_ID], [OWN_GROUP_ID], '*')
+
+
+def test_the_rule_measures_within_the_scope_given(reads: tuple[MagicMock, MagicMock]) -> None:
+    """An assignment's scope reaches the rule as it was given"""
+    _load, rule = reads
+    scope: list[dict[str, int]] = [{'within': 107}]
+
+    with pytest.raises(HTTPException):
+        abort_if_beyond_own_reach(_user(OWN_GROUP_ID), ROLE_ID, ROLE, [OWN_GROUP_ID], scope)
+
+    assert rule.call_args.args[-1] == scope
 
 
 def test_another_group_reads_nothing(reads: tuple[MagicMock, MagicMock]) -> None:

@@ -19,7 +19,8 @@ Unit tests for the scope half of ``access_payloads`` - the managers stood in
 Pinned: a create judges its scope against the role's Types; an update only when it sends ``scope`` or ``role_id``
 (a description change never re-judges a stored scope); the stored scope is the cast one; a problem is part of the one
 400; without a TypesManager (an internal caller) no scope is judged; ``checked_scope`` answers the stored form, a
-missing role or a problem a 400
+missing role or a problem a 400. ``scope_location_problems`` names every ``within`` whose object is no location - one
+read for all of them, none without a ``within`` or a LocationsManager; the save and the check refuse such a scope
 """
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -38,6 +39,18 @@ TYPES: list[dict[str, Any]] = [{'public_id': 11, 'fields': [{'name': 'size', 'ty
 SENT_SCOPE: list[dict[str, Any]] = [{'field': 'size', 'op': 'in', 'value': ['16', 4]}]
 CAST_SCOPE: list[dict[str, Any]] = [{'field': 'size', 'op': 'in', 'value': [4, 16]}]
 ASSIGNMENT: dict[str, Any] = {'group_id': 2, 'role_id': 4, 'scope': SENT_SCOPE, 'description': ''}
+LOCATION_ID: int = 300
+NO_LOCATION_ID: int = 301
+WITHIN_SCOPE: list[dict[str, Any]] = [{'within': NO_LOCATION_ID}, {'within': LOCATION_ID},
+                                      {'within': NO_LOCATION_ID}]
+
+
+def _locations(located: set[int]) -> MagicMock:
+    """A LocationsManager stand-in knowing the given location objects"""
+    locations = MagicMock()
+    locations.get_located_object_ids.return_value = located
+
+    return locations
 
 
 @pytest.fixture(name='managers')
@@ -103,3 +116,61 @@ def test_checked_scope_refuses_a_missing_role(managers: dict[str, MagicMock]) ->
 
     assert caught.value.description == AccessRuleMessage.UNKNOWN_ROLE.value.format(role_id=9)
     judged.assert_not_called()
+
+
+class TestScopeLocationProblems:
+    """Every within names a location object"""
+
+    def test_each_within_naming_no_location_is_named_by_position(self) -> None:
+        """One read for every within, each id once, ascending"""
+        locations = _locations({LOCATION_ID})
+
+        assert access_payloads.scope_location_problems(locations, WITHIN_SCOPE) == [
+            ScopeMessage.NOT_A_LOCATION.value.format(position=1, object_id=NO_LOCATION_ID),
+            ScopeMessage.NOT_A_LOCATION.value.format(position=3, object_id=NO_LOCATION_ID)]
+        locations.get_located_object_ids.assert_called_once_with([LOCATION_ID, NO_LOCATION_ID])
+
+    @pytest.mark.parametrize('scope', ['*', SENT_SCOPE, [{'within': True}], 'not-a-scope'],
+                             ids=['every-object', 'no-within', 'malformed-within', 'malformed-scope'])
+    def test_nothing_to_check_reads_nothing(self, scope: Any) -> None:
+        """The shape check reports a malformed within"""
+        locations = _locations(set())
+
+        assert not access_payloads.scope_location_problems(locations, scope)
+        locations.get_located_object_ids.assert_not_called()
+
+    def test_an_internal_caller_checks_nothing(self) -> None:
+        """No LocationsManager"""
+        assert not access_payloads.scope_location_problems(None, WITHIN_SCOPE)
+
+    def test_the_save_refuses_it(self, managers: dict[str, MagicMock]) -> None:
+        """Part of the one 400"""
+        managers['types'].find.return_value = TYPES
+
+        with pytest.raises(BadRequest) as raised:
+            access_payloads.assignment_payload(MagicMock(), MagicMock(), managers['roles'],
+                                               {**ASSIGNMENT, 'scope': [{'within': NO_LOCATION_ID}]},
+                                               types=managers['types'], locations=_locations(set()))
+
+        assert raised.value.description == ScopeMessage.NOT_A_LOCATION.value.format(position=1,
+                                                                                    object_id=NO_LOCATION_ID)
+
+    def test_a_description_change_does_not_recheck(self, managers: dict[str, MagicMock]) -> None:
+        """A stored within is judged only when the scope or the role changes"""
+        locations = _locations(set())
+
+        access_payloads.assignment_payload(MagicMock(), MagicMock(), managers['roles'],
+                                           {**ASSIGNMENT, 'scope': [{'within': NO_LOCATION_ID}]},
+                                           sent={'description': 'x'}, types=managers['types'], locations=locations)
+
+        locations.get_located_object_ids.assert_not_called()
+
+    def test_the_check_refuses_it_and_passes_a_location(self, managers: dict[str, MagicMock]) -> None:
+        """checked_scope with the location tree"""
+        located = access_payloads.checked_scope(managers['roles'], managers['types'], 4, [{'within': LOCATION_ID}],
+                                                _locations({LOCATION_ID}))
+
+        assert located == [{'within': LOCATION_ID}]
+        with pytest.raises(BadRequest):
+            access_payloads.checked_scope(managers['roles'], managers['types'], 4, [{'within': NO_LOCATION_ID}],
+                                          _locations(set()))

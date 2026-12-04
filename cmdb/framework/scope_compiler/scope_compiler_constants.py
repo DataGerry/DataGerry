@@ -201,6 +201,7 @@ class ScopeMessage(BaseStrEnum):
     STALE_ON_ROLE = "Scope role {role_id} would leave the scope of assignment {assignment_id} invalid: {problems}"
     STALE_ON_TYPE_WRITE = "{type} would leave the scope of assignment {assignment_id} invalid: {problems}"
     BAD_LOCATION = "Condition {position}: 'within' names a location by its object id - a whole number from 1!"
+    NOT_A_LOCATION = "Condition {position}: 'within' names the object {object_id}, which is no location!"
     BAD_RELATED_TO = (
         "Condition {position}: 'related_to' names an object by its id, the optional 'relation' a relation by its id - "
         "whole numbers from 1!"

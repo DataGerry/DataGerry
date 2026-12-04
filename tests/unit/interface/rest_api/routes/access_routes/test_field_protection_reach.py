@@ -19,7 +19,7 @@ Unit tests for field_protection_helper.abort_unless_field_change_within_reach
 The caller's grants are built from stored-shaped documents; only their read is patched. Pinned: an administrator reads
 nothing; an unchanged class is allowed only when the caller edits the field under it on every reached Type; a class
 change only when the caller edits it under both classes; a refusal names the field, the classes when they change and
-exactly the Types beyond; ``system`` is beyond everyone
+exactly the Types beyond; ``system`` is beyond everyone but an administrator, refused with its own reason
 """
 from http import HTTPStatus
 from typing import Any
@@ -35,6 +35,7 @@ from cmdb.interface.rest_api.routes.access_routes.field_protection_helper import
     CLASS_BEYOND_REACH_MESSAGE,
     FIELD_BEYOND_REACH_MESSAGE,
     REGULAR_FIELD_LABEL,
+    SYSTEM_FIELD_ADMIN_ONLY_MESSAGE,
     abort_unless_field_change_within_reach,
 )
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -46,6 +47,7 @@ OTHER_TYPE: int = 6
 FIELD: str = 'budget'
 FINANCE: str = 'finance'
 AUDIT: str = 'audit'
+SYSTEM: str = 'system'
 
 
 def _user(group_id: int = GROUP_ID) -> CmdbUser:
@@ -94,7 +96,7 @@ def test_an_unchanged_field_the_caller_writes_passes(load: MagicMock, field_clas
     load.assert_called_once()
 
 
-@pytest.mark.parametrize('field_class', [None, AUDIT, 'system'], ids=['regular', 'class-not-held', 'system'])
+@pytest.mark.parametrize('field_class', [None, AUDIT], ids=['regular', 'class-not-held'])
 def test_an_unchanged_field_beyond_the_caller_is_a_403(load: MagicMock, field_class: str | None) -> None:
     """Its validation binds every writer - only those who write it may change it; named with exactly the Types beyond"""
     refusal = _refused([HELD_TYPE, OTHER_TYPE] if field_class is None else [HELD_TYPE], field_class, field_class)
@@ -105,7 +107,7 @@ def test_an_unchanged_field_beyond_the_caller_is_a_403(load: MagicMock, field_cl
 
 def test_an_administrator_is_exempt_and_reads_nothing(load: MagicMock) -> None:
     """As everywhere the own reach is judged"""
-    abort_unless_field_change_within_reach(_user(ADMIN_GROUP_ID), [OTHER_TYPE], FIELD, 'system', None)
+    abort_unless_field_change_within_reach(_user(ADMIN_GROUP_ID), [OTHER_TYPE], FIELD, SYSTEM, None)
 
     load.assert_not_called()
 
@@ -135,10 +137,14 @@ def test_a_caller_writing_no_regular_field_may_not_free_a_class(load: MagicMock)
     _refused([HELD_TYPE], FINANCE, None)
 
 
-@pytest.mark.parametrize('old, new', [('system', None), (None, 'system')], ids=['out-of-system', 'into-system'])
+@pytest.mark.parametrize('old, new', [(SYSTEM, None), (None, SYSTEM), (SYSTEM, SYSTEM), (SYSTEM, FINANCE)],
+                         ids=['out-of-system', 'into-system', 'system-unchanged', 'system-to-class'])
 def test_system_is_beyond_everyone_but_an_administrator(load: MagicMock, old: str | None, new: str | None) -> None:
-    """Nobody writes a system field"""
-    _refused([HELD_TYPE], old, new)
+    """Nobody writes a system field - refused with its own reason, before the caller's grants are read"""
+    refusal = _refused([HELD_TYPE], old, new)
+
+    assert refusal.description == SYSTEM_FIELD_ADMIN_ONLY_MESSAGE.format(field=FIELD)
+    load.assert_not_called()
 
 
 def test_only_the_types_beyond_are_named(load: MagicMock) -> None:

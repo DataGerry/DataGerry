@@ -18,7 +18,7 @@ What the access rule routes share: reading a document through its model or answe
 create / update / delete that turn a lost uniqueness race into the same 400 as the pre-check - each writing its access
 history entry under the same write ledger as the change
 """
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from flask import abort, request
@@ -107,7 +107,8 @@ def load_or_404(manager: GenericManager, public_id: int, label: str) -> dict[str
 
 
 def list_response(manager: GenericManager, model: type[CmdbDAO], params: CollectionParameters,
-                  searchable: tuple[str, ...], condition: dict[str, Any] | None = None) -> Response:
+                  searchable: tuple[str, ...], condition: dict[str, Any] | None = None,
+                  extras: Mapping[int, Mapping[str, Any]] | None = None) -> Response:
     """
     Answers one page of a collection, through the client's filter, search, sort and paging
 
@@ -117,6 +118,8 @@ def list_response(manager: GenericManager, model: type[CmdbDAO], params: Collect
         params (CollectionParameters): The request's collection parameters
         searchable (tuple[str, ...]): The columns ``?search=`` looks in
         condition (dict[str, Any] | None): A server-side condition put ahead of the client's filter, or None
+        extras (Mapping[int, Mapping[str, Any]] | None): Keys answered beside a document, by its public_id - never
+            stored. Defaults to None (the documents as stored)
 
     Raises:
         Exception: The manager's 'iterate' error when the read fails
@@ -131,8 +134,11 @@ def list_response(manager: GenericManager, model: type[CmdbDAO], params: Collect
 
     result: IterationResult[CmdbDAO] = manager.iterate_items(builder_params)
 
-    return GetMultiResponse([model.to_json(item) for item in result.results], result.total, params, request.url,
-                            request_wants_body()).make_response()
+    added: Mapping[int, Mapping[str, Any]] = extras or {}
+    documents: list[dict[str, Any]] = [{**model.to_json(item), **added.get(item.get_public_id(), {})}
+                                       for item in result.results]
+
+    return GetMultiResponse(documents, result.total, params, request.url, request_wants_body()).make_response()
 
 
 def insert_or_400(manager: GenericManager, payload: dict[str, Any], duplicate_message: str) -> int:

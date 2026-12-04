@@ -51,6 +51,7 @@ from cmdb.interface.rest_api.routes.access_routes.access_history_reads import (
     export_body,
     export_entries,
     history_condition,
+    history_search_stages,
     retention_days,
     set_retention,
 )
@@ -139,7 +140,7 @@ def get_access_history_entry(public_id: int, request_user: CmdbUser) -> Response
 def export_access_history(request_user: CmdbUser) -> Response:
     """
     HTTP `GET` route exporting the access history as a file - ``?format=json`` (default) or ``csv``, the list's
-    ``?group_id=``, ``?kind=``, ``?document_id=``; newest first, at most ``EXPORT_LIMIT`` entries
+    ``?group_id=``, ``?kind=``, ``?document_id=`` and ``?search=``; newest first, at most ``EXPORT_LIMIT`` entries
 
     Args:
         request_user (CmdbUser): The caller
@@ -155,7 +156,8 @@ def export_access_history(request_user: CmdbUser) -> Response:
     if export_format not in {member.value for member in HistoryExportFormat}:
         abort(400, UNKNOWN_FORMAT_MESSAGE)
 
-    body, mimetype = export_body(export_entries(request_user, history_condition()), export_format)
+    body, mimetype = export_body(export_entries(request_user, history_condition(), history_search_stages()),
+                                 export_format)
     file_name: str = EXPORT_FILE_NAME.format(stamp=datetime.now(timezone.utc).strftime(EXPORT_STAMP_FORMAT),
                                              extension=export_format)
 

@@ -68,7 +68,7 @@ TYPE_UNIQUENESS_CHECK_FAILED_MESSAGE: str = "Failed to check whether the Type's 
 
 # Refusal returned (HTTP 403) when the caller's groups may not READ a CmdbType under its ACL. A type the listing hides
 # is refused by id as well - its definition, its pre-checks, its update and its delete
-TYPE_ACCESS_DENIED_MESSAGE: str = 'The Type with ID:{public_id} is protected by its access control list!'
+TYPE_ACCESS_DENIED_MESSAGE: str = 'The Type with ID:{public_id} is protected by the access rules!'
 
 # Refusal returned (HTTP 400) when an update would delete a section that another CmdbType's
 # reference section pulls its fields from. Deleting it would leave that reference dangling: the

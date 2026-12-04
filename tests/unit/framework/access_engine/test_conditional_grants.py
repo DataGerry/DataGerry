@@ -36,6 +36,7 @@ from cmdb.framework.access_engine import (
     ScopeEvaluation,
     build_grants,
     decide,
+    grants_within_scope,
 )
 from cmdb.framework.access_engine import access_decision
 from cmdb.framework.access_engine.access_denial import denied_for
@@ -96,6 +97,35 @@ def _evaluation(grants: AccessGrants, documents: list[dict[str, Any]] | None = N
     entries = tuple(entry for entry in grants.entries if entry.conditional)
 
     return build_scope_evaluation(entries, TYPE_DOCUMENTS if documents is None else documents, ScopeContext(), NOW)
+
+
+class TestGrantsWithinScope:
+    """grants_within_scope - what own reach and delegation measure an assignment's scope against"""
+
+    def test_a_scope_carrying_the_condition_grants_in_full(self) -> None:
+        """Inside it the condition always matches - granted, regular writing and the trace name the assignment"""
+        within = grants_within_scope(_grants(), [*SCOPE, {'within': WITHIN_OBJECT_ID}])
+
+        assert within.allows(EDIT, SERVER) and within.writes_regular_fields(EDIT, SERVER)
+        assert within.granting_assignment_ids(EDIT, SERVER) == [1]
+        assert within.restricted == _grants().restricted
+
+    @pytest.mark.parametrize('scope', [
+        '*', [{'within': WITHIN_OBJECT_ID}], [{'field': 'site', 'op': 'equals', 'value': 'hanau'}],
+    ], ids=['every-object', 'other-condition', 'other-value'])
+    def test_any_other_scope_changes_nothing(self, scope: Any) -> None:
+        """The very grants come back - a Type held only conditionally stays denied"""
+        grants = _grants()
+
+        assert grants_within_scope(grants, scope) is grants
+        assert not grants.allows(EDIT, SERVER)
+
+    def test_a_user_token_condition_is_never_held(self) -> None:
+        """The token stands for whoever is judged"""
+        mine: list[dict[str, Any]] = [{'field': 'owner', 'op': 'equals', 'value': {'user': 'person'}}]
+        grants = _grants(scope=mine)
+
+        assert not grants_within_scope(grants, mine).allows(VIEW, SERVER)
 
 
 class TestGrants:

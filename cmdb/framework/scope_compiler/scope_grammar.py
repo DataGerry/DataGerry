@@ -33,6 +33,7 @@ its order
 import ipaddress
 import json
 import math
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from cmdb.models.access_model import UNCONDITIONAL_SCOPE
@@ -68,6 +69,8 @@ __all__: list[str] = [
     'is_user_token',
     'block_kind',
     'network_value',
+    'within_location_ids',
+    'scope_holds_conditions',
 ]
 
 BLOCK_KEYS: frozenset[str] = frozenset(key.value for key in ScopeBlockKey)
@@ -331,6 +334,67 @@ def network_value(value: Any) -> int | str | None:
         return str(ipaddress.ip_network(value.strip(), strict=False))
     except ValueError:
         return None
+
+
+def within_location_ids(scope: Any) -> list[tuple[int, int]]:
+    """
+    The location each well-formed ``within`` block of a condition list names - for the check that it is a location
+
+    Anything else (``"*"``, a malformed list, a block of another kind or a ``within`` naming no id) names none: the
+    shape check reports those
+
+    Args:
+        scope (Any): The scope as sent
+
+    Returns:
+        list[tuple[int, int]]: ``(position, object id)`` per ``within`` block, positions counted from 1
+    """
+    if not isinstance(scope, list):
+        return []
+
+    return [(position, block[ScopeBlockKind.WITHIN.value]) for position, block in enumerate(scope, start=1)
+            if block_kind(block) == ScopeBlockKind.WITHIN and _is_id(block[ScopeBlockKind.WITHIN.value])]
+
+
+def scope_holds_conditions(scope: Any, conditions: Iterable[Mapping[str, Any]]) -> bool:
+    """
+    Whether a scope carries every one of some conditions - so whatever matches the scope matches them too, the
+    conditions of a scope all having to match. Compared exactly on the stored (cast, canonical) spelling, never by
+    meaning: a wider spelling of one condition does not count. A condition comparing with a user token is held by no
+    scope - the token stands for whoever is judged, so the same condition means another user's objects
+
+    Args:
+        scope (Any): The scope - ``"*"`` or a condition list; ``"*"`` carries no condition
+        conditions (Iterable[Mapping[str, Any]]): The conditions it must carry
+
+    Returns:
+        bool: True when the scope is a condition list, the conditions are at least one and each of them is one of
+            the scope's and compares with no user token
+    """
+    needed: list[Mapping[str, Any]] = list(conditions)
+
+    if not isinstance(scope, list) or not needed:
+        return False
+
+    if any(is_user_token(condition.get(ScopeBlockKey.VALUE.value)) for condition in needed):
+        return False
+
+    held: set[str] = {_condition_key(block) for block in scope if isinstance(block, Mapping)}
+
+    return all(_condition_key(condition) in held for condition in needed)
+
+
+def _condition_key(condition: Mapping[str, Any]) -> str:
+    """
+    The identity of one stored condition - its keys in order
+
+    Args:
+        condition (Mapping[str, Any]): The condition
+
+    Returns:
+        str: Its JSON spelling with sorted keys
+    """
+    return json.dumps(condition, sort_keys=True, default=str)
 
 
 def _is_id(value: Any) -> bool:

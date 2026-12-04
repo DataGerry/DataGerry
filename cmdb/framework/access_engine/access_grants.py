@@ -24,18 +24,21 @@ to everyone. Admins are not exempt
 **Conditional assignments** (a scope condition list rather than ``"*"``) restrict their role's Types like any
 other, but grant only where their condition matches an object: they are kept as entries carrying their ``scope`` and
 never count in ``granted`` / ``regular_write`` - so every Type-level answer built on those (the denied Types, the
-id-list paths, own reach, delegation) treats a Type the user holds only conditionally as denied (fail closed). The
-object-level answers (``scope_filter``, ``can``) evaluate them (``scope_evaluation``); ``may`` answers "possible on
-some objects"
+id-list paths) treats a Type the user holds only conditionally as denied (fail closed). The object-level answers
+(``scope_filter``, ``can``) evaluate them (``scope_evaluation``); ``may`` answers "possible on some objects"
+
+Own reach and delegation judge an assignment that carries a scope: inside it, a conditional assignment whose every
+condition the scope carries grants in full (``grants_within_scope``) - whatever the scope reaches, its condition
+matches
 """
 from collections.abc import Collection, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any
 
 from cmdb.models.access_model import AccessAssignmentKey, ScopeOperation, ScopeRoleKey, UNCONDITIONAL_SCOPE
 from cmdb.framework.access_engine.access_type_set import TypeSet
-from cmdb.framework.scope_compiler import is_conditional
+from cmdb.framework.scope_compiler import is_conditional, scope_holds_conditions
 # -------------------------------------------------------------------------------------------------------------------- #
 
 
@@ -299,8 +302,47 @@ def build_grants(user_assignments: Iterable[Mapping[str, Any]],
     """
     roles: list[Mapping[str, Any]] = list(assigned_roles)
     roles_by_id: dict[int, Mapping[str, Any]] = {role[ScopeRoleKey.PUBLIC_ID.value]: role for role in roles}
-    entries: tuple[GrantEntry, ...] = grant_entries(user_assignments, roles_by_id, group_ids)
 
+    return _assembled(restricted_types(roles), grant_entries(user_assignments, roles_by_id, group_ids))
+
+
+def grants_within_scope(grants: AccessGrants, scope: Any) -> AccessGrants:
+    """
+    The user's grants inside a scope: each conditional assignment whose every condition the scope carries
+    (``scope_holds_conditions``) grants in full there - whatever the scope reaches, its condition matches. What an
+    assignment with that scope may hand on is measured against these
+
+    Args:
+        grants (AccessGrants): The user's grants
+        scope (Any): The scope - ``"*"`` changes nothing
+
+    Returns:
+        AccessGrants: The grants with those assignments unconditional; the same grants when there is none
+    """
+    if not isinstance(scope, list):
+        return grants
+
+    held: set[int] = {entry.assignment_id for entry in grants.entries
+                      if entry.conditional and scope_holds_conditions(scope, entry.scope or ())}
+
+    if not held:
+        return grants
+
+    return _assembled(grants.restricted, tuple(replace(entry, scope=None) if entry.assignment_id in held else entry
+                                               for entry in grants.entries))
+
+
+def _assembled(restricted: TypeSet, entries: tuple[GrantEntry, ...]) -> AccessGrants:
+    """
+    The grants of a user's granting assignments
+
+    Args:
+        restricted (TypeSet): The Types some assignment restricts
+        entries (tuple[GrantEntry, ...]): The user's assignments with their roles, ascending by assignment id
+
+    Returns:
+        AccessGrants: The grants
+    """
     granted: dict[ScopeOperation, TypeSet] = {}
     regular_write: dict[ScopeOperation, TypeSet] = {}
     reachable: dict[ScopeOperation, TypeSet] = {}
@@ -313,7 +355,7 @@ def build_grants(user_assignments: Iterable[Mapping[str, Any]],
         reachable[operation] = TypeSet.union_of(entry.types for entry in granting)
 
     return AccessGrants(
-        restricted=restricted_types(roles),
+        restricted=restricted,
         granted=MappingProxyType(granted),
         regular_write=MappingProxyType(regular_write),
         entries=entries,

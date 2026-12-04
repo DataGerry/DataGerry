@@ -160,27 +160,27 @@ FRAMEWORK_RIGHTS = (
                 'view',
                 description=(
                     'View objects: lists, details, counts, references, the search, persons and person groups, media '
-                    "files and rendered DocAPI documents. A type's ACL can still hide its objects"
+                    "files and rendered DocAPI documents. The access rules can still hide them"
                 ),
             ),
             ObjectRight(
                 'add',
                 description=(
-                    "Create objects, persons and person groups. A type's ACL can still refuse it"
+                    "Create objects, persons and person groups. The access rules can still refuse it"
                 ),
             ),
             ObjectRight(
                 'edit',
                 description=(
-                    "Change objects, persons and person groups, and upload, change and delete media files. A type's ACL"
-                    ' can still refuse it'
+                    "Change objects, persons and person groups, and upload, change and delete media files. The access"
+                    ' rules can still refuse it'
                 ),
             ),
             ObjectRight(
                 'delete',
                 description=(
-                    "Delete objects (one or several at once), persons and person groups. A type's ACL can still refuse "
-                    'it'
+                    "Delete objects (one or several at once), persons and person groups. The access rules can still "
+                    'refuse it'
                 ),
             ),
             ObjectRight(
@@ -197,15 +197,15 @@ FRAMEWORK_RIGHTS = (
             TypeRight(
                 'view',
                 description=(
-                    'View types and their definitions, and the checks shown before a type is changed or deleted. A type'
-                    " whose ACL denies the user's groups stays hidden"
+                    'View types and their definitions, and the checks shown before a type is changed or deleted. A'
+                    " restricted type the user's groups hold no access rule on stays hidden"
                 ),
             ),
             TypeRight('add', description='Create types - also with the start assistant, together with Add categories'),
             TypeRight(
                 'edit',
                 description=(
-                    'Change types: fields, sections, ACL and settings. Changes reach every object of the type'
+                    'Change types: fields, sections and settings. Changes reach every object of the type'
                 ),
             ),
             TypeRight('delete', description='Delete types that no longer have any objects')

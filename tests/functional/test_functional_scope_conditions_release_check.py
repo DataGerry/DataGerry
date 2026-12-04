@@ -22,8 +22,9 @@ Objects of the Type in and out of the condition. Pinned as the user: the list an
 single read of another one is a 403, a create in the scope passes and out of it is a 403, an edit moving an object
 out is a 403, the render answers ``allowed_operations`` per object, the Type's history is hidden; a webhook of the user
 receives an edit only while the object stays in the scope. As an administrator:
-the assignment routes store a condition list cast, ``/check`` judges without writing, the catalogue answers, a
-conditional assignment on an open Type is the lock guard's 400. A list under ten conditional assignments is timed
+the assignment routes store a condition list cast, ``/check`` judges without writing, a ``within`` naming no location
+is refused by the save, the check and the simulation, the catalogue answers, a conditional assignment on an open
+Type is the lock guard's 400. A list under ten conditional assignments is timed
 """
 import json
 import time
@@ -341,6 +342,33 @@ class TestTheAssignmentRoutes:
         missing = rest_api.post('/access/assignments/check', json={'role_id': ROLE_ID + 99, 'scope': '*'})
         refusal: str = AccessRuleMessage.UNKNOWN_ROLE.value.format(role_id=ROLE_ID + 99)
         assert (missing.status_code, missing.get_json()['message']) == (HTTPStatus.BAD_REQUEST, refusal)
+
+    @pytest.mark.parametrize('route', ['/access/assignments', '/access/assignments/check',
+                                       '/access/assignments/simulate'], ids=['save', 'check', 'simulation'])
+    def test_a_within_naming_no_location_is_a_400(self, rest_api, db: Any, route: str) -> None:
+        """An object outside the location tree matches nothing - refused, naming the condition; nothing written"""
+        response = rest_api.post(route, json={'group_id': GROUP_ID, 'role_id': ROLE_ID,
+                                              'scope': [*SCOPE, {'within': OUT_ID}]})
+
+        assert response.status_code == HTTPStatus.BAD_REQUEST, response.get_json()
+        refusal: str = ScopeMessage.NOT_A_LOCATION.value.format(position=2, object_id=OUT_ID)
+        assert response.get_json()['message'] == refusal
+        assert db[CmdbAccessAssignment.COLLECTION].count_documents({}) == 2
+
+    def test_a_within_naming_a_location_is_stored(self, rest_api, db: Any) -> None:
+        """The location's object id passes the save"""
+        db[CmdbLocation.COLLECTION].insert_one({
+            'public_id': NODE_ID, 'name': 'scope-release', 'parent': RootLocationDefault.PUBLIC_ID, 'object_id': IN_ID,
+            'type_id': TYPE_ID, 'type_label': 'T', 'type_icon': 'fa-cube', 'type_selectable': True})
+
+        try:
+            response = rest_api.post('/access/assignments', json={'group_id': GROUP_ID, 'role_id': ROLE_ID,
+                                                                  'scope': [{'within': IN_ID}]})
+
+            assert response.status_code == HTTPStatus.CREATED, response.get_json()
+            assert response.get_json()['raw']['scope'] == [{'within': IN_ID}]
+        finally:
+            db[CmdbLocation.COLLECTION].delete_many({'public_id': NODE_ID})
 
     def test_the_catalogue_answers(self, rest_api) -> None:
         """For a viewer of the access rules too"""
