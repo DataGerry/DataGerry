@@ -1,5 +1,5 @@
 @if (typeInformation?.icon) {
 <div class="display-4">
-  <cmdb-type-label [faIcon]="typeInformation?.icon"></cmdb-type-label>
+  <cmdb-type-label [faIcon]="$safeNavigationMigration(typeInformation?.icon)"></cmdb-type-label>
 </div>
 }

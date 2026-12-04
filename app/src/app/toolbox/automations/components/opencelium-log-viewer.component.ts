@@ -11,11 +11,13 @@ import {
   SimpleChanges,
   Output,
   EventEmitter,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { ToastService } from 'src/app/layout/toast/toast.service.js';
 @Component({
   selector: 'opencelium-log-viewer',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `<div class="react-scope"></div>`,
 })
 export class OpenCeliumLogsViewComponent

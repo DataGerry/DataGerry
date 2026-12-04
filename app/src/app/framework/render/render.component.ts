@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, Input, OnInit, TemplateRef } from '@angular/core';
+import { Component, Input, OnInit, TemplateRef, ChangeDetectionStrategy } from '@angular/core';
 import { UntypedFormGroup } from '@angular/forms';
 
 import { CmdbType } from '../models/cmdb-type';
@@ -28,6 +28,7 @@ import { RenderResult } from '../models/cmdb-render';
     selector: 'cmdb-render',
     templateUrl: './render.component.html',
     styleUrls: ['./render.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class RenderComponent implements OnInit {

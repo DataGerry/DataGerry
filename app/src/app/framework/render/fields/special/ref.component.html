@@ -67,7 +67,7 @@
             }
             @if (data.reference && !protect) {
             <a class="dg-button dg-button--outline dg-button--neutral dg-button--sm dg-button--icon-only"
-                [class.ref-disabled]="!data.reference?.object_id" [routerLink]="'/framework/object/view/'+ data.reference?.object_id"
+                [class.ref-disabled]="!data.reference?.object_id" [routerLink]="'/framework/object/view/'+ $safeNavigationMigration(data.reference?.object_id)"
                 aria-label="Open the referenced object" title="Open the referenced object">
                 <i class="fas fa-arrow-right" aria-hidden="true"></i>
             </a>

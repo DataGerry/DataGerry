@@ -2,7 +2,7 @@
     icon="fas fa-trash-can"
     eyebrow="Category"
     title="Delete Category"
-    [subtitle]="category?.label"
+    [subtitle]="$safeNavigationMigration(category?.label)"
     (dismiss)="modal.dismiss('cancel')">
 
     <p class="delete-lead">

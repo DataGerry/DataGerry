@@ -16,13 +16,14 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { RenderFieldComponent } from '../../fields/components.fields';
 
 @Component({
     selector: 'cmdb-date-simple',
     templateUrl: './date-simple.component.html',
     styleUrls: ['./date-simple.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class DateSimpleComponent extends RenderFieldComponent implements OnInit {

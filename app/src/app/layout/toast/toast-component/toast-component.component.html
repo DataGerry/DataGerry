@@ -19,7 +19,7 @@
     </div>
     
     <div class="toast-progress-bar">
-      <div class="toast-progress-fill" [style.animation]="parse(toast?.delayTime)"></div>
+      <div class="toast-progress-fill" [style.animation]="parse($safeNavigationMigration(toast?.delayTime))"></div>
     </div>
   </div>
 </div>

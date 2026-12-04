@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
 
 import { LocationService } from 'src/app/framework/services/location.service';
 
@@ -28,6 +28,7 @@ import { RenderResult } from '../../../models/cmdb-render';
     selector: 'cmdb-location-simple',
     templateUrl: './location-simple.component.html',
     styleUrls: ['./location-simple.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class LocationSimpleComponent extends RenderFieldComponent implements OnInit {

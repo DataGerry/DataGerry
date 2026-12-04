@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, Input, OnDestroy, OnInit } from '@angular/core';
+import { Component, Input, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { BehaviorSubject, ReplaySubject } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
 import { AbstractControl, UntypedFormControl, UntypedFormGroup } from '@angular/forms';
@@ -25,6 +25,7 @@ import { AbstractControl, UntypedFormControl, UntypedFormGroup } from '@angular/
     selector: 'cmdb-object-bulk-input-appends',
     templateUrl: './object-bulk-input-appends.component.html',
     styleUrls: ['./object-bulk-input-appends.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ObjectBulkInputAppendsComponent implements OnInit, OnDestroy {

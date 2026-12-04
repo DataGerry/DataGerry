@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, inject, OnInit } from '@angular/core';
+import { Component, inject, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { Router } from '@angular/router';
 import { finalize } from 'rxjs/operators';
 import { FormBuilder, FormGroup, Validators } from '@angular/forms';
@@ -35,6 +35,7 @@ import { VulnerabilityService } from '../../services/vulnerability.service';
     selector: 'app-vulnerabilities-add',
     templateUrl: './vulnerabilities-add.component.html',
     styleUrls: ['./vulnerabilities-add.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class VulnerabilitiesAddComponent implements OnInit {

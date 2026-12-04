@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, inject, Input, OnDestroy } from '@angular/core';
+import { Component, inject, Input, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { Group } from '../../../models/group';
 import { UserService } from '../../../services/user.service';
 import { ReplaySubject } from 'rxjs';
@@ -28,6 +28,7 @@ import { NgbModal, NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
     selector: 'cmdb-group-table-user-cell',
     templateUrl: './group-table-user-cell.component.html',
     styleUrls: ['./group-table-user-cell.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class GroupTableUserCellComponent implements OnDestroy {

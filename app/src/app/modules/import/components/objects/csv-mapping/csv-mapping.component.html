@@ -23,7 +23,7 @@
                 </tr>
             </thead>
             <tbody>
-                @for (_ of [].constructor(parsedData?.entry_length); track _; let idx = $index) {
+                @for (_ of [].constructor($safeNavigationMigration(parsedData?.entry_length)); track _; let idx = $index) {
                 <tr>
                     <td class="col-identifier">
                         <div class="drop-slot" [class.drop-slot--filled]="currentMapping[idx]?.label" dndDropzone

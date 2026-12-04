@@ -1,4 +1,4 @@
-import { Component, inject, EventEmitter, Input, Output, SimpleChanges } from '@angular/core';
+import { Component, inject, EventEmitter, Input, Output, SimpleChanges, ChangeDetectionStrategy } from '@angular/core';
 
 import { AutomationsService } from '../../services/automations.service';
 
@@ -16,6 +16,7 @@ type RunningScheduler = {
   selector: 'app-automation-progress-list',
   templateUrl: './automation-progress-list.component.html',
   styleUrls: ['./automation-progress-list.component.scss'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class AutomationProgressListComponent {

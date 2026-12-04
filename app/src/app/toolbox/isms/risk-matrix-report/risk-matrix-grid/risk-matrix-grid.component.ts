@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, EventEmitter, Input, Output } from '@angular/core';
+import { Component, EventEmitter, Input, Output, ChangeDetectionStrategy } from '@angular/core';
 
 import { getTextColorBasedOnBackground } from 'src/app/core/utils/color-utils';
 import { Impact } from '../../models/impact.model';
@@ -28,6 +28,7 @@ import { ReportMatrixCell } from '../../models/risk-matrix-report.model';
     selector: 'app-risk-matrix-grid',
     templateUrl: './risk-matrix-grid.component.html',
     styleUrls: ['./risk-matrix-grid.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class RiskMatrixGridComponent {

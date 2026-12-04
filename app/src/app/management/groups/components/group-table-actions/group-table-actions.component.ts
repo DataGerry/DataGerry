@@ -16,13 +16,14 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, Input } from '@angular/core';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 import { Group } from '../../../models/group';
 
 @Component({
     selector: 'cmdb-group-table-actions',
     templateUrl: './group-table-actions.component.html',
     styleUrls: ['./group-table-actions.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class GroupTableActionsComponent {

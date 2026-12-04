@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, inject, Input, OnChanges, SimpleChanges } from '@angular/core';
+import { Component, inject, Input, OnChanges, SimpleChanges, ChangeDetectionStrategy } from '@angular/core';
 import { User } from '../../../../../management/models/user';
 import { UserService } from '../../../../../management/services/user.service';
 
@@ -24,6 +24,7 @@ import { UserService } from '../../../../../management/services/user.service';
   selector: 'cmdb-object-log-user',
   templateUrl: './object-log-user.component.html',
   styleUrls: ['./object-log-user.component.scss'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class ObjectLogUserComponent implements OnChanges {

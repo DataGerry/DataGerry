@@ -14,8 +14,8 @@
     } @else {
 
     <cmdb-sections-factory [mode]="mode" [form]="renderForm" [changeForm]="changeForm"
-        [sections]="typeInstance?.render_meta?.sections" [fields]="typeInstance?.fields"
-        [values]="objectInstance?.fields" [typeInstance]="typeInstance" [renderResult]="renderResult"
+        [sections]="$safeNavigationMigration(typeInstance?.render_meta?.sections)" [fields]="$safeNavigationMigration(typeInstance?.fields)"
+        [values]="$safeNavigationMigration(objectInstance?.fields)" [typeInstance]="typeInstance" [renderResult]="renderResult"
         [sectionSlot]="sectionSlot" [sectionSlotIndex]="sectionSlotIndex" />
 
     }

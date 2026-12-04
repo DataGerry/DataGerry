@@ -1,4 +1,4 @@
-import { Component, inject, Input } from '@angular/core';
+import { Component, inject, Input, ChangeDetectionStrategy } from '@angular/core';
 import { FormControl } from '@angular/forms';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 
@@ -8,6 +8,7 @@ import { ButtonTone, ButtonVariant } from '../../base/button/app-button.types';
   selector: 'core-confirmation-modal',
   templateUrl: './core-confirmation-modal.component.html',
   styleUrls: ['./core-confirmation-modal.component.scss'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class CoreConfirmationModalComponent {

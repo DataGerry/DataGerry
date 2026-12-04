@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, OnDestroy, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { ReplaySubject, takeUntil } from 'rxjs';
 
 import { ConnectionService } from '../../../modules/connect/services/connection.service';
@@ -26,6 +26,7 @@ import { SessionTimeoutService } from '../../../modules/auth/services/session-ti
     selector: 'cmdb-footer',
     templateUrl: './footer.component.html',
     styleUrls: ['./footer.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class FooterComponent implements OnInit, OnDestroy {

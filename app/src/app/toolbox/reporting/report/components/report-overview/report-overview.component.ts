@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, inject, OnInit, OnDestroy, TemplateRef, ViewChild } from '@angular/core';
+import { Component, inject, OnInit, OnDestroy, TemplateRef, ViewChild, ChangeDetectionStrategy } from '@angular/core';
 import { ReplaySubject } from 'rxjs';
 import { finalize, takeUntil } from 'rxjs/operators';
 import { CollectionParameters } from 'src/app/services/models/api-parameter';
@@ -38,6 +38,7 @@ import { ReportQuickLookModalComponent } from '../report-quick-look-modal/report
     selector: 'app-report-overview',
     templateUrl: './report-overview.component.html',
     styleUrls: ['./report-overview.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ReportOverviewComponent implements OnInit, OnDestroy {

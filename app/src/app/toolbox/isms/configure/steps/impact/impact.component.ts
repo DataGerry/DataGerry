@@ -1,4 +1,4 @@
-import { Component, inject, EventEmitter, Input, OnInit, Output, TemplateRef, ViewChild } from '@angular/core';
+import { Component, inject, EventEmitter, Input, OnInit, Output, TemplateRef, ViewChild, ChangeDetectionStrategy } from '@angular/core';
 import { finalize } from 'rxjs/operators';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 
@@ -15,6 +15,7 @@ import { Sort, SortDirection } from 'src/app/layout/table/table.types';
     selector: 'app-isms-impact',
     templateUrl: './impact.component.html',
     styleUrls: ['./impact.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ImpactComponent implements OnInit {

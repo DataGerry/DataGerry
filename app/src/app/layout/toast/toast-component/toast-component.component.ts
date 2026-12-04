@@ -16,13 +16,14 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import {Component, inject, Input} from '@angular/core';
+import {Component, inject, Input, ChangeDetectionStrategy} from '@angular/core';
 import {ToastService} from '../toast.service';
 
 @Component({
     selector: 'cmdb-toast-component',
     templateUrl: './toast-component.component.html',
     styleUrls: ['./toast-component.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ToastComponentComponent {

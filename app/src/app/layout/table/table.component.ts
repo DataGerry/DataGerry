@@ -54,7 +54,7 @@ import { CdkDragDrop, moveItemInArray } from '@angular/cdk/drag-drop';
     templateUrl: './table.component.html',
     styleUrls: ['./table.component.scss'],
     encapsulation: ViewEncapsulation.None,
-    changeDetection: ChangeDetectionStrategy.Default,
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class TableComponent<T> implements OnInit, OnChanges, AfterViewInit, OnDestroy {

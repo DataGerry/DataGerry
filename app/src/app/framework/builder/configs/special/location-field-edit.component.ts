@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, OnDestroy, OnInit, ChangeDetectorRef } from '@angular/core';
+import { Component, OnDestroy, OnInit, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
 import { UntypedFormControl, UntypedFormGroup, Validators } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 
@@ -36,6 +36,7 @@ import { nameConvention } from '../../../../layout/directives/name.directive';
     selector: 'cmdb-location-field-edit',
     templateUrl: './location-field-edit.component.html',
     styleUrls: ['./location-field-edit.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class LocationFieldEditComponent extends ConfigEditBaseComponent implements OnInit, OnDestroy {

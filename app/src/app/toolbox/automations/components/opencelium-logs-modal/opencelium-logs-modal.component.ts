@@ -1,4 +1,4 @@
-import { Component, inject, AfterViewInit, ChangeDetectorRef, Input, OnDestroy, OnInit, ViewEncapsulation } from '@angular/core';
+import { Component, inject, AfterViewInit, ChangeDetectorRef, Input, OnDestroy, OnInit, ViewEncapsulation, ChangeDetectionStrategy } from '@angular/core';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { LoaderService } from 'src/app/core/services/loader.service';
 
@@ -7,6 +7,7 @@ import { LoaderService } from 'src/app/core/services/loader.service';
   templateUrl: './opencelium-logs-modal.component.html',
   styleUrls: ['./opencelium-logs-modal.component.scss'],
   standalone: false,
+  changeDetection: ChangeDetectionStrategy.Eager,
   encapsulation: ViewEncapsulation.None
 })
 export class OpenCeliumLogsModalComponent implements AfterViewInit, OnDestroy {

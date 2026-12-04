@@ -1,6 +1,6 @@
 <dg-modal
     icon="fas fa-eye"
-    [eyebrow]="renderResult?.type_information?.type_label"
+    [eyebrow]="$safeNavigationMigration(renderResult?.type_information?.type_label)"
     title="Preview"
     (dismiss)="activeModal.dismiss()">
 

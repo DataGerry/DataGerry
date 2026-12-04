@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, EventEmitter, OnDestroy, OnInit, Output } from '@angular/core';
+import { Component, EventEmitter, OnDestroy, OnInit, Output, ChangeDetectionStrategy } from '@angular/core';
 import { UntypedFormControl, UntypedFormGroup } from '@angular/forms';
 
 import { Subscription } from 'rxjs';
@@ -25,6 +25,7 @@ import { Subscription } from 'rxjs';
     selector: 'cmdb-import-config',
     templateUrl: './import-config.component.html',
     styleUrls: ['./import-config.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ImportConfigComponent implements OnInit, OnDestroy {

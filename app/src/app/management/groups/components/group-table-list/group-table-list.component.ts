@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, inject, Input, OnDestroy, OnInit, TemplateRef, ViewChild } from '@angular/core';
+import { Component, inject, Input, OnDestroy, OnInit, TemplateRef, ViewChild, ChangeDetectionStrategy } from '@angular/core';
 import { ReplaySubject } from 'rxjs';
 import { CollectionParameters } from '../../../../services/models/api-parameter';
 import { Column, Sort, SortDirection } from '../../../../layout/table/table.types';
@@ -29,6 +29,7 @@ import { Group } from 'src/app/management/models/group';
     selector: 'cmdb-group-table-list',
     templateUrl: './group-table-list.component.html',
     styleUrls: ['./group-table-list.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class GroupTableListComponent implements OnInit, OnDestroy {

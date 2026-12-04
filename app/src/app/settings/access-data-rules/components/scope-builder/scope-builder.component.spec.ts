@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, input } from '@angular/core';
+import { Component, input, ChangeDetectionStrategy } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FormArray } from '@angular/forms';
 
@@ -32,7 +32,7 @@ import { ScopeBuilderComponent } from './scope-builder.component';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 /** Stands in for the picker, which loads objects and relations. */
-@Component({ selector: 'app-scope-related-to', template: '' })
+@Component({ selector: 'app-scope-related-to', template: '', changeDetection: ChangeDetectionStrategy.Eager })
 class RelatedToStubComponent {
     public readonly row = input.required<ScopeRowForm>();
     public readonly disabled = input(false);

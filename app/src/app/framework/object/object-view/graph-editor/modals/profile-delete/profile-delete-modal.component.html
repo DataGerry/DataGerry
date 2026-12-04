@@ -20,6 +20,6 @@
         label="Delete"
         type="button"
         icon="fas fa-trash-can"
-        (clicked)="activeModal.close(profile?.public_id)">
+        (clicked)="activeModal.close($safeNavigationMigration(profile?.public_id))">
     </app-button>
 </dg-modal>

@@ -1,4 +1,4 @@
-import { Component, inject, EventEmitter, HostListener, Input, Output } from '@angular/core';
+import { Component, inject, EventEmitter, HostListener, Input, Output, ChangeDetectionStrategy } from '@angular/core';
 import { finalize } from 'rxjs';
 import { NgbModal, NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 
@@ -21,6 +21,7 @@ type LogEntry = {
   selector: 'app-automation-logs-menu',
   templateUrl: './automation-logs-menu.component.html',
   styleUrls: ['./automation-logs-menu.component.scss'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false,
 })
 export class AutomationLogsMenuComponent {

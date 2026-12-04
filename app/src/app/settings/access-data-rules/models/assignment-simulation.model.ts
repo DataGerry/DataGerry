@@ -62,8 +62,10 @@ export interface SimulationMembers {
     member_count: number;
     /** Only for callers holding base.user-management.user.view. */
     members?: SimulationMember[];
-    /** Only for a scope with a user token. */
+    /** Only for a scope with a user token, and for callers holding base.user-management.user.view. */
     simulated_members?: SimulatedMember[];
+    /** True when a user-token scope was counted for the first active members only. */
+    truncated: boolean;
 }
 
 export interface SimulationWarning {

@@ -21,6 +21,7 @@ import {
   DestroyRef,
   Input,
   OnInit,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { FormArray, FormGroup } from '@angular/forms';
 import {
@@ -43,6 +44,7 @@ const FALLBACK_GREY = '#f5f5f5';
     selector: 'app-risk-assessment-before',
     templateUrl: './risk-assessment-before.component.html',
     styleUrls: ['./risk-assessment-before.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class RiskAssessmentBeforeComponent implements OnInit {

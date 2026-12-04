@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, EventEmitter, Input, OnDestroy, Output } from '@angular/core';
+import { Component, EventEmitter, Input, OnDestroy, Output, ChangeDetectionStrategy } from '@angular/core';
 import { CmdbCategory, CmdbCategoryNode } from '../../../models/cmdb-category';
 import { CmdbMode } from '../../../modes.enum';
 import { NgbModal, NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
@@ -30,6 +30,7 @@ import { takeUntil } from 'rxjs/operators';
     selector: 'cmdb-category-node',
     templateUrl: './category-node.component.html',
     styleUrls: ['./category-node.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class CategoryNodeComponent implements OnDestroy {

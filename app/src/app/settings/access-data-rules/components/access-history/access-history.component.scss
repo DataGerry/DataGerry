@@ -4,6 +4,12 @@
     gap: 0 1rem;
 }
 
+.history-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
 .history-comment {
     display: -webkit-box;
     -webkit-line-clamp: 2;

@@ -29,7 +29,7 @@
       @if (data?.helperText) {
       <div class="input-group-append">
         <span class="input-group-text">
-          <fa-icon icon="info" placement="left" [ngbTooltip]="data?.helperText"></fa-icon>
+          <fa-icon icon="info" placement="left" [ngbTooltip]="$safeNavigationMigration(data?.helperText)"></fa-icon>
         </span>
       </div>
       }

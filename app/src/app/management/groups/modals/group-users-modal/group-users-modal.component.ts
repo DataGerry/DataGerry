@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, inject, Input } from '@angular/core';
+import { Component, inject, Input, ChangeDetectionStrategy } from '@angular/core';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { Group } from '../../../models/group';
 
@@ -24,6 +24,7 @@ import { Group } from '../../../models/group';
     selector: 'cmdb-group-users-modal',
     templateUrl: './group-users-modal.component.html',
     styleUrls: ['./group-users-modal.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class GroupUsersModalComponent {

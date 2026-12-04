@@ -41,7 +41,7 @@ export interface PageLengthEntry {
     selector: 'table-page-size',
     templateUrl: './table-page-size.component.html',
     styleUrls: ['./table-page-size.component.scss'],
-    changeDetection: ChangeDetectionStrategy.Default,
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class TablePageSizeComponent implements OnInit, OnDestroy {

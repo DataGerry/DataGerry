@@ -16,11 +16,12 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 import {
-    Component,
-    inject,
-    ElementRef,
-    OnInit,
-    ViewChild,
+  Component,
+  inject,
+  ElementRef,
+  OnInit,
+  ViewChild,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { forkJoin } from 'rxjs';
 import { finalize } from 'rxjs/operators';
@@ -51,6 +52,7 @@ import { IsmsValidationService } from '../services/isms-validation.service';
     selector: 'app-risk-matrix-report',
     templateUrl: './risk-matrix-report.component.html',
     styleUrls: ['./risk-matrix-report.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class RiskMatrixReportComponent implements OnInit {

@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, OnDestroy, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 
 import { Subscription, finalize } from 'rxjs';
 
@@ -32,6 +32,7 @@ import { ToastService } from 'src/app/layout/toast/toast.service';
     selector: 'cmdb-import-objects',
     templateUrl: './import-objects.component.html',
     styleUrls: ['./import-objects.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ImportObjectsComponent implements OnInit, OnDestroy {

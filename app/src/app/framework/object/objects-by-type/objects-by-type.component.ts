@@ -15,12 +15,12 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, inject, OnDestroy, OnInit, TemplateRef, ViewChild } from '@angular/core';
+import { Component, inject, OnDestroy, OnInit, TemplateRef, ViewChild, ChangeDetectionStrategy } from '@angular/core';
 import { TableRowLinkService } from '../../services/table-row-link.service';
 import { ActivatedRoute, Data, Router } from '@angular/router';
 
-import { BehaviorSubject, ReplaySubject } from 'rxjs';
-import { finalize, takeUntil } from 'rxjs/operators';
+import { BehaviorSubject, Observable, ReplaySubject, Subject } from 'rxjs';
+import { filter, finalize, switchMap, takeUntil, tap } from 'rxjs/operators';
 
 import { ObjectService } from '../../services/object.service';
 import { FileService } from '../../../export/export.service';
@@ -47,12 +47,15 @@ import { SupportedExporterExtension } from '../../../export/export-objects/model
 import { LoaderService } from 'src/app/core/services/loader.service';
 import { ExportDownloadService } from 'src/app/core/services/export-download.service';
 import { ExportKind } from 'src/app/core/models/export-download.model';
+import { LocationColumnFilterService } from '../../services/location-column-filter.service';
+import { LocationTermLookup } from '../../models/location-column-filter.model';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Component({
     selector: 'cmdb-objects-by-type',
     templateUrl: './objects-by-type.component.html',
     styleUrls: ['./objects-by-type.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ObjectsByTypeComponent implements OnInit, OnDestroy {
@@ -104,6 +107,10 @@ export class ObjectsByTypeComponent implements OnInit, OnDestroy {
 
     private collectionFilterParameter: any[] = [];
     private objectRequestId: number = 0;
+
+    private readonly columnSearchSubject = new Subject<Array<Array<Column>>>();
+    private readonly locationColumnFilter = inject(LocationColumnFilterService);
+    private locationFilterNoticeShown: boolean = false;
 
     public selectReset: Array<RenderResult> = [];
     public initialVisibleColumns: Array<string> = [];
@@ -164,6 +171,19 @@ export class ObjectsByTypeComponent implements OnInit, OnDestroy {
         this.typeSubject.asObservable().pipe(takeUntil(this.subscriber)).subscribe((type: CmdbType) => {
             this.reload(type);
         });
+
+        // A newer column search cancels the location lookup of an older one.
+        this.columnSearchSubject.pipe(
+            switchMap(changes => {
+                const typeId = this.type?.public_id;
+
+                return this.lookupLocationTerms(changes).pipe(
+                    filter(() => typeId === this.type?.public_id),
+                    tap(lookup => this.applyColumnSearch(changes, lookup))
+                );
+            }),
+            takeUntil(this.subscriber)
+        ).subscribe();
     }
 
 
@@ -689,7 +709,12 @@ export class ObjectsByTypeComponent implements OnInit, OnDestroy {
      *
      * @param changes
      */
-    public onColumnSearchChange(changes: any[]): void {
+    public onColumnSearchChange(changes: Array<Array<Column>>): void {
+        this.columnSearchSubject.next(changes);
+    }
+
+
+    private applyColumnSearch(changes: Array<Array<Column>>, lookup: LocationTermLookup): void {
         if (changes.length === 0 &&
             this.objectsTableComponent &&
             !this.objectsTableComponent.columnSearchIconHidden) {
@@ -697,6 +722,7 @@ export class ObjectsByTypeComponent implements OnInit, OnDestroy {
             this.applySearch(this.search_term);
         }
         else {
+            this.reportLocationLookup(lookup);
             this.collectionFilterParameter = [];
             this.collectionFilterParameter.push({
                 $match: {
@@ -765,6 +791,16 @@ export class ObjectsByTypeComponent implements OnInit, OnDestroy {
                                 } catch (e) { }
                                 break;
 
+                            case 'location': {
+                                const ids = lookup.idsByTerm.get(this.locationTerm(column));
+
+                                // No entry yet while the term is too short to search.
+                                if (ids) {
+                                    and.push({ fields: { $elemMatch: { name, value: { $in: ids } } } });
+                                }
+                                break;
+                            }
+
                             default:
                                 if ('public_id' === name) {
                                     this.publicIdQuery(this.collectionFilterParameter);
@@ -778,14 +814,49 @@ export class ObjectsByTypeComponent implements OnInit, OnDestroy {
                         }
                     }
 
-                    or.push({ $and: and });
+                    if (and.length > 0) {
+                        or.push({ $and: and });
+                    }
                 }
 
-                this.collectionFilterParameter.push({ $match: { $or: or } });
+                if (or.length > 0) {
+                    this.collectionFilterParameter.push({ $match: { $or: or } });
+                }
             }
 
             this.page = this.initPage;
             this.getObjectsFromBackend();
+        }
+    }
+
+
+    private lookupLocationTerms(changes: Array<Array<Column>>): Observable<LocationTermLookup> {
+        const terms = changes.flat()
+            .filter(column => column.type === 'location')
+            .map(column => this.locationTerm(column));
+
+        this.loaderService.show();
+
+        return this.locationColumnFilter.lookupTerms(terms).pipe(
+            finalize(() => this.loaderService.hide())
+        );
+    }
+
+
+    /** Column filter values arrive regex-escaped; the location search takes plain text. */
+    private locationTerm(column: Column): string {
+        return unmaskTableSearch(String(column.data ?? '')).trim();
+    }
+
+
+    private reportLocationLookup(lookup: LocationTermLookup): void {
+        if (lookup.status === 'failed') {
+            this.toastService.error('The locations could not be searched. Please try again.');
+        }
+
+        if (lookup.status === 'unavailable' && !this.locationFilterNoticeShown) {
+            this.locationFilterNoticeShown = true;
+            this.toastService.warning('Filtering by location is unavailable because you may not view locations.');
         }
     }
 

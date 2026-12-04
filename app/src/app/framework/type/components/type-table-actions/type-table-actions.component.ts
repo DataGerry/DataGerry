@@ -16,12 +16,13 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, Input, input } from '@angular/core';
+import { Component, Input, input, ChangeDetectionStrategy } from '@angular/core';
 
 @Component({
     selector: 'cmdb-type-table-actions',
     templateUrl: './type-table-actions.component.html',
     styleUrls: ['./type-table-actions.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class TypeTableActionsComponent {

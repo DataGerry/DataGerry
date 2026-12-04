@@ -1,4 +1,4 @@
-import { Component, inject, OnInit, TemplateRef, ViewChild } from '@angular/core';
+import { Component, inject, OnInit, TemplateRef, ViewChild, ChangeDetectionStrategy } from '@angular/core';
 import { Router } from '@angular/router';
 import { finalize } from 'rxjs/operators';
 import { ToastService } from 'src/app/layout/toast/toast.service';
@@ -17,6 +17,7 @@ import { FilterBuilderService } from 'src/app/core/services/filter-builder.servi
     selector: 'app-object-groups-list',
     templateUrl: './object-groups-list.component.html',
     styleUrls: ['./object-groups-list.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ObjectGroupsListComponent implements OnInit {

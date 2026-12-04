@@ -1,5 +1,5 @@
 
-import { Component, ElementRef, inject, OnInit, TemplateRef, ViewChild } from '@angular/core';
+import { Component, ElementRef, inject, OnInit, TemplateRef, ViewChild, ChangeDetectionStrategy } from '@angular/core';
 import { Observable } from 'rxjs';
 import { finalize, map } from 'rxjs/operators';
 import { Column, Sort, SortDirection } from 'src/app/layout/table/table.types';
@@ -12,6 +12,7 @@ import { jsPDF } from 'jspdf';
 import { autoTable } from 'jspdf-autotable';
 import { getTextColorBasedOnBackground, hexToRgb } from 'src/app/core/utils/color-utils';
 import { getCurrentDate } from 'src/app/core/utils/date.utils';
+import { isInsideSelectPanel } from 'src/app/core/utils/select-panel.util';
 import { RiskClassService } from '../../services/risk-class.service';
 import { IsmsValidationService } from '../../services/isms-validation.service';
 import { formatIsmsDate } from 'src/app/toolbox/isms/utils/isms-utils';
@@ -28,6 +29,7 @@ const slug = (s: string) =>
     templateUrl: './risk-assesments.component.html',
     styleUrls: ['./risk-assesments.component.scss'],
     standalone: false,
+    changeDetection: ChangeDetectionStrategy.Eager,
     host: {
       '(document:mousedown)': 'onDocumentMouseDown($event)',
       '(document:keydown.escape)': 'onEscape()'
@@ -411,7 +413,7 @@ export class RiskAssesmentsComponent implements OnInit {
    */
   onDocumentMouseDown(event: MouseEvent) {
     if (!this.filterMenuOpen) return;
-    if (!this.host.nativeElement.contains(event.target as Node)) {
+    if (!this.host.nativeElement.contains(event.target as Node) && !isInsideSelectPanel(event.target)) {
       this.closeFilterMenu();
     }
   }

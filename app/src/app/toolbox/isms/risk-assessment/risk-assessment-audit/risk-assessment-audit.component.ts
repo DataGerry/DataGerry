@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, Input } from '@angular/core';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 import { FormGroup } from '@angular/forms';
 import { PersonOption } from 'src/app/core/components/person-picker/person-picker.component';
 
@@ -23,6 +23,7 @@ import { PersonOption } from 'src/app/core/components/person-picker/person-picke
     selector: 'app-risk-assessment-audit',
     templateUrl: './risk-assessment-audit.component.html',
     styleUrls: ['./risk-assessment-audit.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class RiskAssessmentAuditComponent {

@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, OnDestroy, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { ConfigEditBaseComponent } from '../config.edit';
 import { CmdbType, CmdbTypeSection } from '../../../models/cmdb-type';
 import { CollectionParameters } from '../../../../services/models/api-parameter';
@@ -35,6 +35,7 @@ import { CopyService } from '../../../../core/services/copy.service';
 @Component({
     selector: 'cmdb-section-ref-field-edit',
     templateUrl: './section-ref-field-edit.component.html',
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class SectionRefFieldEditComponent extends ConfigEditBaseComponent implements OnInit, OnDestroy {

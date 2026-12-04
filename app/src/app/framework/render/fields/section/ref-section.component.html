@@ -10,7 +10,7 @@
     @for (field of data?.references?.fields; track field) {
 
     <cmdb-render-element [mode]="mode" [parentFormGroup]="parentFormGroup" [data]="field"
-      [value]="field?.value"></cmdb-render-element>
+      [value]="$safeNavigationMigration(field?.value)"></cmdb-render-element>
 
     }
   </div>
@@ -48,7 +48,7 @@
                        'is-invalid': controller.invalid && (controller.dirty || controller.touched)}"
         [loading]="loading" [items]="objects" [searchFn]="searchRef"
         (search)="onCustomSearch($event.term, $event.items)"
-        (change)="loadDisplayObject($event?.object_information?.object_id)" [virtualScroll]="true"
+        (change)="loadDisplayObject($safeNavigationMigration($event?.object_information?.object_id))" [virtualScroll]="true"
         (scrollToEnd)="onScrollToEnd()" bindLabel="object_information.object_id" [formControlName]="data.name"
         bindValue="object_information.object_id">
         <ng-template ng-header-tmp>

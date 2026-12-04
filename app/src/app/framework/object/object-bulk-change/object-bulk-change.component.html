@@ -38,7 +38,7 @@
     </aw-wizard-step>
     <aw-wizard-step stepId="3" stepTitle="Complete">
       <ng-template awWizardStepSymbol><i class="fas fa-save"></i></ng-template>
-      <cmdb-object-bulk-change-complete [failedChanges]="apiResponse?.failed" [successfulChanges]="apiResponse?.results"
+      <cmdb-object-bulk-change-complete [failedChanges]="$safeNavigationMigration(apiResponse?.failed)" [successfulChanges]="$safeNavigationMigration(apiResponse?.results)"
                                         [done]="!!apiResponse"></cmdb-object-bulk-change-complete>
       <div class="dg-button-row dg-button-row--between">
         <app-button awPreviousStep variant="outline" tone="neutral" label="Go to previous step"

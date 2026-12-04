@@ -36,6 +36,7 @@ import { finalize } from 'rxjs';
     selector: 'cmdb-attachments-list-modal',
     templateUrl: './attachments-list-modal.component.html',
     styleUrls: ['./attachments-list-modal.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class AttachmentsListModalComponent implements OnInit {

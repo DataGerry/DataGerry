@@ -1,8 +1,11 @@
 {
     "compileOnSave": false,
     "compilerOptions": {
-      "baseUrl": "./",
+      "paths": {
+        "src/*": ["./src/*"]
+      },
       "outDir": "./dist/out-tsc",
+      "strict": false,
       "esModuleInterop": true,
       "skipLibCheck": true,
       "sourceMap": true,
@@ -21,10 +24,7 @@
       ],
       "useDefineForClassFields": false
     },
-    // "angularCompilerOptions": {
-    //     "strictTemplates": true,
-    //     "preserveWhitespaces": true,
-    //     "enableI18nLegacyMessageIdFormat": false,
-    //     "strictInjectionParameters": true,
-    // }
+    "angularCompilerOptions": {
+      "strictTemplates": false
+    }
 }

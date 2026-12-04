@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, inject, EventEmitter, Output, OnInit } from '@angular/core';
+import { Component, inject, EventEmitter, Output, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { RenderResult } from 'src/app/framework/models/cmdb-render';
 import { TypeService } from 'src/app/framework/services/type.service';
@@ -28,6 +28,7 @@ import { ObjectService } from 'src/app/framework/services/object.service';
   selector: 'cmdb-external-object-selector-modal',
   templateUrl: './external-object-selector-modal.component.html',
   styleUrls: ['./external-object-selector-modal.component.scss'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class ExternalObjectSelectorModalComponent implements OnInit {

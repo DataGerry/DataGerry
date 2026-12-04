@@ -35,7 +35,7 @@ describe('object-write-error.util', () => {
     });
 
     it('leaves a refused field write and other errors as the backend says', () => {
-        const fields = httpError(403, 'You may not write the fields [\'ip\'] of objects of Type 7!');
+        const fields = httpError(403, 'You may not write the fields ip, hostname of objects of Type 7!');
 
         expect(isOutsideAccessError(fields)).toBeFalse();
         expect(isFieldRefusedError(fields)).toBeTrue();

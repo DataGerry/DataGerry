@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, OnDestroy, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { UntypedFormControl, Validators } from '@angular/forms';
 
 import { ReplaySubject } from 'rxjs';
@@ -35,6 +35,7 @@ import { FieldIdentifierValidationService } from 'src/app/framework/builder/serv
     selector: 'cmdb-number-field-edit',
     templateUrl: './number-field-edit.component.html',
     styleUrls: ['./number-field-edit.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class NumberFieldEditComponent extends ConfigEditBaseComponent implements OnInit, OnDestroy {

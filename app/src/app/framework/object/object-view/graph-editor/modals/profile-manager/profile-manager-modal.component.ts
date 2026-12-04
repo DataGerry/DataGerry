@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, OnInit, OnDestroy, inject } from '@angular/core';
+import { Component, OnInit, OnDestroy, inject, ChangeDetectionStrategy } from '@angular/core';
 import { FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { NgbActiveModal, NgbModal, NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { Subject } from 'rxjs';
@@ -34,6 +34,7 @@ import { CI_EXPLORER_EDIT_RIGHT } from 'src/app/framework/models/ci-explorer.mod
     selector: 'app-profile-manager-modal',
     templateUrl: './profile-manager-modal.component.html',
     styleUrls: ['./profile-manager-modal.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ProfileManagerModalComponent implements OnInit, OnDestroy {

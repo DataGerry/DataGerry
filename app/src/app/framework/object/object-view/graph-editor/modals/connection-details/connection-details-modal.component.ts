@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, inject, OnInit } from '@angular/core';
+import { Component, inject, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 
 export interface ConnectionDetailsData {
@@ -47,6 +47,7 @@ export interface NodeDetailsData {
     selector: 'app-connection-details-modal',
     templateUrl: './connection-details-modal.component.html',
     styleUrls: ['./connection-details-modal.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ConnectionDetailsModalComponent implements OnInit {

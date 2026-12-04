@@ -23,7 +23,7 @@
 
             <div class="meta-item">
                 <dt class="meta-item__label">Size</dt>
-                <dd class="meta-item__value">{{ fileElement?.size | fileSize }}</dd>
+                <dd class="meta-item__value">{{ $safeNavigationMigration(fileElement?.size) | fileSize }}</dd>
             </div>
 
             <div class="meta-item">

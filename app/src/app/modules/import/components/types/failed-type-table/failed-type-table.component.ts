@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, Input, OnChanges, SimpleChanges } from '@angular/core';
+import { Component, Input, OnChanges, SimpleChanges, ChangeDetectionStrategy } from '@angular/core';
 
 import { ImportTypeEntry, ImportTypeFailedEntry } from '../../../models/import-type.models';
 /* ------------------------------------------------------------------------------------------------------------------ */
@@ -37,6 +37,7 @@ interface FailedTypeView {
     selector: 'cmdb-failed-type-table',
     templateUrl: './failed-type-table.component.html',
     styleUrls: ['./failed-type-table.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class FailedTypeTableComponent implements OnChanges {

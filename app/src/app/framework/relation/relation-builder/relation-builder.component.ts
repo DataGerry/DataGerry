@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, Input, OnDestroy, OnInit } from '@angular/core';
+import { Component, Input, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 
 import { finalize } from 'rxjs';
@@ -35,6 +35,7 @@ import { BuilderWizardBlockingState } from 'src/app/framework/builder/wizard/bui
     selector: 'cmdb-relation-builder',
     templateUrl: './relation-builder.component.html',
     styleUrls: ['./relation-builder.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class RelationBuilderComponent implements OnInit, OnDestroy {

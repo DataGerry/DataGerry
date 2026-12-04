@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges, inject } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges, inject, ChangeDetectionStrategy } from '@angular/core';
 import { User } from '../../../models/user';
 import { UntypedFormControl, UntypedFormGroup, Validators } from '@angular/forms';
 import { Group, GroupSelectOption } from '../../../models/group';
@@ -31,6 +31,7 @@ import { environment } from 'src/environments/environment';
     selector: 'cmdb-user-form',
     templateUrl: './user-form.component.html',
     styleUrls: ['./user-form.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class UserFormComponent implements OnInit, OnChanges, OnDestroy {

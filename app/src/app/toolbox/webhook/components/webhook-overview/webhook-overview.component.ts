@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, inject, OnInit, TemplateRef, ViewChild } from '@angular/core';
+import { Component, inject, OnInit, TemplateRef, ViewChild, ChangeDetectionStrategy } from '@angular/core';
 import { WebhookService } from '../../services/webhook.service';
 import { WebhookRow } from '../../models/webhook.model';
 import { WebhookOwnerService } from '../../services/webhook-owner.service';
@@ -31,6 +31,7 @@ import { PermissionService } from 'src/app/modules/auth/services/permission.serv
     selector: 'app-webhook-overview',
     templateUrl: './webhook-overview.component.html',
     styleUrls: ['./webhook-overview.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class WebhookOverviewComponent implements OnInit {

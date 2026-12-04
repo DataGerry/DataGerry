@@ -2,7 +2,7 @@
     titleId="group-map-title" [subtitle]="groupLabel()" (dismiss)="activeModal.dismiss()">
 
     <span class="form-label d-block">Person group</span>
-    <app-person-picker ariaLabel="Person group" appendTo="body" [kinds]="personGroupKinds" [formControl]="personGroupControl"></app-person-picker>
+    <app-person-picker ariaLabel="Person group" [kinds]="personGroupKinds" [formControl]="personGroupControl"></app-person-picker>
 
     @if (isMapped()) {
         <app-warning-alert class="d-block mt-3" title="Note:"

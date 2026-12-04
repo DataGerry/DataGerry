@@ -1,4 +1,4 @@
-import { Component, inject, Input, OnInit } from '@angular/core';
+import { Component, inject, Input, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { FileElement } from '../../model/file-element';
 import { BehaviorSubject } from 'rxjs';
@@ -10,6 +10,7 @@ import { UserService } from '../../../../../management/services/user.service';
     selector: 'cmdb-metadata-info',
     templateUrl: './metadata-info.component.html',
     styleUrls: ['./metadata-info.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class MetadataInfoComponent implements OnInit {

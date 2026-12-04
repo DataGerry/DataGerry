@@ -20,7 +20,7 @@
           </div>
           <div class="col-xl col-md-6 col-6 border-start pt-1">
             <div class="d-flex justify-content-center">
-              <cmdb-object-type-label [typeInformation]="renderResult?.type_information">
+              <cmdb-object-type-label [typeInformation]="$safeNavigationMigration(renderResult?.type_information)">
               </cmdb-object-type-label>
             </div>
           </div>
@@ -128,7 +128,7 @@
         <!-- Main Content: attributes + relation tabs -->
         @if (isTableView) {
           <div id="object-view" class="col-md-12">
-            <cmdb-object-relations [objectId]="currentObjectID" [typeId]="renderResult?.type_information?.type_id">
+            <cmdb-object-relations [objectId]="currentObjectID" [typeId]="$safeNavigationMigration(renderResult?.type_information?.type_id)">
               <!-- Projected into the "Attributes" tab -->
               <cmdb-object-view-render [mode]="mode" [renderResult]="renderResult"></cmdb-object-view-render>
               <!-- A special type brings a section of its own, set off from the fields by a rule. -->

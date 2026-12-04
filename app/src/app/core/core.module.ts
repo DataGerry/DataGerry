@@ -34,6 +34,8 @@ import { FullscreenDirective } from './directives/fullscreen.directive';
 import { PremiumFeatureDirective } from './directives/premium-feature.directive';
 import { PremiumGateDirective } from './directives/premium-gate.directive';
 import { WizardStepperDirective } from './directives/wizard-stepper.directive';
+import { TypeaheadResetDirective } from './directives/typeahead-reset.directive';
+import { CloseOnScrollOutDirective } from './directives/close-on-scroll-out.directive';
 import { PremiumLockedComponent } from './components/premium-locked/premium-locked.component';
 import { CompactNumberPipe } from './pipes/compact-number.pipe';
 import { NgbDropdownModule } from '@ng-bootstrap/ng-bootstrap';
@@ -79,6 +81,8 @@ import { NgbDropdownModule } from '@ng-bootstrap/ng-bootstrap';
     PremiumFeatureDirective,
     PremiumGateDirective,
     WizardStepperDirective,
+    TypeaheadResetDirective,
+    CloseOnScrollOutDirective,
     DgModalComponent,
     NgbDropdownModule
   ],
@@ -111,6 +115,8 @@ import { NgbDropdownModule } from '@ng-bootstrap/ng-bootstrap';
     PremiumFeatureDirective,
     PremiumGateDirective,
     WizardStepperDirective,
+    TypeaheadResetDirective,
+    CloseOnScrollOutDirective,
     PremiumLockedComponent,
     CompactNumberPipe,
     DgModalComponent

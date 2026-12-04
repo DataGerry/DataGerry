@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, OnDestroy, inject } from '@angular/core';
+import { Component, OnDestroy, inject, ChangeDetectionStrategy } from '@angular/core';
 
 import { MovingDirection } from '@rg-software/angular-archwizard';
 import { Subscription, finalize } from 'rxjs';
@@ -32,6 +32,7 @@ import { ParsedTypeFile } from '../select-file-drag-drop/select-file-drag-drop.c
     selector: 'cmdb-import-types',
     templateUrl: './import-types.component.html',
     styleUrls: ['./import-types.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ImportTypesComponent implements OnDestroy {

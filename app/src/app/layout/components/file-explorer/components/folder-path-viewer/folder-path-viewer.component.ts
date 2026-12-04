@@ -16,7 +16,7 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, inject, Input, OnInit } from '@angular/core';
+import { Component, inject, Input, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { BehaviorSubject } from 'rxjs';
 import { FileElement } from '../../model/file-element';
 import { FileService } from '../../service/file.service';
@@ -25,6 +25,7 @@ import { FileService } from '../../service/file.service';
     selector: 'cmdb-folder-path-viewer',
     templateUrl: './folder-path-viewer.component.html',
     styleUrls: ['./folder-path-viewer.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class FolderPathViewerComponent implements OnInit {

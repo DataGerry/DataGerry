@@ -16,12 +16,13 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component } from '@angular/core';
+import { Component, ChangeDetectionStrategy } from '@angular/core';
 import { RenderFieldComponent } from '../../fields/components.fields';
 
 @Component({
     templateUrl: './checkbox-simple.component.html',
     styleUrls: ['./checkbox-simple.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class CheckboxSimpleComponent extends RenderFieldComponent {

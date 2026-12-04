@@ -16,14 +16,13 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 import {
-    Component,
-    ComponentFactory,
-    ComponentFactoryResolver,
-    ComponentRef,
-    OnDestroy,
-    OnInit,
-    ViewChild,
-    ViewContainerRef
+  Component,
+  ComponentRef,
+  OnDestroy,
+  OnInit,
+  ViewChild,
+  ViewContainerRef,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 
@@ -37,6 +36,7 @@ import { errorComponents } from './error.list';
 @Component({
     templateUrl: './error.component.html',
     styleUrls: ['./error.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ErrorComponent implements OnInit, OnDestroy {
@@ -55,7 +55,6 @@ export class ErrorComponent implements OnInit, OnDestroy {
 /* ------------------------------------------------------------------------------------------------------------------ */
     constructor(
         private route: ActivatedRoute,
-        private resolver: ComponentFactoryResolver,
         private prevRouteService: PreviousRouteService
     ) {
         this.statusCodeSubscription = this.route.params.subscribe(params => this.statusCode = params.statusCode);
@@ -77,7 +76,6 @@ export class ErrorComponent implements OnInit, OnDestroy {
 /* ------------------------------------------------- HELPER METHODS ------------------------------------------------- */
 
     private createErrorComponent(statusCode: number) {
-        const factory: ComponentFactory<any> = this.resolver.resolveComponentFactory(errorComponents[statusCode]);
-        this.componentRef = this.errorContainer.createComponent(factory);
+        this.componentRef = this.errorContainer.createComponent(errorComponents[statusCode]);
     }
 }

@@ -1,4 +1,4 @@
-import { Component, inject, Input, OnInit } from '@angular/core';
+import { Component, inject, Input, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import {
   FormBuilder,
   FormGroup,
@@ -19,6 +19,7 @@ import { Sort, SortDirection } from 'src/app/layout/table/table.types';
     selector: 'app-impact-category-modal',
     templateUrl: './impact-category-modal.component.html',
     styleUrls: ['./impact-category-modal.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ImpactCategoryModalComponent implements OnInit {

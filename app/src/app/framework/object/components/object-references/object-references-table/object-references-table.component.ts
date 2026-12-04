@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import {Component, inject, Input, OnDestroy, TemplateRef, ViewChild, ChangeDetectorRef} from '@angular/core';
+import {Component, inject, Input, OnDestroy, TemplateRef, ViewChild, ChangeDetectorRef, ChangeDetectionStrategy} from '@angular/core';
 import { TableRowLinkService } from '../../../../services/table-row-link.service';
 import {BehaviorSubject, ReplaySubject} from 'rxjs';
 import { ObjectService } from '../../../../services/object.service';
@@ -32,6 +32,7 @@ import { ExportDownloadService } from 'src/app/core/services/export-download.ser
 import { ExportKind } from 'src/app/core/models/export-download.model';
 import { LoaderService } from 'src/app/core/services/loader.service';
 import { ToastService } from 'src/app/layout/toast/toast.service';
+import { unmaskTableSearch } from 'src/app/core/utils/table-search.utils';
 import {ActivatedRoute, Data, Router} from '@angular/router';
 import {UserSetting} from '../../../../../management/user-settings/models/user-setting';
 import {
@@ -46,6 +47,7 @@ import { DateSettingsService } from 'src/app/settings/services/date-settings.ser
     selector: 'cmdb-object-references-table',
     templateUrl: './object-references-table.component.html',
     styleUrls: ['./object-references-table.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ObjectReferencesTableComponent implements OnDestroy {
@@ -95,9 +97,9 @@ export class ObjectReferencesTableComponent implements OnDestroy {
   public publicID: number;
 
   /**
-   * Filter parameter from table search
+   * Term from the table search input.
    */
-  public filter: string;
+  public searchTerm: string;
 
   /**
    * ID setter of the referenced object.
@@ -270,165 +272,27 @@ export class ObjectReferencesTableComponent implements OnDestroy {
    */
   private loadObjectsFromAPI(): void {
     this.loading = true;
-    const filter = this.filterBuilder(this.columns);
+    this.loaderService.show();
     const params: CollectionParameters = {
-      filter, limit: this.limit,
+      search: this.searchTerm, limit: this.limit,
       sort: this.sort.name, order: this.sort.order, page: this.page
     };
 
-    this.objectService.getObjectReferences(this.publicID, params).pipe(takeUntil(this.subscriber)).subscribe(
-      (apiResponse: APIGetMultiResponse<RenderResult>) => {
+    this.objectService.getObjectReferences(this.publicID, params).pipe(
+      takeUntil(this.subscriber),
+      finalize(() => {
+        this.loading = false;
+        this.loaderService.hide();
+        this.changesRef.markForCheck();
+      })
+    ).subscribe({
+      next: (apiResponse: APIGetMultiResponse<RenderResult>) => {
         this.refererAPIResponse = apiResponse;
         this.refererObjects = apiResponse.results as Array<RenderResult>;
         this.totalReferer = apiResponse.total;
-        this.loading = false;
-        this.changesRef.markForCheck();
-      });
-  }
-
-  /**
-   * DB Query / Filter Builder
-   * Creates a database query using the passed parameters.
-   *
-   * @param columns {@link Array<Column>} are taken into account in the query.
-   * @return query {@link: any[]}
-   */
-  private filterBuilder(columns: Array<Column>) {
-    let query;
-    const or = [];
-    if (this.filter) {
-      query = [];
-      for (const column of columns) {
-        const regex: any = {};
-        regex[column.name] = {
-          $regex: String(this.filter),
-          $options: 'ismx'
-        };
-        or.push(regex);
-      }
-      // Search into reference fields
-      query.push(
-        {
-          $lookup: {
-            from: 'framework.objects',
-            localField: 'fields.value',
-            foreignField: 'public_id',
-            as: 'data'
-          }
-        });
-
-      query.push({ $project: {
-          _id: 1,
-          public_id: 1,
-          type_id: 1,
-          active: 1,
-          author_id: 1,
-          creation_time: 1,
-          last_edit_time: 1,
-          fields: 1,
-          simple: {
-            $reduce: {
-              input: '$data.fields',
-              initialValue: [],
-              in: { $setUnion: ['$$value', '$$this'] }
-            }
-          }
-        } });
-
-      query.push({
-        $group: {
-          _id: '$_id',
-          public_id : { $first: '$public_id' },
-          type_id: { $first: '$type_id' },
-          active: { $first: '$active' },
-          author_id: { $first: '$author_id' },
-          creation_time: { $first: '$creation_time' },
-          last_edit_time: { $first: '$last_edit_time' },
-          fields : { $first: '$fields' },
-          simple: { $first: '$simple' },
-        }
-      });
-
-      query.push({ $project:
-            {
-              _id: '$_id',
-              public_id: 1,
-              type_id: 1,
-              active: 1,
-              author_id: 1,
-              creation_time: 1,
-              last_edit_time: 1,
-              fields: 1,
-              references : { $setUnion: ['$fields', '$simple'] },
-            }
-        }
-      );
-      // Search for creation_time
-      query.push(
-        { $addFields: {
-            creationString: { $dateToString: { format: '%Y-%m-%dT%H:%M:%S.%LZ', date: '$creation_time' } }
-          }},
-      );
-      // Search for last_edit_time
-      query.push(
-        { $addFields: {
-            editString: { $dateToString: { format: '%Y-%m-%dT%H:%M:%S.%LZ', date: '$last_edit_time' } }
-          }},
-      );
-      // Search date in field values
-      query.push(
-        { $addFields: {
-            references: {
-              $map: {
-                input: '$references',
-                as: 'new_fields',
-                in: {
-                  $cond: [
-                    { $eq: [{ $type: '$$new_fields.value' }, 'date'] },
-                    { name: '$$new_fields.name', value: {
-                      $dateToString: { format: '%Y-%m-%dT%H:%M:%S.%LZ', date: '$$new_fields.value' } }
-                    },
-                    { name: '$$new_fields.name', value: '$$new_fields.value'}
-                  ]
-                }
-              }
-            }
-          }
-        },
-      );
-      // Nasty public id quick hack
-      query.push({
-        $addFields: {
-          public_id: { $toString: '$public_id' }
-        }
-      });
-      or.push({
-        public_id: {
-          $elemMatch: {
-            value: {
-              $regex: String(this.filter),
-              $options: 'ism'
-            }
-          }
-        }
-      });
-      // Date string search
-      or.push( { creationString: { $regex: String(this.filter), $options: 'ims' } } );
-      or.push( { editString: { $regex: String(this.filter), $options: 'ims' } } );
-      // Search Fields
-      or.push({
-        references: {
-          $elemMatch: {
-            value: {
-              $regex: String(this.filter),
-              $options: 'ism'
-            }
-          }
-        }
-      });
-      query.push({ $match: { $or: or } });
-    }
-    return query;
+      },
+      error: () => this.toastService.error('The referencing objects could not be loaded. Please try again.')
+    });
   }
 
   /**
@@ -439,11 +303,7 @@ export class ObjectReferencesTableComponent implements OnDestroy {
    */
   public onSearchChange(search: any): void {
     this.page = this.initPage;
-    if (search) {
-      this.filter = search;
-    } else {
-      this.filter = undefined;
-    }
+    this.searchTerm = (typeof search === 'string' ? unmaskTableSearch(search).trim() : '') || undefined;
     this.loadObjectsFromAPI();
   }
 

@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, Input } from '@angular/core';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 import { UntypedFormGroup } from '@angular/forms';
 
 import { A4_PAGE_HEIGHT_MM, A4_PAGE_WIDTH_MM } from '../../../utils/page-margins.util';
@@ -24,6 +24,7 @@ import { A4_PAGE_HEIGHT_MM, A4_PAGE_WIDTH_MM } from '../../../utils/page-margins
     selector: 'cmdb-docapi-page-margins-options',
     templateUrl: './docapi-page-margins-options.component.html',
     styleUrls: ['./docapi-page-margins-options.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class DocapiPageMarginsOptionsComponent {

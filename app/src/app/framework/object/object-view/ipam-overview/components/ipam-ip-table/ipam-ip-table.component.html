@@ -53,7 +53,7 @@
   } @else {
     <span class="ipam-status ipam-status--used">
       <span class="ipam-status__dot" aria-hidden="true"></span>
-      {{ statusLabel(item?.status) }}
+      {{ statusLabel($safeNavigationMigration(item?.status)) }}
     </span>
   }
 </ng-template>

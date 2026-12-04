@@ -16,7 +16,7 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, ChangeDetectionStrategy } from '@angular/core';
 import { FileElement } from '../../model/file-element';
 import { FileMetadata } from '../../model/metadata';
 import { BehaviorSubject } from 'rxjs';
@@ -25,6 +25,7 @@ import { BehaviorSubject } from 'rxjs';
     selector: 'cmdb-folder-tree',
     templateUrl: './folder-tree.component.html',
     styleUrls: ['./folder-tree.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class FolderTreeComponent implements OnInit, OnChanges {

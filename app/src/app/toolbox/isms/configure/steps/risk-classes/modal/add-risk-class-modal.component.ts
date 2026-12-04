@@ -1,4 +1,4 @@
-import { Component, inject, Input, OnInit } from '@angular/core';
+import { Component, inject, Input, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { finalize } from 'rxjs/operators';
@@ -12,6 +12,7 @@ import { hexColorErrorMessage, hexColorValidator } from 'src/app/core/utils/hex-
     selector: 'app-risk-class-modal',
     templateUrl: './risk-class-modal.component.html',
     styleUrls: ['./risk-class-modal.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class RiskClassModalComponent implements OnInit {

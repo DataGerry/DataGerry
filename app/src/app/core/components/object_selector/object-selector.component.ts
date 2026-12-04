@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, inject, EventEmitter, Input, OnInit, Output, OnChanges, OnDestroy, SimpleChanges } from '@angular/core';
+import { Component, inject, EventEmitter, Input, OnInit, Output, OnChanges, OnDestroy, SimpleChanges, ChangeDetectionStrategy } from '@angular/core';
 import { CollectionParameters } from 'src/app/services/models/api-parameter';
 import { APIGetMultiResponse } from 'src/app/services/models/api-response';
 import { LoaderService } from 'src/app/core/services/loader.service';
@@ -42,6 +42,7 @@ import { ObjectSearchFilterService } from 'src/app/core/services/object-search-f
   selector: 'app-object-selector',
   templateUrl: './object-selector.component.html',
   styleUrls: ['./object-selector.component.scss'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class ObjectSelectorComponent implements OnInit, OnChanges, OnDestroy {
@@ -62,6 +63,8 @@ export class ObjectSelectorComponent implements OnInit, OnChanges, OnDestroy {
   @Input() excludeIds: number[] = [];
   /** Id for the search input, so a visible label can point at it. */
   @Input() labelForId: string | null = null;
+  /** Class for the dropdown panel, which renders in an overlay outside this component. */
+  @Input() panelClass?: string;
   @Output() selectionChange = new EventEmitter<number[]>();
   @Output() fullSelectionChange = new EventEmitter<RenderResult | RenderResult[] | null>();
   @Output() loadingChange = new EventEmitter<boolean>();
@@ -276,13 +279,9 @@ export class ObjectSelectorComponent implements OnInit, OnChanges, OnDestroy {
     }
 
     const effectiveTypeIds = this.allObjects ? undefined : this.typeIds;
-    const filters = this.objectSearchFilterService.buildSearchPipeline(
-      this.isSearching ? this.searchTerm : '',
-      effectiveTypeIds
-    );
-
     const params: CollectionParameters = {
-      filter: filters,
+      filter: this.objectSearchFilterService.buildTypeMatch(effectiveTypeIds),
+      search: this.isSearching ? this.searchTerm.trim() : undefined,
       projection: this.buildProjection(),
       limit: this.isSearching ? 0 : this.pageSize, // In search mode, get all results
       sort: 'type_id',

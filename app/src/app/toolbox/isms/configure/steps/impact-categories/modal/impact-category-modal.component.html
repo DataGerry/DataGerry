@@ -3,7 +3,7 @@
     icon="fas fa-layer-group"
     eyebrow="ISMS"
     [title]="isViewMode
-      ? 'View Impact Category: ' + form.get('name')?.value
+      ? 'View Impact Category: ' + $safeNavigationMigration(form.get('name')?.value)
       : isEditMode
         ? (isCopyMode ? 'Copy Impact Category' : 'Edit Impact Category')
         : 'Add Impact Category'"

@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { ChangeDetectorRef, Component, Input, OnDestroy, OnInit, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, Input, OnDestroy, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { FormControl, FormGroup, Validators } from '@angular/forms';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 
@@ -61,6 +61,7 @@ type BulkField = 'status' | 'portType' | 'speed' | 'description';
     selector: 'cmdb-port-bulk-edit-modal',
     templateUrl: './port-bulk-edit-modal.component.html',
     styleUrls: ['./port-bulk-edit-modal.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class PortBulkEditModalComponent implements OnInit, OnDestroy {

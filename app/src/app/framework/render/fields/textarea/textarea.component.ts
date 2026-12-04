@@ -16,12 +16,13 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component } from '@angular/core';
+import { Component, ChangeDetectionStrategy } from '@angular/core';
 import { RenderFieldComponent } from '../components.fields';
 
 @Component({
     templateUrl: './textarea.component.html',
     styleUrls: ['./textarea.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class TextareaComponent extends RenderFieldComponent {

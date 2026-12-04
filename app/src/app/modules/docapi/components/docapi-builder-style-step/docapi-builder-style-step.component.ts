@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, Input } from '@angular/core';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 import { UntypedFormControl, UntypedFormGroup } from '@angular/forms';
 
 import { CmdbMode } from '../../../../framework/modes.enum';
@@ -29,6 +29,7 @@ import {
     selector: 'cmdb-docapi-builder-style-step',
     templateUrl: './docapi-builder-style-step.component.html',
     styleUrls: ['./docapi-builder-style-step.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class DocapiBuilderStyleStepComponent {

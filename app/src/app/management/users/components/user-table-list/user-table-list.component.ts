@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, inject, Input, OnDestroy, OnInit } from '@angular/core';
+import { Component, inject, Input, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { Column, Sort, SortDirection } from '../../../../layout/table/table.types';
 import { User } from '../../../models/user';
 import { ReplaySubject } from 'rxjs';
@@ -29,6 +29,7 @@ import { UserService } from '../../../services/user.service';
     selector: 'cmdb-user-table-list',
     templateUrl: './user-table-list.component.html',
     styleUrls: ['./user-table-list.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class UserTableListComponent implements OnInit, OnDestroy {

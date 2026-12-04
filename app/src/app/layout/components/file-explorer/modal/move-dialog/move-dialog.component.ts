@@ -16,7 +16,7 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import {Component, inject, OnInit} from '@angular/core';
+import {Component, inject, OnInit, ChangeDetectionStrategy} from '@angular/core';
 import { UntypedFormControl, UntypedFormGroup, Validators } from '@angular/forms';
 import { FileMetadata } from '../../model/metadata';
 import { FileService } from '../../service/file.service';
@@ -33,6 +33,7 @@ const DROPDOWN_HOST = '.dg-modal-window';
     selector: 'cmdb-move-dialog',
     templateUrl: './move-dialog.component.html',
     styleUrls: ['./move-dialog.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class MoveDialogComponent implements OnInit {

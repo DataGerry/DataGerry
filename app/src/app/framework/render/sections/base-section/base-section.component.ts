@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, Input } from '@angular/core';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 import { UntypedFormGroup } from '@angular/forms';
 
 import { CmdbTypeSection } from '../../../models/cmdb-type';
@@ -26,6 +26,7 @@ import { CmdbMode } from '../../../modes.enum';
     selector: 'cmdb-base-section',
     templateUrl: './base-section.component.html',
     styleUrls: ['./base-section.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class BaseSectionComponent {

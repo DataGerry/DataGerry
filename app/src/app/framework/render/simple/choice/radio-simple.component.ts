@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component } from '@angular/core';
+import { Component, ChangeDetectionStrategy } from '@angular/core';
 
 import { RenderFieldComponent } from '../../fields/components.fields';
 /* ------------------------------------------------------------------------------------------------------------------ */
@@ -23,6 +23,7 @@ import { RenderFieldComponent } from '../../fields/components.fields';
     selector: 'cmdb-radio-simple',
     templateUrl: './radio-simple.component.html',
     styleUrls: ['./radio-simple.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class RadioSimpleComponent extends RenderFieldComponent {

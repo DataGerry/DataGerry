@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, Input } from '@angular/core';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 import { UntypedFormGroup } from '@angular/forms';
 
 import { CmdbMode } from '../../../modes.enum';
@@ -27,6 +27,7 @@ import { PORT_VIEW_RIGHT } from '../../object-view/ports-overview/models/ports-o
     selector: 'cmdb-object-view-render',
     templateUrl: './object-view-render.component.html',
     styleUrls: ['./object-view-render.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ObjectViewRenderComponent {

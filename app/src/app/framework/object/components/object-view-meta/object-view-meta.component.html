@@ -4,10 +4,10 @@
     <tr>
       @for (meta of metaData | keyvalue; track meta) {
       <th scope="row">{{meta?.key}}</th>
-      @if (!isObject(meta?.value)) {
+      @if (!isObject($safeNavigationMigration(meta?.value))) {
       <td>{{meta?.value}}</td>
       } @else {
-      <td>{{meta?.value | dateFormatter}}</td>
+      <td>{{$safeNavigationMigration(meta?.value) | dateFormatter}}</td>
       }
       }
     </tr>

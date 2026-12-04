@@ -7,6 +7,7 @@ import {
   SimpleChanges,
   ViewChild,
   TemplateRef,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { finalize, ReplaySubject, takeUntil } from 'rxjs';
@@ -24,6 +25,7 @@ import { ChangesModalComponent } from 'src/app/framework/object/modals/object-re
     selector: 'relation-log-list',
     templateUrl: './relation-log-list.component.html',
     styleUrls: ['./relation-log-list.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class RelationLogListComponent implements OnInit, OnChanges {

@@ -16,11 +16,12 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 import {
-    Component,
-    OnInit,
-    OnDestroy,
-    forwardRef,
-    AfterViewInit
+  Component,
+  OnInit,
+  OnDestroy,
+  forwardRef,
+  AfterViewInit,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { UntypedFormControl, UntypedFormGroup } from '@angular/forms';
 
@@ -34,6 +35,7 @@ import { TypeMappingBaseComponent } from '../type-mapping/type-mapping-base.comp
     templateUrl: './csv-mapping.component.html',
     styleUrls: ['./csv-mapping.component.scss'],
     providers: [{ provide: TypeMappingBaseComponent, useExisting: forwardRef(() => CsvMappingComponent) }],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class CsvMappingComponent extends TypeMappingBaseComponent implements OnInit, AfterViewInit, OnDestroy {

@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, EventEmitter, Input, OnDestroy, OnInit, Output, ViewChild } from '@angular/core';
+import { Component, EventEmitter, Input, OnDestroy, OnInit, Output, ViewChild, ChangeDetectionStrategy } from '@angular/core';
 import { CmdbType } from '../../../framework/models/cmdb-type';
 import { BehaviorSubject, Observable, ReplaySubject, Subject } from 'rxjs';
 import { UntypedFormControl, UntypedFormGroup, Validators } from '@angular/forms';
@@ -31,6 +31,7 @@ import { ToastService } from '../../toast/toast.service';
     selector: 'cmdb-type-select',
     templateUrl: './type-select.component.html',
     styleUrls: ['./type-select.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class TypeSelectComponent<T = CmdbType> implements OnInit, OnDestroy {

@@ -16,13 +16,14 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, Input } from '@angular/core';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 import { CmdbType } from '../../../models/cmdb-type';
 
 @Component({
     selector: 'cmdb-object-type-label',
     templateUrl: './object-type-label.component.html',
     styleUrls: ['./object-type-label.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ObjectTypeLabelComponent {

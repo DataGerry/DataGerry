@@ -3,7 +3,7 @@
     <div class="card">
       <div class="card-header d-flex justify-content-between">
         <div>
-          <cmdb-active-badge [activeStatus]="renderResult?.object_information?.active"></cmdb-active-badge>
+          <cmdb-active-badge [activeStatus]="$safeNavigationMigration(renderResult?.object_information?.active)"></cmdb-active-badge>
         </div>
         <div id="object-view-title">
           {{renderResult?.type_information?.type_label}} #{{renderResult?.object_information?.object_id}}
@@ -22,7 +22,7 @@
         <hr />
         <dl class="row">
           <dt class="col-sm-3">Render time</dt>
-          <dd class="col-sm-9">{{renderResult?.current_render_time | dateFormatter}}</dd>
+          <dd class="col-sm-9">{{$safeNavigationMigration(renderResult?.current_render_time) | dateFormatter}}</dd>
         </dl>
       </div>
     </div>
@@ -36,7 +36,7 @@
       </div>
       <div class="card-body">
         <form [formGroup]="renderForm" class="renderForm needs-validation" novalidate autocomplete="off">
-          <cmdb-render [mode]="0" [renderForm]="renderForm" [renderResult]="this?.renderResult"></cmdb-render>
+          <cmdb-render [mode]="0" [renderForm]="renderForm" [renderResult]="$safeNavigationMigration(this?.renderResult)"></cmdb-render>
         </form>
       </div>
     </div>
@@ -54,7 +54,7 @@
       </div>
       <div class="card-body">
         <form [formGroup]="compareForm" class="renderForm needs-validation" novalidate autocomplete="off">
-          <cmdb-render [mode]="0" [renderForm]="compareForm" [renderResult]="this?.compareResult"></cmdb-render>
+          <cmdb-render [mode]="0" [renderForm]="compareForm" [renderResult]="$safeNavigationMigration(this?.compareResult)"></cmdb-render>
         </form>
       </div>
     </div>

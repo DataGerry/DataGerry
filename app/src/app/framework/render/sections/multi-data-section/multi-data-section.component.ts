@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { ChangeDetectorRef, Component, DestroyRef, Inject, Input, OnDestroy, OnInit, Optional, TemplateRef, ViewChild, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, DestroyRef, Inject, Input, OnDestroy, OnInit, Optional, TemplateRef, ViewChild, inject, ChangeDetectionStrategy } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { displayPassword, maskPassword, PasswordVisibilityMap, togglePasswordVisibility as toggleVis, ensureVisibilityBucket as ensureBucket, refreshItemsReference, getRawValueForFieldFromMds } from './password-cell.util';
 import { UntypedFormControl } from '@angular/forms';
@@ -56,6 +56,7 @@ import { toUtcDateString } from 'src/app/core/utils/date.utils';
     selector: 'cmdb-multi-data-section',
     templateUrl: './multi-data-section.component.html',
     styleUrls: ['./multi-data-section.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class MultiDataSectionComponent extends BaseSectionComponent implements OnInit, OnDestroy{

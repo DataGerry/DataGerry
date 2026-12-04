@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, DestroyRef, inject, Input, OnInit, signal, TemplateRef, ViewChild } from '@angular/core';
+import { Component, DestroyRef, inject, Input, OnInit, signal, TemplateRef, ViewChild, ChangeDetectionStrategy } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize, Subscription } from 'rxjs';
 import { CmdbLog } from '../../../models/cmdb-log';
@@ -31,6 +31,7 @@ import { LogService } from 'src/app/framework/services/log.service';
     selector: 'cmdb-object-log-list',
     templateUrl: './object-log-list.component.html',
     styleUrls: ['./object-log-list.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ObjectLogListComponent implements OnInit {

@@ -1,4 +1,4 @@
-import { ComponentFactoryResolver, SimpleChange, SimpleChanges } from '@angular/core';
+import { SimpleChange, SimpleChanges } from '@angular/core';
 import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { delay, of } from 'rxjs';
 
@@ -27,7 +27,6 @@ describe('TypeMappingComponent (object import - type mapping step)', () => {
 
     let typeService: jasmine.SpyObj<TypeService<CmdbType>>;
     let loaderService: jasmine.SpyObj<LoaderService>;
-    let resolver: jasmine.SpyObj<ComponentFactoryResolver>;
     let createdInstance: Record<string, unknown>;
 
     beforeEach(async () => {
@@ -37,15 +36,11 @@ describe('TypeMappingComponent (object import - type mapping step)', () => {
 
         loaderService = jasmine.createSpyObj<LoaderService>('LoaderService', ['show', 'hide'], { isLoading$: of(false) });
 
-        resolver = jasmine.createSpyObj<ComponentFactoryResolver>('ComponentFactoryResolver', ['resolveComponentFactory']);
-        resolver.resolveComponentFactory.and.returnValue({} as any);
-
         await TestBed.configureTestingModule({
             declarations: [TypeMappingComponent],
             providers: [
                 { provide: TypeService, useValue: typeService },
-                { provide: LoaderService, useValue: loaderService },
-                { provide: ComponentFactoryResolver, useValue: resolver }
+                { provide: LoaderService, useValue: loaderService }
             ]
         })
             .overrideComponent(TypeMappingComponent, { set: { template: '' } })
@@ -182,7 +177,7 @@ describe('TypeMappingComponent (object import - type mapping step)', () => {
 
             component.initMapping();
 
-            expect(resolver.resolveComponentFactory).toHaveBeenCalledWith(CsvMappingComponent);
+            expect(component.mappingContainer.createComponent).toHaveBeenCalledWith(CsvMappingComponent);
             expect(createdInstance['parserConfig']).toBe(component.parserConfig);
             expect(createdInstance['parsedData']).toBe(component.parsedData);
             expect(createdInstance['mappingControls']).toBe(component.mappingControls);

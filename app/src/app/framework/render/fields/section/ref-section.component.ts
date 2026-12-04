@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, OnDestroy, OnInit, ViewChild } from '@angular/core';
+import { Component, OnDestroy, OnInit, ViewChild, ChangeDetectionStrategy } from '@angular/core';
 import { RenderFieldComponent } from '../components.fields';
 import { ObjectService } from '../../../services/object.service';
 import { CollectionParameters } from '../../../../services/models/api-parameter';
@@ -31,6 +31,7 @@ import { NgSelectComponent } from '@ng-select/ng-select';
     selector: 'cmdb-ref-section',
     templateUrl: './ref-section.component.html',
     styleUrls: ['./ref-section.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class RefSectionComponent extends RenderFieldComponent implements OnInit, OnDestroy {

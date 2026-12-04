@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, inject, OnInit, TemplateRef, ViewChild } from '@angular/core';
+import { Component, inject, OnInit, TemplateRef, ViewChild, ChangeDetectionStrategy } from '@angular/core';
 import { Router } from '@angular/router';
 import { ConnectorsService } from '../../services/connectors.service';
 import { Connector } from '../../models/connector.model';
@@ -31,6 +31,7 @@ import { InternalConnectorHelperService } from '../../services/internal-connecto
   selector: 'app-connectors-list',
   templateUrl: './connectors-list.component.html',
   styleUrls: ['./connectors-list.component.scss'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class ConnectorsListComponent implements OnInit {

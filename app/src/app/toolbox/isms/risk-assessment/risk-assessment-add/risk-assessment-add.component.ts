@@ -23,6 +23,7 @@ import {
   Input,
   OnInit,
   ViewChild,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -76,6 +77,7 @@ type Expanded = Record<'top' | 'before' | 'treatment' | 'after' | 'audit', boole
     selector: 'app-risk-assessment-add',
     templateUrl: './risk-assessment-add.component.html',
     styleUrls: ['./risk-assessment-add.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class RiskAssessmentAddComponent implements OnInit {

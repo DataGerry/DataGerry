@@ -110,7 +110,7 @@
 
   @if (isViewMode) {
   <div id="object-view-footer" class="col-12">
-    <cmdb-risks-footer [riskName]="riskForm.get('name')?.value" [riskId]="risk.public_id"></cmdb-risks-footer>
+    <cmdb-risks-footer [riskName]="$safeNavigationMigration(riskForm.get('name')?.value)" [riskId]="risk.public_id"></cmdb-risks-footer>
   </div>
   }
 </div>

@@ -1,4 +1,4 @@
-import { Component, inject, Input, OnInit, TemplateRef, ViewChild } from '@angular/core';
+import { Component, inject, Input, OnInit, TemplateRef, ViewChild, ChangeDetectionStrategy } from '@angular/core';
 import { finalize } from 'rxjs/operators';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 
@@ -14,6 +14,7 @@ import { ProtectionGoalModalComponent } from './modal/protection-goal-modal.comp
     selector: 'app-isms-protection-goals',
     templateUrl: './protection-goals.component.html',
     styleUrls: ['./protection-goals.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class ProtectionGoalsComponent implements OnInit {

@@ -16,7 +16,7 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, HostListener, Input, OnDestroy, OnInit } from '@angular/core';
+import { Component, HostListener, Input, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { FileService } from './service/file.service';
 import { NgbModal, NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { NewFolderDialogComponent } from './modal/new-folder-dialog/new-folder-dialog.component';
@@ -40,6 +40,7 @@ import { LOCKED_DIALOG } from './model/file-dialog-options';
     selector: 'cmdb-fileexplorer',
     templateUrl: './fileexplorer.component.html',
     styleUrls: ['./fileexplorer.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class FileExplorerComponent implements OnInit, OnDestroy {

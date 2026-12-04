@@ -16,15 +16,16 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 import {
-    Component,
-    inject,
-    OnInit,
-    OnChanges,
-    SimpleChanges,
-    Input,
-    TemplateRef,
-    ViewChild,
-    DestroyRef,
+  Component,
+  inject,
+  OnInit,
+  OnChanges,
+  SimpleChanges,
+  Input,
+  TemplateRef,
+  ViewChild,
+  DestroyRef,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { finalize, map } from 'rxjs/operators';
@@ -59,6 +60,7 @@ const GREY = '#f5f5f5';
     selector: 'app-risk-assessment-list',
     templateUrl: './risk-assessment-list.component.html',
     styleUrls: ['./risk-assessment-list.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class RiskAssessmentListComponent implements OnInit, OnChanges {

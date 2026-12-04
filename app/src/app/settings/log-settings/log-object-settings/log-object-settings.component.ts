@@ -16,7 +16,7 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, inject, Input, Output, EventEmitter } from '@angular/core';
+import { Component, inject, Input, Output, EventEmitter, ChangeDetectionStrategy } from '@angular/core';
 import { LogService } from '../../../framework/services/log.service';
 import { CmdbLog } from '../../../framework/models/cmdb-log';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
@@ -41,6 +41,7 @@ import { LoaderService } from 'src/app/core/services/loader.service';
           <app-button variant="solid" tone="danger" label="Delete" (clicked)="activeModal.close(this.publicID)"></app-button>
       </div>
   `,
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class DeleteModalComponent {
@@ -60,6 +61,7 @@ export class DeleteModalComponent {
     selector: 'cmdb-log-object-settings',
     templateUrl: './log-object-settings.component.html',
     styleUrls: ['./log-object-settings.component.scss'],
+    changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
 export class LogObjectSettingsComponent {
