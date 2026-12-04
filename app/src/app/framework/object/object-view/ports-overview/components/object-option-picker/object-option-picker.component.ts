@@ -234,7 +234,7 @@ export class ObjectOptionPickerComponent implements ControlValueAccessor, OnInit
             return;
         }
 
-        const searchFilter = this.objectSearchFilterService.buildSearchPipeline(this.searchTerm, this.typeIds());
+        const typeFilter = this.objectSearchFilterService.buildTypeMatch(this.typeIds());
 
         this.isFetching.set(true);
 
@@ -244,7 +244,8 @@ export class ObjectOptionPickerComponent implements ControlValueAccessor, OnInit
 
         this.objectService
             .getObjects({
-                filter: searchFilter.length ? searchFilter : undefined,
+                filter: typeFilter.length ? typeFilter : undefined,
+                search: this.searchTerm || undefined,
                 projection: OPTION_LABEL_PROJECTION,
                 limit: PAGE_SIZE,
                 sort: 'public_id',
