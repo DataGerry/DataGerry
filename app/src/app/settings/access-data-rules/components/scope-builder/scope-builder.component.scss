@@ -1,11 +1,17 @@
 // Condition | Operator | Value | remove, shared by the header and the rows.
-$columns: minmax(0, 1.25fr) minmax(7.5rem, 0.8fr) minmax(0, 1.2fr) 2rem;
+$field-columns: minmax(0, 1.2fr) minmax(9rem, 1fr) minmax(0, 1.2fr);
+$columns: $field-columns 2rem;
 
 .scope-head,
 .scope-line {
     display: grid;
     grid-template-columns: $columns;
     gap: 0.5rem;
+
+    // Fits the 44px touch target of the remove button.
+    @media (pointer: coarse) {
+        grid-template-columns: $field-columns 2.75rem;
+    }
 }
 
 .scope-head {
