@@ -31,22 +31,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
 import { FormArray, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { NgbActiveModal, NgbDropdownModule } from '@ng-bootstrap/ng-bootstrap';
-import {
-    Observable,
-    catchError,
-    debounceTime,
-    distinctUntilChanged,
-    finalize,
-    forkJoin,
-    from,
-    map,
-    merge,
-    of,
-    shareReplay,
-    startWith,
-    switchMap,
-    tap
-} from 'rxjs';
+import { Observable, catchError, finalize, forkJoin, from, of, shareReplay, switchMap, tap } from 'rxjs';
 
 import { CoreModule } from 'src/app/core/core.module';
 import { LoaderService } from 'src/app/core/services/loader.service';
@@ -61,15 +46,12 @@ import {
     AssignmentPayload,
     AssignmentScope
 } from '../../models/assignment.model';
-import {
-    AssignmentSimulation,
-    AssignmentSimulationRequest,
-    SimulationState
-} from '../../models/assignment-simulation.model';
+import { AssignmentSimulation, AssignmentSimulationRequest } from '../../models/assignment-simulation.model';
 import { ScopeCatalogue, ScopeCondition, ScopeRowForm, ScopeTypeFields } from '../../models/scope-condition.model';
 import { ScopeRole, ScopeRoleTypeOption } from '../../models/scope-role.model';
 import { AccessSafeguardService } from '../../services/access-safeguard.service';
 import { AccessTypeOptionsService } from '../../services/access-type-options.service';
+import { AssignmentPreviewDialogService } from '../../services/assignment-preview-dialog.service';
 import { AssignmentService } from '../../services/assignment.service';
 import { ScopeCatalogueService } from '../../services/scope-catalogue.service';
 import { ScopeFilterDialogService } from '../../services/scope-filter-dialog.service';
@@ -82,18 +64,14 @@ import {
 import { getAssignmentChanges, lockGuardHint } from '../../utils/assignment.utils';
 import { buildScopeFieldOptions, conditionToRow, rowsToScope } from '../../utils/scope-condition.utils';
 import { isAllTypes } from '../../utils/scope-role.utils';
-import { AssignmentSimulationComponent } from '../assignment-simulation/assignment-simulation.component';
 import { ScopeBuilderComponent } from '../scope-builder/scope-builder.component';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
-const SIMULATION_DEBOUNCE_MS = 600;
-const IDLE_SIMULATION: SimulationState = { status: 'idle', result: null, requestKey: '', error: '' };
-const PICK_GROUP_AND_ROLE = 'Pick a user group and a scope role to see which objects they would reach.';
-const COMPLETE_CONDITIONS = 'Complete every condition to see which objects the group would reach.';
+const INCOMPLETE_CONDITIONS = 'Complete every condition or remove it.';
 
 @Component({
     selector: 'app-assignment-modal',
-    imports: [CoreModule, ReactiveFormsModule, NgbDropdownModule, ScopeBuilderComponent, AssignmentSimulationComponent],
+    imports: [CoreModule, ReactiveFormsModule, NgbDropdownModule, ScopeBuilderComponent],
     templateUrl: './assignment-modal.component.html',
     styleUrls: ['./assignment-modal.component.scss'],
     changeDetection: ChangeDetectionStrategy.OnPush
@@ -115,6 +93,7 @@ export class AssignmentModalComponent implements OnInit {
     private readonly typeOptionsService = inject(AccessTypeOptionsService);
     private readonly safeguardService = inject(AccessSafeguardService);
     private readonly scopeFilterDialogs = inject(ScopeFilterDialogService);
+    private readonly previewDialog = inject(AssignmentPreviewDialogService);
     private readonly loaderService = inject(LoaderService);
     private readonly toastService = inject(ToastService);
     private readonly destroyRef = inject(DestroyRef);
@@ -124,11 +103,9 @@ export class AssignmentModalComponent implements OnInit {
     public readonly isSaving = signal(false);
     public readonly commentHint = ACCESS_COMMENT_HINT;
     public readonly catalogue = signal<ScopeCatalogue | null>(null);
-    public readonly simulation = signal<SimulationState>(IDLE_SIMULATION);
     public readonly checkMessage = signal<{ valid: boolean; text: string } | null>(null);
     public readonly scopeError = signal('');
     public readonly saveHint = signal('');
-    public readonly idleMessage = signal(PICK_GROUP_AND_ROLE);
     public readonly isFilterMenuOpen = signal(false);
     public selectableGroups: AssignmentGroupOption[] = [];
     public selectableRoles: ScopeRole[] = [];
@@ -197,7 +174,6 @@ export class AssignmentModalComponent implements OnInit {
         this.roleId.set(this.form.controls.role_id.value);
 
         this.loadScopeOptions(this.assignment?.scope ?? ALL_OBJECTS_SCOPE);
-        this.watchSimulation();
     }
 
 /* ---------------------------------------------------- EVENTS ------------------------------------------------------ */
@@ -224,7 +200,7 @@ export class AssignmentModalComponent implements OnInit {
 
         if (roleId === null || scope === null || scope === ALL_OBJECTS_SCOPE) {
             this.form.controls.role_id.markAsTouched();
-            this.scopeError.set(roleId === null ? '' : 'Complete every condition or remove it.');
+            this.scopeError.set(roleId === null ? '' : INCOMPLETE_CONDITIONS);
             return;
         }
 
@@ -285,12 +261,32 @@ export class AssignmentModalComponent implements OnInit {
         const scope = this.buildScope();
 
         if (!Array.isArray(scope)) {
-            this.scopeError.set('Complete every condition or remove it.');
+            this.scopeError.set(INCOMPLETE_CONDITIONS);
             return;
         }
 
         this.scopeError.set('');
         this.scopeFilterDialogs.saveAs(scope, this.fieldLabels());
+    }
+
+
+    public onPreview(): void {
+        const { group_id, role_id } = this.form.getRawValue();
+        const scope = this.buildScope();
+
+        this.scopeError.set(scope === null ? INCOMPLETE_CONDITIONS : '');
+
+        if (group_id === null || role_id === null || scope === null) {
+            this.form.controls.group_id.markAsTouched();
+            this.form.controls.role_id.markAsTouched();
+            return;
+        }
+
+        this.previewDialog.open(
+            this.simulationRequestFor({ group_id, role_id, scope, description: '' }),
+            this.describeAssignment(group_id, role_id),
+            this.typeLabels
+        );
     }
 
 
@@ -301,7 +297,7 @@ export class AssignmentModalComponent implements OnInit {
 
         const scope = this.buildScope();
 
-        this.scopeError.set(scope === null ? 'Complete every condition or remove it.' : '');
+        this.scopeError.set(scope === null ? INCOMPLETE_CONDITIONS : '');
 
         if (this.form.invalid || scope === null) {
             this.form.markAllAsTouched();
@@ -466,74 +462,22 @@ export class AssignmentModalComponent implements OnInit {
     }
 
 
-    /** The live counter shows its own progress, so it skips the loading popup. */
-    private watchSimulation(): void {
-        merge(this.form.valueChanges, this.scopeRows.valueChanges).pipe(
-            startWith(null),
-            debounceTime(SIMULATION_DEBOUNCE_MS),
-            tap(() => this.idleMessage.set(this.describeMissingInput())),
-            map(() => this.buildSimulationRequest()),
-            distinctUntilChanged((left, right) => JSON.stringify(left) === JSON.stringify(right)),
-            switchMap(request => request ? this.runSimulation(request) : of(IDLE_SIMULATION)),
-            takeUntilDestroyed(this.destroyRef)
-        ).subscribe(state => this.simulation.set(state));
-    }
-
-
-    private runSimulation(request: AssignmentSimulationRequest): Observable<SimulationState> {
-        const requestKey = JSON.stringify(request);
-        const previous = this.simulation().result;
-
-        return this.assignmentService.simulate(request).pipe(
-            map(result => ({ status: 'done' as const, result, requestKey, error: '' })),
-            catchError((error: unknown) => of(this.simulationError(error, requestKey))),
-            startWith({ status: 'counting' as const, result: previous, requestKey, error: '' })
-        );
-    }
-
-
-    private simulationError(error: unknown, requestKey: string): SimulationState {
-        const status = error instanceof HttpErrorResponse ? error.status : 0;
-        const message = error instanceof HttpErrorResponse && typeof error.error?.message === 'string'
-            ? error.error.message
-            : '';
-
-        if (status === 503) {
-            return { status: 'timeout', result: null, requestKey, error: '' };
-        }
-
-        if (status === 400 && message) {
-            const hint = lockGuardHint(message, this.buildScope() ?? ALL_OBJECTS_SCOPE);
-
-            return { status: 'invalid', result: null, requestKey, error: hint ? `${message} ${hint}` : message };
-        }
-
-        return { status: 'failed', result: null, requestKey, error: 'The objects could not be counted.' };
-    }
-
-
     /** Saves without asking when the simulation warns of nothing; a change of the description alone is not simulated. */
     private confirmSimulation(payload: AssignmentPayload, changes: Partial<AssignmentPayload>): Observable<boolean> {
         if (!('group_id' in changes) && !('role_id' in changes) && !('scope' in changes)) {
             return of(true);
         }
 
-        const request = this.simulationRequestFor(payload);
-        const current = this.simulation();
-        const simulated$: Observable<AssignmentSimulation | null> = current.status === 'done'
-            && current.requestKey === JSON.stringify(request)
-            ? of(current.result)
-            : this.assignmentService.simulate(request).pipe(
-                catchError((error: unknown) => {
-                    if (error instanceof HttpErrorResponse && error.status === 503) {
-                        return of(null);
-                    }
+        return this.assignmentService.simulate(this.simulationRequestFor(payload)).pipe(
+            catchError((error: unknown) => {
+                if (error instanceof HttpErrorResponse && error.status === 503) {
+                    return of(null);
+                }
 
-                    throw error;
-                })
-            );
-
-        return simulated$.pipe(switchMap(result => this.confirmWarnings(result)));
+                throw error;
+            }),
+            switchMap((result: AssignmentSimulation | null) => this.confirmWarnings(result))
+        );
     }
 
 
@@ -598,20 +542,12 @@ export class AssignmentModalComponent implements OnInit {
     }
 
 
-    private buildSimulationRequest(): AssignmentSimulationRequest | null {
-        const { group_id, role_id } = this.form.getRawValue();
-        const scope = this.buildScope();
+    /** "<group> - <scope role>", as the assignment list names it. */
+    private describeAssignment(groupId: number, roleId: number): string {
+        const group = this.selectableGroups.find(option => option.public_id === groupId);
+        const role = this.selectableRoles.find(option => option.public_id === roleId);
 
-        return group_id !== null && role_id !== null && scope !== null
-            ? this.simulationRequestFor({ group_id, role_id, scope, description: '' })
-            : null;
-    }
-
-
-    private describeMissingInput(): string {
-        const { group_id, role_id } = this.form.getRawValue();
-
-        return group_id === null || role_id === null ? PICK_GROUP_AND_ROLE : COMPLETE_CONDITIONS;
+        return `${group?.label ?? `Group ${groupId}`} - ${role?.name ?? `Scope role ${roleId}`}`;
     }
 
 

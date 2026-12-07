@@ -23,13 +23,13 @@ import { finalize } from 'rxjs';
 
 import { CoreModule } from 'src/app/core/core.module';
 import { LoaderService } from 'src/app/core/services/loader.service';
-import { Assignment } from '../../models/assignment.model';
-import { SimulationState } from '../../models/assignment-simulation.model';
+import { AssignmentSimulationRequest, SimulationState } from '../../models/assignment-simulation.model';
 import { AssignmentService } from '../../services/assignment.service';
+import { lockGuardHint } from '../../utils/assignment.utils';
 import { AssignmentSimulationComponent } from '../assignment-simulation/assignment-simulation.component';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
-/** Which objects a stored assignment reaches, counted within the caller's own view. */
+/** Which objects an assignment reaches, counted within the caller's own view. */
 @Component({
     selector: 'app-assignment-explain-modal',
     imports: [CoreModule, AssignmentSimulationComponent],
@@ -38,9 +38,10 @@ import { AssignmentSimulationComponent } from '../assignment-simulation/assignme
     changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class AssignmentExplainModalComponent implements OnInit {
-    public assignment: Assignment;
+    public request: AssignmentSimulationRequest;
     /** "<group> - <scope role>". */
     public title = '';
+    public subtitle = 'The objects this assignment gives the group, counted within what you may see yourself.';
     public scopeText = '';
     public typeLabels: ReadonlyMap<number, string> = new Map();
 
@@ -54,11 +55,9 @@ export class AssignmentExplainModalComponent implements OnInit {
 /* --------------------------------------------------- LIFE CYCLE --------------------------------------------------- */
 
     public ngOnInit(): void {
-        const { group_id, role_id, scope, public_id } = this.assignment;
-
         this.loaderService.show();
 
-        this.assignmentService.simulate({ group_id, role_id, scope, assignment_id: public_id }).pipe(
+        this.assignmentService.simulate(this.request).pipe(
             finalize(() => this.loaderService.hide()),
             takeUntilDestroyed(this.destroyRef)
         ).subscribe({
@@ -76,8 +75,14 @@ export class AssignmentExplainModalComponent implements OnInit {
 
         const message = error instanceof HttpErrorResponse && typeof error.error?.message === 'string'
             ? error.error.message
-            : 'The objects could not be counted.';
+            : '';
 
-        return { status: 'failed', result: null, requestKey: '', error: message };
+        if (!message) {
+            return { status: 'failed', result: null, requestKey: '', error: 'The objects could not be counted.' };
+        }
+
+        const hint = lockGuardHint(message, this.request.scope);
+
+        return { status: 'failed', result: null, requestKey: '', error: hint ? `${message} ${hint}` : message };
     }
 }
