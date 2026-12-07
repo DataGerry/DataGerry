@@ -26,13 +26,14 @@ import {
   ViewContainerRef,
   ChangeDetectionStrategy
 } from '@angular/core';
-import { UntypedFormControl, Validators } from '@angular/forms';
+import { UntypedFormControl } from '@angular/forms';
 import { ToastService } from '../../../layout/toast/toast.service';
 import { fieldComponents } from '../fields/fields.list';
 import { FIELD_COMPONENT_OVERRIDES, FieldComponentOverride } from '../fields/field-component-overrides';
 import { simpleComponents } from '../simple/simple.list';
 import { RenderFieldComponent } from '../fields/components.fields';
 import { CmdbMode } from '../../modes.enum';
+import { fieldValueValidators } from '../utils/field-value-validators.util';
 
 @Component({
     selector: 'cmdb-render-element',
@@ -96,21 +97,13 @@ export class RenderElementComponent extends RenderFieldComponent implements OnIn
 
                 // Create the form control with the determined initial value.
                 const fieldControl = new UntypedFormControl(initialValue);
-                const validators = [];
 
                 if ((this.mode === CmdbMode.View || this.mode === CmdbMode.Edit) && (initialValue == null)) {
                     fieldControl.patchValue(this.value);
                 }
 
-                if (this.data.required) {
-                    validators.push(Validators.required);
-                }
-
-                if (this.data.regex) {
-                    validators.push(Validators.pattern(this.data.regex));
-                }
-
-                fieldControl.setValidators(validators);
+                const storedValue = this.mode === CmdbMode.Edit ? fieldControl.value : undefined;
+                fieldControl.setValidators(fieldValueValidators(this.data, storedValue));
 
                 if (this.mode === CmdbMode.View) {
                     fieldControl.disable();
