@@ -48,6 +48,11 @@
           {{data.value}} your input does not match the set regex pattern: {{data.regex}}
         </div>
 }
+        @if (controller.errors?.maxlength; as lengthError) {
+<div class="text-end">
+          {{data.label}} may hold at most {{ lengthError.requiredLength }} characters ({{ lengthError.actualLength }} entered).
+        </div>
+}
         @if (controller.errors?.backendValidation; as backendError) {
 <div class="text-end">
           {{ backendError.message }}

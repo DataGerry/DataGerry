@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { choiceOptionsByField } from './field-rule.utils';
+import { choiceOptionsByField, rowToRuleValue, valueModesFor } from './field-rule.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 describe('choiceOptionsByField', () => {
@@ -31,5 +31,19 @@ describe('choiceOptionsByField', () => {
             { name: 'retired', label: 'retired' }
         ]);
         expect(choices.has('hostname')).toBeFalse();
+    });
+});
+
+describe('link fields in Field Rules', () => {
+
+    it('offers no "now" token for a link', () => {
+        expect(valueModesFor('link').map(option => option.mode)).not.toContain('now');
+    });
+
+    it('takes a link literal only when it is a web address', () => {
+        expect(rowToRuleValue({ field: 'docs', mode: 'literal', value: 'https://wiki.example.com' }, 'link'))
+            .toBe('https://wiki.example.com');
+        expect(rowToRuleValue({ field: 'docs', mode: 'literal', value: 'javascript:x' }, 'link')).toBeUndefined();
+        expect(rowToRuleValue({ field: 'docs', mode: 'empty', value: '' }, 'link')).toBeNull();
     });
 });

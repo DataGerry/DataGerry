@@ -42,6 +42,16 @@
           {{data.label}} is a required field.
         </div>
         }
+        @if (controller.errors?.maxlength; as lengthError) {
+        <div class="text-end">
+          {{data.label}} may hold at most {{ lengthError.requiredLength }} characters ({{ lengthError.actualLength }} entered).
+        </div>
+        }
+        @if (controller.errors?.pattern) {
+        <div class="text-end">
+          Your input does not match the set regex pattern: {{data.regex}}
+        </div>
+        }
       </div>
       }
     </div>

@@ -57,4 +57,9 @@
     <cmdb-person-links [persons]="getPersonCellEntries(item, column.name)" />
 </ng-template>
 
+
+<ng-template #linkTemplate let-item="item" let-column="column">
+    <app-link-value [value]="getRawCellValue(item, column.name)" />
+</ng-template>
+
 <hr />

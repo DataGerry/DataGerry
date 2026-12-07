@@ -65,7 +65,7 @@ describe('SectionTemplateBuilderComponent', () => {
         expect(groups[0].expanded).toBeTrue();
 
         expect(groups[0].items.map(item => item.label.toLowerCase())).toEqual([
-            'text', 'number', 'password', 'textarea', 'checkbox', 'radio', 'select', 'date'
+            'text', 'number', 'password', 'textarea', 'checkbox', 'radio', 'select', 'date', 'link'
         ]);
         expect(groups[1].items.map(item => item.label)).toEqual(['Reference', 'Person']);
 

@@ -1,0 +1,17 @@
+.link-field__view {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    overflow: hidden;
+    background-color: var(--bs-secondary-bg);
+}
+
+.link-field__suggestion {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.5rem;
+    margin-top: 0.25rem;
+    font-size: 0.875rem;
+    overflow-wrap: anywhere;
+}

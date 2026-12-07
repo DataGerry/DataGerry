@@ -36,7 +36,7 @@ import { PortsLicenseService } from '../object-view/ports-overview/services/port
 import { PortsAccess } from '../object-view/ports-overview/models/ports-license.types';
 import { PORT_ADD_RIGHT } from '../object-view/ports-overview/models/ports-overview.types';
 import { finalize, map } from 'rxjs';
-import { objectWriteErrorMessage } from '../../utils/object-write-error.util';
+import { objectWriteErrorMessage, markRefusedValues } from '../../utils/object-write-error.util';
 import { applyFieldAccessLocks, fieldAccessNote, lockedFieldNames } from '../../utils/field-access.util';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
@@ -193,6 +193,7 @@ export class ObjectCopyComponent implements OnInit, OnDestroy {
                     },
                     error: (e) => {
                         this.toastService.error(objectWriteErrorMessage(e, 'The object could not be copied.'));
+                        markRefusedValues(this.renderForm, e);
                     },
                     complete: () => {
                         this.locationService.locationTreeName = "";

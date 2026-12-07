@@ -1,0 +1,64 @@
+<div class="mb-3 row" [formGroup]="parentFormGroup">
+  <label class="col-lg-3 col-form-label" [for]="'link-' + data.name">
+    {{data.label}}: @if (data?.required) {
+    <span class="required">*</span>
+    }
+  </label>
+  <div class="col-lg-9">
+    @switch (true) {
+      @case (mode == MODES.View) {
+        <div class="input-group input-group-sm">
+          <span class="form-control link-field__view" [id]="'link-' + data.name">
+            <app-link-value [value]="controller.value" emptyText="-"></app-link-value>
+          </span>
+          <app-button variant="outline" tone="neutral" size="sm" icon="far fa-clipboard" ariaLabel="Copy to clipboard"
+            title="Copy to clipboard" [disabled]="!controller.value" (clicked)="copyToClipboard()"></app-button>
+        </div>
+      }
+      @case (mode == MODES.Create || mode == MODES.Edit || mode == MODES.Bulk) {
+        <div class="input-group input-group-sm">
+          @if (mode == MODES.Bulk) {
+            <cmdb-object-bulk-input-appends [data]="data" [controller]="controller"
+              [changeForm]="changeForm"></cmdb-object-bulk-input-appends>
+          }
+          <input #linkInput type="url" inputmode="url" autocomplete="url" class="form-control" [id]="'link-' + data.name"
+            [name]="data.name" [placeholder]="data?.placeholder || 'https://'" [formControlName]="data.name"
+            [attr.aria-invalid]="showErrors" [attr.aria-describedby]="showErrors ? 'link-' + data.name + '-error' : null"
+            [class.is-valid]="controller.valid && (controller.dirty || controller.touched)"
+            [class.is-invalid]="showErrors"/>
+          <cmdb-input-appends [data]="data" [mode]="mode" [parentFormGroup]="parentFormGroup"></cmdb-input-appends>
+
+          @if (showErrors) {
+            <div class="invalid-feedback" [id]="'link-' + data.name + '-error'">
+              @if (controller.errors?.required) {
+                <div class="text-end">{{data.label}} is a required field.</div>
+              }
+              @if (controller.errors?.webLink; as problem) {
+                <div class="text-end">The address {{ problem }}.</div>
+              }
+              @if (controller.errors?.pattern) {
+                <div class="text-end">Your input does not match the set regex pattern: {{data.regex}}</div>
+              }
+              @if (controller.errors?.backendValidation; as backendError) {
+                <div class="text-end">{{ backendError.message }}</div>
+              }
+            </div>
+          }
+        </div>
+        @if (suggestion; as address) {
+          <div class="link-field__suggestion">
+            <span>Did you mean <strong>{{ address }}</strong>?</span>
+            <app-button variant="link" tone="brand" size="sm" label="Use this address"
+              (clicked)="applySuggestion(address, linkInput)"></app-button>
+          </div>
+        }
+      }
+      @default {
+        <div>
+          <cmdb-mode-error></cmdb-mode-error>
+        </div>
+      }
+    }
+    <small class="description form-text text-muted">{{data?.description}}</small>
+  </div>
+</div>

@@ -17,7 +17,15 @@
 */
 import { HttpErrorResponse } from '@angular/common/http';
 
-import { isFieldRefusedError, isOutsideAccessError, objectWriteErrorMessage } from './object-write-error.util';
+import { FormControl, FormGroup } from '@angular/forms';
+
+import {
+    isFieldRefusedError,
+    isOutsideAccessError,
+    markRefusedValues,
+    objectWriteErrorMessage,
+    refusedValueMessages
+} from './object-write-error.util';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 function httpError(status: number, message?: string): HttpErrorResponse {
@@ -43,5 +51,21 @@ describe('object-write-error.util', () => {
         expect(objectWriteErrorMessage(fields, 'fallback')).not.toContain('outside your access');
         expect(objectWriteErrorMessage(httpError(400, 'Bad value'), 'fallback')).toBe('Bad value');
         expect(objectWriteErrorMessage(httpError(500), 'fallback')).toBe('fallback');
+    });
+
+    it('reads refused field values from a 400 and puts them on their fields', () => {
+        const error = httpError(400, "Value of field 'docs' must start with http:// or https:// | "
+            + "Value of field 'code' does not match the field's pattern '[A-Z]{2}-\\d+'");
+        const form = new FormGroup({ docs: new FormControl('www.example.com'), other: new FormControl('x') });
+
+        expect([...refusedValueMessages(error).keys()]).toEqual(['docs', 'code']);
+        expect(markRefusedValues(form, error)).toBeTrue();
+        expect(form.get('docs').errors?.['backendValidation']?.message).toContain('must start with http://');
+        expect(form.get('other').errors).toBeNull();
+    });
+
+    it('ignores errors that refuse no field value', () => {
+        expect(refusedValueMessages(httpError(403, "Value of field 'docs' x")).size).toBe(0);
+        expect(markRefusedValues(new FormGroup({}), httpError(400, 'Bad value'))).toBeFalse();
     });
 });
