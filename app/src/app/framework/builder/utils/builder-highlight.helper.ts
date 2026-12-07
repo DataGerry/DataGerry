@@ -21,6 +21,7 @@ import { CmdbMode } from '../../modes.enum';
 import { BuilderContext } from './builder-context';
 import { BuilderInteractionPolicy } from './builder-interaction-policy';
 import { BuilderModeResolver } from './builder-mode.resolver';
+import { linkValueProblem } from 'src/app/core/utils/web-link.util';
 
 /**
  * Owns the builder's highlight / validation-presentation logic: which sections and fields must be
@@ -139,6 +140,10 @@ export class BuilderHighlightHelper {
 
                 return !hasValidRefTypes || hasInvalidIdentifier || !field?.label || !hasSummaries;
             }
+            return true;
+        }
+
+        if (field?.type === 'link' && linkValueProblem(field.value)) {
             return true;
         }
 

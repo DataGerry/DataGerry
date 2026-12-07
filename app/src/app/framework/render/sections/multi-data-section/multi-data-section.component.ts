@@ -112,6 +112,7 @@ export class MultiDataSectionComponent extends BaseSectionComponent implements O
     // Table Template: Reference cell rendered as a navigable link (view mode)
     @ViewChild('refTemplate', { static: true }) refTemplate: TemplateRef<any>;
     @ViewChild('personTemplate', { static: true }) personTemplate: TemplateRef<any>;
+    @ViewChild('linkTemplate', { static: true }) linkTemplate: TemplateRef<any>;
 
     private readonly personSelectorService = inject(PersonSelectorService);
     private readonly loaderService = inject(LoaderService);
@@ -367,6 +368,10 @@ export class MultiDataSectionComponent extends BaseSectionComponent implements O
 
             if (aField.type === 'person' && this.personTemplate) {
                 fieldColumn.template = this.personTemplate;
+            }
+
+            if (aField.type === 'link' && this.linkTemplate) {
+                fieldColumn.template = this.linkTemplate;
             }
 
             this.multiDataColumns.push(fieldColumn);
@@ -837,6 +842,12 @@ export class MultiDataSectionComponent extends BaseSectionComponent implements O
         const rowId = row?.['dg-multiDataRowIndex'];
         const rawValue = getRawValueForFieldFromMds(this.formatedDataSection, rowId, fieldName);
         return rawValue ? rawValue : undefined;
+    }
+
+
+    /** The value a row stores for a field, before any display formatting. */
+    getRawCellValue(row: any, fieldName: string): unknown {
+        return getRawValueForFieldFromMds(this.formatedDataSection, row?.['dg-multiDataRowIndex'], fieldName);
     }
 
 

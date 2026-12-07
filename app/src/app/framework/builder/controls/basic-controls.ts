@@ -24,6 +24,7 @@ import { CheckboxControl } from './choice/checkbox.control';
 import { RadioControl } from './choice/radio.control';
 import { SelectControl } from './choice/select.control';
 import { DateControl } from './date-time/date.control';
+import { LinkControl } from './text/link.control';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 /**
@@ -38,5 +39,6 @@ export const BASIC_CONTROLS: ReadonlyArray<ControlsCommon> = Object.freeze([
     new CheckboxControl(),
     new RadioControl(),
     new SelectControl(),
-    new DateControl()
+    new DateControl(),
+    new LinkControl()
 ]);

@@ -55,7 +55,7 @@
                 <li class="list-group-item">
                     <dg-builder-step-status
                         [step]="'Relation content'"
-                        [status]="contentValid"
+                        [status]="contentValid && !blocking.blocked"
                     ></dg-builder-step-status>
                 </li>
             </ul>
