@@ -88,7 +88,8 @@ export class AssignmentDialogService {
         canEditFilters: boolean
     ): Promise<boolean> {
         const modalRef = this.open(AssignmentModalComponent, 'assignment-modal-title', {
-            modalDialogClass: 'dg-modal-dialog-wide'
+            modalDialogClass: 'dg-modal-dialog-wide',
+            windowClass: `${MODAL_OPTIONS.windowClass} dg-select-wrap`
         });
         const instance: AssignmentModalComponent = modalRef.componentInstance;
 
@@ -105,7 +106,8 @@ export class AssignmentDialogService {
     /** Resolves true once the rule was saved. */
     public openRuleWizard(options: AssignmentDialogOptions, permissions: RuleWizardPermissions): Promise<boolean> {
         const modalRef = this.open(RuleWizardModalComponent, 'rule-wizard-title', {
-            modalDialogClass: 'dg-modal-dialog-medium'
+            modalDialogClass: 'dg-modal-dialog-medium',
+            windowClass: `${MODAL_OPTIONS.windowClass} dg-select-wrap`
         });
         const instance: RuleWizardModalComponent = modalRef.componentInstance;
 
