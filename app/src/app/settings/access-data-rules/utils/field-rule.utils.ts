@@ -35,11 +35,13 @@ import {
 } from '../models/field-rule.model';
 import { AllTypes } from '../models/scope-role.model';
 import { isAllTypes } from './scope-role.utils';
+import { webLinkProblem } from 'src/app/core/utils/web-link.util';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 const NOW_KINDS: ReadonlySet<string> = new Set(['date', 'text', 'textarea']);
 const PERSON_KINDS: ReadonlySet<string> = new Set(['person', 'multiple_person']);
 const NUMBER_KINDS: ReadonlySet<string> = new Set(['number', 'ref']);
+const LINK_KIND = 'link';
 
 /** Built once per kind group, so a select gets the same list on every check. */
 const MODES_BY_GROUP: Readonly<Record<'now' | 'person' | 'other', readonly FieldRuleValueModeOption[]>> = {
@@ -161,6 +163,10 @@ export function rowToRuleValue(row: FieldRuleSetRowValue, kind: string | undefin
         const number = Number(text);
 
         return Number.isFinite(number) ? number : undefined;
+    }
+
+    if (kind === LINK_KIND) {
+        return webLinkProblem(text) ? undefined : text;
     }
 
     return text;
