@@ -1,6 +1,7 @@
 <dg-modal icon="fas fa-magnifying-glass" eyebrow="Assignment" [title]="title" titleId="assignment-explain-title"
   subtitle="The objects this assignment gives the group, counted within what you may see yourself."
   (dismiss)="activeModal.dismiss()">
+  <dg-modal-maximize dgModalHeaderAction></dg-modal-maximize>
 
   <p class="explain-scope"><span class="explain-scope__label">Objects:</span> {{ scopeText }}</p>
 

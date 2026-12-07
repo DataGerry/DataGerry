@@ -1,5 +1,6 @@
 <dg-modal icon="fas fa-trash-can" [eyebrow]="config.itemType" [title]="config.title" titleId="access-delete-title"
   (dismiss)="activeModal.dismiss()">
+  <dg-modal-maximize dgModalHeaderAction></dg-modal-maximize>
 
   <p>Do you want to <b>delete</b> the {{ config.itemType }} <b>"{{ config.itemName }}"</b>?</p>
 

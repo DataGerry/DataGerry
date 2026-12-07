@@ -94,6 +94,7 @@ export class AccessSafeguardService {
         modalRef.componentInstance.message = message;
         modalRef.componentInstance.confirmButtonText = confirmButtonText;
         modalRef.componentInstance.confirmTone = confirmTone;
+        modalRef.componentInstance.maximizable = true;
 
         return modalRef.result.then(result => result === 'confirmed', () => false);
     }
