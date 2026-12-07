@@ -1,5 +1,10 @@
 <div class="row no-gutter">
+  @if (showHolidayScene()) {
+  <app-holiday-login-scene class="col-lg-6 p-0" [focus]="fieldFocus()" [passwordVisible]="passwordVisible"
+    [typingTick]="typingTick()" [reaction]="squirrelReaction()"></app-holiday-login-scene>
+  } @else {
   <div class="d-none d-md-flex col-md-4 col-lg-6 bg-image"></div>
+  }
   <div class="col-md-8 col-lg-6 login-column">
     <div class="login d-flex align-items-center py-5">
       <div class="container">
@@ -25,7 +30,8 @@
 
                 <div class="form-label-group">
                   <input type="text" class="form-control" [placeholder]="userIdentifierPlaceholder"
-                    formControlName="username" [ngClass]="{
+                    formControlName="username" (focus)="onFieldFocus('username')" (blur)="onFieldBlur()"
+                    (input)="onFieldInput()" [ngClass]="{
                                           'is-invalid':
                                             (controls.username.touched || controls.username.dirty) &&
                                             controls.username.invalid
@@ -56,7 +62,8 @@
                 <div class="form-label-group">
                   <div class="input-group mb-3">
                     <input [type]="passwordVisible ? 'text' : 'password'" class="form-control" placeholder="Password"
-                      aria-label="Password" formControlName="password" required />
+                      aria-label="Password" formControlName="password" (focus)="onFieldFocus('password')"
+                      (blur)="onFieldBlur()" (input)="onFieldInput()" required />
                     <div class="input-group-append">
                       <app-button variant="outline" tone="neutral"
                         [icon]="passwordVisible ? 'fas fa-eye-slash' : 'fas fa-eye'"

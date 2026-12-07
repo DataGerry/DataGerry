@@ -30,6 +30,7 @@ import { SessionTimeoutModalComponent } from './modals/session-timeout-modal/ses
 import { NgSelectModule } from '@ng-select/ng-select';
 import { LayoutModule } from 'src/app/layout/layout.module';
 import { CoreModule } from 'src/app/core/core.module';
+import { HolidayLoginSceneComponent } from './login/holiday-login-scene/holiday-login-scene.component';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @NgModule({
@@ -48,7 +49,8 @@ import { CoreModule } from 'src/app/core/core.module';
         ReactiveFormsModule,
         NgSelectModule,
         // LayoutModule
-        CoreModule
+        CoreModule,
+        HolidayLoginSceneComponent
     ],
     providers: [
         PermissionGuard,

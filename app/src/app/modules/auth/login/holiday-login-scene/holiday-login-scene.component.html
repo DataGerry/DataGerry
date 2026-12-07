@@ -1,0 +1,78 @@
+<svg class="scene" viewBox="0 0 700 800" preserveAspectRatio="xMidYMax slice" aria-hidden="true" focusable="false"
+  [class.scene--animated]="!reducedMotion">
+  <defs>
+    <linearGradient id="dg-holiday-sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" [style.stop-color]="palette.sky[0]" />
+      <stop offset=".55" [style.stop-color]="palette.sky[1]" />
+      <stop offset="1" [style.stop-color]="palette.sky[2]" />
+    </linearGradient>
+    <linearGradient id="dg-holiday-snow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" [style.stop-color]="palette.snow[0]" />
+      <stop offset="1" [style.stop-color]="palette.snow[1]" />
+    </linearGradient>
+    <radialGradient id="dg-holiday-orb-glow">
+      <stop offset="0" stop-color="#fff6e0" stop-opacity=".9" />
+      <stop offset=".25" stop-color="#ffe9b8" stop-opacity=".35" />
+      <stop offset="1" stop-color="#ffe9b8" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="dg-holiday-lamp">
+      <stop offset="0" stop-color="#ffcf7a" stop-opacity=".55" />
+      <stop offset="1" stop-color="#ffcf7a" stop-opacity="0" />
+    </radialGradient>
+    <filter id="dg-holiday-blur-soft"><feGaussianBlur stdDeviation="1.6" /></filter>
+  </defs>
+
+  <rect width="700" height="800" fill="url(#dg-holiday-sky)" />
+
+  <g class="stars" [style.opacity]="palette.stars">
+    @for (star of stars; track $index) {
+      <circle [attr.cx]="star.x" [attr.cy]="star.y" [attr.r]="star.radius" fill="#fff"
+        [style.animation-delay.s]="-star.phase" />
+    }
+  </g>
+
+  <g class="orb">
+    <circle cx="540" cy="200" r="150" fill="url(#dg-holiday-orb-glow)" [style.opacity]="palette.orbGlow" />
+    <circle cx="540" cy="200" r="34" [attr.fill]="palette.orb" />
+  </g>
+
+  <g class="layer layer--far"><path [attr.d]="farHills" [style.fill]="palette.far" /></g>
+
+  <g class="layer layer--mid" [style.color]="palette.mid">
+    @for (pine of midPines; track $index) {
+      <path [attr.d]="pine.path" fill="currentColor" />
+      <path class="pine-snow" [attr.d]="pine.snowPath" />
+    }
+  </g>
+
+  <g class="layer layer--near" [style.color]="palette.near">
+    @for (pine of nearPines; track $index) {
+      <path [attr.d]="pine.path" fill="currentColor" />
+      <path class="pine-snow" [attr.d]="pine.snowPath" />
+    }
+  </g>
+
+  <path d="M-60 640 C120 590 260 600 360 615 S600 600 760 630 L760 820 L-60 820Z" fill="url(#dg-holiday-snow)" />
+  <ellipse cx="350" cy="642" rx="120" ry="12" fill="#0b1328" opacity=".18" filter="url(#dg-holiday-blur-soft)" />
+  <circle cx="350" cy="560" r="230" fill="url(#dg-holiday-lamp)" [style.opacity]="palette.lamp" />
+
+  <g class="gift"><rect x="235" y="610" width="30" height="30" rx="2" fill="#e94d18" /><rect x="248" y="610" width="4" height="30" fill="#f2c879" /><rect x="233" y="610" width="34" height="7" rx="1.5" fill="#f2672f" /></g>
+  <g class="gift"><rect x="443" y="618" width="24" height="24" rx="2" fill="#2f6b62" /><rect x="453" y="618" width="4" height="24" fill="#f2c879" /><rect x="441" y="618" width="28" height="5" rx="1.5" fill="#3a7d73" /></g>
+  <g class="gift"><rect x="472" y="630" width="16" height="16" rx="2" fill="#f2c879" /><rect x="478" y="630" width="4" height="16" fill="#e94d18" /></g>
+</svg>
+
+<app-holiday-squirrel class="squirrel"
+  [style.left.px]="placement().left" [style.bottom.px]="placement().bottom" [style.width.px]="placement().width"
+  [focus]="focus()" [passwordVisible]="passwordVisible()" [typingTick]="typingTick()"
+  [reaction]="squirrelReaction()" [reducedMotion]="reducedMotion"
+  (poked)="onSquirrelPoked()"></app-holiday-squirrel>
+
+<canvas #snow class="snow" aria-hidden="true"></canvas>
+
+<div class="greeting">
+  <span class="greeting__eyebrow">{{ greeting.eyebrow }}</span>
+  <p class="greeting__title">{{ greeting.lead }} <em>{{ greeting.accent }}</em></p>
+</div>
+
+<div class="bubble" [class.bubble--visible]="bubbleVisible()" aria-hidden="true"
+  [style.left.px]="bubblePosition().left" [style.bottom.px]="bubblePosition().bottom">{{ bubbleText() }}</div>
