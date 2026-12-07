@@ -133,14 +133,14 @@
           <div class="container">
             <div class="row">
               <div class="col-11 me-0 pe-0">
-                <input type="file" (change)="previewImage($event)" class="form-control" [ngClass]="{
+                <input type="file" (change)="previewImage($event)" class="form-control" [disabled]="imageControl.disabled" [ngClass]="{
                          'is-valid': imageControl.valid && (imageControl.dirty || imageControl.touched),
                          'is-invalid': imageControl.invalid && (imageControl.dirty || imageControl.touched)
                        }" aria-label="Choose image">
               </div>
               <div class="col-1 ms-0 ps-0">
                 <app-button variant="outline" tone="danger" icon="fas fa-times" ariaLabel="Remove image"
-                  (clicked)="removeImage()"></app-button>
+                  [disabled]="imageControl.disabled" (clicked)="removeImage()"></app-button>
               </div>
             </div>
           </div>

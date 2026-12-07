@@ -8,7 +8,7 @@
 <hr />
 
 <div id="user-add-form">
-    <cmdb-user-form [providers]="providers" [groups]="groups" [user]="user" (submit)="save($event)" />
+    <cmdb-user-form [providers]="providers" [groups]="groups" [user]="user" [groupsEditableInCloud]="true" (submit)="save($event)" />
 </div>
 
 @if (canViewAssignments) {

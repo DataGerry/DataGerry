@@ -75,6 +75,9 @@ export class UserFormComponent implements OnInit, OnChanges, OnDestroy {
 
   @Input() cancel: boolean = true;
 
+  /** In cloud mode the Service Portal owns the profile, so only the groups can stay editable. */
+  @Input() public groupsEditableInCloud = false;
+
   public preview: any = undefined;
 
   /** The groups with those holding more than the caller greyed out; the backend refuses adding them. */
@@ -102,7 +105,11 @@ export class UserFormComponent implements OnInit, OnChanges, OnDestroy {
   public ngOnInit(): void {
 
     if (this.isCloudMode) {
-      this.form.disable(); // Ensure the form is disabled
+      this.form.disable();
+
+      if (this.groupsEditableInCloud) {
+        this.groupControl.enable();
+      }
     }
 
     this.form.statusChanges.pipe(takeUntil(this.subscriber)).subscribe(status => {
