@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { Component, OnDestroy, OnInit, Renderer2, ChangeDetectionStrategy } from '@angular/core';
+import { Component, OnDestroy, OnInit, Renderer2, ChangeDetectionStrategy, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { UntypedFormControl, UntypedFormGroup, Validators } from '@angular/forms';
 
@@ -31,6 +31,8 @@ import { LoaderService } from 'src/app/core/services/loader.service';
 import { PremiumFeatureService } from 'src/app/settings/license-management/premium-feature/premium-feature.service';
 import { environment } from 'src/environments/environment';
 import { strictEmailValidator } from './strictEmailValidator';
+import { LoginFieldFocus, SquirrelReaction } from '../models/holiday-login';
+import { HOLIDAY_SCENE_MEDIA, isHolidaySeason } from '../utils/holiday-login.utils';
 
 @Component({
     selector: 'cmdb-login',
@@ -42,13 +44,19 @@ import { strictEmailValidator } from './strictEmailValidator';
 export class LoginComponent implements OnInit, OnDestroy {
     public static defaultLogoUrl: string = '/assets/img/datagerry_logo.svg';
     public static xmasLogoUrl: string = '/assets/img/datagerry_logo_xmas.svg';
-    public static defaultFallItems: string = '/assets/img/nut.svg';
-    public static xmasFallItems: string = '/assets/img/snowflake.svg';
     public passwordVisible: boolean = false;
 
+    public readonly isHolidaySeason = isHolidaySeason(new Date());
+    public imageUrl: string = this.isHolidaySeason ? LoginComponent.xmasLogoUrl : LoginComponent.defaultLogoUrl;
 
-    public imageUrl: string = LoginComponent.defaultLogoUrl;
-    public itemUrl: string = LoginComponent.defaultFallItems;
+    private readonly sceneMedia = this.isHolidaySeason ? window.matchMedia(HOLIDAY_SCENE_MEDIA) : null;
+    public readonly showHolidayScene = signal(this.sceneMedia?.matches ?? false);
+    private readonly onSceneMediaChange = (event: MediaQueryListEvent): void => this.showHolidayScene.set(event.matches);
+
+    public readonly fieldFocus = signal<LoginFieldFocus>('none');
+    public readonly typingTick = signal(0);
+    public readonly squirrelReaction = signal<SquirrelReaction | null>(null);
+    private reactionId = 0;
 
     public loginForm: UntypedFormGroup;
     public submitted = false;
@@ -82,20 +90,11 @@ export class LoginComponent implements OnInit, OnDestroy {
         private toastService: ToastService,
         private loaderService: LoaderService,
         private premiumFeatureService: PremiumFeatureService
-    ) {
-        const currentDate = new Date();
-        const year = currentDate?.getFullYear();
-        const dateBefore = new Date(`${year}-12-18`);
-        const dateAfter = new Date(`${year}-12-31`);
-
-        if ((dateBefore < currentDate) && (currentDate < dateAfter)) {
-            this.imageUrl = LoginComponent.xmasLogoUrl;
-            this.itemUrl = LoginComponent.xmasFallItems;
-        }
-    }
+    ) {}
 
     public ngOnInit(): void {
         this.render?.addClass(document?.body, 'embedded');
+        this.sceneMedia?.addEventListener('change', this.onSceneMediaChange);
         // const isCloudMode = environment.cloudMode;
 
 
@@ -113,6 +112,7 @@ export class LoginComponent implements OnInit, OnDestroy {
 
     public ngOnDestroy(): void {
         this.render?.removeClass(document?.body, 'embedded');
+        this.sceneMedia?.removeEventListener('change', this.onSceneMediaChange);
         this.loginSubscription?.unsubscribe();
     }
 
@@ -129,6 +129,7 @@ export class LoginComponent implements OnInit, OnDestroy {
 
         this.userName = this.loginForm?.controls['username']?.value;
         this.userPW = this.loginForm?.controls['password']?.value;
+        this.reactSquirrel('welcome', this.userName);
 
         this.loginSubscription = this.authenticationService
             .login(this.userName, this.userPW)
@@ -169,6 +170,7 @@ export class LoginComponent implements OnInit, OnDestroy {
 
                     this.isLoading = false;
                     this.toastService?.error(err?.error?.message)
+                    this.reactSquirrel('shake');
                     this.render?.addClass(document?.getElementById('login-logo'), 'shake');
                     setTimeout(() => {
                         this.render?.removeClass(document?.getElementById('login-logo'), 'shake');
@@ -251,7 +253,35 @@ export class LoginComponent implements OnInit, OnDestroy {
         this.passwordVisible = !this.passwordVisible;
     }
 
+
+    public onFieldFocus(field: LoginFieldFocus): void {
+        this.fieldFocus.set(field);
+    }
+
+
+    /** Focus may move straight to the other field or the eye toggle, so the squirrel keeps its pose until it settles. */
+    public onFieldBlur(): void {
+        setTimeout(() => {
+            const active = document.activeElement;
+            if (!active?.closest('#login-form .form-label-group')) {
+                this.fieldFocus.set('none');
+            }
+        });
+    }
+
+
+    public onFieldInput(): void {
+        this.typingTick.update(tick => tick + 1);
+    }
+
     /* ------------------------------------------------ PRIVATE FUNCTIONS ----------------------------------------------- */
+
+    private reactSquirrel(type: SquirrelReaction['type'], name?: string): void {
+        if (this.showHolidayScene()) {
+            this.squirrelReaction.set({ type, name, id: ++this.reactionId });
+        }
+    }
+
 
     /**
      * Refreshes the on-premise license status right after a successful login so every gate in the
