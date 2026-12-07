@@ -117,11 +117,6 @@ export interface FieldRuleTypeOption {
     label: string;
 }
 
-export interface FieldRuleGroupOption {
-    public_id: number;
-    label: string;
-}
-
 /** An option a select or radio field offers. */
 export interface FieldRuleChoiceOption {
     name: string;
@@ -142,10 +137,6 @@ export interface FieldRuleDialogOptions {
     fieldRows: FieldProtectionRow[];
     /** The options of every select / radio field, by field name. */
     fieldChoices: ReadonlyMap<string, FieldRuleChoiceOption[]>;
-}
-
-export interface FieldRuleTabOptions extends FieldRuleDialogOptions {
-    groups: FieldRuleGroupOption[];
 }
 
 /** The answer of the editor's check: the reach, or every problem the backend named. */

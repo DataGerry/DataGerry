@@ -18,14 +18,20 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { NgbOffcanvas, NgbOffcanvasRef } from '@ng-bootstrap/ng-bootstrap';
 import { EMPTY, catchError, filter, finalize, map } from 'rxjs';
 
 import { ButtonSize } from 'src/app/core/components/base/button/app-button.types';
 import { CoreModule } from 'src/app/core/core.module';
 import { LoaderService } from 'src/app/core/services/loader.service';
+import { ToastService } from 'src/app/layout/toast/toast.service';
+import { PermissionService } from 'src/app/modules/auth/services/permission.service';
 import { AccessInfoMenuComponent } from './components/access-info-menu/access-info-menu.component';
+import { GROUP_VIEW_RIGHT } from './models/access-rights.model';
+import { AssignmentGroupOption } from './models/assignment.model';
 import { AccessDataRulesTabsService } from './services/access-data-rules-tabs.service';
+import { AccessGroupFilterService } from './services/access-group-filter.service';
 import { RuleWizardLauncherService } from './services/rule-wizard-launcher.service';
 import { ScopeCatalogueService } from './services/scope-catalogue.service';
 import { isTouchScreen } from 'src/app/core/utils/touch-screen.utils';
@@ -33,7 +39,8 @@ import { isTouchScreen } from 'src/app/core/utils/touch-screen.utils';
 
 @Component({
     selector: 'app-access-data-rules-shell',
-    imports: [CoreModule, RouterLink, RouterLinkActive, RouterOutlet],
+    imports: [CoreModule, ReactiveFormsModule, RouterLink, RouterLinkActive, RouterOutlet],
+    providers: [AccessGroupFilterService],
     changeDetection: ChangeDetectionStrategy.OnPush,
     templateUrl: './access-data-rules-shell.component.html',
     styleUrls: ['./access-data-rules-shell.component.scss']
@@ -44,12 +51,20 @@ export class AccessDataRulesShellComponent {
     private readonly catalogueService = inject(ScopeCatalogueService);
     private readonly offcanvasService = inject(NgbOffcanvas);
     private readonly wizardLauncher = inject(RuleWizardLauncherService);
+    private readonly groupFilterService = inject(AccessGroupFilterService);
+    private readonly toastService = inject(ToastService);
+    private readonly permissionService = inject(PermissionService);
     private readonly allowedTabs = inject(AccessDataRulesTabsService).allowedTabs();
     private menuRef: NgbOffcanvasRef | null = null;
 
     public readonly ruleTabs = this.allowedTabs.filter(tab => !tab.menu);
     public readonly menuPages = this.allowedTabs.filter(tab => tab.menu);
     public readonly isMenuOpen = signal(false);
+    public readonly groupOptions = signal<AssignmentGroupOption[]>([]);
+    public readonly groupControl = new FormControl<number | null>(null);
+    /** Listing user groups needs its own right; the backend enforces it. */
+    public readonly canFilterByGroup = this.permissionService.hasRight(GROUP_VIEW_RIGHT)
+        || this.permissionService.hasExtendedRight(GROUP_VIEW_RIGHT);
 
     /** Touch screens get the 44px button size. */
     public readonly headerButtonSize: ButtonSize =
@@ -78,6 +93,13 @@ export class AccessDataRulesShellComponent {
         if (this.ruleTabs.length) {
             this.preloadScopeCatalogue();
         }
+
+        if (this.ruleTabs.length && this.canFilterByGroup) {
+            this.loadGroupOptions();
+        }
+
+        this.groupControl.valueChanges.pipe(takeUntilDestroyed())
+            .subscribe(groupId => this.groupFilterService.select(groupId ?? null));
 
         inject(DestroyRef).onDestroy(() => this.menuRef?.dismiss());
     }
@@ -116,5 +138,18 @@ export class AccessDataRulesShellComponent {
             finalize(() => this.loaderService.hide()),
             takeUntilDestroyed()
         ).subscribe();
+    }
+
+
+    private loadGroupOptions(): void {
+        this.loaderService.show();
+
+        this.groupFilterService.loadGroups().pipe(
+            finalize(() => this.loaderService.hide()),
+            takeUntilDestroyed()
+        ).subscribe({
+            next: groups => this.groupOptions.set(groups),
+            error: () => this.toastService.error('The user groups could not be loaded.')
+        });
     }
 }

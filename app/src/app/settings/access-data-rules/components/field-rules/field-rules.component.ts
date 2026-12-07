@@ -26,7 +26,7 @@ import {
     inject,
     signal
 } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { Observable, Subscription, catchError, finalize, forkJoin, map, of, shareReplay } from 'rxjs';
 
@@ -37,12 +37,12 @@ import { TypeService } from 'src/app/framework/services/type.service';
 import { TableModule } from 'src/app/layout/table/table.module';
 import { Column, Sort, SortDirection } from 'src/app/layout/table/table.types';
 import { ToastService } from 'src/app/layout/toast/toast.service';
-import { GroupService } from 'src/app/management/services/group.service';
 import { PermissionService } from 'src/app/modules/auth/services/permission.service';
 import { FIELD_RULE_EDIT_RIGHT } from '../../models/access-rights.model';
-import { FieldRule, FieldRuleGroupOption, FieldRuleTabOptions, FieldRuleTypeField } from '../../models/field-rule.model';
+import { FieldRule, FieldRuleDialogOptions, FieldRuleTypeField } from '../../models/field-rule.model';
 import { AllTypes } from '../../models/scope-role.model';
 import { AccessDeleteConfirmService } from '../../services/access-delete-confirm.service';
+import { AccessGroupFilterService } from '../../services/access-group-filter.service';
 import { FieldClassService } from '../../services/field-class.service';
 import { FieldProtectionService } from '../../services/field-protection.service';
 import { FieldRuleService } from '../../services/field-rule.service';
@@ -73,7 +73,7 @@ export class FieldRulesComponent implements OnInit {
     private readonly fieldClassService = inject(FieldClassService);
     private readonly fieldProtectionService = inject(FieldProtectionService);
     private readonly typeService = inject(TypeService);
-    private readonly groupService = inject(GroupService);
+    private readonly groupFilterService = inject(AccessGroupFilterService);
     private readonly loaderService = inject(LoaderService);
     private readonly toastService = inject(ToastService);
     private readonly permissionService = inject(PermissionService);
@@ -92,14 +92,13 @@ export class FieldRulesComponent implements OnInit {
     public readonly page = signal(1);
     public readonly limit = signal(10);
     public readonly sort = signal<Sort>(DEFAULT_SORT);
-    public readonly groupOptions = signal<FieldRuleGroupOption[]>([]);
     public readonly typeLabels = signal(new Map<number, string>());
     public readonly fieldLabels = signal(new Map<string, string>());
     public readonly classLabels = signal(new Map<string, string>());
     public columns: Column[] = [];
 
-    private options$: Observable<FieldRuleTabOptions>;
-    private groupFilter: number | null = null;
+    private options$: Observable<FieldRuleDialogOptions>;
+    private readonly groupId$ = toObservable(this.groupFilterService.groupId);
     private search = '';
     private listSubscription?: Subscription;
 
@@ -108,17 +107,14 @@ export class FieldRulesComponent implements OnInit {
     public ngOnInit(): void {
         this.columns = this.buildColumns();
         this.loadOptions();
-        this.loadFieldRules();
+
+        this.groupId$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+            this.page.set(1);
+            this.loadFieldRules();
+        });
     }
 
 /* ---------------------------------------------------- EVENTS ------------------------------------------------------ */
-
-    public onGroupFilterChange(group: { public_id: number } | null): void {
-        this.groupFilter = group?.public_id ?? null;
-        this.page.set(1);
-        this.loadFieldRules();
-    }
-
 
     public onPageChange(page: number): void {
         this.page.set(page);
@@ -209,13 +205,11 @@ export class FieldRulesComponent implements OnInit {
                 order: 1,
                 page: 1
             }),
-            groups: this.groupService.getGroups({ filter: undefined, limit: 0, sort: 'label', order: 1, page: 1 }),
             fieldClasses: this.fieldClassService.getList({ limit: 0, sort: 'label' }),
             fieldRows: this.fieldProtectionService.getRows()
         }).pipe(
-            map(({ types, groups, fieldClasses, fieldRows }) => ({
+            map(({ types, fieldClasses, fieldRows }) => ({
                 typeOptions: (types?.results ?? []).map(type => ({ public_id: type.public_id, label: type.label })),
-                groups: (groups?.results ?? []).map(group => ({ public_id: group.public_id, label: group.label })),
                 fieldClasses: fieldClasses.results,
                 fieldRows,
                 fieldChoices: choiceOptionsByField(
@@ -233,14 +227,13 @@ export class FieldRulesComponent implements OnInit {
         ).subscribe({
             next: options => this.applyOptions(options),
             error: error => this.toastService.error(
-                error?.error?.message || 'The Types, user groups and fields could not be loaded.'
+                error?.error?.message || 'The Types and fields could not be loaded.'
             )
         });
     }
 
 
-    private applyOptions({ typeOptions, groups, fieldClasses, fieldRows }: FieldRuleTabOptions): void {
-        this.groupOptions.set(groups);
+    private applyOptions({ typeOptions, fieldClasses, fieldRows }: FieldRuleDialogOptions): void {
         this.typeLabels.set(new Map(typeOptions.map(type => [type.public_id, type.label])));
         this.classLabels.set(new Map(fieldClasses.map(fieldClass => [fieldClass.name, fieldClass.label])));
         this.fieldLabels.set(new Map(fieldRows.map(row => [row.name, row.label])));
@@ -260,7 +253,7 @@ export class FieldRulesComponent implements OnInit {
             sort: sort.name,
             order: sort.order,
             search: this.search,
-            groupId: this.groupFilter
+            groupId: this.groupFilterService.groupId()
         }).pipe(
             finalize(() => {
                 this.loaderService.hide();
@@ -287,7 +280,7 @@ export class FieldRulesComponent implements OnInit {
 
         this.options$.pipe(
             catchError(error => {
-                this.toastService.error(error?.error?.message || 'The Types, user groups and fields could not be loaded.');
+                this.toastService.error(error?.error?.message || 'The Types and fields could not be loaded.');
                 return of(null);
             }),
             finalize(() => this.loaderService.hide()),
@@ -300,7 +293,7 @@ export class FieldRulesComponent implements OnInit {
     }
 
 
-    private showFieldRuleModal(fieldRule: FieldRule | null, options: FieldRuleTabOptions): void {
+    private showFieldRuleModal(fieldRule: FieldRule | null, options: FieldRuleDialogOptions): void {
         const modalRef = this.modalService.open(
             FieldRuleModalComponent,
             this.fullscreenModalService.withFullscreenContainer({ ...MODAL_OPTIONS, ariaLabelledBy: 'field-rule-modal-title' })

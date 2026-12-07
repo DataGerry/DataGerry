@@ -50,13 +50,49 @@
     }
 }
 
+// The filter shares the tab row and its border only when both fit; otherwise it sits under the tabs.
+.rules-tabs-bar {
+    container: rules-tabs-bar / inline-size;
+    margin-bottom: 1.5rem;
+
+    &__filter {
+        display: block;
+        max-width: 20rem;
+        margin-top: 0.75rem;
+    }
+
+    @container rules-tabs-bar (min-width: 66rem) {
+        &__row {
+            display: flex;
+            align-items: flex-end;
+            gap: 1.5rem;
+            border-bottom: 1px solid var(--dg-border);
+
+            .rules-tabs {
+                flex: 1 1 auto;
+                min-width: 0;
+                border-bottom: 0;
+            }
+        }
+
+        &__filter {
+            flex: 0 0 18rem;
+            margin-top: 0;
+            padding-bottom: 0.5rem;
+        }
+    }
+}
+
+:host ::ng-deep .rules-tabs-bar__filter .mb-3 {
+    margin-bottom: 0 !important; // Bootstrap spacing utility
+}
+
 // Scrolls sideways on narrow screens instead of wrapping; the top padding keeps focus rings inside the clip.
 .rules-tabs {
     // Contains the absolutely positioned visually-hidden labels, which would otherwise widen the page.
     position: relative;
     display: flex;
     gap: 1.75rem;
-    margin-bottom: 1.5rem;
     padding-top: 0.25rem;
     border-bottom: 1px solid var(--dg-border);
     overflow-x: auto;

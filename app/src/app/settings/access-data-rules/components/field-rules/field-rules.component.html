@@ -2,13 +2,6 @@
   <h2 id="field-rules-title" class="h5">Field Rules</h2>
   <p class="text-muted">Fill fields automatically when someone changes other fields, e.g. stamp the date of a review.</p>
 
-  <div class="field-rules-filter">
-    <app-form-select label="User group" [items]="groupOptions()" bindLabel="label" bindValue="public_id"
-      placeholder="All user groups" hint="Shows only the rules this group's changes can start."
-      (selectedItemChange)="onGroupFilterChange($event)">
-    </app-form-select>
-  </div>
-
   <cmdb-table [items]="fieldRules()" [columns]="columns" [totalItems]="totalFieldRules()" [page]="page()"
     [pageSize]="limit()" [sort]="sort()" [loading]="loading()" [customButtons]="canEdit ? [addTemplate] : []"
     emptyMessage="No Field Rules were found."

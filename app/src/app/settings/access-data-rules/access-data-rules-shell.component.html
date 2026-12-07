@@ -30,17 +30,27 @@
 </div>
 
 @if (!currentMenuPage() && ruleTabs.length) {
-  <nav class="rules-tabs" aria-label="Access rules">
-    @for (tab of ruleTabs; track tab.path) {
-      <a class="rules-tabs__link" [routerLink]="tab.path" routerLinkActive="rules-tabs__link--active"
-        ariaCurrentWhenActive="page">
-        @if (tab.step) {
-          <span class="rules-tabs__step"><span class="visually-hidden">Step </span>{{ tab.step }}</span>
+  <div class="rules-tabs-bar">
+    <div class="rules-tabs-bar__row">
+      <nav class="rules-tabs" aria-label="Access rules">
+        @for (tab of ruleTabs; track tab.path) {
+          <a class="rules-tabs__link" [routerLink]="tab.path" routerLinkActive="rules-tabs__link--active"
+            ariaCurrentWhenActive="page">
+            @if (tab.step) {
+              <span class="rules-tabs__step"><span class="visually-hidden">Step </span>{{ tab.step }}</span>
+            }
+            {{ tab.label }}
+          </a>
         }
-        {{ tab.label }}
-      </a>
-    }
-  </nav>
+      </nav>
+
+      @if (canFilterByGroup) {
+        <app-form-select class="rules-tabs-bar__filter" ariaLabel="User group" [items]="groupOptions()"
+          bindLabel="label" bindValue="public_id" placeholder="All user groups" [formControl]="groupControl">
+        </app-form-select>
+      }
+    </div>
+  </div>
 }
 
 <router-outlet />

@@ -18,13 +18,15 @@
 import { TestBed } from '@angular/core/testing';
 import { NavigationEnd, Router } from '@angular/router';
 import { NgbOffcanvas, NgbOffcanvasRef } from '@ng-bootstrap/ng-bootstrap';
-import { EMPTY, Subject } from 'rxjs';
+import { EMPTY, Subject, of } from 'rxjs';
 
 import { LoaderService } from 'src/app/core/services/loader.service';
 import { PERSON_SYNC_EDIT_RIGHT } from 'src/app/management/models/person-sync';
 import { PermissionService } from 'src/app/modules/auth/services/permission.service';
 import { AccessDataRulesShellComponent } from './access-data-rules-shell.component';
 import { AccessInfoMenuComponent } from './components/access-info-menu/access-info-menu.component';
+import { GROUP_VIEW_RIGHT } from './models/access-rights.model';
+import { AccessGroupFilterService } from './services/access-group-filter.service';
 import { RuleWizardLauncherService } from './services/rule-wizard-launcher.service';
 import { ScopeCatalogueService } from './services/scope-catalogue.service';
 /* ------------------------------------------------------------------------------------------------------------------ */
@@ -34,6 +36,8 @@ describe('AccessDataRulesShellComponent', () => {
     let routerEvents: Subject<unknown>;
     let router: { url: string; events: Subject<unknown> };
     let offcanvas: jasmine.SpyObj<NgbOffcanvas>;
+    let groupFilter: jasmine.SpyObj<AccessGroupFilterService>;
+    const groups = [{ public_id: 4, label: 'IT' }];
 
     function create(): AccessDataRulesShellComponent {
         return TestBed.createComponent(AccessDataRulesShellComponent).componentInstance;
@@ -55,6 +59,9 @@ describe('AccessDataRulesShellComponent', () => {
         const catalogue = jasmine.createSpyObj<ScopeCatalogueService>('ScopeCatalogueService', ['getCatalogue']);
         catalogue.getCatalogue.and.returnValue(EMPTY);
 
+        groupFilter = jasmine.createSpyObj<AccessGroupFilterService>('AccessGroupFilterService', ['select', 'loadGroups']);
+        groupFilter.loadGroups.and.returnValue(of(groups));
+
         TestBed.configureTestingModule({
             imports: [AccessDataRulesShellComponent],
             providers: [
@@ -65,7 +72,9 @@ describe('AccessDataRulesShellComponent', () => {
                 { provide: RuleWizardLauncherService, useValue: jasmine.createSpyObj('RuleWizardLauncherService', ['open']) },
                 { provide: LoaderService, useValue: jasmine.createSpyObj('LoaderService', ['show', 'hide']) }
             ]
-        }).overrideComponent(AccessDataRulesShellComponent, { set: { template: '', imports: [] } });
+        }).overrideComponent(AccessDataRulesShellComponent, {
+            set: { template: '', imports: [], providers: [{ provide: AccessGroupFilterService, useValue: groupFilter }] }
+        });
     });
 
 
@@ -87,6 +96,30 @@ describe('AccessDataRulesShellComponent', () => {
 
         navigate('/settings/access-data-rules/field-rules');
         expect(shell.currentMenuPage()).toBeNull();
+    });
+
+
+    it('shares the picked user group with the tabs', () => {
+        const shell = create();
+        expect(shell.groupOptions()).toEqual(groups);
+
+        shell.groupControl.setValue(4);
+        expect(groupFilter.select).toHaveBeenCalledWith(4);
+
+        shell.groupControl.setValue(null);
+        expect(groupFilter.select).toHaveBeenCalledWith(null);
+    });
+
+
+    it('neither loads nor offers user groups without the right to list them', () => {
+        const permissions = TestBed.inject(PermissionService) as jasmine.SpyObj<PermissionService>;
+        permissions.hasRight.and.callFake(right => right !== GROUP_VIEW_RIGHT);
+        permissions.hasExtendedRight.and.returnValue(false);
+
+        const shell = create();
+
+        expect(shell.canFilterByGroup).toBeFalse();
+        expect(groupFilter.loadGroups).not.toHaveBeenCalled();
     });
 
 
