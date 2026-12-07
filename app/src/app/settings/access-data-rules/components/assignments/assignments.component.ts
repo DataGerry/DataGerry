@@ -26,7 +26,7 @@ import {
     inject,
     signal
 } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { Observable, Subscription, finalize } from 'rxjs';
 
 import { CoreModule } from 'src/app/core/core.module';
@@ -40,10 +40,10 @@ import { ASSIGNMENT_DELEGATE_RIGHT, ASSIGNMENT_EDIT_RIGHT } from '../../models/a
 import {
     ASSIGNMENT_DELETE_CONFIRM_WORD,
     Assignment,
-    AssignmentDialogOptions,
-    AssignmentGroupOption
+    AssignmentDialogOptions
 } from '../../models/assignment.model';
 import { AccessDeleteConfirmService } from '../../services/access-delete-confirm.service';
+import { AccessGroupFilterService } from '../../services/access-group-filter.service';
 import { AccessSafeguardService } from '../../services/access-safeguard.service';
 import { AssignmentDialogService } from '../../services/assignment-dialog.service';
 import { AssignmentService } from '../../services/assignment.service';
@@ -60,7 +60,6 @@ const OPTIONS_ERROR = 'The user groups and scope roles could not be loaded.';
     selector: 'app-assignments',
     imports: [AsyncPipe, CoreModule, TableModule],
     templateUrl: './assignments.component.html',
-    styleUrls: ['./assignments.component.scss'],
     changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class AssignmentsComponent implements OnInit {
@@ -77,6 +76,7 @@ export class AssignmentsComponent implements OnInit {
     private readonly permissionService = inject(PermissionService);
     private readonly deleteConfirmService = inject(AccessDeleteConfirmService);
     private readonly wizardLauncher = inject(RuleWizardLauncherService);
+    private readonly groupFilterService = inject(AccessGroupFilterService);
     private readonly destroyRef = inject(DestroyRef);
 
     public readonly isLoading$ = this.loaderService.isLoading$;
@@ -91,7 +91,6 @@ export class AssignmentsComponent implements OnInit {
     public readonly page = signal(1);
     public readonly limit = signal(10);
     public readonly sort = signal<Sort>(DEFAULT_SORT);
-    public readonly groupOptions = signal<AssignmentGroupOption[]>([]);
     public readonly groupLabels = signal(new Map<number, string>());
     public readonly roleNames = signal(new Map<number, string>());
     /** Null when every role may be handed out. */
@@ -100,7 +99,7 @@ export class AssignmentsComponent implements OnInit {
 
     private dialogOptions$: Observable<AssignmentDialogOptions>;
     private typeLabels = new Map<number, string>();
-    private groupFilter: number | null = null;
+    private readonly groupId$ = toObservable(this.groupFilterService.groupId);
     private search = '';
     private listSubscription?: Subscription;
 
@@ -109,7 +108,11 @@ export class AssignmentsComponent implements OnInit {
     public ngOnInit(): void {
         this.columns = this.buildColumns();
         this.loadOptions();
-        this.loadAssignments();
+
+        this.groupId$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+            this.page.set(1);
+            this.loadAssignments();
+        });
 
         // A new scope role may come with the saved rule, so the role names are loaded again.
         this.wizardLauncher.saved$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
@@ -119,13 +122,6 @@ export class AssignmentsComponent implements OnInit {
     }
 
 /* ---------------------------------------------------- EVENTS ------------------------------------------------------ */
-
-    public onGroupFilterChange(group: { public_id: number } | null): void {
-        this.groupFilter = group?.public_id ?? null;
-        this.page.set(1);
-        this.loadAssignments();
-    }
-
 
     public onPageChange(page: number): void {
         this.page.set(page);
@@ -238,7 +234,6 @@ export class AssignmentsComponent implements OnInit {
 
 
     private applyOptions({ groups, allScopeRoles, scopeRoles, typeOptions }: AssignmentDialogOptions): void {
-        this.groupOptions.set(groups);
         this.groupLabels.set(new Map(groups.map(group => [group.public_id, group.label])));
         this.roleNames.set(new Map(allScopeRoles.map(role => [role.public_id, role.name])));
         this.reachableRoleIds.set(this.isDelegate ? new Set(scopeRoles.map(role => role.public_id)) : null);
@@ -252,6 +247,7 @@ export class AssignmentsComponent implements OnInit {
         this.loaderService.show();
 
         const sort = this.sort();
+        const groupId = this.groupFilterService.groupId();
 
         this.listSubscription = this.assignmentService.getList({
             page: this.page(),
@@ -259,7 +255,7 @@ export class AssignmentsComponent implements OnInit {
             sort: sort.name,
             order: sort.order,
             search: this.search,
-            filter: this.groupFilter === null ? undefined : { group_id: this.groupFilter }
+            filter: groupId === null ? undefined : { group_id: groupId }
         }).pipe(
             finalize(() => {
                 this.loaderService.hide();
