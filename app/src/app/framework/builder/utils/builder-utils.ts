@@ -136,6 +136,8 @@ export class BuilderUtils {
                 return 'user';
             case 'date':
                 return 'calendar-alt';
+            case 'link':
+                return 'link';
             default:
                 return 'font';
         }

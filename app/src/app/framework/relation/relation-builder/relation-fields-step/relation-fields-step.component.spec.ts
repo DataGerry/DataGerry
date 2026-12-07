@@ -103,7 +103,7 @@ describe('RelationFieldsStepComponent (relation content step)', () => {
         expect(groups.map(group => group.id)).toEqual(['structureControls', 'basicControls']);
         expect(groups[0].items.map(item => item.label)).toEqual(['Section']);
         expect(groups[1].items.map(item => item.label.toLowerCase())).toEqual([
-            'text', 'number', 'password', 'textarea', 'checkbox', 'radio', 'select', 'date'
+            'text', 'number', 'password', 'textarea', 'checkbox', 'radio', 'select', 'date', 'link'
         ]);
 
         // No multi-data-section, no ref-section, no special controls, no section templates.

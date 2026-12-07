@@ -69,7 +69,7 @@
                 <li class="list-group-item">
                     <dg-builder-step-status
                         [step]="'Type content'"
-                        [status]="contentValid"
+                        [status]="contentValid && !blocking.blocked"
                     ></dg-builder-step-status>
                 </li>
                 <li class="list-group-item">

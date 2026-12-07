@@ -41,6 +41,7 @@ export const configComponents: { [type: string]: any } = {
     'radio': ChoiceFieldEditComponent,
     'select': ChoiceFieldEditComponent,
     'date': DateFieldEditComponent,
+    'link': TextFieldEditComponent,
     'ref-section': SectionRefFieldEditComponent,
     'multi-data-section': SectionFieldEditComponent
 };

@@ -29,6 +29,7 @@ import { ValidRegexValidator } from '../../../../layout/validators/valid-regex-v
 import { ConfigEditBaseComponent } from '../config.edit';
 import { FieldIdentifierValidationService } from 'src/app/framework/builder/services/field-identifier-validation.service';
 import { CopyService } from '../../../../core/services/copy.service';
+import { webLinkValidator } from 'src/app/core/utils/web-link-validator';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Component({
@@ -84,6 +85,10 @@ export class TextFieldEditComponent extends ConfigEditBaseComponent implements O
         this.form.addControl('value', this.valueControl);
         this.form.addControl('helperText', this.helperTextControl);
 
+        if (this.isLinkField) {
+            this.valueControl.addValidators(webLinkValidator);
+        }
+
         this.disableControlOnEdit(this.nameControl);
         this.patchData(this.data, this.form);
         this.initialValue = this.nameControl.value;
@@ -122,6 +127,10 @@ export class TextFieldEditComponent extends ConfigEditBaseComponent implements O
     }
 
     /* ---------------------------------------------------- FUNCTIONS --------------------------------------------------- */
+
+    public get isLinkField(): boolean {
+        return this.data?.type === 'link';
+    }
 
 
     /**

@@ -38,7 +38,7 @@ import { SpecialType } from '../../models/special-type';
 import { finalize, take } from 'rxjs/operators';
 import { LoaderService } from 'src/app/core/services/loader.service';
 import { PORT_VIEW_RIGHT } from '../object-view/ports-overview/models/ports-overview.types';
-import { objectWriteErrorMessage } from '../../utils/object-write-error.util';
+import { objectWriteErrorMessage, markRefusedValues } from '../../utils/object-write-error.util';
 
 /* ------------------------------------------------------------------------------------------------------------------ */
 
@@ -263,6 +263,7 @@ export class ObjectAddComponent implements OnInit, OnDestroy {
                     },
                     error: (e) => {
                         this.toastService.error(objectWriteErrorMessage(e, 'The object could not be created.'));
+                        markRefusedValues(this.renderForm, e);
                     },
                     complete: () => {
                         this.locationService.locationTreeName = "";

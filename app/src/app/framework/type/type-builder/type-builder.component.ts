@@ -40,6 +40,9 @@ import { findPersonSelectorNarrowings, snapshotPersonSelectors } from './utils/p
 import { PersonSelectorDefinition } from '../../models/person-field-usage';
 import { PersonFieldUsageService } from '../services/person-field-usage.service';
 import { CoreWarningModalComponent } from 'src/app/core/components/dialog/core-warning-modal/core-warning-modal.component';
+import { CoreConfirmationModalComponent } from 'src/app/core/components/dialog/confirmation/core-confirmation-modal.component';
+import { findResettingKindChanges, snapshotFieldKinds } from './utils/field-kind-change.util';
+import { FieldKindEntry } from '../../models/field-kind-change';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Component({
@@ -65,6 +68,9 @@ export class TypeBuilderComponent implements OnInit, OnDestroy {
 
     /** Person selectors as stored, to spot a narrowing the stored objects would break. */
     private storedPersonSelectors: PersonSelectorDefinition[] = [];
+
+    /** Field kinds as stored, to warn before a save that empties a field on every object. */
+    private storedFieldKinds: FieldKindEntry[] = [];
 
     /** Canvas states that block Next and Save. */
     public readonly blocking = new BuilderWizardBlockingState(this.validationService);
@@ -123,6 +129,7 @@ export class TypeBuilderComponent implements OnInit, OnDestroy {
             this.typeInstance.ci_explorer_label = null;
         } else {
             this.storedPersonSelectors = snapshotPersonSelectors(this.typeInstance?.fields);
+            this.storedFieldKinds = snapshotFieldKinds(this.typeInstance?.fields);
         }
 
         const typesCallParameters: CollectionParameters = {
@@ -245,8 +252,42 @@ export class TypeBuilderComponent implements OnInit, OnDestroy {
             });
         } else if (this.mode === CmdbMode.Edit) {
             payload.editor_id = this.userService?.getCurrentUser()?.public_id;
-            this.checkPersonSelectorsAndUpdate(payload);
+            this.confirmKindChangesAndUpdate(payload);
         }
+    }
+
+
+    private confirmKindChangesAndUpdate(payload: CmdbType): void {
+        const changed = findResettingKindChanges(this.storedFieldKinds, payload.fields);
+
+        if (!changed.length) {
+            this.checkPersonSelectorsAndUpdate(payload);
+            return;
+        }
+
+        const modalRef = this.modalService.open(CoreConfirmationModalComponent, {
+            centered: true,
+            windowClass: 'dg-modal-window',
+            backdropClass: 'dg-modal-window-backdrop',
+            ariaLabelledBy: 'confirmation-title'
+        });
+        const names = changed.map(field => `"${field.label}"`).join(', ');
+
+        modalRef.componentInstance.title = 'Reset field values?';
+        modalRef.componentInstance.message = `The kind of ${names} changes. Saving empties `
+            + `${changed.length === 1 ? 'this field' : 'these fields'} on every object of this Type; `
+            + 'the old values are not converted.';
+        modalRef.componentInstance.confirmButtonText = 'Save and reset';
+        modalRef.componentInstance.confirmTone = 'danger';
+
+        modalRef.result.then(
+            result => {
+                if (result === 'confirmed') {
+                    this.checkPersonSelectorsAndUpdate(payload);
+                }
+            },
+            () => undefined
+        );
     }
 
 

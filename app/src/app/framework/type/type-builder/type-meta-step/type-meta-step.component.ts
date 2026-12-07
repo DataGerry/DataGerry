@@ -32,6 +32,8 @@ import { takeUntil } from 'rxjs/operators';
 
 import { TypeBuilderStepComponent } from '../type-builder-step.component';
 import { CmdbType } from '../../../models/cmdb-type';
+import { externalHrefValidator } from 'src/app/core/utils/web-link-validator';
+import { externalHrefProblem } from 'src/app/core/utils/web-link.util';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Component({
@@ -87,7 +89,7 @@ export class TypeMetaStepComponent extends TypeBuilderStepComponent implements D
             name: new UntypedFormControl('', [Validators.required]),
             label: new UntypedFormControl('', Validators.required),
             icon: new UntypedFormControl(''),
-            href: new UntypedFormControl('', [Validators.required]),
+            href: new UntypedFormControl('', [Validators.required, externalHrefValidator]),
             fields: new UntypedFormControl([])
         });
     }
@@ -122,6 +124,17 @@ export class TypeMetaStepComponent extends TypeBuilderStepComponent implements D
 
     public get external_label() {
         return this.externalsForm.get('label');
+    }
+
+
+    public get external_href() {
+        return this.externalsForm.get('href');
+    }
+
+
+    /** Why the server refuses a stored external link on the next save; null when it accepts it. */
+    public hrefProblem(href: unknown): string | null {
+        return externalHrefProblem(href);
     }
 
 
