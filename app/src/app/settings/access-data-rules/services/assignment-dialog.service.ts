@@ -121,7 +121,12 @@ export class AssignmentDialogService {
         const modalRef = this.open(AssignmentExplainModalComponent, 'assignment-explain-title', { size: 'lg' });
         const instance: AssignmentExplainModalComponent = modalRef.componentInstance;
 
-        instance.assignment = assignment;
+        instance.request = {
+            group_id: assignment.group_id,
+            role_id: assignment.role_id,
+            scope: assignment.scope,
+            assignment_id: assignment.public_id
+        };
         instance.title = title;
         instance.scopeText = describeScope(assignment.scope);
         instance.typeLabels = typeLabels;

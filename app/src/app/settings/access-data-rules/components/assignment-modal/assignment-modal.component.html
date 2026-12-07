@@ -106,13 +106,11 @@
           }
         </section>
       </div>
-
-      <aside class="assignment-preview" aria-labelledby="assignment-preview-title">
-        <app-assignment-simulation [state]="simulation()" [typeLabels]="typeLabels" [idleMessage]="idleMessage()">
-        </app-assignment-simulation>
-      </aside>
     </div>
 
+    <app-button dgModalFooter class="assignment-footer-start" variant="outline" tone="neutral" icon="fas fa-chart-pie"
+      label="Preview" type="button" [disabled]="isSaving()" (clicked)="onPreview()">
+    </app-button>
     <app-button dgModalFooter variant="outline" tone="neutral" label="Cancel" type="button" [disabled]="isSaving()"
       (clicked)="activeModal.dismiss()">
     </app-button>
