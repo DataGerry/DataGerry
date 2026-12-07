@@ -45,7 +45,7 @@ import {
     commentError,
     createCommentControl
 } from '../../utils/access-comment.utils';
-import { notBlankValidator } from '../../utils/access-validators.utils';
+import { fieldAccessRequiredValidator, notBlankValidator } from '../../utils/access-validators.utils';
 import { getScopeRoleChanges, isAllTypes } from '../../utils/scope-role.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
@@ -93,7 +93,7 @@ export class ScopeRoleModalComponent implements OnInit {
         write_regular_fields: new FormControl(false, { nonNullable: true }),
         field_classes: new FormControl<string[]>([], { nonNullable: true }),
         comment: createCommentControl()
-    });
+    }, { validators: fieldAccessRequiredValidator });
 
     public get isEditMode(): boolean {
         return this.scopeRole !== null;
@@ -194,6 +194,16 @@ export class ScopeRoleModalComponent implements OnInit {
         return control.touched && control.hasError('maxlength')
             ? `Use at most ${ACCESS_DESCRIPTION_MAX_LENGTH} characters.`
             : '';
+    }
+
+
+    /** Shown once the user has changed the form, or straight away for an existing role. */
+    public fieldAccessError(): string {
+        if (!this.form.hasError('fieldAccessRequired') || !(this.form.dirty || this.form.touched || this.isEditMode)) {
+            return '';
+        }
+
+        return 'Turn on regular fields or select at least one field class.';
     }
 
 

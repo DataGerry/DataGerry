@@ -29,3 +29,13 @@ export function notBlankValidator(control: AbstractControl): ValidationErrors | 
         ? { blank: true }
         : null;
 }
+
+
+/** A scope role must write regular fields, at least one field class, or both. */
+export function fieldAccessRequiredValidator(group: AbstractControl): ValidationErrors | null {
+    const writeRegularFields = group.get('write_regular_fields')?.value === true;
+    const fieldClasses: unknown = group.get('field_classes')?.value;
+    const hasFieldClass = Array.isArray(fieldClasses) && fieldClasses.length > 0;
+
+    return writeRegularFields || hasFieldClass ? null : { fieldAccessRequired: true };
+}
