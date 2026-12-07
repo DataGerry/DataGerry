@@ -25,6 +25,56 @@
     }
 }
 
+// Set by <dg-modal-maximize> in the dg-modal header.
+.modal .modal-dialog:has(.dg-modal-maximize--on) {
+    --bs-modal-width: calc(100% - 2rem);
+    --bs-modal-margin: 1rem;
+
+    .modal-content {
+        display: flex;
+        flex-direction: column;
+        height: calc(100vh - 2rem);
+        height: calc(100dvh - 2rem);
+        max-height: none;
+    }
+
+    // The dialog host and a wrapping form pass the full height down to dg-modal.
+    .modal-content > *,
+    .modal-content > * > form {
+        display: flex;
+        flex: 1 1 auto;
+        flex-direction: column;
+        min-height: 0;
+        height: auto;
+    }
+
+    @media (max-width: 575.98px) {
+        --bs-modal-margin: 0;
+
+        .modal-content {
+            height: 100vh;
+            height: 100dvh;
+            border-radius: 0;
+        }
+    }
+}
+
+// Keeps a long title clear of the extra header buttons.
+.dg-modal__header:not(.dg-modal__header--hero):has([dgModalHeaderAction]) .dg-modal__titles {
+    padding-right: 4.25rem;
+
+    @media (pointer: coarse) {
+        padding-right: 5.5rem;
+    }
+}
+
+// Touch screens get 44px header actions, matching the close button.
+@media (pointer: coarse) {
+    .dg-modal__actions .dg-button {
+        --dgb-h: 44px;
+    }
+}
+
 .dg-modal-window-backdrop.modal-backdrop {
     background: rgba(17, 24, 39, 0.55);
     backdrop-filter: blur(3px);
