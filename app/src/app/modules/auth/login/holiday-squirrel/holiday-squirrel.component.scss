@@ -1,0 +1,39 @@
+:host {
+  display: block;
+}
+
+.holiday-squirrel {
+  display: block;
+  width: 100%;
+  height: auto;
+  cursor: pointer;
+}
+
+/* Pivot points are in the squirrel's own SVG units. */
+.sq-squirrel,
+.sq-tail,
+.sq-head,
+.sq-hat,
+.sq-eye {
+  transform-box: view-box;
+}
+
+.sq-squirrel {
+  transform-origin: 134px 81px;
+}
+
+.sq-tail {
+  transform-origin: 120.7px 54px;
+}
+
+.sq-head {
+  transform-origin: 150px 56px;
+}
+
+.sq-hat {
+  transform-origin: 150px 44px;
+}
+
+.sq-eye {
+  transform-origin: 163.2px 42.3px;
+}
