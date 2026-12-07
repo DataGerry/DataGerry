@@ -74,21 +74,23 @@ form {
     color: var(--dg-muted);
 }
 
-// Field, value mode and literal side by side; stacked on narrow screens.
+// Field, value mode and literal each on their own line; the remove button sits beside the field.
 .rule-set-row {
     display: grid;
-    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     gap: 0 0.75rem;
     align-items: start;
     padding-bottom: 0.5rem;
     border-bottom: 1px solid var(--dg-border);
     margin-bottom: 0.75rem;
 
-    @media (max-width: 767.98px) {
-        grid-template-columns: minmax(0, 1fr) auto;
+    > :not(.rule-set-row__remove) {
+        grid-column: 1;
     }
 
     &__remove {
+        grid-column: 2;
+        grid-row: 1;
         // Lines the icon up with the inputs below their labels.
         padding-top: 1.9rem;
     }

@@ -53,7 +53,7 @@ import { FieldRuleModalComponent } from '../field-rule-modal/field-rule-modal.co
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 const DEFAULT_SORT: Sort = { name: 'public_id', order: SortDirection.ASCENDING };
-const MODAL_OPTIONS = { size: 'xl' as const, windowClass: 'dg-modal-window', backdropClass: 'dg-modal-window-backdrop' };
+const MODAL_OPTIONS = { size: 'xl' as const, windowClass: 'dg-modal-window dg-select-wrap', backdropClass: 'dg-modal-window-backdrop' };
 
 @Component({
     selector: 'app-field-rules',
