@@ -3,6 +3,7 @@
     [title]="isEditMode ? 'Edit assignment' : 'New assignment'" [dismissDisabled]="isSaving()"
     subtitle="Give a group of users a role: every member gets what the role allows." [scrollBody]="false"
     (dismiss)="activeModal.dismiss()">
+    <dg-modal-maximize dgModalHeaderAction></dg-modal-maximize>
 
     <div class="assignment-grid">
       <div class="assignment-main">

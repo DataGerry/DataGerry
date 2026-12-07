@@ -3,6 +3,7 @@
     [title]="isEditMode ? 'Edit field class' : 'New field class'" [dismissDisabled]="isSaving()"
     subtitle="Protect sensitive fields: only roles you allow can edit fields in this class."
     (dismiss)="activeModal.dismiss()">
+    <dg-modal-maximize dgModalHeaderAction></dg-modal-maximize>
 
     <app-form-input label="Name" formControlName="name" [required]="!isEditMode" [readonly]="isEditMode"
       placeholder="e.g. compliance" [errorMessage]="nameError()"

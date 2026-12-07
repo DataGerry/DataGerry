@@ -2,6 +2,7 @@
   <dg-modal icon="fas fa-user-tag" eyebrow="Scope role" titleId="scope-role-modal-title"
     [title]="isEditMode ? 'Edit scope role' : 'New scope role'" [dismissDisabled]="isSaving()"
     (dismiss)="activeModal.dismiss()">
+    <dg-modal-maximize dgModalHeaderAction></dg-modal-maximize>
 
     <div class="role-grid">
       <section class="role-section" aria-labelledby="scope-role-basics-title">
