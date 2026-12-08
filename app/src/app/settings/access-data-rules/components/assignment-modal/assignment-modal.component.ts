@@ -27,11 +27,11 @@ import {
     signal,
     viewChild
 } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
 import { FormArray, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { NgbActiveModal, NgbDropdownModule } from '@ng-bootstrap/ng-bootstrap';
-import { Observable, catchError, finalize, forkJoin, from, of, shareReplay, switchMap, tap } from 'rxjs';
+import { Observable, catchError, finalize, forkJoin, from, map, merge, of, shareReplay, startWith, switchMap, tap } from 'rxjs';
 
 import { CoreModule } from 'src/app/core/core.module';
 import { LoaderService } from 'src/app/core/services/loader.service';
@@ -124,6 +124,31 @@ export class AssignmentModalComponent implements OnInit {
         comment: createCommentControl()
     });
     public readonly scopeRows = new FormArray<ScopeRowForm>([]);
+
+    /** Ticks on every form or condition change, so computed checks rerun. */
+    private readonly formChanged = toSignal(
+        merge(this.form.valueChanges, this.form.statusChanges, this.scopeRows.valueChanges).pipe(
+            startWith(null),
+            map(() => ({}))
+        ),
+        { requireSync: true }
+    );
+
+    public readonly previewBlockedReason = computed(() => {
+        this.formChanged();
+
+        if (this.form.controls.group_id.value === null || this.form.controls.role_id.value === null) {
+            return 'Please select a user group and a scope role first.';
+        }
+
+        return this.buildScope() === null ? 'Please complete every condition or remove it first.' : '';
+    });
+
+    public readonly submitBlockedReason = computed(() => {
+        this.formChanged();
+
+        return this.previewBlockedReason() || (this.form.valid ? '' : 'Please fix the highlighted fields first.');
+    });
 
     private readonly filterButton = viewChild('filterButton', { read: ElementRef<HTMLElement> });
     private readonly roleId = signal<number | null>(null);
