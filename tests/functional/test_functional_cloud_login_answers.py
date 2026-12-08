@@ -60,7 +60,7 @@ def _login(rest_api, database_name: str, portal_answer: Any = 'one-subscription'
 
     with patch(f'{AUTH_HELPER}.check_user_in_service_portal', return_value=portal_answer), \
          patch(f'{AUTH_HELPER}.ensure_tenant_database', side_effect=ensure), \
-         patch(f'{AUTH_HELPER}.set_admin_user'), \
+         patch(f'{AUTH_HELPER}.ensure_tenant_user'), \
          patch(f'{AUTH_HELPER}.retrieve_user', side_effect=retrieve):
         return rest_api.post(LOGIN_URL, json=CREDENTIALS)
 
@@ -95,7 +95,7 @@ class TestTheCloudLogin:
 
     def test_a_tenant_another_login_is_setting_up_is_a_503(self, rest_api, database_name: str) -> None:
         """The setup lock stayed held - try again, nothing of the user was read or written"""
-        with patch(f'{AUTH_HELPER}.set_admin_user') as set_admin:
+        with patch(f'{AUTH_HELPER}.ensure_tenant_user') as set_admin:
             response = _login(rest_api, database_name, ensure=SettingsSectionLockHeldError('held'))
 
         assert _answer(response) == (HTTPStatus.SERVICE_UNAVAILABLE, CloudLoginMessage.TENANT_SETUP_IN_PROGRESS.value)

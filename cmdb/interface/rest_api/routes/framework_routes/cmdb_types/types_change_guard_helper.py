@@ -46,6 +46,7 @@ from cmdb.models.port_model import PortKey
 from cmdb.models.reports_model.report_constants import ReportKey
 from cmdb.models.relation_model import RelationKey
 from cmdb.models.special_type_model.special_type_enum import SpecialType
+from cmdb.framework.access_engine import RecordReadScope
 from cmdb.framework.person_sync.sync_settings import PersonSyncSettings, read_sync_settings
 from cmdb.framework.person_sync.sync_guards import (
     group_default_change_refusal,
@@ -75,6 +76,7 @@ from cmdb.interface.rest_api.routes.routes_helper import describe_identifier_swa
 def get_objects_using_location_field(
     request_user: CmdbUser,
     target_type: CmdbType,
+    visible: dict[str, Any] | None = None,
 ) -> list[int]:
     """
     Returns the public_ids of CmdbObjects that currently store a location value
@@ -86,6 +88,7 @@ def get_objects_using_location_field(
     Args:
         request_user (CmdbUser): User performing the request
         target_type (CmdbType): The CmdbType to inspect
+        visible (dict[str, Any] | None): Only the objects this view filter admits; None for every object (the guards)
 
     Returns:
         list[int]: public_ids of CmdbObjects that have a value in the location field
@@ -106,6 +109,9 @@ def get_objects_using_location_field(
             },
         },
     }
+
+    if visible:
+        criteria = {'$and': [criteria, visible]}
 
     # Only the public_ids are used, so the query projects them instead of loading whole documents -
     # this runs on every type-edit page load and inside both update guards
@@ -128,19 +134,29 @@ def build_location_usage_payload(request_user: CmdbUser, target_type: CmdbType) 
     turning 'selectable_as_parent' off - because both ask whether any object of the type is placed in
     the location tree
 
+    ``in_use`` and ``count`` are over every placed object - what the guards decide by -, ``object_public_ids`` names
+    only the ones the caller may see: a caller holding the Type through a conditional assignment gets ``count`` larger
+    than the list. The visible ids are a second read, made only when something can be hidden
+
     Args:
         request_user (CmdbUser): User performing the request
         target_type (CmdbType): The CmdbType to inspect
+
+    Raises:
+        BaseManagerGetError: When the caller's access rules could not be read
 
     Returns:
         dict[str, Any]: {in_use: bool, count: int, object_public_ids: list[int]}
     """
     object_public_ids: list[int] = get_objects_using_location_field(request_user, target_type)
+    visible: dict[str, Any] = RecordReadScope(request_user).object_filter(target_type.get_public_id()) \
+        if object_public_ids else {}
 
     return {
         'in_use': bool(object_public_ids),
         'count': len(object_public_ids),
-        'object_public_ids': object_public_ids,
+        'object_public_ids': get_objects_using_location_field(request_user, target_type, visible) if visible
+        else object_public_ids,
     }
 
 
@@ -397,8 +413,8 @@ def count_objects_of_type(objects_manager: ObjectsManager, type_id: int) -> int:
     """
     Counts every CmdbObject of a CmdbType - the one question the delete guard and its pre-check both ask
 
-    Active and inactive objects alike, and unscoped by the object ACL: an ACL lives on the Type, so a
-    scoped count of one Type is either the total or 0, and a 0 would offer a delete the guard refuses
+    Active and inactive objects alike, and unscoped by the caller's access rules: a scoped count could be 0 while
+    objects the caller may not view remain, and a 0 would offer a delete the guard refuses
 
     Args:
         objects_manager (ObjectsManager): db interface for CmdbObjects

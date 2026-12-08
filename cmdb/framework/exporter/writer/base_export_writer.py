@@ -82,8 +82,8 @@ class BaseExportWriter:
         """
         Retrieves the objects matching the export filter and renders them for export
 
-        The objects are fetched (honouring the configured filter / sort / order and the user's ACL
-        permission) and rendered into `self.data` ready for the export format to serialize.
+        The objects are fetched (honouring the configured filter / sort / order and the user's access
+        rules) and rendered into `self.data` ready for the export format to serialize.
 
         Args:
             dbm (MongoDatabaseManager): The database manager instance

@@ -40,10 +40,10 @@ Three properties of this log matter before changing anything here:
   delete ``object_before``, an update or a state change both plus ``changes`` - complete serialised CmdbObjects.
   The LIST answers only each event's scalar summary (``webhook_event_summary``); the single read answers the
   whole event.
-* **Reading it applies the object ACL to the values, not to the rows.** For an object whose type the caller may
-  not READ, ``object_before``, ``object_after`` and ``changes`` come back ``null`` - on the list and on the single
-  read alike - while the rest of the row stays (``webhook_event_access``). The list masks them in the pipeline,
-  ahead of the caller's ``?filter=`` stages, so a filter cannot find a masked value either.
+* **Reading it applies the caller's view of the object to the values, not to the rows.** For an object whose type
+  the caller may not READ, ``object_before``, ``object_after`` and ``changes`` come back ``null`` - on the list and
+  on the single read alike - while the rest of the row stays (``webhook_event_access``). The list masks them in the
+  pipeline, ahead of the caller's ``?filter=`` stages, so a filter cannot find a masked value either.
 """
 from logging import Logger, getLogger
 from typing import Any
@@ -169,7 +169,7 @@ def get_webhook_events(params: CollectionParameters, request_user: CmdbUser) -> 
     - **a row is the event's summary** - ``public_id``, ``webhook_id``, ``operation``, ``event_time``, ``status``,
       ``response_code`` (``WEBHOOK_EVENT_SUMMARY_KEYS``), never the object snapshots or the diff; the database
       projects them away in the pipeline's LAST stage (``webhook_event_summary``), so the caller's ``?filter=``
-      still sees every field. ``GET /webhook_events/<id>`` answers the whole event. The object-ACL mask still runs
+      still sees every field. ``GET /webhook_events/<id>`` answers the whole event. The object view mask still runs
       FIRST, so a filter cannot match a value the caller may not read
 
     The collection is indexed on ``webhook_id`` and ``event_time`` (see ``CmdbWebhookEvent``), the two

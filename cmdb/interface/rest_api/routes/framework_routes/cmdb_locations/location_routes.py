@@ -37,8 +37,8 @@ Six things govern a change here:
   and the owning object's location field - and every write updates both (``move_object_location``).
   `LocationsManager` owns the node, `ObjectsManager.set_location_field_for_objects` the field; a write that
   touches one without the other leaves the tree and the objects disagreeing.
-* **A placement write is a READ and an UPDATE of its object.** Both moves ask the caller's ACL for READ and
-  UPDATE on the object's type, and an active type, before any other check (``read_placeable_object`` /
+* **A placement write is a READ and an UPDATE of its object.** Both moves ask the caller's access rules for view
+  and edit on the object's type, and an active type, before any other check (``read_placeable_object`` /
   ``authorize_object_placement``, 403); the batch move decides once per type and refuses the whole batch. On the
   object write path the object's own write has already authorized it.
 * **Racks own their placed members.** Both moves call ``guard_rack_location_change`` before writing and
@@ -526,8 +526,8 @@ def move_cmdb_location_for_object(object_id: int, request_user: CmdbUser) -> Res
 
     Powers a drag-and-drop of one node in the location tree. The body carries ``{parent}`` - the new
     parent CmdbLocation id (the root id to place at the top level, or null / a non-positive id to
-    remove the placement). The caller's ACL has to grant READ and UPDATE on the object's type, and the type
-    has to be active - checked first. The move is validated (parent exists, sits in a branch the caller can see,
+    remove the placement). The caller's access rules have to reach view and edit on the object's type, and the
+    type has to be active - checked first. The move is validated (parent exists, sits in a branch the caller can see,
     is selectable-as-parent, no cycle) and mirrored to both the object's location field and its CmdbLocation
     node; an invalid drop is rejected 400 so the frontend can revert it. A drop onto a Rack's node joins that
     Rack and a drag off it leaves it, so the caller also needs READ and UPDATE on the Rack
@@ -606,8 +606,8 @@ def move_cmdb_locations(request_user: CmdbUser) -> Response:
     HTTP `PATCH` route to move several objects' location placements under one common parent
 
     Powers a multi-select drag-and-drop. The body carries ``{object_ids: [...], parent}``. Every
-    listed object is authorized FIRST (it exists, the caller's ACL grants READ and UPDATE on its type, the
-    type is active), then validated (it has a location field, the parent exists, sits in a branch the caller can
+    listed object is authorized FIRST (it exists, the caller's access rules reach view and edit on its type,
+    the type is active), then validated (it has a location field, the parent exists, sits in a branch the caller can
     see, is selectable-as-parent, no cycle); if any target is denied (403) or invalid (400) the whole batch is
     rejected and nothing is written. Otherwise every placement is moved and mirrored. ``parent`` null /
     non-positive removes the placement from each listed object. The Field Rules of every move run before the first
@@ -654,7 +654,7 @@ def move_cmdb_locations(request_user: CmdbUser) -> Response:
 
         # Atomic pre-flight: every target is authorized and validated before anything is written, so a denied
         # or invalid one rejects the whole batch rather than leaving it half-applied. Batched: one $in read for
-        # the objects, one read and one ACL decision per distinct type, one parent check for all. Also hands each
+        # the objects, one read and one access decision per distinct type, one parent check for all. Also hands each
         # object and its type to the apply pass, so it re-reads neither
         validated_targets: dict[int, PlacementTarget] = validate_object_location_moves(
             object_ids, parent, objects_manager, locations_manager, request_user,

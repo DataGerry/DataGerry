@@ -16,7 +16,7 @@
 """
 Integration tests, against a real MongoDB: the tenant user created from a portal answer stores a usable digest
 
-``check_user_in_service_portal`` answers the password as its HMAC, and ``set_admin_user`` stores that value as
+``check_user_in_service_portal`` answers the password as its HMAC, and ``ensure_tenant_user`` stores that value as
 given - so the stored digest is the one the user's own password produces, and a local check of that password
 matches it. Hashing the handed digest a second time stored a value no password could ever match
 """
@@ -27,7 +27,7 @@ import pytest
 from cmdb.database import MongoDatabaseManager
 from cmdb.manager import SecurityManager
 from cmdb.models.user_model import CmdbUser
-from cmdb.interface.cloud_user_helper import set_admin_user
+from cmdb.interface.cloud_user_helper import ensure_tenant_user
 from tests.utils.service_portal_answers import portal_login_answer, portal_subscription
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -57,7 +57,7 @@ def test_a_created_portal_user_stores_the_digest_of_its_own_password(
         [portal_subscription(database_name)],
     )
 
-    set_admin_user(answer, answer['subscriptions'][0])
+    ensure_tenant_user(answer, answer['subscriptions'][0])
 
     stored: dict[str, Any] = users.find_one({'email': PORTAL_EMAIL})
     assert stored['password'] == security_manager.generate_hmac(PORTAL_PASSWORD)
@@ -71,9 +71,9 @@ def test_a_refresh_leaves_the_stored_digest_alone(
         PORTAL_EMAIL, PORTAL_USER_NAME, security_manager.generate_hmac(PORTAL_PASSWORD),
         [portal_subscription(database_name)],
     )
-    set_admin_user(answer, answer['subscriptions'][0])
+    ensure_tenant_user(answer, answer['subscriptions'][0])
     first: str = users.find_one({'email': PORTAL_EMAIL})['password']
 
-    set_admin_user({**answer, 'password': 'a-different-digest'}, answer['subscriptions'][0])
+    ensure_tenant_user({**answer, 'password': 'a-different-digest'}, answer['subscriptions'][0])
 
     assert users.find_one({'email': PORTAL_EMAIL})['password'] == first

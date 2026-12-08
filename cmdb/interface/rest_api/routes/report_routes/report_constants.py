@@ -16,7 +16,7 @@
 """
 Constants for the CmdbReport and CmdbReportCategory REST routes
 
-Names the ACL rights guarding the report routes and the route-local query-string parameters, so the routes
+Names the rights guarding the report routes and the route-local query-string parameters, so the routes
 reference the literal strings from one place. The report document's keys (ReportKey), the condition rule-tree keys
 and the query operators are shared with the model and the database layer and live in
 cmdb.models.reports_model.report_constants (ReportKey / ReportConditionKey / ReportConditionLogic /
@@ -33,7 +33,7 @@ from cmdb.models.reports_model.report_constants import ReportCategoryKey, Report
 
 class ReportRight(BaseStrEnum):
     """
-    ACL right identifiers guarding the CmdbReport REST routes
+    Right identifiers guarding the CmdbReport REST routes
 
     The values are the flattened names of the ReportRight entries declared in
     cmdb.models.right_model.all_rights, so a member must never be renamed without renaming the

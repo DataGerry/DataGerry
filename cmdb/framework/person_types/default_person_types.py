@@ -132,9 +132,9 @@ def build_default_person_type(marker: SpecialType, name: str, public_id: int,
     """
     Builds the stored document of a default person Type, from the marker's schema
 
-    Goes through the CmdbType model, so the document carries every key a Type created through the API carries (the
-    default ACL included). The Type is a system Type authored by the system (``SYSTEM_AUTHOR_ID``), may not hold
-    child locations, and its summary line and CI Explorer label show the marker's name field
+    Goes through the CmdbType model, so the document carries every key a Type created through the API carries. The
+    Type is a system Type authored by the system (``SYSTEM_AUTHOR_ID``), may not hold child locations, and its
+    summary line and CI Explorer label show the marker's name field
 
     Args:
         marker (SpecialType): PERSON or PERSON_GROUP

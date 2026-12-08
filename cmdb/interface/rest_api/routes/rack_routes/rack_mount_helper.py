@@ -193,16 +193,16 @@ def get_rack_or_abort(
     Loads the Rack CmdbObject behind a rack id, aborting when the caller may not use it or it is not a Rack
 
     A mount is meaningless without its rack, and the rack is also where the height comes from - so this
-    resolves it, judges the caller's object ACL on it, and type-checks it, in that order: 404 when nothing
+    resolves it, judges the caller's access rules on it, and type-checks it, in that order: 404 when nothing
     carries the id, 403 when the caller may not read it (or, for a membership write, change it), 400 when it
-    is not of the RACK SpecialType. The ACL is judged before the type, so the 400 never tells a caller what
+    is not of the RACK SpecialType. Access is judged before the type, so the 400 never tells a caller what
     kind of object an id they may not read is
 
     Args:
         objects_manager (ObjectsManager): db interface for CmdbObjects
         types_manager (TypesManager): db interface for CmdbTypes
         rack_id (int): public_id of the Rack CmdbObject
-        request_user (CmdbUser | None): The caller; None is an internal caller, which no ACL applies to (the
+        request_user (CmdbUser | None): The caller; None is an internal caller, which no access rule applies to (the
             convention of every manager here) - every route passes its user
         write (bool): Whether the route writes a membership - READ and UPDATE on the Rack - or reads - READ
 
@@ -326,7 +326,7 @@ class MemberCheck(NamedTuple):
     Attributes:
         member_id (int | None): The validated public_id; None when the id itself was unusable
         reason (str | None): Why it may not be mounted; None when it may
-        forbidden (bool): Whether the reason is the caller's object ACL (a 403) rather than a mount rule (a 400)
+        forbidden (bool): Whether the reason is the caller's access rules (a 403) rather than a mount rule (a 400)
     """
     member_id: int | None
     reason: str | None
@@ -343,7 +343,7 @@ def member_object_blocker(
     Judges whether an object may be mounted, without aborting
 
     Five rules in the order they can be judged: the id has to be a usable int, a CmdbObject has to carry
-    it, the caller has to be allowed to move it (READ and UPDATE on its type - judged before the type rules,
+    it, the caller has to be allowed to move it (view and edit on the object itself - judged before the type rules,
     so a refusal never tells the caller what kind of object it is), that object may be neither the rack itself
     nor another Rack (Racks do not nest), and its type has to declare a location field - the same rule the
     picker filters on, enforced here so an API client meets it too. Returns the reason instead of raising so the
@@ -357,12 +357,12 @@ def member_object_blocker(
         types_manager (TypesManager): db interface for CmdbTypes
         rack_id (int): public_id of the Rack the object would be mounted into
         object_id (Any): The raw object id from the request
-        request_user (CmdbUser | None): The caller whose object ACL is judged; None skips the ACL (the
+        request_user (CmdbUser | None): The caller whose access is judged; None skips the access check (the
             location tree's own membership reconcile, whose write the caller's placement was already judged for)
 
     Returns:
         MemberCheck: The validated object id, the reason it may not be mounted, and whether that reason is the
-            caller's ACL
+            caller's access rules
     """
     if object_id is None:
         return MemberCheck(None, RackMountRouteError.MISSING_OBJECT_ID.value)
@@ -406,14 +406,14 @@ def validate_member_object_or_abort(
     """
     Checks the object being mounted may be mounted by the caller, aborting with the reason
 
-    The write path's wrapper around member_object_blocker: 403 for the caller's object ACL, 400 for a mount rule
+    The write path's wrapper around member_object_blocker: 403 for the caller's access rules, 400 for a mount rule
 
     Args:
         objects_manager (ObjectsManager): db interface for CmdbObjects
         types_manager (TypesManager): db interface for CmdbTypes
         rack_id (int): public_id of the Rack the object is being mounted into
         object_id (Any): The raw object id from the request
-        request_user (CmdbUser | None): The caller; None skips the ACL (an internal caller)
+        request_user (CmdbUser | None): The caller; None skips the access check (an internal caller)
 
     Raises:
         HTTPException: 403 when the caller may not read or change the object or its type is deactivated; 400
@@ -1085,7 +1085,7 @@ def collect_mount_blockers(
         rack (dict[str, Any]): The Rack CmdbObject, already resolved and type-checked
         rack_id (int): public_id of the Rack
         payload (dict[str, Any]): The candidate as a mount request body
-        request_user (CmdbUser): The caller - the write would judge their object ACL on the member (the Rack's
+        request_user (CmdbUser): The caller - the write would judge their access rules on the member (the Rack's
             is judged by the caller of this, see ``validate_rack_mount``)
 
     Returns:

@@ -19,7 +19,7 @@ Scope conditions on the object's own keys and on ``'${now}'`` through the real r
 A user group holds every operation on a Type through one conditional assignment; the administrators hold the Type
 unconditionally. Objects of the user and of the administrator, created and edited at different times, with a due date
 on either side of now. Pinned as the user: "author is me" lists, edits and creates only their own objects (a create
-naming another author is a 403); "last editor is me" lists what they edited and stays theirs after an edit; "created
+naming another author is still authored by them); "last editor is me" lists what they edited and stays theirs after an edit; "created
 in the last week" lists the new ones; a due date before ``'${now}'`` lists the overdue ones; "last edited more than a
 month ago" may still be edited - the edit is judged with the stored stamp, not the one it writes. As the
 administrator: the assignment routes store the conditions as sent, refuse ``'${now}'`` with ``equals`` and ``me`` on a
@@ -149,13 +149,10 @@ class TestAuthorIsMe:
                             **_user()).status_code == HTTPStatus.FORBIDDEN
         assert db[CmdbObject.COLLECTION].find_one({'public_id': THEIRS_NEW})['fields'][0]['value'] == f'h{THEIRS_NEW}'
 
-    def test_a_create_as_author_passes_naming_another_is_a_403(self, rest_api, db: Any) -> None:
-        """Judged on the author the object would be stored with"""
-        refused = rest_api.post('/objects/', json=_body(CREATED_ID, ADMIN_ID), **_user())
-        assert refused.status_code == HTTPStatus.FORBIDDEN, refused.get_json()
-        assert db[CmdbObject.COLLECTION].count_documents({'public_id': CREATED_ID}) == 0
+    def test_a_create_is_authored_by_the_caller_whatever_it_names(self, rest_api, db: Any) -> None:
+        """The server stamps the author: naming another one changes nothing - created as the caller's, so it passes"""
+        created = rest_api.post('/objects/', json=_body(CREATED_ID, ADMIN_ID), **_user())
 
-        created = rest_api.post('/objects/', json=_body(CREATED_ID), **_user())
         assert created.status_code == HTTPStatus.OK, created.get_json()
         assert db[CmdbObject.COLLECTION].find_one({'public_id': CREATED_ID})['author_id'] == USER_ID
 

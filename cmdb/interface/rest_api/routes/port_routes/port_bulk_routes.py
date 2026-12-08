@@ -35,7 +35,7 @@ would eventually disagree with the preview, and the customer would only find out
 
 The order of what this route does is the whole design:
 
-  1. resolve the owner, check its ACL and that its Type uses ports
+  1. resolve the owner, check the caller's access to it and that its Type uses ports
   2. build the preview - which validates the syntax, the count and the numbering
   3. **refuse if the preview found any collision**, before a single row is written
   4. create the ports, then a panel's INTERNAL connections
@@ -153,7 +153,7 @@ def bulk_create_ports(object_id: int, request_user: CmdbUser) -> Response:
     Raises:
         HTTPException: 400 when the syntax, the numbering or a select value is unusable, when the
                        preview found collisions, or when a concurrent write took one of the names and
-                       the batch was rolled back cleanly; 403 when the owner's ACL denies it; 404 when
+                       the batch was rolled back cleanly; 403 when access to the owner is denied; 404 when
                        the object does not exist; 500 when a write failed for any other reason (rolled
                        back or not) or the rollback could not remove everything it had created
 
@@ -277,7 +277,7 @@ def bulk_edit_ports(object_id: int, request_user: CmdbUser) -> Response:
 
     Raises:
         HTTPException: 400 when the selection or the values are unusable, or a select value is not an
-                       option of its own list; 403 when the object's ACL denies it; 404 when the
+                       option of its own list; 403 when access to the object is denied; 404 when the
                        object does not exist; 500 on an unexpected error
 
     Returns:
@@ -347,7 +347,7 @@ def preview_bulk_delete_ports(object_id: int, request_user: CmdbUser) -> Respons
         request_user (CmdbUser): CmdbUser requesting this data
 
     Raises:
-        HTTPException: 400 when the selection is unusable; 403 when the object's ACL denies it;
+        HTTPException: 400 when the selection is unusable; 403 when access to the object is denied;
                        404 when the object does not exist; 500 on an unexpected error
 
     Returns:
@@ -421,7 +421,7 @@ def bulk_delete_ports(object_id: int, request_user: CmdbUser) -> Response:
         request_user (CmdbUser): CmdbUser requesting this operation
 
     Raises:
-        HTTPException: 400 when the selection is unusable; 403 when the object's ACL denies it;
+        HTTPException: 400 when the selection is unusable; 403 when access to the object is denied;
                        404 when the object does not exist; 500 on an unexpected error
 
     Returns:

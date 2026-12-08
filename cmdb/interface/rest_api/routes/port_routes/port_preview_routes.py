@@ -26,7 +26,7 @@ It is a POST because it carries a body, not because it changes anything. A GET w
 counts, a prefix and a slot in the query string would be unreadable and would cap the syntax at
 whatever the URL length allows.
 
-Guarded by the port ADD right and the owner object's ACL: previewing names against an object tells you
+Guarded by the port ADD right and the caller's access to the owner object: previewing names against an object tells you
 what that object already has, which is the same information the ports list gives - and the operation it
 previews is a create
 """
@@ -87,8 +87,8 @@ def preview_port_names(object_id: int, request_user: CmdbUser) -> Response:
 
     Raises:
         HTTPException: 400 when the device kind, the syntax or the numbering is unusable; 403 when the
-                       owner's ACL denies it; 404 when the object does not exist; 500 on an unexpected
-                       error
+                       access to the owner is denied; 404 when the object does not exist; 500 on an
+                       unexpected error
 
     Returns:
         DefaultResponse: The preview document

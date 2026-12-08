@@ -88,7 +88,7 @@ class PlacementTarget(NamedTuple):
 
 def read_linked_object(object_id: int, objects_manager: ObjectsManager, request_user: CmdbUser | None) -> CmdbObject:
     """
-    Reads the CmdbObject a CmdbLocation is written for, through the caller's READ ACL
+    Reads the CmdbObject a CmdbLocation is written for, through the caller's access rules (view)
 
     A node carries its object's summary as its name, so writing one for an object is a read of that
     object. Without a user the read is unscoped - for a caller whose own write already authorized the
@@ -152,8 +152,8 @@ def object_write_blocker(
     """
     Answers why the caller may not make a write that both reads and changes an object - or None when they may
 
-    The rule of a placement write (and of a rack membership write, which is one): the caller's ACL has to grant
-    READ and UPDATE on the object's type, and the type has to be active, as on every other object write
+    The rule of a placement write (and of a rack membership write, which is one): the caller's access rules have to
+    reach view and edit on the object's type, and the type has to be active, as on every other object write
     (``ObjectsManager.guard_writable_type``). Decided on the type alone, so a batch asks once per type. Answers
     the reason rather than aborting, so a write (which refuses) and a dry run (which reports) share it
 
@@ -260,7 +260,7 @@ def read_placeable_object(
     """
     Reads the CmdbObject a placement is written for and refuses the write the caller may not make
 
-    The first step of the single move: read through the caller's READ ACL
+    The first step of the single move: read through the caller's access rules
     (``read_linked_object``), the type resolved, then ``authorize_object_placement``. Runs before any other
     check, so a caller who may not touch the object learns nothing else about the placement
 

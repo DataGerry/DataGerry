@@ -59,7 +59,7 @@ from cmdb.framework.ipam.supernet_overview import (
 # The only two keys a tree node is built from: the id it is addressed by, and the `fields` list the
 # name, the CIDR, the address-family selector and the parent reference are all read out of
 # (`extract_field_value` looks nowhere else). Everything a CmdbObject otherwise carries - the
-# multi-data sections, the ACL, the audit fields, the version - is loaded and discarded without a
+# multi-data sections, the audit fields, the version - is loaded and discarded without a
 # projection, and the tree loads the WHOLE catalogue of both special types on every first render, so
 # the width of each document is multiplied by the number of subnets an installation has
 TREE_NODE_PROJECTION: dict[str, Any] = {

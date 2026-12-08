@@ -25,6 +25,7 @@ leaving the user group leaves the person group. A deleted user's person is unlin
 group; a deleted user group's person group is unmapped, its members kept. Every write is in the ledger: undoing it puts
 everything back. The change logs follow through the route layer's callbacks
 """
+from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any, Iterator
 from unittest.mock import patch
@@ -75,6 +76,8 @@ MAPPED_GROUP_ID: int = 43131
 OTHER_MAPPED_GROUP_ID: int = 43133
 HAND_PERSON_ID: int = 43132
 ACTING_USER_ID: int = 1
+# A user manager outside the administrator group, holding no view on the person Types (deny by default)
+USER_MANAGER_ID: int = 93771
 OWN_PHONE: str = '555-0100'
 FIRST_SYNC_VERSION: str = '1.0.0'
 
@@ -131,7 +134,8 @@ def fixture_db(database_manager: MongoDatabaseManager, database_name: str) -> It
     database[CmdbType.COLLECTION].delete_many({'public_id': {'$in': TYPE_IDS}})
     database[CmdbUserGroup.COLLECTION].delete_many({'public_id': {'$in': [USER_GROUP_ID, OTHER_USER_GROUP_ID]}})
     database[CmdbUser.COLLECTION].delete_many({'public_id': {'$in': USER_IDS}})
-    database[CmdbMetaLog.COLLECTION].delete_many({'user_id': ACTING_USER_ID, 'comment': {'$in': [
+    database[CmdbMetaLog.COLLECTION].delete_many({'user_id': {'$in': [ACTING_USER_ID, USER_MANAGER_ID]},
+                                                  'comment': {'$in': [
         'Object created', 'Synced from user management', 'Active status has changed',
         'Unlinked from user management']}})
 
@@ -602,6 +606,23 @@ class TestTheEvents:
             (LogAction.ACTIVE_CHANGE.value, 'Active status has changed'),
         ]
         assert all(log['user_id'] == ACTING_USER_ID for log in logs)
+
+    def test_a_user_manager_without_view_on_the_person_type_is_logged(self, db: Any,
+                                                                      database_manager: MongoDatabaseManager,
+                                                                      database_name: str) -> None:
+        """The log records what happened, credited to the actor, whatever the actor may view"""
+        _store_user(db, _user())
+        manager = CmdbUser(public_id=USER_MANAGER_ID, user_name='user-manager', active=True, group_ids=[])
+        context = replace(_context(database_manager, database_name), acting_user=manager)
+        events = build_sync_events(manager)
+
+        emit_sync_events(context.objects_manager, _sync(context, _user()), events)
+        emit_sync_events(context.objects_manager, _sync(context, _user(email='ann@example.org')), events)
+
+        logs = list(db[CmdbMetaLog.COLLECTION].find({'object_id': _person(db)['public_id']}).sort('public_id', 1))
+        assert [(log['action'], log['user_id']) for log in logs] == [
+            (LogAction.CREATE.value, USER_MANAGER_ID), (LogAction.EDIT.value, USER_MANAGER_ID)]
+        assert all(log['render_state'] for log in logs)
 
     def test_an_inactive_persons_unlink_is_logged(self, db: Any, database_manager: MongoDatabaseManager,
                                                   database_name: str) -> None:

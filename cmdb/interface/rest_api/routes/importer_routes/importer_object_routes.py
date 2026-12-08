@@ -619,7 +619,7 @@ def _render_imported_objects(
     Args:
         public_ids (list[int]): public_ids of the successfully imported CmdbObjects
         objects_manager (ObjectsManager): Manager used to re-read the imported object state
-        request_user (CmdbUser): The user the render is performed for
+        request_user (CmdbUser): The user the import is credited to; selects the database of the internal render
 
     Returns:
         dict[int, Any]: public_id -> RenderResult for every object that could be rendered
@@ -632,7 +632,8 @@ def _render_imported_objects(
     if not stored_objects:
         return {}
 
-    rendered = CmdbMultiRender(stored_objects, request_user).result()
+    # Internally, like every change-log entry's snapshot - its reads mask it for their reader
+    rendered = CmdbMultiRender(stored_objects, request_user, internal=True).result()
 
     return {
         result.object_information[RenderObjectInfoKey.OBJECT_ID.value]: result

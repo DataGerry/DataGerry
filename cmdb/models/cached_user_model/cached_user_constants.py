@@ -51,7 +51,9 @@ class CachedSubscriptionKey(BaseStrEnum):
 
     DATABASE, API_LEVEL and CONFIG_ITEM_LIMIT are always present; API_KEY is stamped on by an API login (and stripped
     before a validated entry is handed out); IS_VALID, OPENCELIUM and MASTER_PASSWORD are present where the portal has
-    them. OPENCELIUM holds the tenant's OpenCelium id lists under ``CachedOcIdListKey``.
+    them. IS_ADMIN (a boolean) says whether the user administers the subscription: it decides the groups of a user the
+    tenant does not hold yet - the administrator group when true, the default user group when false - and a new user is
+    not created without it. OPENCELIUM holds the tenant's OpenCelium id lists under ``CachedOcIdListKey``.
 
     ID, NAME and SHORT_ID identify the subscription to a person: a login whose user has several subscriptions answers
     the list of them (ID, NAME, SHORT_ID - None when the portal sends none), and the follow-up login names its pick by
@@ -68,6 +70,15 @@ class CachedSubscriptionKey(BaseStrEnum):
     IS_VALID = 'is_valid'
     OPENCELIUM = 'opencelium'
     MASTER_PASSWORD = 'masterPassword'
+    IS_ADMIN = 'is_admin'
+
+
+# The answer (HTTP 500) when a user the tenant does not hold yet cannot be created because the portal's subscription
+# carries no boolean IS_ADMIN - the portal's fault, not the caller's credentials
+PORTAL_ADMIN_FLAG_MISSING_MESSAGE: str = (
+    "The DataGerry Service Portal did not say whether this user administers the subscription - "
+    "the user cannot be created!"
+)
 
 
 class CachedOcIdListKey(BaseStrEnum):

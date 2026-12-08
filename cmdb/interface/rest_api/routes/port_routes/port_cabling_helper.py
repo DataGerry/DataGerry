@@ -372,7 +372,7 @@ def load_ring_objects(
         managers: CablingManagers,
         request_user: CmdbUser) -> list[dict[str, Any]]:
     """
-    Reads every CmdbObject the ring names, ACL-scoped, in one query
+    Reads every CmdbObject the ring names, scoped by the caller's access rules, in one query
 
     The read is scoped, so an object the requesting user may not read simply does not come back -
     which is what makes it reportable as a restricted node rather than described from a document they
@@ -453,7 +453,7 @@ def read_cabling_ring(
 
     Args:
         focal_object_id (int): public_id of the CmdbObject the view opened on
-        focal_object (dict[str, Any]): That object, already read for the ACL check
+        focal_object (dict[str, Any]): That object, already read for the access check
         managers (CablingManagers): The managers to read through
         request_user (CmdbUser): CmdbUser requesting this data
         with_neighbours (bool): Whether the objects one cable away become nodes too
@@ -493,7 +493,7 @@ def read_cabling_ring(
         document[CmdbObjectKey.PUBLIC_ID.value]: document for document in readable_objects
     }
 
-    # The focal object was already read for the ACL check, so it is put back whatever the scoped read
+    # The focal object was already read for the access check, so it is put back whatever the scoped read
     # returned. An EXPANSION passes nothing here on purpose: whether its object may be read is exactly
     # what the scoped read above answers, and a denied one has to stay absent to become a restricted
     # node rather than an empty one

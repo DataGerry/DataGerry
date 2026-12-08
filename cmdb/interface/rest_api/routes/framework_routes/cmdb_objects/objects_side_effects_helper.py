@@ -71,7 +71,7 @@ from cmdb.models.object_group_model import ObjectGroupMode
 from cmdb.models.log_model import LogInteraction
 from cmdb.models.log_model.log_action_enum import LogAction
 from cmdb.models.log_model.cmdb_object_log import CmdbObjectLog
-from cmdb.models.log_model.object_log_constants import ObjectLogKey
+from cmdb.models.log_model.object_log_constants import LogSnapshotKey, ObjectLogKey
 from cmdb.framework.rendering.render_result import RenderResult
 from cmdb.framework.rendering.render_lookups import RenderLookups
 from cmdb.framework.rendering.render_constants import RenderTypeInfoKey
@@ -138,7 +138,9 @@ def handle_notify_webhooks(
 def render_single_object(
         target_object: CmdbObject,
         request_user: CmdbUser,
-        shared_lookups: RenderLookups | None = None) -> RenderResult | None:
+        shared_lookups: RenderLookups | None = None,
+        *,
+        internal: bool = False) -> RenderResult | None:
     """
     Renders one CmdbObject, or returns None when it cannot be rendered
 
@@ -149,9 +151,11 @@ def render_single_object(
 
     Args:
         target_object (CmdbObject): The CmdbObject to render
-        request_user (CmdbUser): The CmdbUser the render is performed for (drives ACL and references)
+        request_user (CmdbUser): The CmdbUser the render is performed for (drives the access rules and references)
         shared_lookups (RenderLookups | None): The types and users earlier renders of the request read - a bulk
             write's logs share them, so the type and the users are read once, not once per object
+        internal (bool): Render as an internal caller - no access judged, the user only selects the tenant
+            database (``CmdbMultiRender``). Defaults to False
 
     Returns:
         RenderResult | None: The rendered object, or None when it could not be rendered
@@ -160,6 +164,7 @@ def render_single_object(
         [target_object],
         request_user,
         shared_lookups=shared_lookups,
+        internal=internal,
     ).result(single_object=True)
 
     return rendered if isinstance(rendered, RenderResult) else None
@@ -202,9 +207,9 @@ def build_object_log_data(
         object_id (int): public_id of the changed object
         version (str): The object's version the entry records
         comment (str): The comment stored on the entry
-        render_result (RenderResult): The object as rendered - the log view draws it with the renderer, and
-            its type information names the type the entry is stamped with; the writer's ``allowed_operations`` and
-            ``field_access`` are left out of the stored snapshot
+        render_result (RenderResult): The object as rendered internally (``internal=True``) - the log view draws it
+            with the renderer, and its type information names the type the entry is stamped with. Its person surfaces
+            are raw, marked ``LogSnapshotKey.PERSONS_RAW``: a read of the entry labels them for its reader
         changes (Any): The field-level diff, or None when the action records none. Defaults to None
         rule_changes (list[dict[str, Any]] | None): What the Field Rules changed on the write - stored only when
             not empty. Defaults to None
@@ -224,8 +229,9 @@ def build_object_log_data(
         ObjectLogKey.USER_ID.value: request_user.get_public_id(),
         ObjectLogKey.USER_NAME.value: request_user.get_display_name(),
         ObjectLogKey.COMMENT.value: comment,
-        ObjectLogKey.RENDER_STATE.value: json.dumps(snapshot, default=default).encode('UTF-8'),
-        # What the log reads are judged by: the type ACL stage matches on it, also once the object is gone
+        ObjectLogKey.RENDER_STATE.value: json.dumps({**snapshot.to_json(), LogSnapshotKey.PERSONS_RAW.value: True},
+                                                    default=default).encode('UTF-8'),
+        # What the log reads are judged by: the access stage matches on it, also once the object is gone
         ObjectLogKey.TYPE_ID.value: render_result.type_information.get(RenderTypeInfoKey.TYPE_ID.value),
     }
 
@@ -310,12 +316,14 @@ def log_object_change(
     """
     Renders a CmdbObject and writes its change-log entry, best-effort
 
-    The one path every single-object log entry takes: render, build, write. An object that cannot be
+    The one path every single-object log entry takes: render, build, write. The render is an internal one - the log
+    records what happened, credited to the acting user, also when they may not view the object (the person sync of a
+    user manager, a create-only role); who may read the entry is decided when it is read. An object that cannot be
     rendered (its type is gone) and any error on the way are reported under ``OBJECT_LOG_LOST_MARKER``
     and answered with False - never raised, because the object write is already done
 
     Args:
-        request_user (CmdbUser): The user credited with the change; the render is performed for them
+        request_user (CmdbUser): The user credited with the change; selects the tenant database of the render
         logs_manager (LogsManager): Manager used to persist the entry
         action (LogAction): The action the entry records
         target_object (CmdbObject): The object as it is after the change
@@ -331,7 +339,8 @@ def log_object_change(
     object_id: int = target_object.get_public_id()
 
     try:
-        render_result: RenderResult | None = render_single_object(target_object, request_user, shared_lookups)
+        render_result: RenderResult | None = render_single_object(target_object, request_user, shared_lookups,
+                                                                  internal=True)
 
         if render_result is None:
             report_lost_object_log(action, object_id, 'the object could not be rendered')

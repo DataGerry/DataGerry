@@ -52,7 +52,8 @@ def cache_objects_and_types(
         type_cache (dict[int, dict[str, Any]]): Type cache keyed by public_id, mutated in place
         objects_manager (ObjectsManager): Manager used to fetch missing objects
         types_manager (TypesManager): Manager used to fetch missing types
-        request_user (CmdbUser): The user the document is built for; their READ ACL filters the objects
+        request_user (CmdbUser): The user the document is built for; their access rules (VIEW)
+            filter the objects
     """
     missing_ids = [oid for oid in object_ids if oid not in object_cache]
     if missing_ids:

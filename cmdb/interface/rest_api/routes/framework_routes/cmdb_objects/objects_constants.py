@@ -24,7 +24,7 @@ REST surface: query parameters, response keys and the routes' own limits
 from typing import Any
 
 from cmdb.utils import BaseStrEnum
-from cmdb.class_schema.write_schema_helper import build_update_schema
+from cmdb.class_schema.write_schema_helper import build_update_schema, build_write_schema
 from cmdb.manager.objects_manager_constants import TYPE_GROUP_COUNT_KEY, TYPE_GROUP_ID_KEY
 from cmdb.models.log_model.object_log_constants import OBJECT_LOG_LOST_MARKER
 from cmdb.models.object_model import CmdbObject
@@ -41,6 +41,7 @@ __all__: list[str] = [
     'BULK_PATCH_NO_CHANGE_MESSAGE',
     'BULK_PATCH_ACTIVE_NOT_BOOLEAN_MESSAGE',
     'OBJECT_UPDATE_SERVER_OWNED_KEYS',
+    'OBJECT_CREATE_SCHEMA',
     'OBJECT_COMMENT_RULE',
     'LOCATION_SCOPE_CACHE_KEY',
     'OBJECT_UPDATE_SCHEMA',
@@ -104,8 +105,9 @@ OBJECT_IDS_REQUIRED_MESSAGE: str = "A bulk change must name its Objects in 'obje
 # The key of the caller's view of the location tree in ObjectWriteContext.read_scope_cache - worked out once per
 # request
 LOCATION_SCOPE_CACHE_KEY: str = 'location_scope'
-# The keys a PUT body may carry but the server always takes from the stored object (or stamps itself). Dropped from
-# the update schema, so the validator purges them; public_id stays, the route pins it
+# The keys a PUT or create body may carry but the server always takes from the stored object or stamps itself.
+# Dropped from the update and the create schema, so the validator purges them; public_id stays (the PUT route pins it,
+# a create may name an unused one)
 OBJECT_UPDATE_SERVER_OWNED_KEYS: frozenset[str] = frozenset({
     CmdbObjectKey.AUTHOR_ID.value,
     CmdbObjectKey.CREATION_TIME.value,
@@ -121,7 +123,7 @@ PUT_DROPS_STORED_FIELDS_MESSAGE: str = (
 PUT_PATH_ID_NOT_LISTED_MESSAGE: str = (
     "The Object in the path ({public_id}) must be one of the Objects named in 'objectIDs'!"
 )
-# An Object keeps its type: its stored fields, ACL and type-bound data all belong to that type
+# An Object keeps its type: its stored fields and type-bound data all belong to that type
 PUT_CHANGES_TYPE_MESSAGE: str = (
     "An Object's type cannot be changed - Object {public_id} is of type {stored_type_id}, the update names "
     "{sent_type_id}!"
@@ -200,6 +202,11 @@ class ObjectPatchKey(BaseStrEnum):
 # The edit-log comment a write body may carry - by PATCH and by PUT alike. Never stored on the object: the update
 # takes it off for the log, where a null one is the empty comment
 OBJECT_COMMENT_RULE: dict[str, Any] = {'type': 'string', 'required': False, 'nullable': True, 'empty': True}
+
+# The create body's schema: the document schema without the keys the server stamps on a new object (the creator is the
+# request user, the edit stamp empty, the time and the version the server's), so the validator purges them - a create
+# cannot claim another author or a fake edit time. public_id stays: a create may name an unused id
+OBJECT_CREATE_SCHEMA: dict[str, Any] = build_write_schema(CmdbObject.SCHEMA, OBJECT_UPDATE_SERVER_OWNED_KEYS)
 
 # The PUT body's schema: the document schema without the server-owned keys and without defaults, so a key the body
 # leaves out stays out and keeps its stored value - plus the edit-log comment, which the document does not declare

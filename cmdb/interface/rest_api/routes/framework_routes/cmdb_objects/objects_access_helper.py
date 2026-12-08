@@ -17,7 +17,8 @@
 The read-access check other routes run on a CmdbObject before they answer something ABOUT it
 
 A route that serves data hanging off one object - its logs, its relation tabs - is as readable as the object
-itself, and answers like ``GET /objects/<id>`` does: 403 when the caller's groups may not read the object's type.
+itself, and answers like ``GET /objects/<id>`` does: 403 when the caller's access rules do not let them view the
+object - its Type and the scope conditions judged on the object itself.
 Whether a missing object is refused is the caller's choice - the object's logs outlive it, its relations do not.
 
 The write check (``abort_unless_write_allowed``) is the access engine's decision on the object itself: the Type of
@@ -68,12 +69,12 @@ def read_object_or_abort(
     missing_message: str | None = None,
 ) -> dict[str, Any] | None:
     """
-    Reads a CmdbObject through the caller's READ ACL, refusing an object the caller may not read
+    Reads a CmdbObject through the caller's access rules, refusing an object the caller may not view
 
     Args:
         object_id (int): public_id of the CmdbObject
-        request_user (CmdbUser | None): The caller; None is an internal caller, which no ACL applies to
-        objects_manager (ObjectsManager): Manager used to read the object through the caller's ACL
+        request_user (CmdbUser | None): The caller; None is an internal caller, which no access rule applies to
+        objects_manager (ObjectsManager): Manager used to read the object through the caller's access rules
         denied_message (str): The message of the 403
         missing_message (str | None): The message of a 404 for an object that does not exist, or None to
             answer None for it instead. Defaults to None

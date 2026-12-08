@@ -16,10 +16,10 @@
 """
 The sync engine: one user or user group mirrored into its person or person group
 
-**It writes as the system.** The objects are written through the objects manager without a user, so no Type ACL of
-the acting user judges them, and past the lock that keeps clients off the synced values - the sync is the one writer
-those values have. The acting user is credited: the author of a created person, the editor of an edit, the user its
-change log and webhook name.
+**It writes as the system.** The objects are written through the objects manager without a user, so the acting
+user's access rules do not judge them, and past the lock that keeps clients off the synced values - the sync is the
+one writer those values have. The acting user is credited: the author of a created person, the editor of an edit,
+the user its change log and webhook name.
 
 **Every write is recorded in the caller's ledger**, so the caller decides what is undone together - the user write
 and its sync, say. Nothing is written while the user sync is off: the reconciliation pass that switches it on again

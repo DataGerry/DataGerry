@@ -255,7 +255,7 @@ class BaseManager(OtherCollectionAccessMixin, PublicIdCounterAccessMixin):
         records: bool = False
     ) -> None:
         """
-        Narrows a query's criteria to the CmdbTypes the user's groups may access
+        Narrows a query's criteria to what the user's access rules grant
 
         **The criteria, not the pipeline**, and that is the whole point. A paginated read runs two
         aggregations - the rows and the count - and the count is built from the criteria alone, so an

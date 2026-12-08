@@ -18,7 +18,8 @@ References to persons and person groups, which are objects of a Type carrying PE
 
 An ISMS document names a person or a group by its object id and says which with the marker (its ``*_ref_type``). An
 object counts as a person when its stored ``special_type`` is PERSON - an object carries its Type's marker, so no Type
-is read to tell. What a caller may see of one is decided by the READ ACL of its Type:
+is read to tell. What a caller may see of one is decided by the caller's access rules (view), object by
+object:
 
   - ``resolve_marked_objects``: which of the named ids are objects of the marker, and which of those the caller may not
     read - the write check of an ISMS document

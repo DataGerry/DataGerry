@@ -53,7 +53,7 @@ class ReferencePrefetch:
         types_manager (TypesManager): Resolves the kind of a legacy stored field that carries no 'type'
         objects_cache (dict[int, CmdbObject]): The render's cache; what is in it is not loaded again
         problems (RenderProblemLog): Where a failed load and a stored field the type dropped are reported
-        read_scope (ReferenceReadScope): The READ ACL every load is narrowed by; what a load did not
+        read_scope (ReferenceReadScope): The view scope every load is narrowed by; what a load did not
             answer is recorded there and not asked for again
     """
 
@@ -73,7 +73,7 @@ class ReferencePrefetch:
             types_manager (TypesManager): Resolves the kind of a legacy untyped stored field
             objects_cache (dict[int, CmdbObject]): The render's cache, read and never written here
             problems (RenderProblemLog): The render's problem log
-            read_scope (ReferenceReadScope): The render's READ ACL
+            read_scope (ReferenceReadScope): The render's view scope
         """
         self.objects_manager: ObjectsManager = objects_manager
         self.types_manager: TypesManager = types_manager

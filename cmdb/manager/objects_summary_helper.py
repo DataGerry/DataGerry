@@ -27,7 +27,7 @@ callers can drift into producing different text for the same object.
 
 A person selector among the summary fields holds object ids; the line shows them as the labels of the persons and
 groups the reader may see, through the caller's ``PersonLabeller`` (built by ``person_selector``, which reads the
-reader's ACL - this module reads nothing). Without a labeller a person value is left out of the line, never written as
+reader's access rules - nothing read here). Without a labeller a person value is left out of the line, never written as
 ids. The labeller is called once per batch of lines, and only when a line has a person value to show
 """
 from logging import Logger, getLogger

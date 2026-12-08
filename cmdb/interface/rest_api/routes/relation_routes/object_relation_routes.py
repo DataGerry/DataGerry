@@ -782,14 +782,15 @@ def _build_tab_instance_rows(
     Projects a page of CmdbObjectRelations into relation-tab rows with their counterpart resolved
 
     The counterpart is the object on the other side of the relation, so the side to resolve is the
-    opposite of the tab's role. All counterparts of the page are rendered in one ACL-scoped batch;
+    opposite of the tab's role. All counterparts of the page are rendered in one batch scoped by the caller's
+    access rules;
     a row whose counterpart is missing or inactive carries `None`. A counterpart the caller may not read
     never reaches this point - the manager leaves its relation out of the page
 
     Args:
         instances (list[dict[str, Any]]): The page's CmdbObjectRelation documents
         role (str): The role the tab's own object plays ('parent' or 'child')
-        request_user (CmdbUser): The user requesting the page (for ACL-scoped rendering)
+        request_user (CmdbUser): The user requesting the page (whose access rules scope the rendering)
         objects_manager (ObjectsManager): Manager used to read the counterpart objects
 
     Returns:

@@ -16,7 +16,7 @@
 """
 Constants for the license REST routes
 
-Names the route paths, the ACL right strings and the response-payload keys used by the license
+Names the route paths, the right strings and the response-payload keys used by the license
 blueprints, so the route handlers carry no bare string literals - and the message a refused activation answers
 for each verification failure
 """
@@ -33,7 +33,7 @@ ACTIVATE_LICENSE_ROUTE: str = '/activate'
 LICENSE_ENTITLEMENTS_ROUTE: str = '/entitlements'
 SUBSCRIPTION_LICENSE_ROUTE: str = '/subscription'
 
-# ACL rights
+# Rights
 ACTIVATION_VIEW_RIGHT: str = 'base.license.activation.view'
 LICENSE_VIEW_RIGHT: str = 'base.license.view'
 LICENSE_EDIT_RIGHT: str = 'base.license.edit'

@@ -19,8 +19,8 @@ Functional tests: the reads of a bulk PATCH of placed devices, counted at the dr
 Ten devices, each placed in the location tree, with an interface row in a subnet and an owner (a person). A bulk
 PATCH changing one text field reads, per collection, what is pinned here - per request where the read is per request
 by nature, per object where it is the object's own: an unchanged placement and unchanged interface rows are not
-judged again, the scope blocks of the selection are refreshed once, the edit logs' renders share the persons they
-resolve. A step reading again per object raises a count
+judged again, the scope blocks of the selection are refreshed once, the edit logs' renders read no person - their
+snapshots keep the owners' ids, labelled when a log is read. A step reading again per object raises a count
 """
 from collections import Counter
 from http import HTTPStatus
@@ -58,13 +58,11 @@ COUNTED_READS: tuple[str, ...] = ('find', 'aggregate', 'distinct', 'count_docume
 
 # The scope blocks of the selection: one distinct of the objects naming it, the objects read back, the supernets
 SCOPE_OBJECT_READS: int = 3
-# The edit logs' renders resolve each owner once for the request, and its Type with it
-PERSON_READS: int = PERSON_COUNT
 # The reads of one bulk PATCH of the ten devices on the collections pinned here - one object read per target,
-# every other read once per request (31 in all)
+# every other read once per request (16 in all)
 EXPECTED_READS: dict[str, int] = {
-    'framework.objects': DEVICE_COUNT + PERSON_READS + SCOPE_OBJECT_READS,
-    'framework.types': 1 + PERSON_READS,
+    'framework.objects': DEVICE_COUNT + SCOPE_OBJECT_READS,
+    'framework.types': 1,
     'framework.locations': 1,
     'framework.objectRelations': 1,
 }

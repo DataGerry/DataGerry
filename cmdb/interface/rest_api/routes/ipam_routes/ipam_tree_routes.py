@@ -36,9 +36,9 @@ the tree. The write and delete guards make that unreachable, but nothing reports
 ever gets there.
 
 Like the rest of the folder the surface sits behind the licensed IPAM feature (the blueprint is
-gated in ``init_rest_api``) and the ``IpamRight.VIEW`` right. The reads ARE narrowed by the object
-ACL: every builder drops the CmdbTypes the caller may not READ (``read_scope.resolve_read_scope``),
-so a SUPERNET or SUBNET of a hidden type is in no block
+gated in ``init_rest_api``) and the ``IpamRight.VIEW`` right. The reads ARE narrowed by the caller's
+access rules: every builder drops the objects the caller may not view (``read_scope.resolve_read_scope``),
+so a hidden SUPERNET or SUBNET is in no block
 """
 from logging import Logger, getLogger
 from typing import Any

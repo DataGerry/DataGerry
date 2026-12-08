@@ -28,8 +28,8 @@ ids":
 * the ``find_*_referencing_*`` finders combine the two for one referenced object, as the CI Explorer
   walks it
 
-None of them applies an ACL: the delete guards enforce an invariant over every stored object, not
-only over what the caller may read (see ``ObjectsManager.find_objects``). The overview helper
+None of them applies the caller's access rules: the delete guards enforce an invariant over every stored object,
+not only over what the caller may read (see ``ObjectsManager.find_objects``). The overview helper
 (``load_vlans_by_subnets``) answers a richer {'public_id', 'name'} shape grouped by subnet instead
 """
 from collections.abc import Collection, Iterable
@@ -87,7 +87,7 @@ def find_references(objects_manager: ObjectsManager, criteria: dict[str, Any], l
     """
     The objects matching a reference filter, as {'public_id', 'type_id'} dicts in ascending public_id
 
-    Reads the two keys only (``REFERENCE_PROJECTION``), never the whole document, and no ACL (see the
+    Reads the two keys only (``REFERENCE_PROJECTION``), never the whole document, and no access scope (see the
     module docstring). A stored document without an integer public_id is left out: it cannot be named
     in a message, and an object without one is unreadable everywhere else too
 
@@ -141,7 +141,7 @@ def resolve_special_type_document(
     Returns the stored CmdbType document marked with the given SpecialType, or None if none exists
 
     The callers that only need the public_id go through ``resolve_special_type_id``; this one exists
-    for the callers that need something else off the same document - the ACL, for instance - so they
+    for the callers that need something else off the same document - its access check, for instance - so they
     do not query the same type twice
 
     Args:

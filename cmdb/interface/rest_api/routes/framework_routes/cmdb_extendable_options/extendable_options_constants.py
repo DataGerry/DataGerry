@@ -16,7 +16,7 @@
 """
 Constants used by the CmdbExtendableOption REST routes
 
-Holds the ACL rights each endpoint guards on. The document keys moved to
+Holds the rights each endpoint guards on. The document keys moved to
 ``cmdb.models.extendable_option_model.extendable_option_constants`` (ExtendableOptionKey) and the
 referencing-collection field names to ``cmdb.framework.extendable_options`` - both are shared with
 the predefined-data factories and the database updaters, so neither can be owned by the REST layer.
@@ -26,7 +26,7 @@ from cmdb.utils import BaseStrEnum
 
 
 class ExtendableOptionRight(BaseStrEnum):
-    """Per-endpoint ACL rights checked by the CmdbExtendableOption route ``protect`` decorators."""
+    """Per-endpoint rights checked by the CmdbExtendableOption route ``protect`` decorators."""
     ADD = 'base.framework.extendableOption.add'
     VIEW = 'base.framework.extendableOption.view'
     EDIT = 'base.framework.extendableOption.edit'

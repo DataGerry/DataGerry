@@ -21,6 +21,7 @@ names one to one, and declares `current_render_time` as the bson extended-JSON `
 which the `json_codec.default` hook produces from the raw datetime left in place here.
 """
 from datetime import datetime
+from typing import Any
 
 from cmdb.framework.rendering.render_result import RenderResult
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -84,3 +85,22 @@ class TestRenderProblems:
         result.render_problems.append({})
 
         assert 'render_problems=1 items' in str(result)
+
+
+class TestFromJson:
+    """`from_json` - a stored snapshot read back."""
+
+    def test_the_serialised_form_comes_back(self) -> None:
+        """Every declared attribute taken as it was stored"""
+        stored: dict[str, Any] = {**RenderResult().to_json(), 'summary_line': 'Thing #5',
+                                  'fields': [{'name': 'n', 'value': 1}], 'current_render_time': {'$date': 1}}
+
+        assert RenderResult.from_json(stored).to_json() == stored
+
+    def test_a_missing_key_keeps_its_default_and_an_unknown_one_is_dropped(self) -> None:
+        """A key the model does not declare is not passed on"""
+        result: RenderResult = RenderResult.from_json({'summary_line': 'x', 'persons_raw': True})
+
+        assert (result.summary_line, result.fields) == ('x', [])
+        assert 'persons_raw' not in result.to_json()
+

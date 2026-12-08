@@ -24,7 +24,8 @@ the portal never sends. The two endpoints differ in one way that matters to the 
 * the API-KEY answer (``/datagerry/auth/subscription``, with ``x-api-key``) lists exactly ONE subscription: the one
   the key belongs to
 
-Both carry the account's ``email``, ``user_name`` and ``password``; the login answer also its ``api_level``
+Both carry the account's ``email``, ``user_name`` and ``password``; the login answer also its ``api_level``. Every
+subscription carries ``is_admin`` (whether the account administers it) unless a test leaves it out
 """
 from typing import Any
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -45,6 +46,7 @@ def portal_subscription(
         api_key: str | None = None,
         subscription_id: int = DEFAULT_SUBSCRIPTION_ID,
         name: str = DEFAULT_SUBSCRIPTION_NAME,
+        is_admin: bool | None = True,
     ) -> dict[str, Any]:
     """
     One entry of an answer's ``subscriptions`` list
@@ -56,6 +58,8 @@ def portal_subscription(
         api_key (str | None): The subscription's API key; left out when None
         subscription_id (int): The subscription's id, which the frontend sends back to pick one
         name (str): The subscription's display name
+        is_admin (bool | None): Whether the account administers the subscription; left out when None (a portal that
+            does not send the flag)
 
     Returns:
         dict[str, Any]: The subscription entry
@@ -70,6 +74,9 @@ def portal_subscription(
 
     if api_key is not None:
         subscription['api_key'] = api_key
+
+    if is_admin is not None:
+        subscription['is_admin'] = is_admin
 
     return subscription
 

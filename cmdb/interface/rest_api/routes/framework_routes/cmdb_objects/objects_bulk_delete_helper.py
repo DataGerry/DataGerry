@@ -149,8 +149,8 @@ def guard_delete_target_types(
 
     Raises:
         HTTPException: 404 when a target's type is missing
-        ObjectsManagerDeleteError / AccessDeniedError: When a type is deactivated, its ACL denies DELETE or a target's
-            scope conditions do not match it
+        ObjectsManagerDeleteError / AccessDeniedError: When a type is deactivated, the access rules deny
+            delete or a target's scope conditions do not match it
     """
     for target in targets:
         type_id: int | None = target.get(CmdbObjectKey.TYPE_ID.value)
