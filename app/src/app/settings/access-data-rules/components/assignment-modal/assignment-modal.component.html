@@ -108,9 +108,11 @@
       (clicked)="activeModal.dismiss()">
     </app-button>
     <app-button dgModalFooter variant="outline" tone="neutral" icon="fas fa-chart-pie"
-      label="Preview" type="button" [disabled]="isSaving()" (clicked)="onPreview()">
+      label="Preview" type="button" [disabled]="isSaving() || !!previewBlockedReason()"
+      [title]="previewBlockedReason()" (clicked)="onPreview()">
     </app-button>
-    <app-button dgModalFooter variant="solid" tone="brand" type="submit" [label]="isEditMode ? 'Save' : 'Create'">
+    <app-button dgModalFooter variant="solid" tone="brand" type="submit" [label]="isEditMode ? 'Save' : 'Create'"
+      [disabled]="!!submitBlockedReason()" [title]="submitBlockedReason()">
     </app-button>
   </dg-modal>
 </form>
