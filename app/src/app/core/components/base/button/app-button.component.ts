@@ -98,6 +98,9 @@ export class ButtonComponent {
     /** Popup kind this button opens, e.g. 'menu' or 'dialog'. */
     readonly ariaHasPopup = input<string>('');
 
+    /** Ids of elements that describe this button, e.g. a hint or an error. */
+    readonly ariaDescribedBy = input<string>('');
+
     /** Counter shown after the label, e.g. the number of selected rows. Leave null for none. */
     readonly badge = input<string | number | null>(null);
 
