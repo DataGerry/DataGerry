@@ -16,7 +16,7 @@
 """
 Integration tests for `route_utils.resolve_api_key_user` against a real MongoDB
 
-The real `set_admin_user` wraps every failure in a `UsersManagerInsertError`; with a lost connection under it, the
+The real `ensure_tenant_user` wraps every failure in a `UsersManagerInsertError`; with a lost connection under it, the
 resolution re-raises the outage itself, so the app answers 503 instead of the old 400. A stored active user is
 resolved and brought up to date, a deactivated one is the 401, and an account without a subscription the 401 too
 """
@@ -78,7 +78,7 @@ def test_a_deactivated_user_is_a_401(portal_user) -> None:
 
 
 def test_an_outage_under_the_user_sync_is_re_raised_as_itself(portal_user) -> None:
-    """The real set_admin_user wraps it into UsersManagerInsertError; the outage is what reaches the app"""
+    """The real ensure_tenant_user wraps it into UsersManagerInsertError; the outage is what reaches the app"""
     payload: dict[str, Any] = portal_user(True)
 
     with patch.object(UsersManager, 'get_user_by', side_effect=DocumentNetworkError('lost')):

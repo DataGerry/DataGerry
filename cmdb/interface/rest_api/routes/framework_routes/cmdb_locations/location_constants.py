@@ -22,7 +22,7 @@ from cmdb.utils import BaseStrEnum
 
 class LocationRight(BaseStrEnum):
     """
-    The ``base.framework.location.*`` ACL rights enforced by the CmdbLocation routes
+    The ``base.framework.location.*`` rights enforced by the CmdbLocation routes
 
     The routes read the tree and move nodes; a node is created and removed with the object it stands for, behind the
     object rights - so the family has no add or delete right

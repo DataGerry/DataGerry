@@ -21,7 +21,8 @@ Gathers everything backing the ``/rest/logs`` endpoints in one place, mirroring 
 
     logs_routes.py      ``logs_blueprint`` - the CmdbLog read/delete endpoints
     logs_helper.py      route-level helpers shared by the list handlers
-    logs_constants.py   ACL rights, document keys and query operators used by those routes
+    logs_snapshot_helper.py  each answered snapshot masked for its reader
+    logs_constants.py   rights, document keys and query operators used by those routes
 
 The handlers delegate their domain logic to ``LogsManager``.
 """

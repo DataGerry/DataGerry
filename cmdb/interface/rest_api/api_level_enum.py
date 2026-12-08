@@ -18,7 +18,7 @@ Implementation of ApiLevel - which routes the cloud API key may reach
 
 An API level belongs to ONE channel: the hosted cloud's API, a request carrying HTTP Basic credentials and an
 `x-api-key`, checked against the Service Portal account (`route_utils.verify_api_access`). It is not an
-authorisation check: what a caller may do is decided by the rights (`APIBlueprint.protect`) and the type ACLs.
+authorisation check: what a caller may do is decided by the rights (`APIBlueprint.protect`) and the access rules.
 On-premise no level is checked at all - the licensed REST API (HTTP Basic, the `REST_API` feature) reaches every
 route the user's rights allow, `LOCKED` ones included - and a cloud request with a Bearer token, which is how the
 DataGerry frontend calls, skips the check as well

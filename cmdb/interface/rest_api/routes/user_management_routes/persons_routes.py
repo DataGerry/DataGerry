@@ -19,7 +19,8 @@ The ``/persons`` routes - a layer over the objects of the Types carrying PERSON
 A person is an object (``person_records_helper``); these routes keep the old request and response shape: a record
 ``{public_id, display_name, first_name, last_name, phone_number, email, groups}``, ``public_id`` the object id,
 ``groups`` the readable groups whose members hold it. Every route asks the object right of its operation and the
-Type's ACL - the person rights are gone. ADMIN level, no licence gate: persons are needed in every edition
+caller's access rules on the Type - there are no person rights. ADMIN level, no licence gate: persons are needed in
+every edition
 """
 from http import HTTPStatus
 from typing import Any
@@ -109,7 +110,7 @@ def insert_cmdb_person(data: dict[str, Any], request_user: CmdbUser) -> Response
         request_user (CmdbUser): User requesting this data
 
     Raises:
-        HTTPException: what the object create answers (400 for a broken rule, 403 for the Type's ACL), 400 / 403
+        HTTPException: what the object create answers (400 for a broken rule, 403 for the access rules), 400 / 403
             for a group of ``groups`` that is none or the writer may not read or update, 400 without a default Type
 
     Returns:

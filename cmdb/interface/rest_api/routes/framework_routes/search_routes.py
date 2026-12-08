@@ -25,8 +25,9 @@ The two REST routes of the object search
 
 Both routes ask for `SearchRight.VIEW` - the object-view right every object read asks for - so a group
 that may not open an object cannot read it, or count it, through the search box either. Both then build
-their pipeline with the request user and READ permission, so the type ACL is in the aggregation before
-it reaches the database: the right decides whether a caller may search at all, the ACL what they find.
+their pipeline with the request user and READ permission, so the access rules' view filter is in the aggregation
+before it reaches the database: the right decides whether a caller may search at all, the access rules what they
+find.
 
 Request parameters are strict: a non-numeric `?limit=` / `?skip=` or an unrecognised `?resolve=` is a
 400, not a silently substituted default. Werkzeug's `request.args.get(..., type=int)` does the
@@ -75,7 +76,7 @@ LOGGER: Logger = getLogger(__name__)
 
 search_blueprint = APIBlueprint('search_rest', __name__, url_prefix='/search')
 
-#: `?query=` when the client sends none - an empty parameter list, i.e. "match everything the ACL allows"
+#: `?query=` when the client sends none - an empty parameter list, i.e. "match everything the access rules allow"
 EMPTY_QUERY: str = '[]'
 
 #: `?skip=` when the client sends none - start at the first match
@@ -152,7 +153,7 @@ def quick_search_result_counter(request_user: CmdbUser) -> Response:
     Aggregates and returns quick search result counts (active, inactive, total) for the given user
 
     Backs the search bar's live counter, so it runs on every keystroke: one aggregation, and the
-    pipeline carries the ACL filter for the requesting user. Requires ``SearchRight.VIEW``, like every
+    pipeline carries the access rules' view filter for the requesting user. Requires ``SearchRight.VIEW``, like every
     object read - a count of objects the caller may not open is a read of them too. The term is matched
     like a TEXT term of the search (``QuickSearchPipelineBuilder``), so the total equals the search's total for
     the same term and caller - a term that is not a usable pattern (``*``) is counted as literal text, not refused
@@ -211,8 +212,8 @@ def search_framework(request_user: CmdbUser) -> Response:
     `?resolve=true` renders referenced CmdbObjects instead of their ids.
 
     Requires ``SearchRight.VIEW``, the right every object read asks for. The criteria are then built
-    with the request user and READ permission, so the pipeline the searcher runs is ACL-filtered
-    before it reaches the database.
+    with the request user and READ permission, so the pipeline the searcher runs is filtered by the
+    caller's access rules before it reaches the database.
 
     Two failure modes this route has to avoid:
 

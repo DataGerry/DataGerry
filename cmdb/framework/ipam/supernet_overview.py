@@ -70,7 +70,7 @@ from cmdb.framework.ipam.references_constants import IPAM_OBJECT_CHECK_PROJECTIO
 
 # The only two keys a subnet row is built from: the id it is addressed by, and the `fields` list its CIDR and
 # address-family selector are read out of (`extract_field_value` looks nowhere else). Without a projection every
-# subnet document is loaded whole - multi-data sections, ACL, audit fields - only to be discarded, and the overview
+# subnet document is loaded whole - multi-data sections, audit fields - only to be discarded, and the overview
 # and the export both load every subnet of the supernet
 # A subnet row needs its public_id and two of its fields - the CIDR and the address family
 # (``compute_subnet_row`` / ``subnet_family``). The rows are linked into a tree from the WHOLE set of a

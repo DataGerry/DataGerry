@@ -523,7 +523,7 @@ def send_webhook_event(
         # Only active webhooks subscribed to this operation - read once per request, however many objects it writes
         webhooks: list[Any] = read_subscribed_webhooks(request_user, operation)
 
-        # Only to webhooks whose owner may read the object - the payload leaves the installation's ACL behind
+        # Only to webhooks whose owner may read the object - the payload leaves the access rules behind
         if webhooks:
             webhooks = scope_webhooks_to_owners(
                 webhooks,

@@ -22,7 +22,7 @@ the references fan out: N reference fields per object are N + N**2 + N**3 resolu
 document and does it one LEVEL at a time instead: all objects one hop away are rendered in a single
 `CmdbMultiRender`, whose prefetch already loads the next hop. An object is taken from the prefetch caches when they
 hold it; the ones they do not (a plain reference inside a reference section's object) are loaded in one query per
-level - through the caller's READ ACL, the same rule the prefetch applies. What a document extracts per object and
+level - through the caller's access, the same rule the prefetch applies. What a document extracts per object and
 depth is remembered, so a reference reached twice - or an `object(id)` the root already reached - costs nothing more
 
 The extracted data is shared between the places that reach it. The template engine's sandbox does not freeze it, so a
@@ -135,7 +135,7 @@ class DocumentReferenceResolver:
 
     Attributes:
         request_user (CmdbUser | None): The user the document is rendered for - every object is read through their
-            READ ACL
+            access rules
         objects (dict[int, CmdbObject]): The readable objects known so far, from the renders' prefetch caches and
             the level loads
         renders (dict[int, RenderResult]): Every object rendered for the document, by public_id
@@ -310,7 +310,7 @@ class DocumentReferenceResolver:
 
     def _load(self, public_ids: set[int]) -> None:
         """
-        Loads objects through the caller's READ ACL; an id that does not come back is unresolvable
+        Loads objects through the caller's access rules; an id that does not come back is unresolvable
 
         Args:
             public_ids (set[int]): The ids to load

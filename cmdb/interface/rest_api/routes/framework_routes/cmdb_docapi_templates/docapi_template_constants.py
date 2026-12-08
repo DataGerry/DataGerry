@@ -16,7 +16,7 @@
 """
 Shared constants for the DocapiTemplate REST routes
 
-Names the ACL rights guarding the DocapiTemplate routes so the routes reference enum members
+Names the rights guarding the DocapiTemplate routes so the routes reference enum members
 instead of repeating the literal right strings, the media type and file extension the render
 route answers a rendered document with, the query parameters the template list reads besides its
 collection parameters, and the messages the routes answer with.
@@ -97,7 +97,7 @@ TEMPLATE_RENAME_REFUSED_MSG: str = ("The 'name' of a template is not changable -
 
 class DocapiTemplateRight(BaseStrEnum):
     """
-    ACL right identifiers guarding the DocapiTemplate REST routes
+    Right identifiers guarding the DocapiTemplate REST routes
     """
     ADD = 'base.docapi.template.add'
     VIEW = 'base.docapi.template.view'

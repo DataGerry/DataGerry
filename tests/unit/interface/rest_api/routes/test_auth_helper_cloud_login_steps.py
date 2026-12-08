@@ -147,7 +147,7 @@ class TestPrepareCloudLoginUser:
         """Runs the step with the tenant helpers patched; the answer and the ensure_tenant_database mock"""
         with _app(unavailable).test_request_context(), \
              patch(f'{PATH}.ensure_tenant_database', side_effect=ensure) as init, \
-             patch(f'{PATH}.set_admin_user', side_effect=admin), \
+             patch(f'{PATH}.ensure_tenant_user', side_effect=admin), \
              patch(f'{PATH}.retrieve_user', side_effect=retrieve, return_value=user):
             return auth_helper.prepare_cloud_login_user(PORTAL_USER, subscription), init
 
@@ -165,7 +165,7 @@ class TestPrepareCloudLoginUser:
 
     def test_a_setup_another_login_holds_is_a_503(self) -> None:
         """The setup lock stayed held - nothing of the user is read or written"""
-        with patch(f'{PATH}.set_admin_user') as admin:
+        with patch(f'{PATH}.ensure_tenant_user') as admin:
             assert _refusal(lambda: self._prepare(ensure=SettingsSectionLockHeldError('held'))) == (
                 HTTPStatus.SERVICE_UNAVAILABLE, CloudLoginMessage.TENANT_SETUP_IN_PROGRESS.value)
 

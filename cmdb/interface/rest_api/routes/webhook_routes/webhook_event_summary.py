@@ -21,7 +21,7 @@ the field-level diff. The list answers only the scalar keys (``WEBHOOK_EVENT_SUM
 shows nothing else, and a page of snapshots costs whole documents per row. ``GET /webhook_events/<id>`` still
 answers the whole event, so a caller that needs what was sent reads it there.
 
-The trim happens in the database: ``build_event_list_criteria`` appends a ``$project`` stage AFTER the object-ACL
+The trim happens in the database: ``build_event_list_criteria`` appends a ``$project`` stage AFTER the object view
 masking stage and the caller's ``?filter=`` stages, so a filter still sees every field it saw before and MongoDB
 sends only the summary. Sorting and paging run on summary keys, after it
 """
@@ -56,10 +56,10 @@ def build_event_list_criteria(
         caller_criteria: list[dict[str, Any]],
     ) -> list[dict[str, Any]]:
     """
-    Orders the list's pipeline stages: the object-ACL mask first, the caller's filter, the summary last
+    Orders the list's pipeline stages: the object view mask first, the caller's filter, the summary last
 
     Args:
-        masking_stage (dict[str, Any] | None): The object-ACL mask (``build_event_masking_stage``), None when
+        masking_stage (dict[str, Any] | None): The object view mask (``build_event_masking_stage``), None when
             nothing is denied
         caller_criteria (list[dict[str, Any]]): The caller's ``?filter=`` and search stages, as given
 

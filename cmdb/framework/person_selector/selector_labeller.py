@@ -16,9 +16,10 @@
 """
 The labeller summary lines are composed with: a person selector value as the text the reader sees
 
-``objects_summary_helper`` composes the ``Type #id - a | b`` line in the manager layer, which reads no ACL; the caller
-hands it this labeller, built from the reader's hidden Types. A value shows the labels of the persons and groups the
-reader may READ (``selector_text.visible_labels_text``); none visible is the empty text, which the line leaves out
+``objects_summary_helper`` composes the ``Type #id - a | b`` line in the manager layer, which applies no access
+rules; the caller hands it this labeller, built from the objects hidden from the reader. A value shows the labels of
+the persons and groups the reader may view (``selector_text.visible_labels_text``); none visible is the empty text,
+which the line leaves out
 """
 from typing import Any
 

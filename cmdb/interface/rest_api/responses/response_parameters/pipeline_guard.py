@@ -64,8 +64,8 @@ that names the collection.
 
 **What the guard leaves to the next step.** The guard runs before the request user is known, so it can
 only say WHICH collection a join may read, not which of its documents. The allowed join into the objects is
-narrowed to the caller's readable types right after, in the parameter decorators of ``APIBlueprint``
-(``lookup_scope.scope_client_filter_lookups``): without that, the outer type ACL never sees the joined
+narrowed to the caller's readable objects right after, in the parameter decorators of ``APIBlueprint``
+(``lookup_scope.scope_client_filter_lookups``): without that, the outer access filter never sees the joined
 documents, and a ``$match`` on them answered yes / no about hidden values through the total
 """
 from typing import Any

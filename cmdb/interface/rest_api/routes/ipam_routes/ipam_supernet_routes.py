@@ -30,8 +30,8 @@ oversight:
   each re-asserting the current supernet reference - which closes the TOCTOU window between
   validation and write, and keeps the batch to one round trip. Each statement carries the version bump
   and edit stamp, and the route writes the change log and webhook of every SUBNET it detached, so the
-  detach records what any object edit records. The ACL is one check for the whole batch, because an
-  ACL lives on the CmdbType and every target is a SUBNET; the SUBNET routes check per owner instead.
+  detach records what any object edit records. The access check runs before the one write: once on the SUBNET
+  Type, then on every target SUBNET itself; the SUBNET routes check per owner inside each write instead.
 * **The subnets CSV export has no row limit.** Its SUBNET counterpart refuses an export above
   ``IpamSubnetIpsExport.MAX_EXPORT_ROWS`` because it generates one row per address of a CIDR - an
   address space, not data. This export writes one row per stored SUBNET the caller may read, which
@@ -325,9 +325,9 @@ def unassign_subnets_route(public_id: int, request_user: CmdbUser) -> Response:
     EDIT change-log entry plus an UPDATE webhook afterwards - both best-effort, so a lost one is logged
     under ``OBJECT_LOG_LOST`` and does not fail the request. A skipped SUBNET gets neither.
 
-    The ACL is asked once, before the write: ``verify_subnet_write_access`` checks whether the
-    caller's groups may update SUBNET objects. One question answers it for the whole batch because an
-    ACL lives on the CmdbType and every target here is a SUBNET.
+    The access rules are asked before the write: ``verify_subnet_write_access`` checks whether the
+    caller may edit any SUBNET object at all, then every target SUBNET is judged itself (a conditional
+    assignment grants only the SUBNETs its conditions match), so a refusal changes nothing.
 
     Body:
         subnet_ids (list[int]): public_ids of SUBNETs to detach; must be a non-empty list,
@@ -336,14 +336,14 @@ def unassign_subnets_route(public_id: int, request_user: CmdbUser) -> Response:
     Args:
         public_id (int): public_id of the SUPERNET CmdbObject the subnets are detached from
         request_user (CmdbUser): CmdbUser making the request; resolves the managers and is checked
-                                 against the SUBNET CmdbType's ACL before anything is written
+                                 against the access rules for the SUBNETs before anything is written
 
     Raises:
         HTTPException: 400 when the body is not a JSON object, when 'subnet_ids' is missing / empty /
                        malformed, when an id is not a SUBNET assigned to this supernet, when the
                        public_id is not a SUPERNET or no SUPERNET / SUBNET CmdbType is defined, or
                        when more than IpamUnassignLimits.MAX_SUBNET_IDS ids are named;
-                       403 when the SUBNET CmdbType's ACL denies the caller the UPDATE permission;
+                       403 when the access rules deny the caller the UPDATE permission on a SUBNET;
                        404 when the supernet does not exist
 
     Returns:

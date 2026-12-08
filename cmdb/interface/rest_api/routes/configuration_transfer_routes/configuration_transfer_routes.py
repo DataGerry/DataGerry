@@ -22,7 +22,7 @@ Implementation of the configuration transfer routes
       the file's ``information`` with the DataGerry release and the entries per component) and may choose the
       download's filename. Behind ``base.system.export``
     - ``POST /import/configuration``: writes an exported file into a reset system - every public_id and
-      counter as exported, the type ACLs replaced by the default, the importing user as author; the
+      counter as exported, an ``acl`` an older file's types carry dropped, the importing user as author; the
       predefined section templates re-seeded and every type's copies of them reconciled, every user's settings
       cleared. A file of an older version is migrated with the real updaters first. Judged completely before
       anything is written (one 400 listing every problem), and all or nothing
@@ -118,11 +118,11 @@ def export_configuration_file(data: dict[str, Any], request_user: CmdbUser) -> R
     Exports the user-defined configuration as a downloadable JSON file
 
     Every registered component writes its section - the documents as stored (without `_id`), in public_id order,
-    and its counter. The type ACLs travel along as stored; the import drops them. The file is stamped with the
-    database's updater version, read strictly: without a valid one no importable file can be produced. Its
-    `information` carries the body's name and description, the DataGerry release and the entries per component;
-    its `meta` is written empty, to be filled in by hand for a best-practice model. A POST although nothing is
-    written: the export takes a body
+    and its counter. A CmdbType carries no ``acl``; one an older file carries is dropped by the import. The file is
+    stamped with the database's updater version, read strictly: without a valid one no importable file can be
+    produced. Its `information` carries the body's name and description, the DataGerry release and the entries per
+    component; its `meta` is written empty, to be filled in by hand for a best-practice model. A POST although
+    nothing is written: the export takes a body
 
     Args:
         data (dict[str, Any]): The validated body - `name` (non-blank), `description` ('' when absent), `filename`

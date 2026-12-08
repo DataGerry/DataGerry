@@ -14,12 +14,12 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-The object ACL of the webhook delivery log
+The object view rule of the webhook delivery log
 
 A CmdbWebhookEvent carries the object it was sent for - ``object_before``, ``object_after`` and the field-level
-diff in ``changes``. Reading the log needs only the webhook view right, so the object's own READ ACL is applied
-here: for an object whose type the caller may not read, the three keys are blanked (``null``) and the rest of the
-row - when, to which webhook, with which answer - stays. The log stays complete for whoever diagnoses a webhook,
+diff in ``changes``. Reading the log needs only the webhook view right, so the caller's view of the object's Type is
+applied here: for an object whose type the caller may not read, the three keys are blanked (``null``) and the rest
+of the row - when, to which webhook, with which answer - stays. The log stays complete for whoever diagnoses a webhook,
 and the values are gone.
 
 The list route blanks them IN THE PIPELINE, as the first stage (``build_event_masking_stage``): the caller's

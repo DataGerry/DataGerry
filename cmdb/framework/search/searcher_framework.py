@@ -25,8 +25,8 @@ Three things are worth knowing before changing anything here:
 
 * **The access control arrives inside the incoming pipeline.** `SearchPipelineBuilder.build(...)` is
   called with the request user and `AccessControlPermission.READ` by the routes, so the criteria are
-  already ACL-filtered when they reach this class - which is why it takes no user for the query and
-  passes one only to the renderer.
+  already filtered by the caller's access rules when they reach this class - which is why it takes no user for the
+  query and passes one only to the renderer.
 * **`groups` is a frontend contract.** Each entry is a ready-made TYPE search parameter that the
   Angular result bar re-submits; its keys are `SearchGroupKey`.
 * **A page of 0 means every match.** The paging semantics live in `search_facet.build_page_stages`,

@@ -23,7 +23,7 @@ REST routes of the Rack View feature
   - rack_mount_helper: the per-step orchestration those routes share
   - rack_assignable_routes: the picker listing the CmdbObjects still free to be mounted - a read-only
       projection of the objects collection, so it is its own blueprint rather than a further mount route
-  - rack_route_constants: the ACL rights, request keys and query parameters of this route set
+  - rack_route_constants: the rights, request keys and query parameters of this route set
 
 A Rack itself is an ordinary CmdbObject of the RACK SpecialType, so it is created, read, edited and
 deleted through the /objects routes - there is deliberately no rack CRUD here

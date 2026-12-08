@@ -30,8 +30,8 @@ Three rules decide what is offered:
      the second link, and the exclusion is the port's OWN links only: the relationship is N:M, so a row
      another port already reaches is a legitimate choice
   3. **only rows of an accessible object are offered** - unlike the Rack and Cable pickers, which list
-     names, this one hands out the IP and MAC an object holds, so each candidate object's type must
-     pass the caller's READ ACL
+     names, this one hands out the IP and MAC an object holds, so each candidate object must pass
+     the caller's access rules (view)
 
 The values are resolved rather than passed through: the MDS row's {name, value, type} entries become
 named keys and the subnet reference becomes {public_id, name}. That is the deliberate trade of this

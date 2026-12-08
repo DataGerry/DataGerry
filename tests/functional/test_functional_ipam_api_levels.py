@@ -80,7 +80,7 @@ def _send(rest_api, database_name: str, method: str, url: str, body: Any, api_le
     tenant_user: Any = ru.CmdbUser(public_id=1, user_name='admin', active=True, group_ids=[1], database=database_name)
 
     with patch(f'{ROUTE_UTILS}.check_user_in_service_portal', return_value=account), \
-         patch(f'{ROUTE_UTILS}.set_admin_user'), \
+         patch(f'{ROUTE_UTILS}.ensure_tenant_user'), \
          patch(f'{ROUTE_UTILS}.retrieve_user', return_value=tenant_user):
         return rest_api.open(url, method=method, json=body, environ_overrides=API_KEY_ENVIRON)
 

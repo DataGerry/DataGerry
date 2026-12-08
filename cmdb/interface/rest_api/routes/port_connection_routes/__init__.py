@@ -20,7 +20,7 @@ Gathers everything backing the ``/rest/port_connections`` endpoints in one place
 ``port_routes`` package:
 
     port_connection_routes.py           ``port_connection_blueprint`` - the CRUD endpoints
-    port_connection_route_constants.py  ACL rights, request-body keys and the refusal messages
+    port_connection_route_constants.py  rights, request-body keys and the refusal messages
     port_connection_route_helper.py     the write guards, lookups and the duplicate-key translation
 
 Named ``port_connection_*`` rather than ``connection_*`` deliberately: ``connection.py``,

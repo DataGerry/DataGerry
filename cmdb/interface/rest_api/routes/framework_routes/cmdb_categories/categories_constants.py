@@ -39,7 +39,7 @@ CATEGORY_VIEW_PARAM: str = 'view'
 
 class CategoryRight(BaseStrEnum):
     """
-    ACL rights guarding the CmdbCategory REST routes (``base.framework.category.*``)
+    Rights guarding the CmdbCategory REST routes (``base.framework.category.*``)
     """
     ADD = 'base.framework.category.add'
     VIEW = 'base.framework.category.view'

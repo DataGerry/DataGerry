@@ -27,7 +27,7 @@ Three blueprints, registered by ``init_rest_api`` at three prefixes:
   ``ObjectRelationLogsManager``, never through a route, which is why there is no create and no update
 
 The logs live here rather than beside the OBJECT logs (``framework_routes/cmdb_logs``) because what
-they record is the entity this package serves; the ACL rights of all three sit together in
+they record is the entity this package serves; the rights of all three sit together in
 ``relation_constants``. Nothing is re-exported here - consumers import from the module path - so the
 package declares no ``__all__``
 """

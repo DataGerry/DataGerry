@@ -143,6 +143,9 @@ def group_field_access(grants: AccessGrants, row: Mapping[str, Any]) -> list[dic
     """
     What a user group may do with one field on each Type of its reach
 
+    A Type the group may view no object of answers ``none`` - deny by default, nothing is seen there - ahead of
+    ``system``; otherwise ``system`` for a field nobody writes, ``write`` where a role writes it, else ``read``
+
     Args:
         grants (AccessGrants): The group's grants (built for the group alone)
         row (Mapping[str, Any]): The field's row
@@ -155,8 +158,10 @@ def group_field_access(grants: AccessGrants, row: Mapping[str, Any]) -> list[dic
     answer: list[dict[str, Any]] = []
 
     for type_id in row.get(FieldProtectionKey.REACH.value) or []:
-        if field_class == SYSTEM_FIELD_CLASS:
-            access: str = FieldAccess.SYSTEM.value
+        if not grants.may(ScopeOperation.VIEW, type_id):
+            access: str = FieldAccess.NONE.value
+        elif field_class == SYSTEM_FIELD_CLASS:
+            access = FieldAccess.SYSTEM.value
         elif writes_field(grants, type_id, field_class):
             access = FieldAccess.WRITE.value
         else:

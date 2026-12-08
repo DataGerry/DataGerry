@@ -19,8 +19,8 @@ Implementation of all API routes for exporting CmdbTypes
 Exposes `POST /export/type/` (all types) and `POST /export/type/<ids>` (a comma-separated selection).
 Both serialize the types into a downloadable JSON attachment via
 `exporter_helper.build_types_json_export_response`, in ascending public_id order so two exports of the
-same system diff cleanly. Both export only what the caller's groups may READ under the type ACL: the
-whole-catalogue export leaves the other types out, a selection naming one is refused. NOTE: type export
+same system diff cleanly. Both export only what the caller's groups may view under their access rules:
+the whole-catalogue export leaves the other types out, a selection naming one is refused. NOTE: type export
 is JSON-only and lives on its own blueprint, separate from the object export engine.
 """
 from logging import Logger, getLogger
@@ -65,7 +65,7 @@ def export_cmdb_types(request_user: CmdbUser) -> Response:
     Exports every CmdbType the caller's groups may READ as a downloadable JSON file
 
     The catalogue is serialized into a formatted JSON attachment, ordered by ascending public_id. A type
-    whose ACL does not grant the group READ is left out, as the type listing leaves it out - the filter
+    the caller's access rules do not grant view on is left out, as the type listing leaves it out - the filter
     is part of the query, so the hidden types are never read
 
     NOTE this route also answers a by-ids export whose id list came out EMPTY: `/export/type/` is

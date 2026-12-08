@@ -80,7 +80,7 @@ def _managers() -> tuple[MagicMock, MagicMock]:
 
 def _selector_type() -> Any:
     """A type with a single and a multiple selector"""
-    return SimpleNamespace(fields=[
+    return SimpleNamespace(label='T', fields=[
         {'type': 'person', 'name': OWNER, 'selectable': ['PERSON'], 'multiple': False},
         {'type': 'person', 'name': MEMBERS, 'selectable': ['PERSON', 'PERSON_GROUP'], 'multiple': True},
     ])
@@ -125,7 +125,8 @@ class TestRender:
         objects, types = _managers()
         plain = RenderResult()
 
-        apply_person_selector_render([(plain, SimpleNamespace(fields=[]))], objects, types, NO_HIDDEN_OBJECTS)
+        apply_person_selector_render([(plain, SimpleNamespace(label='T', fields=[]))], objects, types,
+                                     NO_HIDDEN_OBJECTS)
         apply_person_selector_render([(_result(None, [], []), _selector_type())], objects, types, NO_HIDDEN_OBJECTS)
 
         objects.find.assert_not_called()

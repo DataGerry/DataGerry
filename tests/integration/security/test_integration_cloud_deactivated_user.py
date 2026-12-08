@@ -16,7 +16,7 @@
 """
 Integration tests for a deactivated tenant account against the real cloud user resolution
 
-Both cloud paths - the login and a Basic + `x-api-key` request - first run `set_admin_user` (which
+Both cloud paths - the login and a Basic + `x-api-key` request - first run `ensure_tenant_user` (which
 refreshes the tenant's copy of the portal user) and then `retrieve_user`, and refuse the result
 with `refuse_inactive_user`. Against a real stored user this shows what the unit tests cannot: the
 refresh never re-activates the account, so the flag the tenant stored is still the one refused
@@ -35,7 +35,7 @@ from cmdb.interface.route_utils import (
 )
 from cmdb.interface.cloud_user_helper import (
     retrieve_user,
-    set_admin_user,
+    ensure_tenant_user,
 )
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -69,8 +69,8 @@ def fixture_portal_user(rest_api, database_manager: MongoDatabaseManager, databa
 
 
 def test_the_refresh_keeps_the_account_deactivated(portal_user: dict[str, Any], database_name: str) -> None:
-    """set_admin_user rewrites the subscription values and leaves `active` as the tenant stored it"""
-    set_admin_user(portal_user, portal_user['subscriptions'][0])
+    """ensure_tenant_user rewrites the subscription values and leaves `active` as the tenant stored it"""
+    ensure_tenant_user(portal_user, portal_user['subscriptions'][0])
 
     user: CmdbUser = retrieve_user(portal_user, database_name)
 
@@ -81,7 +81,7 @@ def test_the_refresh_keeps_the_account_deactivated(portal_user: dict[str, Any], 
 
 def test_the_resolved_deactivated_user_is_refused(portal_user: dict[str, Any], database_name: str) -> None:
     """What both cloud paths run on that result: a 401 naming the deactivation"""
-    set_admin_user(portal_user, portal_user['subscriptions'][0])
+    ensure_tenant_user(portal_user, portal_user['subscriptions'][0])
 
     with pytest.raises(HTTPException) as refused:
         refuse_inactive_user(retrieve_user(portal_user, database_name))

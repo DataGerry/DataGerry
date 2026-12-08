@@ -232,11 +232,45 @@ def test_build_location_usage_payload_reports_not_in_use_when_empty() -> None:
 
 
 def test_build_location_usage_payload_reports_in_use_with_ids() -> None:
-    """With placed objects the payload reports in_use True, the count, and the ids."""
-    with patch(f'{PATH}.get_objects_using_location_field', return_value=[7, 8, 9]):
-        payload = build_location_usage_payload(MagicMock(), SimpleNamespace())
+    """With placed objects the payload reports in_use True, the count, and the ids - one read when nothing is hidden"""
+    with patch(f'{PATH}.get_objects_using_location_field', return_value=[7, 8, 9]) as read, \
+         patch(f'{PATH}.RecordReadScope') as scope:
+        scope.return_value.object_filter.return_value = {}
+        payload = build_location_usage_payload(MagicMock(), SimpleNamespace(get_public_id=lambda: 5))
 
     assert payload == {'in_use': True, 'count': 3, 'object_public_ids': [7, 8, 9]}
+    read.assert_called_once()
+    scope.return_value.object_filter.assert_called_once_with(5)
+
+
+def test_build_location_usage_payload_names_only_the_visible_ids() -> None:
+    """A conditional viewer: the count over every placed object, the ids through the view filter"""
+    visible: dict[str, Any] = {'fields.value': 'web'}
+    target = SimpleNamespace(get_public_id=lambda: 5)
+
+    with patch(f'{PATH}.get_objects_using_location_field', side_effect=[[7, 8, 9], [8]]) as read, \
+         patch(f'{PATH}.RecordReadScope') as scope:
+        scope.return_value.object_filter.return_value = visible
+        payload = build_location_usage_payload(MagicMock(), target)
+
+    assert payload == {'in_use': True, 'count': 3, 'object_public_ids': [8]}
+    assert read.call_args.args[2] == visible
+
+
+def test_the_location_read_narrows_to_the_view_filter() -> None:
+    """The criteria ANDed with the filter; the guards read without one"""
+    objects = MagicMock()
+    objects.find_objects.return_value = [{'public_id': 8}]
+    located = SimpleNamespace(get_public_id=lambda: 5)
+
+    with patch(f'{PATH}.get_location_field', return_value={'name': 'where'}), \
+         patch(f'{PATH}.ManagerProvider.get_manager', return_value=objects):
+        assert get_objects_using_location_field(MagicMock(), located, {'x': 1}) == [8]
+        narrowed = objects.find_objects.call_args.args[0]
+        get_objects_using_location_field(MagicMock(), located)
+
+    assert narrowed['$and'][1] == {'x': 1}
+    assert '$and' not in objects.find_objects.call_args.args[0]
 
 
 # ------------------------------------------------------ verify_type_deletable --------------------------------------- #

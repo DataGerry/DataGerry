@@ -22,10 +22,10 @@ from cmdb.framework.port.name_syntax_constants import PortDeviceKind
 
 class PortRight(BaseStrEnum):
     """
-    ACL right identifiers guarding the Port REST routes
+    Right identifiers guarding the Port REST routes
 
-    These guard the PORT surface. They are NOT a substitute for the owner CmdbObject's ACL, which every
-    route checks separately: a port lives outside the object document, so nothing about it inherits the
+    These guard the PORT surface. They are NOT a substitute for the access check on the owner CmdbObject,
+    which every route runs separately: a port lives outside the object document, so nothing about it inherits the
     object's access control and a caller with port rights alone must not read or write the ports of an
     object they cannot see
     """

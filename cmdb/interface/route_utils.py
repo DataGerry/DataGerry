@@ -59,12 +59,13 @@ from cmdb.security.token.generator import TokenGenerator
 
 from cmdb.models.user_model import CmdbUser, CmdbUserKey
 from cmdb.models.group_model import EffectiveRights
-from cmdb.models.cached_user_model import CachedSubscriptionKey, CachedUserKey
+from cmdb.models.cached_user_model import PORTAL_ADMIN_FLAG_MISSING_MESSAGE, CachedSubscriptionKey, CachedUserKey
 
 from cmdb.errors.security import (
     InvalidCloudUserError,
     MissingApiKeyError,
     NoAccessTokenError,
+    PortalAdminFlagMissingError,
     RequestError,
     RequestTimeoutError,
     TokenValidationError,
@@ -74,7 +75,7 @@ from cmdb.interface.request_limits_constants import DOCUMENT_TOO_LARGE_RESPONSE_
 from cmdb.interface.query_time_limit import abort_if_query_too_slow
 from cmdb.interface.iteration_error_answer import abort_on_manager_error
 from cmdb.interface.tenant_availability import abort_if_tenant_unavailable
-from cmdb.interface.cloud_user_helper import check_user_in_service_portal, retrieve_user, set_admin_user
+from cmdb.interface.cloud_user_helper import check_user_in_service_portal, ensure_tenant_user, retrieve_user
 from cmdb.utils import find_cause, request_cache
 from cmdb.errors.database import (
     DocumentTooLargeError,
@@ -827,7 +828,7 @@ def verify_api_access(*, required_api_level: ApiLevel | None = None) -> Callable
     - a cloud request with a Bearer token skips the level check (the frontend's channel); the token is validated by
       the route's `insert_request_user` - a route without one must refuse Bearer itself, as the setup routes do
 
-    What a caller may do is the rights' and ACLs' to decide, not this level's (see `ApiLevel`)
+    What a caller may do is the rights' and access rules' to decide, not this level's (see `ApiLevel`)
 
     Args:
         required_api_level (ApiLevel | None): The level the cloud API key must reach for the route
@@ -946,7 +947,7 @@ def resolve_api_key_user(user_instance: dict[str, Any]) -> CmdbUser:
 
     An account without a subscription (or one naming no database) is a 401, a tenant that failed its startup update
     a 503 (`abort_if_tenant_unavailable`). The tenant's copy of the user is created or brought up to date
-    (`set_admin_user`) and read (`retrieve_user`); a read or a write that fails is the server's fault, 500, and a
+    (`ensure_tenant_user`) and read (`retrieve_user`); a read or a write that fails is the server's fault, 500, and a
     database outage or lock timeout passes through both as itself (the app's handlers answer 503 / 423). A tenant
     without the user is a 403, a deactivated user a 401 (`refuse_inactive_user`)
 
@@ -955,7 +956,8 @@ def resolve_api_key_user(user_instance: dict[str, Any]) -> CmdbUser:
 
     Raises:
         HTTPException: 401 without a subscription or for a deactivated user; 503 for an unavailable tenant; 500 when
-            the tenant user cannot be read or stored; 403 when the tenant holds no such user
+            the tenant user cannot be read or stored, or is new and the portal's subscription carries no boolean
+            is_admin; 403 when the tenant holds no such user
         DocumentNetworkError: When the database server was lost - answered 503
         DocumentLockTimeoutError: When a lock timed out - answered 423
 
@@ -972,8 +974,11 @@ def resolve_api_key_user(user_instance: dict[str, Any]) -> CmdbUser:
     abort_if_tenant_unavailable(database)
 
     try:
-        set_admin_user(user_instance, subscription)
+        ensure_tenant_user(user_instance, subscription)
         user_model: CmdbUser | None = retrieve_user(user_instance, database)
+    except PortalAdminFlagMissingError as err:
+        LOGGER.error("[resolve_api_key_user] PortalAdminFlagMissingError: %s", err)
+        abort(500, PORTAL_ADMIN_FLAG_MISSING_MESSAGE)
     except UsersManagerGetError as err:
         LOGGER.error("[resolve_api_key_user] UsersManagerGetError: %s", err, exc_info=True)
         abort(500, API_USER_UNREADABLE_MESSAGE)

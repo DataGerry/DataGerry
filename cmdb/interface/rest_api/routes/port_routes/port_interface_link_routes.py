@@ -24,10 +24,10 @@ These routes are the only way a port <-> interface link is written. Five invaria
    convenience rather than the rule. Several ports of that object may share one interface row: the
    relation stays N:M on the interface side, which is what a bonded interface reached over two
    physical ports needs.
-2. **They are guarded by the PORT rights, and by the port owner's ACL.** A link is an attribute of a
-   port rather than an entity managed on its own, so there is no fifth right family for it. Since
-   the interface object IS the port's owner, that one ACL check covers both ends - there is no second
-   object whose ACL could go unchecked.
+2. **They are guarded by the PORT rights, and by the caller's access to the port owner.** A link is an
+   attribute of a port rather than an entity managed on its own, so there is no fifth right family for it.
+   Since the interface object IS the port's owner, that one access check covers both ends - there is no
+   second object whose access could go unchecked.
 3. **The interface triple is immutable; only the relation type is editable.** The triple is the link's
    identity, so changing one of its keys is creating a different link.
 4. **Creating an already-dangling link is refused; an existing link going dangling is not.** The first
@@ -146,8 +146,8 @@ def insert_port_interface_link(port_id: int, request_user: CmdbUser) -> Response
     Raises:
         HTTPException: 400 when the row id, the relation type or the row itself is unusable, when the
                        interface belongs to another CmdbObject, or when the link already exists (by
-                       the pre-check or, under a concurrent create, by the unique index); 403 when the
-                       port owner's ACL denies it; 404 when the port or the interface object does not
+                       the pre-check or, under a concurrent create, by the unique index); 403 when access
+                       to the port owner is denied; 404 when the port or the interface object does not
                        exist; 500 when the write fails for any other reason, when the created link cannot
                        be read back, or on an unexpected error
 
@@ -289,7 +289,7 @@ def get_port_interface_link(public_id: int, request_user: CmdbUser) -> Response:
         request_user (CmdbUser): CmdbUser requesting this data
 
     Raises:
-        HTTPException: 403 when the port owner's ACL denies it; 404 when the link or its port does not
+        HTTPException: 403 when access to the port owner is denied; 404 when the link or its port does not
                        exist; 500 on an unexpected error
 
     Returns:
@@ -338,7 +338,7 @@ def get_port_interface_links_of_port(port_id: int, request_user: CmdbUser) -> Re
         request_user (CmdbUser): CmdbUser requesting this data
 
     Raises:
-        HTTPException: 403 when the port owner's ACL denies it; 404 when the port does not exist;
+        HTTPException: 403 when access to the port owner is denied; 404 when the port does not exist;
                        500 on an unexpected error
 
     Returns:
@@ -375,7 +375,7 @@ def get_assignable_interfaces(port_id: int, request_user: CmdbUser) -> Response:
 
     **The port's own object, always.** A port may only be linked to its own object's interfaces, so
     the picker has no scope argument and nothing to widen - the one candidate is the object the caller
-    already passed the ACL of to reach this route at all.
+    already passed the access check on to reach this route at all.
 
     Each row carries the create route's triple under its own key names plus the resolved interface
     values, so selecting one and posting it is a copy. Rows without a `multi_data_id` and rows this
@@ -394,7 +394,7 @@ def get_assignable_interfaces(port_id: int, request_user: CmdbUser) -> Response:
         request_user (CmdbUser): CmdbUser requesting this data
 
     Raises:
-        HTTPException: 400 when a read fails; 403 when the port owner's ACL denies it; 404 when the
+        HTTPException: 400 when a read fails; 403 when access to the port owner is denied; 404 when the
                        port does not exist; 500 on an unexpected error
 
     Returns:
@@ -455,7 +455,7 @@ def update_port_interface_link(public_id: int, request_user: CmdbUser) -> Respon
 
     Raises:
         HTTPException: 400 when the payload changes an identity key or names an invalid relation type;
-                       403 when the port owner's ACL denies it; 404 when the link or its port does not
+                       403 when access to the port owner is denied; 404 when the link or its port does not
                        exist; 500 on an unexpected error
 
     Returns:
@@ -514,7 +514,7 @@ def delete_port_interface_link(public_id: int, request_user: CmdbUser) -> Respon
         request_user (CmdbUser): CmdbUser requesting this operation
 
     Raises:
-        HTTPException: 403 when the port owner's ACL denies it; 404 when the link or its port does not
+        HTTPException: 403 when access to the port owner is denied; 404 when the link or its port does not
                        exist; 500 on an unexpected error
 
     Returns:

@@ -19,7 +19,7 @@ The ``/person_groups`` routes - a layer over the objects of the Types carrying P
 A person group is an object (``person_records_helper``); these routes keep the old request and response shape: a record
 ``{public_id, name, email, group_members}``, ``public_id`` the object id, ``group_members`` its members (persons;
 the object write judges them like any person selection). Every route asks the object right of its operation and the
-Type's ACL - the person group rights are gone. ADMIN level, no licence gate
+caller's access rules on the Type - there are no person group rights. ADMIN level, no licence gate
 """
 from http import HTTPStatus
 from typing import Any
@@ -110,7 +110,7 @@ def insert_cmdb_person_group(data: dict[str, Any], request_user: CmdbUser) -> Re
 
     Raises:
         HTTPException: what the object create answers (400 for a broken rule or a member that is no person, 403 for
-            the Type's ACL or a member the writer may not read), 400 without a default Type
+            the caller's access rules or a member the writer may not read), 400 without a default Type
 
     Returns:
         InsertSingleResponse: The new person group record and its public_id

@@ -747,7 +747,7 @@ def update_type_from_entry(
     need the stored type (`stored_type_update_blocker`), checked once it has been read
 
     A stored Type the caller's groups may not view is refused like every other bad entry - judged by the access
-    rules; the upload's ``acl`` is not imported, the stored block stays
+    rules; the upload's ``acl`` is not imported
 
     The type is read before it is written: `apply_import_update_side_effects` needs the pre-update
     state to work out what changed, and that read doubles as the existence check (the update does not

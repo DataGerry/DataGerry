@@ -181,7 +181,7 @@ class TestCloudLogin:
         monkeypatch.setattr(auth_helper, 'check_user_in_service_portal',
                             lambda _u, _p: {'subscriptions': [{'id': 's1', 'name': 'Sub 1', 'database': 'db1'}]})
         monkeypatch.setattr(auth_helper, 'ensure_tenant_database', lambda *_a: None)
-        monkeypatch.setattr(auth_helper, 'set_admin_user', lambda *_a, **_k: None)
+        monkeypatch.setattr(auth_helper, 'ensure_tenant_user', lambda *_a, **_k: None)
         monkeypatch.setattr(auth_helper, 'retrieve_user', lambda *_a, **_k: _cloud_user())
 
         response = rest_api.post(LOGIN_URL, json={'user_name': 'cloud@x.io', 'password': 'pw'})
@@ -196,7 +196,7 @@ class TestCloudLogin:
         monkeypatch.setattr(auth_helper, 'check_user_in_service_portal',
                             lambda _u, _p: {'subscriptions': [{'id': 's1', 'name': 'Sub 1', 'database': 'db1'}]})
         monkeypatch.setattr(auth_helper, 'ensure_tenant_database', lambda db, _user: init_calls.append(db))
-        monkeypatch.setattr(auth_helper, 'set_admin_user', lambda *_a, **_k: None)
+        monkeypatch.setattr(auth_helper, 'ensure_tenant_user', lambda *_a, **_k: None)
         monkeypatch.setattr(auth_helper, 'retrieve_user', lambda *_a, **_k: _cloud_user())
 
         response = rest_api.post(LOGIN_URL, json={'user_name': 'cloud@x.io', 'password': 'pw'})
@@ -230,7 +230,7 @@ class TestCloudLogin:
             {'id': 's2', 'name': 'Sub 2', 'database': 'db2'},
         ]})
         monkeypatch.setattr(auth_helper, 'ensure_tenant_database', lambda *_a: None)
-        monkeypatch.setattr(auth_helper, 'set_admin_user', lambda *_a, **_k: None)
+        monkeypatch.setattr(auth_helper, 'ensure_tenant_user', lambda *_a, **_k: None)
         monkeypatch.setattr(auth_helper, 'retrieve_user', lambda *_a, **_k: _cloud_user())
 
         response = rest_api.post(
@@ -289,7 +289,7 @@ class TestCloudLogin:
             {'id': 's2', 'name': 'Sub 2', 'database': 'db2'},
         ]})
         monkeypatch.setattr(auth_helper, 'ensure_tenant_database', lambda db, _user: init_calls.append(db))
-        monkeypatch.setattr(auth_helper, 'set_admin_user', lambda *_a, **_k: None)
+        monkeypatch.setattr(auth_helper, 'ensure_tenant_user', lambda *_a, **_k: None)
         monkeypatch.setattr(auth_helper, 'retrieve_user', lambda *_a, **_k: _cloud_user())
 
         response = rest_api.post(
@@ -304,7 +304,7 @@ class TestCloudLogin:
         _enable_cloud(rest_api, monkeypatch)
         monkeypatch.setattr(auth_helper, 'check_user_in_service_portal', _single_subscription_portal)
         monkeypatch.setattr(auth_helper, 'ensure_tenant_database', lambda *_a: None)
-        monkeypatch.setattr(auth_helper, 'set_admin_user', lambda *_a, **_k: None)
+        monkeypatch.setattr(auth_helper, 'ensure_tenant_user', lambda *_a, **_k: None)
         monkeypatch.setattr(auth_helper, 'retrieve_user', lambda *_a, **_k: None)
 
         assert rest_api.post(LOGIN_URL, json={'user_name': 'cloud@x.io', 'password': 'pw'}).status_code \
@@ -331,7 +331,7 @@ class TestCloudLogin:
         _enable_cloud(rest_api, monkeypatch)
         monkeypatch.setattr(auth_helper, 'check_user_in_service_portal', _single_subscription_portal)
         monkeypatch.setattr(auth_helper, 'ensure_tenant_database', lambda *_a: None)
-        monkeypatch.setattr(auth_helper, 'set_admin_user', lambda *_a, **_k: None)
+        monkeypatch.setattr(auth_helper, 'ensure_tenant_user', lambda *_a, **_k: None)
         monkeypatch.setattr(auth_helper, 'retrieve_user', _raiser(exc))
 
         assert rest_api.post(LOGIN_URL, json={'user_name': 'cloud@x.io', 'password': 'pw'}).status_code \

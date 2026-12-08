@@ -333,7 +333,7 @@ class DefaultTemplateData:
         if not obj_type:
             return SafeObject()
 
-        # References resolved through the caller's READ ACL, as for the root object
+        # References resolved through the caller's access rules, as for the root object
         renders: list[RenderResult] = self.reference_resolver.render_objects([cmdb_object])
         if not renders:
             return SafeObject()
@@ -392,8 +392,8 @@ class DefaultTemplateData:
         Evaluates the stored report query and returns the matching objects the requesting user may read
 
         The query is read by the one shared reader of a stored report query, and the objects are read
-        through the caller's object ACL - a report table in a document shows exactly the rows the caller
-        could list, never the rows of a type their group may not read
+        through the caller's access rules - a report table in a document shows exactly the rows the caller
+        could list, never a row they may not view
 
         Args:
             report (dict[str, Any]): The report definition

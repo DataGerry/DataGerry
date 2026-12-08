@@ -307,8 +307,8 @@ class SectionTemplatesManager(GenericManager):
           no usage at all; without this key that zero is indistinguishable from "global and unused",
           which is the question the frontend asks before offering the delete
 
-        **The object count is deliberately NOT ACL-scoped.** It answers what the deletion would
-        change, not what the caller may read, and a scoped number would understate the impact of an
+        **The object count is deliberately NOT scoped by the caller's access rules.** It answers what the
+        deletion would change, not what the caller may read, and a scoped number would understate the impact of an
         administrative action. The route is guarded by the sectionTemplate VIEW right and
         ``ApiLevel.ADMIN``
 

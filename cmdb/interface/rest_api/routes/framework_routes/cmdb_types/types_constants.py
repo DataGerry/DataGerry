@@ -66,7 +66,7 @@ TYPE_ACL_REFUSED_RULE: dict[str, Any] = {'required': False, 'nullable': True}
 # The 400 of a create when the read deciding whether its name or SpecialType is taken fails
 TYPE_UNIQUENESS_CHECK_FAILED_MESSAGE: str = "Failed to check whether the Type's name or SpecialType is already taken!"
 
-# Refusal returned (HTTP 403) when the caller's groups may not READ a CmdbType under its ACL. A type the listing hides
+# Refusal returned (HTTP 403) when the caller may not view a CmdbType under the access rules. A type the listing hides
 # is refused by id as well - its definition, its pre-checks, its update and its delete
 TYPE_ACCESS_DENIED_MESSAGE: str = 'The Type with ID:{public_id} is protected by the access rules!'
 
@@ -202,8 +202,8 @@ USES_PORTS_DISABLE_MESSAGE: str = (
 
 
 # Refusals (HTTP 400) of an update narrowing a person selector while Objects hold what it would no longer allow: one
-# object instead of several while Objects hold several (formatted with the field and the first object ids), or no
-# longer a kind of object Objects hold (formatted with the field and the kinds)
+# object instead of several while Objects hold several (formatted with the field and the first object ids the caller
+# may see, the rest counted), or no longer a kind of object Objects hold (formatted with the field and the kinds)
 PERSON_SELECTOR_SINGLE_MESSAGE: str = (
     "The person selector '{name}' cannot hold only one object while Objects hold several: {object_ids}"
 )
@@ -224,6 +224,7 @@ PERSON_FIELD_USAGE_SUBJECT: str = 'person-field usage'
 class PersonFieldUsageKey(BaseStrEnum):
     """Keys of the person-field usage pre-check's answer"""
     OBJECTS_WITH_SEVERAL = 'objects_with_several'
+    HIDDEN_COUNT = 'hidden_count'
     KINDS_USED = 'kinds_used'
 
 

@@ -1261,7 +1261,7 @@ class TestVerifyApiAccess:
             return 'ran'
 
         with patch(f'{MODULE_PATH}.check_user_in_service_portal', return_value=user_instance), \
-             patch(f'{MODULE_PATH}.set_admin_user'), \
+             patch(f'{MODULE_PATH}.ensure_tenant_user'), \
              patch(f'{MODULE_PATH}.retrieve_user', return_value=user_model), \
              patch(f'{MODULE_PATH}.__check_api_level', return_value=True):
             with stub_cmdb_app(cloud_mode=True).test_request_context(headers={'Authorization': BASIC_HEADER}):
@@ -1273,7 +1273,7 @@ class TestVerifyApiAccess:
         user_instance = {'subscriptions': [{'database': 'db', 'api_level': 1}], 'api_level': 1}
 
         with patch(f'{MODULE_PATH}.check_user_in_service_portal', return_value=user_instance) as portal, \
-             patch(f'{MODULE_PATH}.set_admin_user'), \
+             patch(f'{MODULE_PATH}.ensure_tenant_user'), \
              patch(f'{MODULE_PATH}.retrieve_user', return_value=SimpleNamespace(public_id=1, active=True)), \
              patch(f'{MODULE_PATH}.__check_api_level', return_value=True):
             with stub_cmdb_app(cloud_mode=True).test_request_context(headers=API_KEY_BASIC_HEADERS):
@@ -1288,7 +1288,7 @@ class TestVerifyApiAccess:
         handler = MagicMock()
 
         with patch(f'{MODULE_PATH}.check_user_in_service_portal', return_value=user_instance), \
-             patch(f'{MODULE_PATH}.set_admin_user'), \
+             patch(f'{MODULE_PATH}.ensure_tenant_user'), \
              patch(f'{MODULE_PATH}.retrieve_user', return_value=SimpleNamespace(public_id=1, active=False)), \
              patch(f'{MODULE_PATH}.__check_api_level', return_value=True):
             with stub_cmdb_app(cloud_mode=True).test_request_context(headers={'Authorization': BASIC_HEADER}):
@@ -1300,14 +1300,14 @@ class TestVerifyApiAccess:
         handler.assert_not_called()
 
     def test_an_api_key_user_of_an_unavailable_tenant_aborts_503_before_any_write(self) -> None:
-        """The tenant is checked before set_admin_user writes to it and before the user is read"""
+        """The tenant is checked before ensure_tenant_user writes to it and before the user is read"""
         user_instance = {'subscriptions': [{'database': UNAVAILABLE_TENANT, 'api_level': 1}], 'api_level': 1}
         handler = MagicMock()
         app = stub_cmdb_app(cloud_mode=True)
         app.unavailable_tenants = frozenset({UNAVAILABLE_TENANT})
 
         with patch(f'{MODULE_PATH}.check_user_in_service_portal', return_value=user_instance), \
-             patch(f'{MODULE_PATH}.set_admin_user') as set_admin, \
+             patch(f'{MODULE_PATH}.ensure_tenant_user') as set_admin, \
              patch(f'{MODULE_PATH}.retrieve_user') as retrieve, \
              patch(f'{MODULE_PATH}.__check_api_level', return_value=True):
             with app.test_request_context(headers={'Authorization': BASIC_HEADER}):
@@ -1324,7 +1324,7 @@ class TestVerifyApiAccess:
         """When retrieve_user returns nothing the request aborts with 403."""
         user_instance = {'subscriptions': [{'database': 'db', 'api_level': 1}], 'api_level': 1}
         with patch(f'{MODULE_PATH}.check_user_in_service_portal', return_value=user_instance), \
-             patch(f'{MODULE_PATH}.set_admin_user'), \
+             patch(f'{MODULE_PATH}.ensure_tenant_user'), \
              patch(f'{MODULE_PATH}.retrieve_user', return_value=None):
             with stub_cmdb_app(cloud_mode=True).test_request_context(headers={'Authorization': BASIC_HEADER}):
                 with pytest.raises(HTTPException) as exc_info:
@@ -1336,7 +1336,7 @@ class TestVerifyApiAccess:
         user_instance = {'subscriptions': [{'database': 'db', 'api_level': 2}], 'api_level': 2}
         handler = MagicMock(return_value='ok')
         with patch(f'{MODULE_PATH}.check_user_in_service_portal', return_value=user_instance), \
-             patch(f'{MODULE_PATH}.set_admin_user') as set_admin, \
+             patch(f'{MODULE_PATH}.ensure_tenant_user') as set_admin, \
              patch(f'{MODULE_PATH}.__check_api_level', return_value=True):
             with stub_cmdb_app(cloud_mode=True).test_request_context(headers={'Authorization': BASIC_HEADER}):
                 assert ru.verify_api_access(required_api_level=ApiLevel.SUPER_ADMIN)(handler)() == 'ok'
@@ -1346,7 +1346,7 @@ class TestVerifyApiAccess:
         """A user below the required API level aborts with 403."""
         user_instance = {'subscriptions': [{'database': 'db', 'api_level': 1}], 'api_level': 1}
         with patch(f'{MODULE_PATH}.check_user_in_service_portal', return_value=user_instance), \
-             patch(f'{MODULE_PATH}.set_admin_user'), \
+             patch(f'{MODULE_PATH}.ensure_tenant_user'), \
              patch(f'{MODULE_PATH}.retrieve_user', return_value=SimpleNamespace(public_id=1, active=True)), \
              patch(f'{MODULE_PATH}.__check_api_level', return_value=False):
             with stub_cmdb_app(cloud_mode=True).test_request_context(headers={'Authorization': BASIC_HEADER}):
@@ -1386,7 +1386,7 @@ def _api_key_request(level: ApiLevel = ApiLevel.ADMIN, headers: dict[str, str] |
                      user: Any = SimpleNamespace(public_id=1, active=True)) -> Any:
     """Runs a cloud API-key request through verify_api_access with the portal check and the user helpers patched"""
     with patch(f'{MODULE_PATH}.check_user_in_service_portal', side_effect=check, return_value=check_answer), \
-         patch(f'{MODULE_PATH}.set_admin_user', side_effect=admin), \
+         patch(f'{MODULE_PATH}.ensure_tenant_user', side_effect=admin), \
          patch(f'{MODULE_PATH}.retrieve_user', return_value=user), \
          patch(f'{MODULE_PATH}.__check_api_level', return_value=True):
         with stub_cmdb_app(cloud_mode=True).test_request_context(
@@ -1446,14 +1446,14 @@ class TestTheApiKeyChannelAnswers:
     @pytest.mark.parametrize('outage', [DocumentNetworkError('lost'), DocumentLockTimeoutError('locked')],
                              ids=['network', 'lock'])
     def test_an_outage_in_the_user_sync_reaches_the_app_handler(self, outage: Exception) -> None:
-        """set_admin_user lets an outage through as itself; the channel does not catch it (503 / 423)"""
+        """ensure_tenant_user lets an outage through as itself; the channel does not catch it (503 / 423)"""
         with pytest.raises(type(outage)):
             _api_key_request(admin=outage)
 
     def test_a_tenant_user_that_cannot_be_read_is_a_500(self) -> None:
         """retrieve_user no longer answers a failed read as "no such user" (the 403)"""
         with patch(f'{MODULE_PATH}.check_user_in_service_portal', return_value=API_USER), \
-             patch(f'{MODULE_PATH}.set_admin_user'), \
+             patch(f'{MODULE_PATH}.ensure_tenant_user'), \
              patch(f'{MODULE_PATH}.retrieve_user', side_effect=UsersManagerGetError('broken')), \
              patch(f'{MODULE_PATH}.__check_api_level', return_value=True):
             with stub_cmdb_app(cloud_mode=True).test_request_context(headers=API_KEY_BASIC_HEADERS):
@@ -1485,7 +1485,7 @@ class TestTheApiKeyChannelAnswers:
     def test_the_level_refusal_keeps_its_message(self) -> None:
         """403 below the route's level"""
         with patch(f'{MODULE_PATH}.check_user_in_service_portal', return_value=API_USER), \
-             patch(f'{MODULE_PATH}.set_admin_user'), \
+             patch(f'{MODULE_PATH}.ensure_tenant_user'), \
              patch(f'{MODULE_PATH}.retrieve_user', return_value=SimpleNamespace(public_id=1, active=True)), \
              patch(f'{MODULE_PATH}.__check_api_level', return_value=False):
             with stub_cmdb_app(cloud_mode=True).test_request_context(headers=API_KEY_BASIC_HEADERS):

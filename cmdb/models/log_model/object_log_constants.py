@@ -22,8 +22,12 @@ the create / delete, edit, active-change and import writers all build the same e
 ``RENDER_STATE`` holds the object **as rendered** (a ``RenderResult``, JSON-encoded), whatever the
 action - the log view draws it with the object renderer, so a raw stored document there renders empty.
 
+Its person surfaces are stored RAW - selections as ids, person summary values unlabelled, reference lines and links
+carrying their markers - and ``LogSnapshotKey.PERSONS_RAW`` says so: whoever reads the entry later gets the labels
+they may see. A snapshot without the key was labelled when it was written.
+
 ``TYPE_ID`` is the CmdbType of the logged object at log time. It is what the log reads are judged by: the
-type ACL stage matches on it, which is the only way to judge a log whose object no longer exists.
+access stage matches on it, which is the only way to judge a log whose object no longer exists.
 
 Members are the raw MongoDB keys; use ``.value`` wherever a key is needed as a dict key
 """
@@ -33,6 +37,7 @@ from cmdb.utils import BaseStrEnum
 __all__: list[str] = [
     'OBJECT_LOG_LOST_MARKER',
     'OBJECT_LOG_TYPE',
+    'LogSnapshotKey',
     'ObjectLogKey',
 ]
 
@@ -66,3 +71,12 @@ class ObjectLogKey(BaseStrEnum):
     RULE_CHANGES = 'rule_changes'
     RENDER_STATE = 'render_state'
     TYPE_ID = 'type_id'
+
+
+class LogSnapshotKey(BaseStrEnum):
+    """
+    Keys the stored snapshot (``ObjectLogKey.RENDER_STATE``) carries beside the RenderResult's own; removed on read
+
+    PERSONS_RAW: True when the person surfaces were stored raw, for the reader's person pass
+    """
+    PERSONS_RAW = 'persons_raw'

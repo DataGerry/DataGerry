@@ -755,9 +755,9 @@ def enforce_delete_guards(
 
     SUPERNET: refused while a subnet references it. SUBNET: refused while a VLAN or an interface row
     references it. VLAN: no IPAM reference points at it, so deletion is allowed. Non-IPAM objects pass
-    through unaffected. The references are looked up without an ACL - the rule holds over every stored
-    object - and an object in ``exclude_ids`` (the rest of the delete selection) does not block. The errors name only
-    the referencing objects of Types the caller may READ and count the others (``reference_disclosure``)
+    through unaffected. The references are looked up without an access scope - the rule holds over every
+    stored object - and an object in ``exclude_ids`` (the rest of the delete selection) does not block. The errors name
+    only the referencing objects the caller may view and count the others (``reference_disclosure``)
 
     Args:
         objects_manager (ObjectsManager): db interface for CmdbObjects

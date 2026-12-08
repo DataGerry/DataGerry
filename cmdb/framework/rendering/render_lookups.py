@@ -24,6 +24,10 @@ target references, and each render reads them through its own read scope. The on
 (``selections``), shared only where a request opts in: an update renders its edit logs only after every target is
 written (``objects_bulk_update_helper.apply_object_updates``), so every render sees the persons as the request leaves
 them, all made for the same user. A bulk delete renders between its deletes and does not share them
+
+Internal renders (no access judged - the change log) share lookups of their own (``for_internal_renders``): a Type
+they load may be one the user may not read, and their person selections hide nothing, so neither may reach the
+user's renders. They start from the Types the user's renders read and share the users
 """
 from dataclasses import dataclass, field
 from typing import Any
@@ -42,7 +46,23 @@ class RenderLookups:
         users (dict[int, CmdbUser]): The CmdbUsers read so far, by public_id
         selections (dict[int, dict[str, Any] | None] | None): The person selections resolved so far, by object id -
             None for an id the render user may not see; the whole attribute None when the request does not share them
+        internal (RenderLookups | None): The lookups of the request's internal renders, made at the first one
     """
     types: dict[int, CmdbType] = field(default_factory=dict)
     users: dict[int, CmdbUser] = field(default_factory=dict)
     selections: dict[int, dict[str, Any] | None] | None = None
+    internal: 'RenderLookups | None' = field(default=None, repr=False)
+
+    def for_internal_renders(self) -> 'RenderLookups':
+        """
+        The lookups the request's internal renders share - kept apart from these, made at the first call
+
+        Returns:
+            RenderLookups: The Types read so far (copied), the same users, person selections of their own when these
+                share them
+        """
+        if self.internal is None:
+            self.internal = RenderLookups(types=dict(self.types), users=self.users,
+                                          selections={} if self.selections is not None else None)
+
+        return self.internal

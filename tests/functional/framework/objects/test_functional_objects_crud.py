@@ -38,6 +38,7 @@ from cmdb.manager import ObjectsManager
 from cmdb.errors.manager.objects_manager import ObjectsManagerUpdateError
 import cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_bulk_update_helper as bulk_update_helper
 from cmdb.models.location_model.cmdb_location import CmdbLocation
+from cmdb.models.user_model import CmdbUser
 
 from tests.functional.framework.objects.objects_route_helpers import (
     BULK_OBJECT_IDS,
@@ -64,6 +65,9 @@ from tests.functional.framework.objects.objects_route_helpers import (
 )
 from tests.utils.update_response import assert_body_public_id_cannot_move
 # -------------------------------------------------------------------------------------------------------------------- #
+
+FOREIGN_AUTHOR_ID: int = 4242
+
 
 class TestPostObject:
     """POST /objects/ creates a new CmdbObject and rejects a duplicate id with 400."""
@@ -93,7 +97,7 @@ class TestPostObject:
         """
         The exact shape `new CmdbObject()` serialises to in object-add.component.ts
 
-        Pinned because the create route carries `@validate(CmdbObject.SCHEMA)` and the validator
+        Pinned because the create route carries `@validate(OBJECT_CREATE_SCHEMA)` and the validator
         purges unknown keys: the frontend class initialises `status`, which the schema does not
         declare. It is not stored either way - `CmdbObject.from_data`/`to_json` drop it - so purging
         changes nothing, and this test is what keeps that true.
@@ -119,16 +123,31 @@ class TestPostObject:
         finally:
             drop_object(database_manager, database_name, OBJECT_ID_FOR_CREATE)
 
-    def test_a_payload_without_an_author_is_refused(self, rest_api) -> None:
+    @pytest.mark.parametrize('sent', [{}, {'author_id': FOREIGN_AUTHOR_ID, 'last_edit_time': {'$date': 0},
+                                           'creation_time': {'$date': 0}, 'version': '9.9.9'}],
+                             ids=['no-author', 'claimed-author-and-stamps'])
+    def test_the_author_is_the_request_user(self, rest_api, database_manager: MongoDatabaseManager,
+                                            database_name: str, sent: dict[str, Any]) -> None:
         """
-        `author_id` is required by the schema - and was already required by the model
-
-        `CmdbObject.REQUIRED_INIT_KEYS` demands it, so this was always refused; the schema only moves
-        where it is reported, from deep in the insert pipeline to a clean 400 at the boundary.
+        The creator, the edit stamp, the time and the version are the server's - a body cannot store an object under
+        another user (an "author is me" scope condition would reach it) nor a fake edit time
         """
-        response = rest_api.post(f'{ROUTE_URL}/', json={'type_id': TYPE_ID, 'fields': []})
+        payload: dict[str, Any] = {**object_payload(OBJECT_ID_FOR_CREATE, ORIGINAL_VALUE), **sent}
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
+        if not sent:
+            del payload['author_id']
+
+        try:
+            response = rest_api.post(f'{ROUTE_URL}/', json=payload)
+
+            assert response.status_code == HTTPStatus.OK, response.get_json()
+            stored = database_manager.get_collection(CmdbObject.COLLECTION, database_name)\
+                .find_one({'public_id': OBJECT_ID_FOR_CREATE})
+            assert (stored['author_id'], stored['last_edit_time'], stored.get('editor_id'), stored['version']) == (
+                CmdbUser.ADMIN_PUBLIC_ID, None, None, '1.0.0')
+            assert stored['creation_time'].year > 1970
+        finally:
+            drop_object(database_manager, database_name, OBJECT_ID_FOR_CREATE)
 
     def test_a_misTyped_field_list_is_refused_at_the_boundary(self, rest_api) -> None:
         """`fields` must be a list; a string would travel further into the pipeline before failing."""

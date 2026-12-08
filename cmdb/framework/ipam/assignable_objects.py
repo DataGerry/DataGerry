@@ -260,7 +260,7 @@ def read_unsearched_page(
     Reads one page of candidates without a search, cut by MongoDB
 
     A count for the total, then exactly the requested page (``skip`` / ``limit``, projected) - both through the
-    caller's READ ACL, so the total counts what the pages show. In ``public_id`` order (``ASSIGNABLE_OBJECT_ORDER``)
+    caller's view access, so the total counts what the pages show. In ``public_id`` order (``ASSIGNABLE_OBJECT_ORDER``)
 
     Args:
         objects_manager (ObjectsManager): db interface for CmdbObjects
@@ -396,8 +396,8 @@ def build_assignable_objects_page(
             IpamOverviewKey.ROWS: [],
         }
 
-    # The picker offers objects the caller may actually open, so it is ACL-scoped like every other
-    # presentation read - the count and the page alike
+    # The picker offers objects the caller may actually open, so it is scoped by the caller's access
+    # rules like every other presentation read - the count and the page alike
     criteria: dict[str, Any] = {CmdbObjectKey.TYPE_ID: {'$in': capable_type_ids}}
     needle: str | None = active_search(search)
 

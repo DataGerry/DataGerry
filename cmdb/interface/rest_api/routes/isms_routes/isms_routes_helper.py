@@ -741,7 +741,8 @@ def readable_object_filter(reference_type: str, request_user: CmdbUser) -> dict[
     The objects a RiskAssessment write may assess: the ones the caller may see (``access_engine.scope_filter`` - a
     conditionally held Type's objects its condition matches)
 
-    Read only for an OBJECT - a CmdbObjectGroup carries no ACL, so naming one costs no read of the grants
+    Read only for an OBJECT - the access rules do not govern a CmdbObjectGroup, so naming one costs no read of the
+    grants
 
     Args:
         reference_type (str): The assessment's ``object_id_ref_type``
@@ -777,7 +778,7 @@ def abort_on_unknown_assessed_objects(
         risk_assessment_manager (Any): The RiskAssessmentManager, anything with its ``get_missing_assessed_ids``
         reference_type (str): The ``object_id_ref_type`` the ids are of
         object_ids (set[int]): The assessed ids; nothing is read when none is named
-        request_user (CmdbUser): The caller, whose READ ACL judges an object
+        request_user (CmdbUser): The caller, whose access rules (view) judge an object
 
     Raises:
         werkzeug.exceptions.BadRequest: Aborts with 400 naming the missing (or hidden) ids, sorted, or with

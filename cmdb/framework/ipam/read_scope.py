@@ -28,9 +28,9 @@ special Type would let an object of another, unreadable Type through to the "not
 "not found" one.
 
 **Presentation reads scope; invariant reads must not.** The validators check a candidate against every
-existing object, not only the visible ones, because the rule they enforce is global: an ACL-filtered
-check would report an overlapping CIDR as valid and the write would then accept it. Those callers pass
-no user and get an unscoped read (``UNSCOPED_READ``).
+existing object, not only the visible ones, because the rule they enforce is global: a check filtered by the
+caller's access rules would report an overlapping CIDR as valid and the write would then accept it. Those callers
+pass no user and get an unscoped read (``UNSCOPED_READ``).
 """
 from logging import Logger, getLogger
 

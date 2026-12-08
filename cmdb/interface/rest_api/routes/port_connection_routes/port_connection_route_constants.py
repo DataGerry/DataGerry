@@ -21,10 +21,10 @@ from cmdb.utils import BaseStrEnum
 
 class ConnectionRight(BaseStrEnum):
     """
-    ACL right identifiers guarding the port-connection REST routes
+    Right identifiers guarding the port-connection REST routes
 
     A connection spans TWO CmdbObjects, and these rights are what governs it - **the endpoint objects'
-    own ACLs are deliberately NOT consulted**. The Rack precedent for a row that joins two things is
+    own access rules are deliberately NOT consulted**. The Rack precedent for a row that joins two things is
     the same: a feature right alone.
 
     That is a real trade-off. A caller holding the connection rights can cable together two objects

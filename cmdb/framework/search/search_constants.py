@@ -58,7 +58,7 @@ NUMERIC_BSON_TYPE: str = 'number'
 
 class SearchRight(BaseStrEnum):
     """
-    ACL right identifiers guarding the search REST routes
+    Right identifiers guarding the search REST routes
 
     A search answers rendered CmdbObjects - or, for the quick count, how many there are - so it asks for
     the right every object read asks for. Anything weaker would let a group that may not open an object

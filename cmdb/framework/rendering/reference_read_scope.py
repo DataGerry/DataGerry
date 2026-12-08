@@ -17,7 +17,7 @@
 Implementation of ReferenceReadScope
 
 What the user a render is performed for may read among the objects it references. A referenced object
-is read through that user's READ ACL, and one the user may not read renders exactly like an unset
+is read through that user's access rules, and one the user may not view renders exactly like an unset
 reference. One scope serves a whole render - every hop of the prefetch - so the user's object filter is worked out
 once (``scope_filter``: a conditionally granted Type answers the objects its condition matches) and an id a load did
 not answer is not asked for again
@@ -34,7 +34,7 @@ from cmdb.models.access_model import AccessControlPermission
 # -------------------------------------------------------------------------------------------------------------------- #
 class ReferenceReadScope:
     """
-    The READ ACL a render applies to the objects it references
+    The view scope a render applies to the objects it references
 
     Attributes:
         user (CmdbUser | None): The user the render is performed for; None reads unscoped, as everywhere

@@ -255,9 +255,9 @@ class TypesManager(BaseManager):
         The access-control rule is merged into the **criteria** rather than appended as pipeline
         stages the way an object listing does it, and both differences matter:
 
-        * An object's ACL lives on another collection, so ``scope_match_stages`` has to resolve the
-          denied type ids in a separate query first. A **types** listing queries the collection the
-          ACL is stored on, so the same rule is one ``$nor`` over this collection - no extra query
+        * An object listing judges each object (``scope_match_stages``: its ``type_id`` and the scope
+          conditions of the assignments). A **types** listing judges the documents it reads by their own
+          ``public_id`` (``permitted_types_criteria``), one ``$in`` / ``$nin`` over this collection
         * ``iterate_query`` runs a second aggregation for the total and builds it from the criteria
           alone, so a rule that lives only in the pipeline would filter the rows and leave the count
           beside them unfiltered

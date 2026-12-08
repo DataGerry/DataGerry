@@ -125,7 +125,7 @@ def get_cmdb_port_write_schema() -> dict[str, Any]:
         ``purge_unknown=True``, so a payload carrying an author_id or a creation_time never reaches the
         route at all
       - ``object_id`` and ``side`` are accepted UNTYPED. The routes judge both with messages of their own
-        (the owner is read through its ACL, a side is named against the allowed ones), and a type rule
+        (the owner is read under the caller's access rules, a side is named against the allowed ones), and a type rule
         refusing them first would replace those messages with the decorator's generic one
       - nothing is required, and ``name`` may be empty or null: the routes answer a missing or blank
         name with their own message - the schema adds only that a given name is a string within the cap

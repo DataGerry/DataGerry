@@ -334,7 +334,7 @@ def guard_rack_location_change(
          allowed to make the tree and the rack disagree
 
     A no-op for an object that is neither a rack member nor a Rack, and for a member being pointed at
-    the rack it is already in. The ACL comes first, as on /racks: a caller that may not change the Rack learns
+    the rack it is already in. The access check comes first, as on /racks: a caller that may not change the Rack learns
     nothing about its layout
 
     Args:

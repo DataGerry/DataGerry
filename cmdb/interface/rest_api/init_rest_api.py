@@ -361,7 +361,7 @@ def _register_user_management(app: BaseCmdbApp) -> None:
     user -> person sync with a user's person
 
     The persons and person groups are a layer over the objects of the person Types: not licence-gated, the object
-    rights and the Type's ACL decide
+    rights and the caller's access rules decide
 
     Args:
         app (BaseCmdbApp): Flask app the blueprints are mounted on

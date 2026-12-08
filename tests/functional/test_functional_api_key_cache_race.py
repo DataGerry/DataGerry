@@ -123,7 +123,7 @@ def test_a_request_racing_a_concurrent_cache_write_is_served(
     with patch(f'{CLOUD_USER_HELPER}.get_cached_user_manager', return_value=cached_user_manager), \
          patch(f'{CLOUD_USER_HELPER}.validate_subscription_user', side_effect=_portal), \
          patch(f'{CLOUD_USER_HELPER}.check_db_exists', return_value=True), \
-         patch(f'{ROUTE_UTILS}.set_admin_user'), \
+         patch(f'{ROUTE_UTILS}.ensure_tenant_user'), \
          patch(f'{ROUTE_UTILS}.retrieve_user', return_value=tenant_user):
         response: Any = rest_api.get(PROBE_URL, environ_overrides=API_KEY_ENVIRON)
 

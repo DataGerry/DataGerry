@@ -19,7 +19,7 @@ Implementation of all API routes for handling CmdbPortConnections
 These routes are the only way a connection is written. Five invariants hold across them:
 
 1. **The connection rights alone govern the surface.** A connection spans two CmdbObjects, and unlike
-   the /ports routes these do NOT additionally check either endpoint object's ACL, following the
+   the /ports routes these do NOT additionally check either endpoint object's access rules, following the
    Rack-mount precedent for a row that joins two things. The trade-off is documented on
    `ConnectionRight`: a caller holding these rights can cable together two objects they could not
    open individually.
@@ -331,7 +331,7 @@ def get_cmdb_port_connections_of_object(object_id: int, request_user: CmdbUser) 
     **Each connection appears once**, even the internal pairing of a patch panel, whose two endpoints
     are both ports of this object: they are one document, matched once by the `$in`.
 
-    **On the ACL**: this route is keyed by an object, so the object's own READ permission is checked
+    **On access**: this route is keyed by an object, so the caller's view of the object itself is checked
     exactly as `/ports/object/<id>` checks it - the caller is asking what is attached to *that device*.
     What the connection-rights rule governs is the PEER end: the returned connections may name ports of objects the
     caller cannot read, and their ids are not filtered out, because a connection is a fact about the
@@ -342,7 +342,7 @@ def get_cmdb_port_connections_of_object(object_id: int, request_user: CmdbUser) 
         request_user (CmdbUser): CmdbUser requesting this data
 
     Raises:
-        HTTPException: 403 when the object's ACL denies it; 404 when the object does not exist;
+        HTTPException: 403 when the caller's access rules deny it; 404 when the object does not exist;
                        500 when the ports or the connections could not be read;
                        500 on an unexpected error
 
@@ -395,7 +395,7 @@ def get_cable_usage_of_object(object_id: int, request_user: CmdbUser) -> Respons
     `/types/uses_ports_usage/<id>` has with the uses_ports guard.
 
     ``in_use: false`` means the object may be deleted as far as its cable role is concerned - the other
-    delete guards (IPAM, locations, ACL) are independent of this answer. An object that is not a Cable
+    delete guards (IPAM, locations, access rules) are independent of this answer. An object that is not a Cable
     CI at all answers ``in_use: false`` too: it uses the same lookup, and "no connection names this
     object as its cable" is the true answer for it
 
@@ -404,7 +404,7 @@ def get_cable_usage_of_object(object_id: int, request_user: CmdbUser) -> Respons
         request_user (CmdbUser): CmdbUser requesting this data
 
     Raises:
-        HTTPException: 403 when the object's ACL denies it; 404 when the object does not exist;
+        HTTPException: 403 when the caller's access rules deny it; 404 when the object does not exist;
                        500 when the connections could not be read or on an unexpected error
 
     Returns:
@@ -452,10 +452,10 @@ def get_unassigned_cables(params: CollectionParameters, request_user: CmdbUser) 
     except that `sort` defaults to the cable name instead of the public_id
 
     Guarded by the connection view right, like every read here: this is a question, not a change. The
-    candidates are read through the caller's READ ACL, as the Rack's assignable-objects picker reads its own: a
-    row is nothing but the Cable CI's values, and a Cable CI's values follow its type's ACL wherever a connection
-    shows them, so a cable the caller may not read is not offered. The connection rights still govern the link
-    itself - a write naming such a cable is accepted, and its answer withholds the cable's values
+    candidates are read through the caller's view, as the Rack's assignable-objects picker reads its own: a row
+    is nothing but the Cable CI's values, and a Cable CI's values follow the caller's access rules wherever a
+    connection shows them, so a cable the caller may not read is not offered. The connection rights still govern
+    the link itself - a write naming such a cable is accepted, and its answer withholds the cable's values
 
     Args:
         params (CollectionParameters): Filtering, sorting and pagination parameters
@@ -503,7 +503,7 @@ def get_unassigned_cables(params: CollectionParameters, request_user: CmdbUser) 
 
         # The raw aggregation documents, not hydrated CmdbObjects: a picker row is nine keys read out
         # of the document, so building a model per candidate only to project it away is wasted work
-        # Read through the caller's READ ACL: a row is nothing but the Cable CI's values, so a cable the caller may
+        # Read through the caller's view: a row is nothing but the Cable CI's values, so a cable the caller may
         # not read is not offered at all - narrowing rows and total alike
         object_docs, total = objects_manager.iterate_documents(
             builder_params, hidden_types_of(request_user).object_criteria(),
@@ -700,7 +700,7 @@ def bulk_resolve_port_connections(object_id: int, request_user: CmdbUser) -> Res
             payload, BulkActionRequestKey.CONNECTION_IDS.value,
         )
 
-        # No object ACL, deliberately: a connection is governed by the connection rights alone,
+        # No object access check, deliberately: a connection is governed by the connection rights alone,
         # and it belongs to neither of the two devices it joins. The object here is
         # the SCOPE of the selection, not its owner
         get_selected_connections_or_abort(
