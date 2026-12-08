@@ -37,8 +37,10 @@ import { CoreModule } from 'src/app/core/core.module';
 import { LoaderService } from 'src/app/core/services/loader.service';
 import { ToastService } from 'src/app/layout/toast/toast.service';
 import { PermissionService } from 'src/app/modules/auth/services/permission.service';
+import { OnboardingTourService } from 'src/app/layout/onboarding-tour/services/onboarding-tour.service';
 import { AccessInfoMenuComponent } from './components/access-info-menu/access-info-menu.component';
 import { GROUP_VIEW_RIGHT } from './models/access-rights.model';
+import { ACCESS_RULES_TOUR } from './models/access-rules-tour.model';
 import { AssignmentGroupOption } from './models/assignment.model';
 import { AccessDataRulesTabsService } from './services/access-data-rules-tabs.service';
 import { AccessGroupFilterService } from './services/access-group-filter.service';
@@ -65,6 +67,7 @@ export class AccessDataRulesShellComponent {
     private readonly groupFilterService = inject(AccessGroupFilterService);
     private readonly toastService = inject(ToastService);
     private readonly permissionService = inject(PermissionService);
+    private readonly tourService = inject(OnboardingTourService);
     private readonly allowedTabs = inject(AccessDataRulesTabsService).allowedTabs();
     private menuRef: NgbOffcanvasRef | null = null;
     private readonly tabBar = viewChild<ElementRef<HTMLElement>>('tabBar');
@@ -130,6 +133,12 @@ export class AccessDataRulesShellComponent {
 
     public onOpenWizard(): void {
         this.wizardLauncher.open();
+    }
+
+
+    public onStartGuide(): void {
+        this.menuRef?.dismiss();
+        this.tourService.start(ACCESS_RULES_TOUR);
     }
 
 
