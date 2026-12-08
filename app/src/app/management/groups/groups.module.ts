@@ -42,7 +42,6 @@ import { GroupTableActionsComponent } from './components/group-table-actions/gro
 import { GroupUsersModalComponent } from './modals/group-users-modal/group-users-modal.component';
 import { GroupTableListComponent } from './components/group-table-list/group-table-list.component';
 import { GroupFormHelperComponent } from './components/group-form/group-form-helper/group-form-helper/group-form-helper.component';
-import { GroupAclComponent } from './group-acl/group-acl.component';
 import { CoreModule } from 'src/app/core/core.module';
 import { GroupMapSummaryComponent } from './components/group-map-summary/group-map-summary.component';
 import { GroupMappingCellComponent } from './components/group-mapping-cell/group-mapping-cell.component';
@@ -60,7 +59,6 @@ import { GroupMappingCellComponent } from './components/group-mapping-cell/group
         GroupTableActionsComponent,
         GroupUsersModalComponent,
         GroupTableListComponent,
-        GroupAclComponent,
         GroupFormHelperComponent
     ],
     exports: [

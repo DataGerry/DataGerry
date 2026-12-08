@@ -187,6 +187,8 @@ export interface RuleWizardReviewRow {
     step: RuleWizardStep;
 }
 
+export const RULE_WIZARD_FIELD_CHOICE_PROBLEM = 'Create and Edit need regular fields, a field class or both.';
+
 export type RuleWizardStepState = 'current' | 'done' | 'error' | 'todo';
 
 /** One entry of the step rail. */

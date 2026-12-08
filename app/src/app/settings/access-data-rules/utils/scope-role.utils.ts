@@ -15,11 +15,34 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
+import { AccessOperation } from 'src/app/core/models/access-operation.model';
 import { ALL_TYPES, AllTypes, ScopeRole, ScopeRolePayload } from '../models/scope-role.model';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 export function isAllTypes(types: number[] | AllTypes): types is AllTypes {
     return types === ALL_TYPES;
+}
+
+
+
+/** Create and edit write fields, so a role granting either must choose which. */
+export function needsFieldChoice(operations: readonly AccessOperation[]): boolean {
+    return operations.includes('create') || operations.includes('edit');
+}
+
+
+export function hasFieldChoice(writeRegularFields: boolean, fieldClasses: readonly string[]): boolean {
+    return writeRegularFields || fieldClasses.length > 0;
+}
+
+
+
+/** Roles granting create or edit whose only field choice is this class; the backend refuses its delete. */
+export function rolesBlockingClassDelete(className: string, scopeRoles: readonly ScopeRole[]): ScopeRole[] {
+    return scopeRoles.filter(role => needsFieldChoice(role.operations)
+        && !role.write_regular_fields
+        && role.field_classes.length > 0
+        && role.field_classes.every(name => name === className));
 }
 
 

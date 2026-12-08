@@ -30,6 +30,7 @@ import { CiExplorerService } from 'src/app/framework/services/ci-explorer.servic
 import { GraphNode, Connection } from '../interfaces/graph.interfaces';
 import { cableColorOf, edgeKind, edgeMeta } from '../utils/graph-edge.util';
 import { titleForLabelField } from '../utils/graph-label.util';
+import { isImageDataUri } from 'src/app/core/utils/icon-value.util';
 
 @Injectable()
 export class GraphDataService {
@@ -147,7 +148,8 @@ export class GraphDataService {
   }
 
   extractLabel(cn: CINode): string {
-    if (cn.title === null) {
+    // An icon field named as the label yields image data, which cannot be a node title.
+    if (cn.title === null || isImageDataUri(cn.title)) {
       return 'Label not selected';
     } else if (cn.title === '') {
       return 'Label is empty';

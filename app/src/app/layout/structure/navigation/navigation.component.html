@@ -249,6 +249,7 @@
                       'base.system.view',
                       'base.system.edit',
                       'base.user-management.sync.edit',
+                      'base.user-management.group.view',
                     ]">
                     System
                   </div>
@@ -263,6 +264,10 @@
                     <i class="fas fa-user-shield"></i> Access &amp; Data Rules
                   </a>
                   }
+                  <a class="dropdown-item" *permissionLink="'base.user-management.group.view'"
+                    [routerLink]="['/management/rights']">
+                    <i class="fas fa-low-vision"></i> Permissions
+                  </a>
 
                   <!-- Other System Items: Shown only when !isCloudMode -->
                   @if (!isCloudMode) {
@@ -292,25 +297,15 @@
                     ]">
                     User Management
                   </div>
-                  <!-- Always show Groups + Group Assignments -->
+                  <!-- Always show Groups -->
                   <a class="dropdown-item" *permissionLink="'base.user-management.group.view'"
                     [routerLink]="['/management/groups']">
                     <i class="fas fa-users"></i> Groups
                   </a>
-                  <a class="dropdown-item" *permissionLink="'base.access.view'"
-                    [routerLink]="['/', 'management', 'groups', 'acl']">
-                    <i class="fas fa-list"></i> Group Assignments
-                  </a>
-
-                  <!-- Show Users + Rights ONLY when !isCloudMode -->
 
                   <a class="dropdown-item" *permissionLink="'base.user-management.user.*'"
                     [routerLink]="['/management/users']">
                     <i class="fas fa-user-friends"></i> Users
-                  </a>
-                  <a class="dropdown-item" *permissionLink="'base.user-management.group.view'"
-                    [routerLink]="['/management/rights']">
-                    <i class="fas fa-low-vision"></i> Rights
                   </a>
 
 

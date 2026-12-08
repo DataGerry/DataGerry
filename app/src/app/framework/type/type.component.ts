@@ -40,6 +40,9 @@ import { ExportDownloadService } from 'src/app/core/services/export-download.ser
 import { ExportKind } from 'src/app/core/models/export-download.model';
 import { ToastService } from 'src/app/layout/toast/toast.service';
 import { User } from '../../management/models/user';
+import { NOTHING_SHARED_MESSAGE } from 'src/app/core/models/user-group.model';
+import { isAdministrator } from 'src/app/core/utils/administrator.util';
+import { AuthService } from 'src/app/modules/auth/services/auth.service';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 type TypeListUserData = {
@@ -107,6 +110,7 @@ export class TypeComponent implements OnInit, OnDestroy {
 
     // Max number of types per site
     public readonly rowLinkService = inject(TableRowLinkService);
+    private readonly authService = inject(AuthService);
     private readonly initLimit: number = 10;
     public limit: number = this.initLimit;
 
@@ -158,6 +162,14 @@ export class TypeComponent implements OnInit, OnDestroy {
                 this.indexDB.addSetting(userSetting);
             }
         });
+    }
+
+
+    /** Without a search, an empty list means nothing is shared with a user outside the Administrator group. */
+    public get emptyMessage(): string {
+        return this.filter || isAdministrator(this.authService.currentUserValue?.group_ids)
+            ? 'No types were found!'
+            : NOTHING_SHARED_MESSAGE;
     }
 
 

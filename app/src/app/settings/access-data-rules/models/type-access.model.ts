@@ -23,7 +23,7 @@ export interface TypeAssignment extends Assignment {
     role: ScopeRole;
 }
 
-/** An empty list means the Type is not restricted. */
+/** An empty list means only administrators reach the Type. */
 export interface TypeAccess {
     type_id: number;
     assignments: TypeAssignment[];

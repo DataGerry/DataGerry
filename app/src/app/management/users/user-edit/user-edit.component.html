@@ -8,13 +8,13 @@
 <hr />
 
 <div id="user-add-form">
-    <cmdb-user-form [providers]="providers" [groups]="groups" [user]="user" (submit)="save($event)" />
+    <cmdb-user-form [providers]="providers" [groups]="groups" [user]="user" [groupsEditableInCloud]="true" (submit)="save($event)" />
 </div>
 
 @if (canViewAssignments) {
 
 @for (userGroup of userGroups; track userGroup.public_id) {
-<h2>Assignments of {{userGroup.label}}</h2>
+<h2>Access &amp; Data Rules assignments of {{userGroup.label}}</h2>
 <hr />
 <app-group-assignments [groupId]="userGroup.public_id" />
 }

@@ -9,12 +9,12 @@ form {
 
 $scrollbar-color: rgba(15, 23, 42, 0.15) transparent;
 
-// Three panes from 1200px, two columns from 992px, one stacked column below.
+// Two panes from 1200px, one column below.
 .assignment-grid {
     flex: 1 1 auto;
     min-height: 0;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(20rem, 24rem);
+    grid-template-columns: minmax(0, 1fr);
     gap: 1.5rem;
 
     // 18rem: dialog header, footer and margins.
@@ -24,7 +24,7 @@ $scrollbar-color: rgba(15, 23, 42, 0.15) transparent;
     }
 
     @media (min-width: 1200px) {
-        grid-template-columns: 17.5rem minmax(0, 1fr) 22rem;
+        grid-template-columns: 17.5rem minmax(0, 1fr);
     }
 
     // Room for focus rings at the scroll edge.
@@ -102,29 +102,6 @@ $scrollbar-color: rgba(15, 23, 42, 0.15) transparent;
         padding: 0.25rem;
         scrollbar-width: thin;
         scrollbar-color: $scrollbar-color;
-    }
-}
-
-.assignment-preview {
-    position: relative;
-    min-height: 0;
-
-    app-assignment-simulation {
-        position: absolute;
-        inset: 0;
-    }
-
-    @media (max-width: 991.98px) {
-        flex-shrink: 0;
-        --sim-details-height: 18rem;
-
-        app-assignment-simulation {
-            position: static;
-        }
-    }
-
-    @media (max-width: 575.98px) {
-        --sim-details-height: 14rem;
     }
 }
 
@@ -224,3 +201,4 @@ $scrollbar-color: rgba(15, 23, 42, 0.15) transparent;
     font-size: 0.85rem;
     color: var(--dg-danger);
 }
+

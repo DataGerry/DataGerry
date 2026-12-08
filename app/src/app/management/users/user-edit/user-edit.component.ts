@@ -18,7 +18,7 @@
 import { Component, OnDestroy, OnInit, ViewChild, inject, ChangeDetectionStrategy } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 
-import { ReplaySubject, takeUntil } from 'rxjs';
+import { ReplaySubject, finalize, takeUntil } from 'rxjs';
 
 import { UserService } from '../../services/user.service';
 import { ToastService } from '../../../layout/toast/toast.service';
@@ -59,7 +59,8 @@ export class UserEditComponent implements OnInit, OnDestroy {
     public canViewAssignments = this.permissionService.hasRight(ACCESS_VIEW_RIGHT) ||
                                 this.permissionService.hasExtendedRight(ACCESS_VIEW_RIGHT);
 
-    public isLoading$ = inject(LoaderService).isLoading$;
+    private readonly loaderService = inject(LoaderService);
+    public isLoading$ = this.loaderService.isLoading$;
 
 /* ------------------------------------------------------------------------------------------------------------------ */
 /*                                                     LIFE CYCLE                                                     */
@@ -100,16 +101,21 @@ export class UserEditComponent implements OnInit, OnDestroy {
      * @param user The updated user data
      */
     public save(user: User): void {
-        const editUser = Object.assign(this.user, user);
+        const editUser = { ...this.user, ...user };
+
+        this.loaderService.show();
         this.userService.putUser(this.user.public_id, editUser)
-            .pipe(takeUntil(this.subscriber))
+            .pipe(
+                finalize(() => this.loaderService.hide()),
+                takeUntil(this.subscriber)
+            )
             .subscribe({
                 next: (apiUser: User) => {
                     this.toastService.success(`User ${apiUser.user_name} was updated`);
                     this.router.navigate(['/', 'management', 'users']);
                 },
                 error: (err) => {
-                    this.toastService.error(err?.error?.message);
+                    this.toastService.error(err?.error?.message || 'The user could not be saved.');
                 }
             });
     }

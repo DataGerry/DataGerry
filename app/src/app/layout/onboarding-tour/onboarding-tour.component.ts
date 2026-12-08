@@ -36,6 +36,8 @@ import { CoreModule } from '../../core/core.module';
 import { AuthModule } from '../../modules/auth/auth.module';
 import { OnboardingTourService } from './services/onboarding-tour.service';
 import { OnboardingTourIllustrationComponent } from './components/tour-illustration/onboarding-tour-illustration.component';
+import { OnboardingTourExampleComponent } from './components/tour-example/onboarding-tour-example.component';
+import { OnboardingTourFlowComponent } from './components/tour-flow/onboarding-tour-flow.component';
 import { TourLayout, TourStep } from './models/onboarding-tour.model';
 import {
     findVisibleTarget,
@@ -65,7 +67,9 @@ const RESIZE_SETTLE_DELAY = 200;
         RouterLink,
         CoreModule,
         AuthModule,
-        OnboardingTourIllustrationComponent
+        OnboardingTourIllustrationComponent,
+        OnboardingTourExampleComponent,
+        OnboardingTourFlowComponent
     ],
     changeDetection: ChangeDetectionStrategy.OnPush
 })
@@ -89,7 +93,7 @@ export class OnboardingTourComponent {
         }
 
         if (step.kind === 'intro') {
-            return `${step.chapter} · About 3 minutes`;
+            return `${step.chapter} · ${this.tour.duration()}`;
         }
 
         if (step.kind === 'outro') {
@@ -103,6 +107,17 @@ export class OnboardingTourComponent {
     public readonly features = computed(() =>
         (this.tour.currentStep()?.features ?? []).filter(feature => !feature.right || this.tour.hasRight(feature.right))
     );
+
+    /** Intro, outro and visual content need the wider card. */
+    public readonly isWide = computed(() => {
+        const step = this.tour.currentStep();
+
+        if (!step) {
+            return false;
+        }
+
+        return step.kind !== 'spotlight' || this.features().length > 0 || !!step.example || !!step.flow;
+    });
 
     public readonly arrowOffset = computed(() => `${this.layout()?.card.arrowOffset ?? 0}px`);
 

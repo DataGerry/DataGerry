@@ -28,6 +28,7 @@ import { UntypedFormControl, UntypedFormGroup } from '@angular/forms';
 import { Subscription } from 'rxjs';
 
 import { TypeMappingBaseComponent } from '../type-mapping/type-mapping-base.component';
+import { iconSafeText } from 'src/app/core/utils/icon-value.util';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Component({
@@ -95,5 +96,10 @@ export class CsvMappingComponent extends TypeMappingBaseComponent implements OnI
 
     public ngOnDestroy(): void {
         this.previewSelectionSubscription?.unsubscribe();
+    }
+
+
+    public previewValue(columnIndex: number): unknown {
+        return iconSafeText(this.parsedData?.entries?.[this.previewIndex]?.[columnIndex]);
     }
 }

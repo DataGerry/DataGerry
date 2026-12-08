@@ -16,7 +16,7 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { TourChapter, TourStep } from './onboarding-tour.model';
+import { TourChapter, TourDefinition, TourStep } from './onboarding-tour.model';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 const TYPE_ADD_ROUTE = '/framework/type/add';
@@ -269,3 +269,9 @@ export const ONBOARDING_TOUR_STEPS: TourStep[] = [
         ]
     }
 ];
+
+export const PRODUCT_TOUR: TourDefinition = {
+    chapters: ONBOARDING_TOUR_CHAPTERS,
+    steps: ONBOARDING_TOUR_STEPS,
+    duration: 'About 3 minutes'
+};

@@ -1,8 +1,11 @@
 <dg-modal icon="fas fa-magnifying-glass" eyebrow="Assignment" [title]="title" titleId="assignment-explain-title"
-  subtitle="The objects this assignment gives the group, counted within what you may see yourself."
+  [subtitle]="subtitle"
   (dismiss)="activeModal.dismiss()">
+  <dg-modal-maximize dgModalHeaderAction></dg-modal-maximize>
 
-  <p class="explain-scope"><span class="explain-scope__label">Objects:</span> {{ scopeText }}</p>
+  @if (scopeText) {
+    <p class="explain-scope"><span class="explain-scope__label">Objects:</span> {{ scopeText }}</p>
+  }
 
   <app-assignment-simulation [state]="simulation()" [typeLabels]="typeLabels"></app-assignment-simulation>
 

@@ -40,12 +40,6 @@ export interface Assignment {
 
 export type AssignmentPayload = Omit<Assignment, 'public_id'>;
 
-/** What deleting the assignment would do to the Types it reaches. */
-export interface AssignmentUsage {
-    locked_type_ids: number[];
-    opened_type_ids: number[];
-}
-
 /** A user group the assignment dialog and the group filter can offer. */
 export interface AssignmentGroupOption {
     public_id: number;

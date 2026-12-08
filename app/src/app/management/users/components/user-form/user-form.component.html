@@ -7,9 +7,13 @@
         </label>
         <div class="col-sm-10">
           <input type="text" formControlName="user_name" id="user-form-username-control" class="form-control"
+            [attr.aria-describedby]="isCloudMode ? 'user-form-username-hint' : null"
             placeholder="Username" [ngClass]="{ 'is-valid': usernameControl.valid && (usernameControl.dirty || usernameControl.touched),
                  'is-invalid': usernameControl.invalid && (usernameControl.dirty || usernameControl.touched)}"
             name-guideline>
+          @if (isCloudMode) {
+          <div class="form-text" id="user-form-username-hint">Managed in the DataGerry Service Portal.</div>
+          }
           @if (usernameControl.invalid && (usernameControl.dirty || usernameControl.touched)) {
           <div class="invalid-feedback">
             @if (usernameControl.errors.required) {
@@ -31,7 +35,7 @@
         <label for="user-form-email-control" class="col-sm-2 col-form-label">Email: </label>
         <div class="col-sm-10">
           <input type="email" formControlName="email" class="form-control" placeholder="Email"
-            id="user-form-email-control" [ngClass]="{ 'is-valid': emailControl.valid && (emailControl.dirty || emailControl.touched),
+            id="user-form-email-control" [attr.aria-describedby]="isCloudMode ? 'user-form-email-hint' : null" [ngClass]="{ 'is-valid': emailControl.valid && (emailControl.dirty || emailControl.touched),
                  'is-invalid': emailControl.invalid && (emailControl.dirty || emailControl.touched)}">
           @if (emailControl.invalid && (emailControl.dirty || emailControl.touched)) {
           <div class="invalid-feedback">
@@ -42,6 +46,9 @@
             }
             <div class="clearfix"></div>
           </div>
+          }
+          @if (isCloudMode) {
+          <div class="form-text" id="user-form-email-hint">Managed in the DataGerry Service Portal.</div>
           }
         </div>
       </div>
@@ -133,14 +140,14 @@
           <div class="container">
             <div class="row">
               <div class="col-11 me-0 pe-0">
-                <input type="file" (change)="previewImage($event)" class="form-control" [ngClass]="{
+                <input type="file" (change)="previewImage($event)" class="form-control" [disabled]="imageControl.disabled" [ngClass]="{
                          'is-valid': imageControl.valid && (imageControl.dirty || imageControl.touched),
                          'is-invalid': imageControl.invalid && (imageControl.dirty || imageControl.touched)
                        }" aria-label="Choose image">
               </div>
               <div class="col-1 ms-0 ps-0">
                 <app-button variant="outline" tone="danger" icon="fas fa-times" ariaLabel="Remove image"
-                  (clicked)="removeImage()"></app-button>
+                  [disabled]="imageControl.disabled" (clicked)="removeImage()"></app-button>
               </div>
             </div>
           </div>

@@ -49,6 +49,7 @@ import { ExportDownloadService } from 'src/app/core/services/export-download.ser
 import { ExportKind } from 'src/app/core/models/export-download.model';
 import { LocationColumnFilterService } from '../../services/location-column-filter.service';
 import { LocationTermLookup } from '../../models/location-column-filter.model';
+import { isIconField } from 'src/app/core/utils/icon-value.util';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Component({
@@ -273,13 +274,16 @@ export class ObjectsByTypeComponent implements OnInit, OnDestroy {
                 // Find the field definition from the fields array
                 const field = fields.find(f => f.name === fieldName);
                 if (field) {
+                    // Icon values are image data the server never searches.
+                    const isTextual = !isIconField(field);
+
                     columns.push({
                         display: field.label,
                         name: `fields.${field.name}`,
                         data: field.name,
                         type: field.type,
-                        sortable: true,
-                        searchable: true,
+                        sortable: isTextual,
+                        searchable: isTextual,
                         hidden: !summaryFields.includes(field.name),
                         render(data: RenderResult, item: RenderResult, column: Column) {
                             const renderedField = item.fields.find(f => f.name === column.data);
