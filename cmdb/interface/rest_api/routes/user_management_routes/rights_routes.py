@@ -24,7 +24,7 @@ one; what a *group* holds is the CmdbUserGroup routes' business.
 Because the tree is in-memory, a single `RightsManager` is built once at import and shared across
 requests instead of re-flattening ~200 rights per call.
 
-**None of the routes carries an ACL right, and that is deliberate** - the catalogue is product
+**None of the routes carries a right of its own, and that is deliberate** - the catalogue is product
 metadata, identical for every installation and already public in the source of an AGPL product, and
 the group-edit screen needs it for anyone who may manage a group. **They are authenticated, though.**
 `verify_api_access` alone is not enough: it returns immediately when the process is not in cloud

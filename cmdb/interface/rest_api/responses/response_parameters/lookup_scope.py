@@ -14,10 +14,10 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-The type ACL inside a client-supplied ``$lookup`` into the objects
+The caller's access rules inside a client-supplied ``$lookup`` into the objects
 
-**Why a join needs its own ACL.** The type ACL of a list route is a ``$match`` on the **outer** document's
-``type_id``. A client ``$lookup`` into ``framework.objects`` pulls whole object documents into an array of
+**Why a join needs its own access filter.** The access filter of a list route is a ``$match`` on the **outer**
+documents. A client ``$lookup`` into ``framework.objects`` pulls whole object documents into an array of
 an outer document that has already passed, so the exclusion never sees them - and the client's own
 ``$match`` after the join can test their values: the total (or whether any row comes back) answers "does a
 hidden object's field match my guess?", which reads any value of any hidden object one guess at a time.
@@ -34,8 +34,8 @@ pipeline guard refuses every other target, so only server-built criteria carry o
 
 **Where it runs.** On the client's filter as it enters, once the request user is known
 (``scope_client_filter_lookups`` from the parameter decorators of ``APIBlueprint``) - the one place every
-``?filter=`` passes through, including the routes that read the filter without the type ACL at all (the
-ISMS reports and every list that iterates without a user). It reads the caller's grants (once per request), and
+``?filter=`` passes through, including the routes that read the filter without the access filter at all
+(the ISMS reports and every list that iterates without a user). It reads the caller's grants (once per request), and
 only for a filter that joins the objects.
 
 The caller's own value is never modified: a new criteria is built, so the ``filter`` echoed in a list
@@ -105,7 +105,7 @@ def _stage_joins_objects(stage: Any) -> bool:
 
 def scope_object_lookups(criteria: Any, scope_criteria: dict[str, Any]) -> Any:
     """
-    Narrows every ``$lookup`` into ``framework.objects`` to the types the caller may read
+    Narrows every ``$lookup`` into ``framework.objects`` to the objects the caller may read
 
     Answers a NEW criteria and leaves the given one untouched. Nothing changes when nothing is denied or the
     filter is a filter document (which cannot hold a stage)
@@ -145,11 +145,11 @@ def _scope_stage(stage: Any, scope_criteria: dict[str, Any]) -> Any:
 
 def _scope_lookup(lookup: dict[str, Any], scope_criteria: dict[str, Any]) -> dict[str, Any]:
     """
-    Rebuilds one ``$lookup`` body: its own pipeline scoped recursively, and opened by the type exclusion
-    when it joins the objects
+    Rebuilds one ``$lookup`` body: its own pipeline scoped recursively, and opened by the caller's object
+    filter when it joins the objects
 
     A join into the objects without a pipeline (the ``localField`` / ``foreignField`` form) gets one holding
-    only the exclusion
+    only the object filter
 
     Args:
         lookup (dict[str, Any]): The body of a ``$lookup`` stage
@@ -172,9 +172,9 @@ def _scope_lookup(lookup: dict[str, Any], scope_criteria: dict[str, Any]) -> dic
 
 def scope_client_filter_lookups(criteria: Any, request_user: Any) -> Any:
     """
-    Narrows a client filter's object joins to the types the request user may READ
+    Narrows a client filter's object joins to the objects the request user may view
 
-    Resolves the denied types only when the filter joins the objects, so an ordinary filter costs nothing
+    Resolves the caller's object filter only when the filter joins the objects, so an ordinary filter costs nothing
 
     Args:
         criteria (Any): The parsed, guard-checked ``?filter=``

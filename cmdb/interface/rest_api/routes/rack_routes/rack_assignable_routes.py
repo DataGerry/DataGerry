@@ -25,8 +25,8 @@ Paginated the way every other listing in this codebase is - `?filter=`, `?limit=
 existing table machinery works unchanged. The assignability rules are appended as extra pipeline
 stages behind the caller's own filter, so no `?filter=` can widen the result past them
 
-**No object ACL is applied**, which is the feature-wide rule: a rack route checks rack rights and never
-object rights - the picker included, although it lists objects
+**The caller's access rules apply on top of the rack rights**, as on every rack route: the caller must be
+allowed to view the Rack, and the picker lists only the candidates the caller may view
 """
 from logging import Logger, getLogger
 from typing import Any
@@ -107,7 +107,7 @@ def get_assignable_objects(params: CollectionParameters, rack_id: int, request_u
     that rack: mounting it moves it. `?only_unmounted=true` narrows the list to the objects in no rack
 
     Guarded by the Rack's view right: this is a question, not a change. The candidates are read through the
-    caller's READ ACL - a picker offers only what the caller may open, like the IPAM picker and
+    caller's view - a picker offers only what the caller may open, like the IPAM picker and
     `GET /objects/` - and the page total follows. A holding rack the caller may not read keeps its id in the
     hint, so the frontend still warns that the mount moves the object, and loses its name
 
@@ -117,7 +117,7 @@ def get_assignable_objects(params: CollectionParameters, rack_id: int, request_u
         request_user (CmdbUser): CmdbUser requesting this data
 
     Raises:
-        HTTPException: 403 when the caller may not read the Rack (the object ACL on its type),
+        HTTPException: 403 when the caller may not read the Rack (the caller's access rules on it),
                        400 when the object is not a Rack or one of the picker's reads fails (the Rack, the
                        candidates, their details, the mounts, the types - each names its own), 404 when the
                        Rack does not exist, 503 when the candidate read runs past its time budget, 500 on an

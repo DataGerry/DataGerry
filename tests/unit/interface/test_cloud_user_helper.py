@@ -37,6 +37,7 @@ from cmdb.manager.manager_provider_model.manager_type_enum import ManagerType
 from cmdb.manager.manager_provider_model.manager_provider import MANAGER_CLASSES
 from cmdb.errors.database import DatabaseConnectionError, DocumentLockTimeoutError, DocumentNetworkError
 from cmdb.errors.security import (
+    PortalAdminFlagMissingError,
     InvalidCloudUserError,
     NoAccessTokenError,
     MissingApiKeyError,
@@ -46,7 +47,8 @@ from cmdb.errors.security import (
 from cmdb.errors.manager import BaseManagerGetError
 from cmdb.errors.manager.settings_section_lock import SettingsSectionLockHeldError
 from cmdb.errors.manager.users_manager import UsersManagerInsertError, UsersManagerGetError, UsersManagerUpdateError
-from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
+from cmdb.models.cached_user_model import CachedSubscriptionKey, CachedUserKey
+from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID, USER_GROUP_ID
 from tests.utils.cmdb_app_stub import stub_cmdb_app
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -61,10 +63,13 @@ NORMALISED_EMAIL: str = 'user@test.com'
 CLOUD_USER_FUNCTIONS: frozenset[str] = frozenset({
     'get_cached_user_manager', 'check_user_in_service_portal', '_load_local_test_user', '_sync_api_cached_user',
     '_cached_password_is_current', '_sync_frontend_cached_user', 'check_db_exists', 'tenant_database_is_stamped',
-    'ensure_tenant_database', 'set_admin_user', 'retrieve_user', 'validate_subscription_user',
+    'ensure_tenant_database', 'ensure_tenant_user', 'retrieve_user', 'validate_subscription_user',
+    'carries_admin_flags', 'new_user_group_ids',
 })
 # What route_utils.verify_api_access reads through route_utils - the one binding of these names there
-VERIFY_API_ACCESS_READS: frozenset[str] = frozenset({'check_user_in_service_portal', 'set_admin_user', 'retrieve_user'})
+VERIFY_API_ACCESS_READS: frozenset[str] = frozenset({
+    'check_user_in_service_portal', 'ensure_tenant_user', 'retrieve_user',
+})
 
 
 def _portal_env(key: str) -> str:
@@ -162,12 +167,13 @@ class TestCheckUserInServicePortal:
         """A validated cached user is returned without hitting the portal."""
         cached_mgr = MagicMock()
         cached_mgr.cached_user_exists.return_value = True
-        cached_mgr.get_validated_user_data.return_value = {'email': 'x', 'cached': True}
+        cached_user: dict[str, Any] = {'email': 'x', 'subscriptions': [{'database': 'db', 'is_admin': False}]}
+        cached_mgr.get_validated_user_data.return_value = cached_user
         with patch(f'{MODULE_PATH}.CachedUserManager', return_value=cached_mgr), \
              patch(f'{MODULE_PATH}.SecurityManager'), \
              patch(f'{MODULE_PATH}.validate_subscription_user') as portal:
             with stub_cmdb_app(local_mode=False).test_request_context():
-                assert cuh.check_user_in_service_portal('x', 'p') == {'email': 'x', 'cached': True}
+                assert cuh.check_user_in_service_portal('x', 'p') == cached_user
         portal.assert_not_called()
 
     def test_cache_hit_invalid_falls_through_to_portal(self) -> None:
@@ -564,12 +570,12 @@ class TestSmallHelpers:
                 assert cuh.retrieve_user({'email': 'x'}, 'db') is None
 
 
-# =================================================== set_admin_user ================================================= #
+# ================================================= ensure_tenant_user =============================================== #
 
-class TestSetAdminUser:
-    """``set_admin_user`` creates or updates the admin user for a subscription's database."""
+class TestEnsureTenantUser:
+    """``ensure_tenant_user`` creates or updates the portal user in a subscription's database."""
 
-    SUBSCRIPTION: dict[str, Any] = {'database': 'db', 'api_level': 1, 'config_item_limit': 10}
+    SUBSCRIPTION: dict[str, Any] = {'database': 'db', 'api_level': 1, 'config_item_limit': 10, 'is_admin': True}
     USER_DATA: dict[str, Any] = {'email': 'a@test.com', 'user_name': 'admin', 'password': 'pw'}
 
     def test_creates_when_absent(self) -> None:
@@ -580,11 +586,12 @@ class TestSetAdminUser:
         with patch(f'{MODULE_PATH}.UsersManager', return_value=users_manager), \
              patch(f'{MODULE_PATH}.SecurityManager'):
             with stub_cmdb_app().test_request_context():
-                cuh.set_admin_user(self.USER_DATA, self.SUBSCRIPTION)
+                cuh.ensure_tenant_user(self.USER_DATA, self.SUBSCRIPTION)
         users_manager.insert_user.assert_called_once()
 
     # Every value distinct, so a key read from the wrong side (user vs subscription) or swapped shows
-    DISTINCT_SUBSCRIPTION: dict[str, Any] = {'database': 'tenant-db', 'api_level': 3, 'config_item_limit': 70}
+    DISTINCT_SUBSCRIPTION: dict[str, Any] = {'database': 'tenant-db', 'api_level': 3, 'config_item_limit': 70,
+                                             'is_admin': True}
     DISTINCT_USER_DATA: dict[str, Any] = {'email': 'owner@test.com', 'user_name': 'owner-name', 'password': 'digest'}
     NEXT_PUBLIC_ID: int = 41
 
@@ -595,7 +602,7 @@ class TestSetAdminUser:
         users_manager.get_next_public_id.return_value = self.NEXT_PUBLIC_ID
         with patch(f'{MODULE_PATH}.UsersManager', return_value=users_manager) as manager_class:
             with stub_cmdb_app().test_request_context():
-                cuh.set_admin_user(self.DISTINCT_USER_DATA, self.DISTINCT_SUBSCRIPTION)
+                cuh.ensure_tenant_user(self.DISTINCT_USER_DATA, self.DISTINCT_SUBSCRIPTION)
 
         created = users_manager.insert_user.call_args.args[0]
         assert manager_class.call_args.args[1] == self.DISTINCT_SUBSCRIPTION['database']
@@ -618,7 +625,7 @@ class TestSetAdminUser:
         users_manager.get_user_by.return_value = existing
         with patch(f'{MODULE_PATH}.UsersManager', return_value=users_manager):
             with stub_cmdb_app().test_request_context():
-                cuh.set_admin_user(self.DISTINCT_USER_DATA, self.DISTINCT_SUBSCRIPTION)
+                cuh.ensure_tenant_user(self.DISTINCT_USER_DATA, self.DISTINCT_SUBSCRIPTION)
 
         assert (existing.database, existing.api_level, existing.config_items_limit) == (
             self.DISTINCT_SUBSCRIPTION['database'], self.DISTINCT_SUBSCRIPTION['api_level'],
@@ -635,7 +642,7 @@ class TestSetAdminUser:
         with patch(f'{MODULE_PATH}.UsersManager', return_value=users_manager), \
              patch(f'{MODULE_PATH}.SecurityManager'):
             with stub_cmdb_app().test_request_context():
-                cuh.set_admin_user(self.USER_DATA, self.SUBSCRIPTION)
+                cuh.ensure_tenant_user(self.USER_DATA, self.SUBSCRIPTION)
         users_manager.update_user.assert_called_once()
         assert existing.database == 'db'
 
@@ -647,7 +654,7 @@ class TestSetAdminUser:
         with patch(f'{MODULE_PATH}.UsersManager', return_value=users_manager), \
              patch(f'{MODULE_PATH}.SecurityManager') as security_manager:
             with stub_cmdb_app().test_request_context():
-                cuh.set_admin_user(self.USER_DATA, self.SUBSCRIPTION)
+                cuh.ensure_tenant_user(self.USER_DATA, self.SUBSCRIPTION)
 
         assert users_manager.insert_user.call_args.args[0].password == self.USER_DATA['password']
         security_manager.return_value.generate_hmac.assert_not_called()
@@ -659,12 +666,13 @@ class TestSetAdminUser:
         users_manager.get_user_by.return_value = existing
         with patch(f'{MODULE_PATH}.UsersManager', return_value=users_manager):
             with stub_cmdb_app().test_request_context():
-                cuh.set_admin_user(self.USER_DATA, self.SUBSCRIPTION)
+                cuh.ensure_tenant_user(self.USER_DATA, self.SUBSCRIPTION)
 
         assert existing.password == 'stored-digest'
 
     # The portal's numbers as strings: both branches have to convert them to int
-    STRING_SUBSCRIPTION: dict[str, Any] = {'database': 'db', 'api_level': '1', 'config_item_limit': '10'}
+    STRING_SUBSCRIPTION: dict[str, Any] = {'database': 'db', 'api_level': '1', 'config_item_limit': '10',
+                                           'is_admin': True}
 
     def test_the_update_path_stores_integers_for_string_numbers(self) -> None:
         """An updated user carries int api_level / config_items_limit, so the limit check can compare"""
@@ -674,7 +682,7 @@ class TestSetAdminUser:
         with patch(f'{MODULE_PATH}.UsersManager', return_value=users_manager), \
              patch(f'{MODULE_PATH}.SecurityManager'):
             with stub_cmdb_app().test_request_context():
-                cuh.set_admin_user(self.USER_DATA, self.STRING_SUBSCRIPTION)
+                cuh.ensure_tenant_user(self.USER_DATA, self.STRING_SUBSCRIPTION)
 
         assert existing.config_items_limit == self.SUBSCRIPTION['config_item_limit']
         assert existing.api_level == self.SUBSCRIPTION['api_level']
@@ -688,7 +696,7 @@ class TestSetAdminUser:
         with patch(f'{MODULE_PATH}.UsersManager', return_value=users_manager), \
              patch(f'{MODULE_PATH}.SecurityManager'):
             with stub_cmdb_app().test_request_context():
-                cuh.set_admin_user(self.USER_DATA, self.STRING_SUBSCRIPTION)
+                cuh.ensure_tenant_user(self.USER_DATA, self.STRING_SUBSCRIPTION)
 
         created = users_manager.insert_user.call_args.args[0]
         assert created.config_items_limit == self.SUBSCRIPTION['config_item_limit']
@@ -701,18 +709,18 @@ class TestSetAdminUser:
              patch(f'{MODULE_PATH}.SecurityManager'):
             with stub_cmdb_app().test_request_context():
                 with pytest.raises(UsersManagerInsertError):
-                    cuh.set_admin_user(self.USER_DATA, {**self.SUBSCRIPTION, 'config_item_limit': 'lots'})
+                    cuh.ensure_tenant_user(self.USER_DATA, {**self.SUBSCRIPTION, 'config_item_limit': 'lots'})
 
         users_manager.insert_user.assert_not_called()
         users_manager.update_user.assert_not_called()
 
     def _run(self, users_manager: MagicMock, subscription: dict[str, Any] | None = None,
              user_data: dict[str, Any] | None = None) -> None:
-        """Runs set_admin_user against `users_manager`"""
+        """Runs ensure_tenant_user against `users_manager`"""
         with patch(f'{MODULE_PATH}.UsersManager', return_value=users_manager), \
              patch(f'{MODULE_PATH}.SecurityManager'):
             with stub_cmdb_app().test_request_context():
-                cuh.set_admin_user(user_data or self.USER_DATA, subscription or self.SUBSCRIPTION)
+                cuh.ensure_tenant_user(user_data or self.USER_DATA, subscription or self.SUBSCRIPTION)
 
     def test_a_failed_read_is_not_absence_and_creates_nothing(self) -> None:
         """Reading the failure as "no such user" stored a second admin with the same email"""
@@ -789,7 +797,7 @@ class TestSetAdminUser:
              patch(f'{MODULE_PATH}.SecurityManager'):
             with stub_cmdb_app().test_request_context():
                 with pytest.raises(UsersManagerGetError):
-                    cuh.set_admin_user(self.USER_DATA, self.SUBSCRIPTION)
+                    cuh.ensure_tenant_user(self.USER_DATA, self.SUBSCRIPTION)
 
     def test_insert_failure_raises_insert_error(self) -> None:
         """A counter that cannot be read is the insert error"""
@@ -800,7 +808,7 @@ class TestSetAdminUser:
              patch(f'{MODULE_PATH}.SecurityManager'):
             with stub_cmdb_app().test_request_context():
                 with pytest.raises(UsersManagerInsertError):
-                    cuh.set_admin_user(self.USER_DATA, self.SUBSCRIPTION)
+                    cuh.ensure_tenant_user(self.USER_DATA, self.SUBSCRIPTION)
 
 
 # =============================================== validate_subscription_user ========================================= #
@@ -921,3 +929,138 @@ class TestTheModulesPlace:
         bound: set[str] = {name for name in CLOUD_USER_FUNCTIONS if getattr(ru, name, None) is getattr(cuh, name)}
 
         assert bound == VERIFY_API_ACCESS_READS
+
+
+# ============================================ the portal's is_admin flag ============================================ #
+
+# Values that are no boolean flag - the portal must send a JSON true / false
+NOT_A_FLAG: list[Any] = [None, 'true', 1, 0, [], {}]
+FLAG_KEY: str = CachedSubscriptionKey.IS_ADMIN.value
+
+
+class TestNewUserGroupIds:
+    """The groups of a new tenant user, from the subscription's is_admin flag"""
+
+    @pytest.mark.parametrize('is_admin, group_ids', [(True, [ADMIN_GROUP_ID]), (False, [USER_GROUP_ID])])
+    def test_the_flag_names_the_group(self, is_admin: bool, group_ids: list[int]) -> None:
+        """true: the administrator group; false: the default user group"""
+        assert cuh.new_user_group_ids({'database': 'db', FLAG_KEY: is_admin}) == group_ids
+
+    def test_a_missing_flag_is_refused(self) -> None:
+        """No flag, no groups - the caller creates nothing"""
+        with pytest.raises(PortalAdminFlagMissingError):
+            cuh.new_user_group_ids({'database': 'db'})
+
+    @pytest.mark.parametrize('value', NOT_A_FLAG)
+    def test_a_flag_that_is_no_boolean_is_refused(self, value: Any) -> None:
+        """A string, number or null is not read as a flag"""
+        with pytest.raises(PortalAdminFlagMissingError):
+            cuh.new_user_group_ids({'database': 'db', FLAG_KEY: value})
+
+
+class TestCarriesAdminFlags:
+    """Whether a portal answer (or its cached copy) carries the flag on every subscription"""
+
+    def test_every_subscription_flagged(self) -> None:
+        """Both values count as a flag"""
+        assert cuh.carries_admin_flags({'subscriptions': [{FLAG_KEY: True}, {FLAG_KEY: False}]})
+
+    @pytest.mark.parametrize('user_data', [
+        {'subscriptions': [{FLAG_KEY: True}, {}]},
+        {'subscriptions': [{FLAG_KEY: 'true'}]},
+        {'subscriptions': ['not-a-dict']},
+        {'subscriptions': None},
+        {},
+    ])
+    def test_one_subscription_without_a_flag_is_enough_to_fail(self, user_data: dict[str, Any]) -> None:
+        """A stale cache entry is any entry missing a boolean flag somewhere"""
+        assert not cuh.carries_admin_flags(user_data)
+
+    def test_no_subscription_is_vacuously_flagged(self) -> None:
+        """An answer without subscriptions creates no tenant user - nothing to refresh"""
+        assert cuh.carries_admin_flags({'subscriptions': []})
+
+
+class TestEnsureTenantUserGroups:
+    """A new tenant user is created in the group the flag names; a stored user keeps theirs"""
+
+    USER_DATA: dict[str, Any] = {'email': 'member@test.com', 'user_name': 'member', 'password': 'digest'}
+
+    @staticmethod
+    def _subscription(**flag: Any) -> dict[str, Any]:
+        """A subscription with the given flag (none when not given)."""
+        return {'database': 'db', 'api_level': 1, 'config_item_limit': 10, **flag}
+
+    def _run(self, users_manager: MagicMock, subscription: dict[str, Any]) -> None:
+        """Runs ensure_tenant_user against `users_manager`, the person sync stubbed."""
+        with patch(f'{MODULE_PATH}.UsersManager', return_value=users_manager), \
+             patch(f'{MODULE_PATH}.sync_user_outside_request'):
+            with stub_cmdb_app().test_request_context():
+                cuh.ensure_tenant_user(self.USER_DATA, subscription)
+
+    @staticmethod
+    def _new_tenant() -> MagicMock:
+        """A users manager of a tenant without the user."""
+        users_manager = MagicMock()
+        users_manager.get_user_by.return_value = None
+        users_manager.get_next_public_id.return_value = 7
+
+        return users_manager
+
+    @pytest.mark.parametrize('is_admin, group_ids', [(True, [ADMIN_GROUP_ID]), (False, [USER_GROUP_ID])])
+    def test_a_new_user_gets_the_flagged_group(self, is_admin: bool, group_ids: list[int]) -> None:
+        """Administrator group or default user group, nothing else"""
+        users_manager = self._new_tenant()
+
+        self._run(users_manager, self._subscription(is_admin=is_admin))
+
+        assert users_manager.insert_user.call_args.args[0].group_ids == group_ids
+
+    @pytest.mark.parametrize('flag', [{}, {FLAG_KEY: None}, {FLAG_KEY: 'false'}])
+    def test_a_new_user_without_a_flag_is_not_created(self, flag: dict[str, Any]) -> None:
+        """The typed refusal, before any write - no id drawn, nothing inserted"""
+        users_manager = self._new_tenant()
+
+        with pytest.raises(PortalAdminFlagMissingError):
+            self._run(users_manager, self._subscription(**flag))
+
+        users_manager.get_next_public_id.assert_not_called()
+        users_manager.insert_user.assert_not_called()
+
+    @pytest.mark.parametrize('flag', [{}, {FLAG_KEY: True}, {FLAG_KEY: False}])
+    def test_a_stored_user_keeps_the_groups_whatever_the_flag(self, flag: dict[str, Any]) -> None:
+        """The flag is not read for a stored user; only the subscription values are refreshed"""
+        users_manager = MagicMock()
+        stored = MagicMock()
+        stored.group_ids = [USER_GROUP_ID, 42]
+        users_manager.get_user_by.return_value = stored
+
+        self._run(users_manager, self._subscription(**flag))
+
+        users_manager.insert_user.assert_not_called()
+        users_manager.update_user.assert_called_once()
+        assert stored.group_ids == [USER_GROUP_ID, 42]
+
+
+class TestStaleCacheEntry:
+    """A cached answer stored before the portal sent the flag is not used - the portal is asked again"""
+
+    def test_a_cached_user_without_the_flag_falls_through_to_the_portal(self) -> None:
+        """The fresh answer is returned and cached"""
+        cached_mgr = MagicMock()
+        cached_mgr.cached_user_exists.return_value = True
+        cached_mgr.get_validated_user_data.return_value = {'email': 'x', 'subscriptions': [{'database': 'db'}]}
+        security_mgr = MagicMock()
+        security_mgr.generate_hmac.return_value = 'hmac'
+        portal_user = {'email': 'x', 'password': 'p', 'subscriptions': [{'database': 'db', FLAG_KEY: True}]}
+
+        with patch(f'{MODULE_PATH}.CachedUserManager', return_value=cached_mgr), \
+             patch(f'{MODULE_PATH}.SecurityManager', return_value=security_mgr), \
+             patch(f'{MODULE_PATH}.validate_subscription_user', return_value=portal_user) as portal, \
+             patch(f'{MODULE_PATH}._sync_frontend_cached_user') as sync:
+            with stub_cmdb_app(local_mode=False).test_request_context():
+                answer = cuh.check_user_in_service_portal('x', 'p')
+
+        portal.assert_called_once()
+        sync.assert_called_once()
+        assert answer[CachedUserKey.SUBSCRIPTIONS.value][0][CachedSubscriptionKey.IS_ADMIN.value] is True

@@ -158,7 +158,7 @@ def test_one_object_while_an_object_holds_several_is_refused(rest_api, seeded) -
 
     assert response.status_code == HTTPStatus.BAD_REQUEST
     assert response.get_json()['message'] == PERSON_SELECTOR_SINGLE_MESSAGE.format(name=FIELD,
-                                                                                   object_ids=[HOLDS_SEVERAL_ID])
+                                                                                   object_ids=str(HOLDS_SEVERAL_ID))
     assert _stored_value(objects, HOLDS_SEVERAL_ID) == [PERSON_ID, GROUP_ID]
 
 
@@ -206,7 +206,7 @@ def test_the_type_import_refuses_the_same_narrowing(rest_api, seeded) -> None:
                              content_type='multipart/form-data')
 
     errors: list[str] = [error for failure in response.get_json()['failed_imports'] for error in failure['errors']]
-    assert errors == [PERSON_SELECTOR_SINGLE_MESSAGE.format(name=FIELD, object_ids=[HOLDS_SEVERAL_ID])]
+    assert errors == [PERSON_SELECTOR_SINGLE_MESSAGE.format(name=FIELD, object_ids=str(HOLDS_SEVERAL_ID))]
     assert _stored_value(objects, HOLDS_SEVERAL_ID) == [PERSON_ID, GROUP_ID]
 
 
@@ -217,7 +217,7 @@ def test_the_usage_pre_check(rest_api, seeded) -> None:
     response = rest_api.get(f'{TYPES_URL}/person_field_usage/{OWNING_TYPE_ID}/{FIELD}')
 
     assert response.status_code == HTTPStatus.OK
-    assert response.get_json() == {'objects_with_several': [HOLDS_SEVERAL_ID], 'kinds_used': BOTH}
+    assert response.get_json() == {'objects_with_several': [HOLDS_SEVERAL_ID], 'hidden_count': 0, 'kinds_used': BOTH}
 
 
 def test_the_usage_pre_check_404s_a_name_that_is_no_selector(rest_api, seeded) -> None:

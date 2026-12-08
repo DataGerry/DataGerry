@@ -77,6 +77,28 @@ class RenderResult:
         return dict(self.__dict__)
 
 
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> "RenderResult":
+        """
+        Rebuilds a render result from its ``to_json`` form, e.g. a stored snapshot read back
+
+        Only the declared attributes are taken; one the data does not carry keeps its empty default. The values are
+        taken as they are - ``current_render_time`` stays in the form it was stored in
+
+        Args:
+            data (dict[str, Any]): A serialised render result
+
+        Returns:
+            RenderResult: The render result
+        """
+        result = cls()
+
+        for key in list(vars(result)):
+            if key in data:
+                setattr(result, key, data[key])
+
+        return result
+
     def __str__(self) -> str:
         return (
             f"{self.__class__.__name__}(\n"

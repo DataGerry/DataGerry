@@ -157,7 +157,7 @@ def insert_rack_mount(rack_id: int, request_user: CmdbUser) -> Response:
         request_user (CmdbUser): CmdbUser requesting this operation
 
     Raises:
-        HTTPException: 403 when the caller may not read and change the Rack or the object it moves (the object ACL),
+        HTTPException: 403 when the caller may not read and change the Rack or the object it moves (the access rules),
                        400 when the object may not be mounted, the placement is invalid, a Field Rule's value would
                        be invalid or the rack stays busy with another placement (``RACK_BUSY``), 404 when the
                        Rack does not exist, 500 on an unexpected error
@@ -266,7 +266,7 @@ def get_rack_mounts(rack_id: int, request_user: CmdbUser) -> Response:
         request_user (CmdbUser): CmdbUser requesting this data
 
     Raises:
-        HTTPException: 403 when the caller may not read the Rack (the object ACL on its type),
+        HTTPException: 403 when the caller may not read the Rack (the caller's access rules on it),
                        400 on an unknown area filter, 404 when the Rack does not exist, 500 on an
                        unexpected error
 
@@ -316,7 +316,7 @@ def validate_rack_mount(rack_id: int, request_user: CmdbUser) -> Response:
         request_user (CmdbUser): CmdbUser requesting this check
 
     Raises:
-        HTTPException: 403 when the caller may not read the Rack (the object ACL on its type),
+        HTTPException: 403 when the caller may not read the Rack (the caller's access rules on it),
                        400 when the object is not a Rack, 404 when the Rack does not exist, 500 on an
                        unexpected error
 
@@ -376,7 +376,7 @@ def get_rack_overview(rack_id: int, request_user: CmdbUser) -> Response:
         request_user (CmdbUser): CmdbUser requesting this data
 
     Raises:
-        HTTPException: 403 when the caller may not read the Rack (the object ACL on its type),
+        HTTPException: 403 when the caller may not read the Rack (the caller's access rules on it),
                        400 when the object is not a Rack or a read fails, 404 when the Rack does not
                        exist, 500 on an unexpected error
 
@@ -433,7 +433,7 @@ def get_rack_height_conflicts(rack_id: int, request_user: CmdbUser) -> Response:
         request_user (CmdbUser): CmdbUser requesting this data
 
     Raises:
-        HTTPException: 403 when the caller may not read the Rack (the object ACL on its type),
+        HTTPException: 403 when the caller may not read the Rack (the caller's access rules on it),
                        400 when the height is missing or unusable or the object is not a Rack, 404 when
                        the Rack does not exist, 500 on an unexpected error
 
@@ -542,7 +542,7 @@ def update_rack_mount(rack_id: int, mount_id: int, request_user: CmdbUser) -> Re
         request_user (CmdbUser): CmdbUser requesting this operation
 
     Raises:
-        HTTPException: 403 when the caller may not read and change the Rack or the object it moves (the object ACL),
+        HTTPException: 403 when the caller may not read and change the Rack or the object it moves (the access rules),
                        400 when the requested placement is invalid or the rack stays busy with another
                        placement (``RACK_BUSY``), 404 when the Rack or the mount does
                        not exist, 500 on an unexpected error
@@ -634,7 +634,7 @@ def delete_rack_mount(rack_id: int, mount_id: int, request_user: CmdbUser) -> Re
         request_user (CmdbUser): CmdbUser requesting this operation
 
     Raises:
-        HTTPException: 403 when the caller may not read and change the Rack or the object it moves (the object ACL),
+        HTTPException: 403 when the caller may not read and change the Rack or the object it moves (the access rules),
                        404 when the Rack or the mount does not exist, 400 when the delete fails or a Field Rule's
                        value would be invalid, 500 on an unexpected error
 

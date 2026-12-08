@@ -59,7 +59,7 @@ def _send(rest_api, database_name: str, check: Any = None, check_answer: Any = '
 
     with patch(f'{ROUTE_UTILS}.check_user_in_service_portal', side_effect=check,
                return_value=account if check_answer == 'account' else check_answer), \
-         patch(f'{ROUTE_UTILS}.set_admin_user', side_effect=admin), \
+         patch(f'{ROUTE_UTILS}.ensure_tenant_user', side_effect=admin), \
          patch(f'{ROUTE_UTILS}.retrieve_user', return_value=tenant_user if user == 'tenant-user' else user):
         return rest_api.get(PROBE_URL, environ_overrides=API_KEY_ENVIRON)
 

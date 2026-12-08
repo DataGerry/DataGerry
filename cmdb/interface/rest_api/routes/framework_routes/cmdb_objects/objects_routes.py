@@ -127,6 +127,7 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_side_e
 from cmdb.framework.config_item_sync import handle_sync_config_item_count
 from cmdb.framework.person_sync.sync_lock import enforce_sync_lock
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_constants import (
+    OBJECT_CREATE_SCHEMA,
     OBJECT_UPDATE_SCHEMA,
     MAX_DASHBOARD_GROUPS,
     GROUPABLE_OBJECT_FIELDS,
@@ -176,7 +177,7 @@ objects_blueprint = APIBlueprint('objects', __name__)
 @insert_request_user
 @verify_api_access(required_api_level=ApiLevel.ADMIN)
 @objects_blueprint.protect(auth=True, right=ObjectRightName.ADD.value)
-@objects_blueprint.validate(CmdbObject.SCHEMA)
+@objects_blueprint.validate(OBJECT_CREATE_SCHEMA)
 @handle_route_errors("while creating the Object")
 def insert_cmdb_object(data: dict[str, Any], request_user: CmdbUser) -> Response:
     """
@@ -184,7 +185,8 @@ def insert_cmdb_object(data: dict[str, Any], request_user: CmdbUser) -> Response
 
     The whole insert pipeline lives in `apply_object_insert`: in cloud mode the request is rejected when
     the user's ConfigItem limit is reached, the payload is normalised (a public_id may be supplied but
-    must be unused; `active`, `creation_time` and `version` are stamped server-side), an IPAM
+    must be unused; `active`, the creator, `creation_time`, the empty edit stamp and `version` are stamped
+    server-side), an IPAM
     special-type write needs the IPAM license, the IPAM invariants are enforced and the location
     placement is validated - all BEFORE the write. Afterwards the CmdbLocation mirror, the
     select-option sync, the CREATE webhook, the cloud item count and the create log run best-effort
@@ -194,19 +196,19 @@ def insert_cmdb_object(data: dict[str, Any], request_user: CmdbUser) -> Response
     link. The object and its ports are written all or nothing. A source with ports needs the IPAM license, the
     right to add ports, a port-bearing Type and at most as many ports as a bulk create
 
-    The body is validated against ``CmdbObject.SCHEMA`` like the update route's, so a malformed
-    payload is a clean 400 here instead of an error from deeper in the pipeline. ``author_id`` is
-    mandatory either way - ``CmdbObject.REQUIRED_INIT_KEYS`` demands it - so the schema only decides
-    where that is reported
+    The body is validated against ``OBJECT_CREATE_SCHEMA`` - the document schema without the server-stamped keys -
+    so a malformed payload is a clean 400 here instead of an error from deeper in the pipeline. ``author_id``,
+    ``creation_time``, ``last_edit_time`` and ``version`` a body sends are dropped: the creator is the request user,
+    whatever the body claims, since a scope condition may compare the author and the edit time
 
     Args:
-        data (CmdbObject.SCHEMA): The validated payload of the new CmdbObject
+        data (OBJECT_CREATE_SCHEMA): The validated payload of the new CmdbObject
         request_user (CmdbUser): The CmdbUser making the request
 
     Raises:
         HTTPException: 400 when the payload fails schema validation, the ConfigItem limit is reached,
             the payload is unusable (an existing public_id, an untyped field) or an IPAM invariant is
-            violated, 403 when the IPAM license is missing or the ACL denies the create, 404 when the
+            violated, 403 when the IPAM license is missing or the access rules deny the create, 404 when the
             type is unknown, 500 on an unexpected error or when the created object cannot be read back
 
     Returns:
@@ -294,8 +296,8 @@ def get_cmdb_object(public_id: int, request_user: CmdbUser) -> Response:
         request_user (CmdbUser): User requesting this data
 
     Raises:
-        HTTPException: 400 when the 'view' parameter is not supported by this route, 403 when the ACL
-                       denies the read, 404 when the CmdbObject does not exist, 500 when it could not
+        HTTPException: 400 when the 'view' parameter is not supported by this route, 403 when the access
+                       rules deny the read, 404 when the CmdbObject does not exist, 500 when it could not
                        be rendered or on an unexpected error. A database outage is answered by the app's
                        handlers (503 / 423)
 
@@ -422,8 +424,8 @@ def get_cmdb_object_count(request_user: CmdbUser) -> Response:
     """
     HTTP `GET` route to retrieve the amount of CmdbObjects in database
 
-    The tenant-wide total, not scoped by any type's ACL - the number the licence counts. Honours the active-only
-    cookie (``fetch_only_active_objects``)
+    The tenant-wide total, not scoped by the caller's access rules - the number the licence counts. Honours the
+    active-only cookie (``fetch_only_active_objects``)
 
     Args:
         request_user (CmdbUser): User requesting this data
@@ -722,8 +724,8 @@ def get_cmdb_object_state(public_id: int, request_user: CmdbUser) -> Response:
         request_user (CmdbUser): The CmdbUser making the request
 
     Raises:
-        HTTPException: 500 on a failed read, 403 when the ACL denies it, 404 when the CmdbObject does not exist, 500
-            on an unexpected error. A database outage is answered by the app's handlers (503 / 423)
+        HTTPException: 500 on a failed read, 403 when the access rules deny it, 404 when the CmdbObject does not
+            exist, 500 on an unexpected error. A database outage is answered by the app's handlers (503 / 423)
 
     Returns:
         DefaultResponse: True when the object is active, False otherwise
@@ -1010,9 +1012,11 @@ def update_cmdb_object_state(public_id: int, request_user: CmdbUser) -> Response
         if not current_type_instance:
             abort(500, "Type of Object not found in database!")
 
+        # The log's snapshot: rendered internally, like every change-log entry - its reads mask it for their reader
         current_object_render_result: RenderResult = CmdbMultiRender(
             [found_object],
-            request_user
+            request_user,
+            internal=True,
         ).result(single_object=True)
 
         object_after = objects_manager.get_object(public_id, request_user, AccessControlPermission.READ)
@@ -1055,8 +1059,8 @@ def delete_cmdb_object(public_id: int, request_user: CmdbUser) -> Response:
     """
     HTTP `DELETE` route to remove a single CmdbObject from the database
 
-    Authorizes first, then deletes: the object's type must exist and be active and its ACL must grant
-    the caller DELETE (`ObjectsManager.guard_writable_type`) before anything is touched, because the
+    Authorizes first, then deletes: the object's type must exist and be active and the access rules must
+    grant the caller delete (`ObjectsManager.guard_writable_type`) before anything is touched, because the
     steps that follow - the location node, the rack and port state, the risk assessments - are not
     undone when a later check refuses. Refuses the delete when the object is a SUPERNET / SUBNET still
     referenced by other IPAM objects (subnets, vlans or interface rows). The object's location is
@@ -1072,7 +1076,7 @@ def delete_cmdb_object(public_id: int, request_user: CmdbUser) -> Response:
         request_user (CmdbUser): The CmdbUser making the request
 
     Raises:
-        HTTPException: 403 when the type is deactivated, its ACL denies DELETE or the object is outside the
+        HTTPException: 403 when the type is deactivated, the access rules deny delete or the object is outside the
             caller's scope for a delete (nothing is changed); 404 when the object does not exist; 400 when an IPAM
             or cable guard refuses; 500 when the object's type is missing, the location or the object delete fails,
             or a cleanup step hits a programming error
@@ -1105,7 +1109,7 @@ def delete_many_cmdb_objects(public_ids: str, request_user: CmdbUser) -> Respons
 
     Each located target has its CmdbLocation deleted and that location's direct children promoted onto its parent
     (their grandparent), keeping the location tree connected. Every guard is evaluated atomically up front, for
-    every target: if any one target's type is missing, its type is deactivated or its ACL denies DELETE, or it would
+    every target: if any one target's type is missing, its type is deactivated or delete is denied, or it would
     orphan IPAM references, no delete happens - not even the risk-assessment cascade, which runs for the whole
     selection before the per-object loop. After deleting, removes references to the deleted objects, detaches them from
     their media files (the files stay), drops them from static object groups, emits a webhook + log per object, and
@@ -1123,7 +1127,7 @@ def delete_many_cmdb_objects(public_ids: str, request_user: CmdbUser) -> Respons
         request_user (CmdbUser): The CmdbUser making the request
 
     Raises:
-        HTTPException: 403 when any target's type is deactivated, its ACL denies DELETE or the target is outside
+        HTTPException: 403 when any target's type is deactivated, the access rules deny delete or the target is outside
             the caller's scope for a delete (nothing is changed); 404 when a target's type is missing; 400 when an
             id is malformed or an IPAM or cable guard refuses; 500 when a write fails
 

@@ -25,7 +25,7 @@ belong to the model, a query parameter and a refusal message belong to the REST 
 The subnet and the validation routes read their messages from here. ``ipam_route_helper.py`` still
 inlines the one it raises for a non-object body; it belongs here too.
 
-``IpamRight`` names the ACL rights guarding the routes - the same shape ``RackRight`` uses for the
+``IpamRight`` names the rights guarding the routes - the same shape ``RackRight`` uses for the
 sibling feature, and pointing at the ``IpamRight`` family already registered in ``all_rights``
 
 Members with a ``{...}`` placeholder are filled via ``format()``
@@ -102,7 +102,7 @@ VALIDATION_ROW_INDEX_MESSAGE: str = (
 
 class IpamRight(BaseStrEnum):
     """
-    ACL right identifiers guarding the IPAM REST routes
+    Right identifiers guarding the IPAM REST routes
 
     VIEW guards every read, including the two CSV exports and the four validation routes; EDIT guards
     the two unassign writes. The mapping mirrors the Rack View feature, which is the same shape built

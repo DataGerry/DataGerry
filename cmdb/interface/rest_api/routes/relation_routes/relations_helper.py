@@ -21,7 +21,7 @@ Helpers extracted from the route handlers so the orchestration in ``relations_ro
 unit-testable. The validation helpers abort with the documented HTTP status on invalid input.
 
 A CmdbObjectRelation write trusts nothing about its endpoints: ``resolve_object_relation_endpoints`` reads both
-objects (existence, the caller's READ ACL, the relation's allowed type per side) and answers the type ids the
+objects (existence, the caller's view of them, the relation's allowed type per side) and answers the type ids the
 route stores, and ``guard_object_relation_field_values`` holds the values to the relation's declared fields.
 
 A CmdbRelation update is split into ``apply_relation_update`` (everything that must happen for the
@@ -454,7 +454,7 @@ def read_tab_object_or_abort(object_id: int, request_user: CmdbUser, objects_man
     Args:
         object_id (int): public_id of the object whose relation tabs are requested
         request_user (CmdbUser): The caller
-        objects_manager (ObjectsManager): Manager used to read the object through the caller's ACL
+        objects_manager (ObjectsManager): Manager used to read the object through the caller's access rules
 
     Raises:
         HTTPException: 403 when the caller may not read the object, 404 when it does not exist, 400 when reading
@@ -479,14 +479,14 @@ def resolve_counterpart_summaries(
     objects_manager: ObjectsManager,
 ) -> dict[int, dict[str, Any]]:
     """
-    Renders the given counterpart objects (ACL-scoped) into minimal relation-tab row summaries
+    Renders the given counterpart objects into minimal relation-tab row summaries, scoped by the caller's access rules
 
     Only objects the requesting user may read are returned; ids that are missing, inactive or
-    ACL-hidden are absent from the result, so the caller renders their row with a null counterpart
+    hidden from the caller are absent from the result, so the caller renders their row with a null counterpart
 
     Args:
         counterpart_ids (list[int]): public_ids of the counterpart objects to resolve
-        request_user (CmdbUser): The user requesting the data (for ACL-scoped rendering)
+        request_user (CmdbUser): The user requesting the data (whose access rules scope the rendering)
         objects_manager (ObjectsManager): Manager used to fetch the counterpart objects
 
     Returns:

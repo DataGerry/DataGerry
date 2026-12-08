@@ -74,8 +74,8 @@ class CategoriesManager(GenericManager):
         """
         Get the CmdbCategories as a nested tree, holding the CmdbTypes the user's groups may READ
 
-        Every CmdbCategory is in the tree - a category carries no ACL - but a CmdbType whose ACL does not grant
-        the group READ is left out of the category it is assigned to, as the type listing leaves it out. The
+        Every CmdbCategory is in the tree - a category carries no access rule - but a CmdbType the user may view no
+        object of is left out of the category it is assigned to, as the type listing leaves it out. The
         filter is part of the query, so the hidden types are never read. The categories are read with the data
         aggregation alone (``aggregate_query``): the tree needs no total, so no count aggregation runs
 

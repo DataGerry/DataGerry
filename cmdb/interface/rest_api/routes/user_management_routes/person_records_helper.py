@@ -17,7 +17,7 @@
 The old ``/persons`` and ``/person_groups`` routes as a layer over the person and group objects
 
 Every read and write goes to the objects of the Types carrying PERSON / PERSON_GROUP, through the object pipeline -
-its rules, its ACL, its logs and webhooks; a record is an object in the old document shape
+its rules, its access rules, its logs and webhooks; a record is an object in the old document shape
 (``person_types.person_records``):
 
   - **reads** list the objects of every Type carrying the marker the caller may READ, the client's filter and sort run

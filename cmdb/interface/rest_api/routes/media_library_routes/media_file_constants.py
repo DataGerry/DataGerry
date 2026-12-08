@@ -93,7 +93,7 @@ REPLACEMENT_NOT_RENAMED_MSG: str = (
 
 class MediaFileRight(BaseStrEnum):
     """
-    ACL right identifiers guarding the MediaFile REST routes
+    Right identifiers guarding the MediaFile REST routes
 
     The media library has NO right family of its own: it borrows the CmdbObject rights, so whoever may
     read objects may read files and whoever may edit objects may upload and delete them. Named here so

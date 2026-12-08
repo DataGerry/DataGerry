@@ -17,7 +17,7 @@
 Shared constants for CmdbSectionTemplates
 
 Names the request-body / document keys a CmdbSectionTemplate carries, the keys of the usage payload
-the count route answers, and the ACL rights guarding its REST routes, so the routes and any other
+the count route answers, and the rights guarding its REST routes, so the routes and any other
 consumer stay aligned on the literal strings instead of repeating them
 """
 from cmdb.utils import BaseStrEnum
@@ -76,7 +76,7 @@ class SectionTemplateUsageKey(BaseStrEnum):
 
 class SectionTemplateRight(BaseStrEnum):
     """
-    ACL right identifiers guarding the CmdbSectionTemplate REST routes
+    Right identifiers guarding the CmdbSectionTemplate REST routes
     """
     ADD = 'base.framework.sectionTemplate.add'
     VIEW = 'base.framework.sectionTemplate.view'

@@ -188,7 +188,7 @@ class RiskAssessmentManager(GenericManager):
         Answers which of the CmdbObjects or CmdbObjectGroups a write assesses are not there for the caller
 
         An object outside ``object_filter`` counts as missing, so the caller's answer is the same for an object it may
-        not see and one that does not exist. A CmdbObjectGroup carries no ACL: only its existence is judged.
+        not see and one that does not exist. A CmdbObjectGroup carries no access rule: only its existence is judged.
         One query for all the ids, projected to their public_ids
 
         Args:

@@ -18,9 +18,9 @@ Implementation of all API routes for handling CmdbPorts
 
 These routes are the only way a port is written. Four invariants hold across them:
 
-1. **The owner CmdbObject's ACL is checked on every route.** A port is stored outside the object's
-   document, so nothing about it inherits the object's access control - each route resolves the owner
-   through `objects_manager.get_object`, which runs `verify_access` and refuses with 403. The port
+1. **The caller's access to the owner CmdbObject is checked on every route.** A port is stored outside the
+   object's document, so nothing about it inherits the object's access control - each route resolves the owner
+   through `objects_manager.get_object`, which has the access engine judge the object and refuses with 403. The port
    rights guard the port surface; they are not a substitute for that.
 2. **The owner's CmdbType must declare `uses_ports`.** A port on a type that does not use ports would
    be invisible in the UI, so creating one is refused with 400 rather than stored.
@@ -163,8 +163,8 @@ def insert_cmdb_port(data: dict[str, Any], request_user: CmdbUser) -> Response:
     Raises:
         HTTPException: 400 when the body fails the schema, the owner's Type does not use ports, the name
                        is taken - by the pre-check or, under a concurrent create, by the unique index -
-                       or a value is invalid; 403 when the owner's ACL denies it; 404 when the owner does not exist;
-                       500 when the write fails for any other reason (an outage is never reported as a
+                       or a value is invalid; 403 when access to the owner is denied; 404 when the owner does
+                       not exist; 500 when the write fails for any other reason (an outage is never reported as a
                        taken name), when the created Port cannot be read back, or on an unexpected error
 
     Returns:
@@ -186,7 +186,7 @@ def insert_cmdb_port(data: dict[str, Any], request_user: CmdbUser) -> Response:
         enforce_type_uses_ports(types_manager, owner)
 
         # Taken from the resolved owner, not read from the payload a second time: whatever the body
-        # said, the port belongs to the object whose ACL was just checked
+        # said, the port belongs to the object whose access was just checked
         object_id: int = owner[CmdbObjectKey.PUBLIC_ID]
         side: str = get_requested_side_or_abort(payload)
         name: str = get_requested_name_or_abort(payload)
@@ -234,7 +234,7 @@ def get_cmdb_port(public_id: int, request_user: CmdbUser) -> Response:
     HTTP `GET`/`HEAD` route to retrieve a single CmdbPort
 
     The owner object is resolved even though it is not returned: reading a port means reading part of
-    that object, so the object's ACL decides whether the caller may - and its interface rows are what
+    that object, so the caller's access to the object decides whether they may - and its interface rows are what
     the port's links resolve against, so it is handed to the link projection instead of being read
     twice.
 
@@ -248,7 +248,7 @@ def get_cmdb_port(public_id: int, request_user: CmdbUser) -> Response:
         request_user (CmdbUser): CmdbUser requesting this data
 
     Raises:
-        HTTPException: 403 when the owner's ACL denies it; 404 when the port or its owner does not
+        HTTPException: 403 when access to the owner is denied; 404 when the port or its owner does not
                        exist; 500 on an unexpected error
 
     Returns:
@@ -299,7 +299,7 @@ def get_cmdb_ports_of_object(object_id: int, request_user: CmdbUser) -> Response
     linked to it, each link with its live row where it still resolves and without one where the row is
     gone (a dangling link is shown, never hidden). Both are resolved for the WHOLE page in one batched
     query each rather than one per port, and the links' rows cost no read at all: an interface lives on
-    the port's own object, which was already read for the ACL check. A 48-port switch therefore costs
+    the port's own object, which was already read for the access check. A 48-port switch therefore costs
     four reads in total, whatever it is linked to
 
     Args:
@@ -307,7 +307,7 @@ def get_cmdb_ports_of_object(object_id: int, request_user: CmdbUser) -> Response
         request_user (CmdbUser): CmdbUser requesting this data
 
     Raises:
-        HTTPException: 403 when the object's ACL denies it; 404 when the object does not exist;
+        HTTPException: 403 when access to the object is denied; 404 when the object does not exist;
                        500 on an unexpected error
 
     Returns:
@@ -365,7 +365,7 @@ def get_cmdb_ports_overview(object_id: int, request_user: CmdbUser) -> Response:
       - `null` - the object holds no ports, so it is still free to become either kind
 
     The connected CI is **one cable hop**, never a chain: a device cabled into a patch panel reports
-    the panel. One whose ACL denies the requesting user is reported by id and marked `restricted`,
+    the panel. One the requesting user may not view is reported by id and marked `restricted`,
     without its summary line.
 
     **The whole answer costs a fixed handful of queries** whatever the port count - the ports, their
@@ -377,7 +377,7 @@ def get_cmdb_ports_overview(object_id: int, request_user: CmdbUser) -> Response:
         request_user (CmdbUser): CmdbUser requesting this data
 
     Raises:
-        HTTPException: 403 when the object's ACL denies it; 404 when the object does not exist;
+        HTTPException: 403 when access to the object is denied; 404 when the object does not exist;
                        500 when the ports could not be read or on an unexpected error
 
     Returns:
@@ -466,7 +466,7 @@ def get_cmdb_object_cabling(object_id: int, request_user: CmdbUser) -> Response:
         request_user (CmdbUser): CmdbUser requesting this data
 
     Raises:
-        HTTPException: 403 when the object's ACL denies it; 404 when the object does not exist;
+        HTTPException: 403 when access to the object is denied; 404 when the object does not exist;
                        500 when the ports could not be read or on an unexpected error
 
     Returns:
@@ -532,7 +532,7 @@ def get_cmdb_port_cabling(public_id: int, request_user: CmdbUser) -> Response:
         request_user (CmdbUser): CmdbUser requesting this data
 
     Raises:
-        HTTPException: 403 when the port's owner ACL denies it; 404 when the port or its owner does
+        HTTPException: 403 when access to the port's owner is denied; 404 when the port or its owner does
                        not exist; 500 when the cabling could not be read or on an unexpected error
 
     Returns:
@@ -544,7 +544,7 @@ def get_cmdb_port_cabling(public_id: int, request_user: CmdbUser) -> Response:
 
         port: dict[str, Any] = get_port_or_abort(ports_manager, public_id)
 
-        # The port inherits no ACL from its owner, so the owner is what decides whether this port may
+        # The port inherits no access rule from its owner, so the owner is what decides whether this port may
         # be read at all - the same check every other port route makes
         get_accessible_owner_or_abort(
             objects_manager, port.get(PortKey.OBJECT_ID.value), request_user, AccessControlPermission.READ,
@@ -574,7 +574,7 @@ def get_cmdb_port_cabling(public_id: int, request_user: CmdbUser) -> Response:
         if far_object_id is None or far_object_id == port.get(PortKey.OBJECT_ID.value):
             return DefaultResponse(empty_expansion(port)).make_response()
 
-        # Nothing is passed as the focal object: the ring's own ACL-scoped read is what decides
+        # Nothing is passed as the focal object: the ring's own read, scoped by the caller's access rules, decides
         # whether this one may be described, and a denied one becomes a restricted node
         ring = read_cabling_ring(far_object_id, {}, managers, request_user, with_neighbours=False)
 
@@ -616,7 +616,7 @@ def update_cmdb_port(public_id: int, data: dict[str, Any], request_user: CmdbUse
     Raises:
         HTTPException: 400 when the body fails the schema, the payload changes an immutable field, the
                        name is taken - by the pre-check or, under a concurrent rename, by the unique
-                       index - or a value is invalid; 403 when the owner's ACL denies it; 404 when the
+                       index - or a value is invalid; 403 when access to the owner is denied; 404 when the
                        port or its owner does not exist; 500 when the write fails for any other reason,
                        or on an unexpected error
 
@@ -694,7 +694,7 @@ def delete_cmdb_port(public_id: int, request_user: CmdbUser) -> Response:
         request_user (CmdbUser): CmdbUser requesting this operation
 
     Raises:
-        HTTPException: 403 when the owner's ACL denies it; 404 when the port or its owner does not
+        HTTPException: 403 when access to the owner is denied; 404 when the port or its owner does not
                        exist; 500 on an unexpected error
 
     Returns:

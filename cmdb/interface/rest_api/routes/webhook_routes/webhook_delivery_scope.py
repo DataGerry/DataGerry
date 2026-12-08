@@ -17,15 +17,16 @@
 Which webhooks may receive one object event: those whose owner may read the object
 
 A delivery carries the whole object, before and after, to the webhook's URL - outside the installation, where no
-type ACL applies any more. So **a webhook only receives the writes of objects its owner may READ**: the owner is the
+access rule applies any more. So **a webhook only receives the writes of objects its owner may READ**: the owner is the
 user who last saved the webhook (``owner_id``, set by the server on every create and update - whoever sets the URL
-decides where the data goes), and each event is checked against that user's groups on the object's CmdbType, the
-check ``GET /objects/<id>`` applies.
+decides where the data goes), and each event is checked against that user's access rules: the object's CmdbType
+first, then every object state the event carries, its scope conditions judged per state - the check
+``GET /objects/<id>`` applies.
 
 A webhook whose owner no longer exists, is deactivated, or was never recorded receives nothing. An object whose type
-cannot be read back (deleted) is not refused for it - the rule the type ACL stage applies everywhere. A skipped
-delivery leaves no trace: the owner was never entitled to the event, and a record of it would itself say that a
-hidden object changed
+cannot be read back (deleted) is judged on its states alone, as the object lists judge it - never waved through.
+A skipped delivery leaves no trace: the owner was never entitled to the event, and a record of it would itself say
+that a hidden object changed
 """
 from typing import Any
 

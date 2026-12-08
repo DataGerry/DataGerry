@@ -126,7 +126,7 @@ class ObjectTemplateData:
         Resolves a referenced object into its extracted template data - if the requesting user may read it
 
         The object's render comes from the document's resolver, which read it through the requesting user's
-        READ ACL. One their group may not read resolves to None, exactly like one that does not exist: the
+        access rules. One they may not view resolves to None, exactly like one that does not exist: the
         template renders it blank, and the document carries none of its values. What is extracted is kept per
         object, depth and template mode, so a reference reached again costs nothing
 

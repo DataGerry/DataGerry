@@ -46,7 +46,7 @@ def delete_object_with_cleanup(public_id: int, request_user: CmdbUser) -> CmdbOb
     """
     Deletes one CmdbObject: authorizes, guards, deletes, then runs every clean-up step
 
-    Authorizes first: the object's type must exist and be active and its ACL must grant the caller DELETE
+    Authorizes first: the object's type must exist and be active and the access rules must grant the caller delete
     (`ObjectsManager.guard_writable_type`) before anything is touched, because the steps that follow - the location
     node, the rack and port state, the risk assessments - are not undone when a later check refuses. Then the delete
     guards (`guard_object_delete`), the location, the delete itself, and the best-effort clean-up: the references of
@@ -57,12 +57,12 @@ def delete_object_with_cleanup(public_id: int, request_user: CmdbUser) -> CmdbOb
         request_user (CmdbUser): The CmdbUser making the request
 
     Raises:
-        HTTPException: 404 when the object does not exist; 403 when its type is deactivated, its ACL denies DELETE
+        HTTPException: 404 when the object does not exist; 403 when its type is deactivated, delete is denied
             or the object is outside the caller's scope for a delete;
             400 when a delete guard refuses; 500 when the object's type is missing
         ObjectsManagerGetError: When a read fails
         ObjectsManagerDeleteError: When the delete fails
-        AccessDeniedError: When the delete itself is refused by the ACL
+        AccessDeniedError: When the delete itself is refused by the access rules
 
     Returns:
         CmdbObject: The deleted object, as it was

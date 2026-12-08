@@ -301,8 +301,8 @@ def get_global_section_template_count(public_id: int, request_user: CmdbUser) ->
 
     ``is_global`` is part of the payload because a non-global template is never propagated and always
     reports zero usage - without that flag, `{'types': 0, 'objects': 0}` would mean both "global and
-    unused" and "the count does not apply here". The object count is deliberately **not** ACL-scoped:
-    it states what the deletion would change, not what the caller may read
+    unused" and "the count does not apply here". The object count is deliberately **not** scoped by the caller's
+    access rules: it states what the deletion would change, not what the caller may read
 
     Args:
         public_id (int): public_id of the CmdbSectionTemplate to inspect

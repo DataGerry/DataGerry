@@ -16,7 +16,7 @@
 """
 Constants for the CI Explorer REST routes
 
-Names the ACL rights guarding the ``/ci_explorer`` routes, the query-string parameters they read and
+Names the rights guarding the ``/ci_explorer`` routes, the query-string parameters they read and
 the response keys the label-field route adds of its own.
 
 The CI Explorer FIELD keys are deliberately not repeated here: ``ci_explorer_label`` and
@@ -42,7 +42,7 @@ PROFILE_FILTER_UNKNOWN_IDS_MSG: str = "The CiExplorer Profile's {field} names id
 
 class CiExplorerRight(BaseStrEnum):
     """
-    ACL right identifiers guarding the CI Explorer REST routes
+    Right identifiers guarding the CI Explorer REST routes
 
     The family has two members only - there is no add/delete right for the CI Explorer - so the reads
     take VIEW and every write takes EDIT, saved-profile creation and deletion included. The values are

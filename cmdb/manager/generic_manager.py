@@ -312,13 +312,13 @@ class GenericManager(BaseManager):
         """
         Retrieves multiple items matching the given query parameters
 
-        Given a user and a permission, the items are read through the type ACL: the ACL stage excludes every
-        item whose ``type_id`` names a type that denies the user the permission, ahead of the paging - so it
-        only applies to a collection whose documents carry a ``type_id``
+        Given a user and a permission, the items are read through the user's access rules: the access criteria
+        excludes every item the rules do not grant the permission on, ahead of the paging - so it only applies to a
+        collection whose documents carry a ``type_id``
 
         Args:
             builder_params (BuilderParameters): Filter, sort and pagination parameters
-            user (CmdbUser | None): The user the items are read for. Defaults to None (no ACL stage)
+            user (CmdbUser | None): The user the items are read for. Defaults to None (no access criteria)
             permission (AccessControlPermission | None): The permission checked. Defaults to None
 
         Raises:

@@ -83,9 +83,9 @@ def _make_object(fields: list[dict[str, Any]], special_type: Any = None, public_
 RENDERED_TYPE_ID: int = 31
 
 
-def _rendered(object_id: int = 5, version: str = '1.0.1') -> MagicMock:
-    """A RenderResult stand-in carrying the object_information a log entry reads."""
-    rendered = MagicMock(spec=RenderResult)
+def _rendered(object_id: int = 5, version: str = '1.0.1') -> RenderResult:
+    """A RenderResult carrying the object_information a log entry reads."""
+    rendered = RenderResult()
     rendered.object_information = {'object_id': object_id, 'version': version}
     rendered.type_information = {'type_id': RENDERED_TYPE_ID}
 
@@ -133,8 +133,10 @@ class TestEmitObjectUpdateEvents:
 
         assert render.call_args.args[0] is after
         # A copy of the render, its writer's operations left out (none here)
-        assert dumps.call_args.args[0].object_information == rendered.object_information
-        assert dumps.call_args.args[0].type_information == rendered.type_information
+        assert dumps.call_args.args[0]['object_information'] == rendered.object_information
+        assert dumps.call_args.args[0]['type_information'] == rendered.type_information
+        # Its person surfaces raw, for the reader's person pass
+        assert dumps.call_args.args[0]['persons_raw'] is True
         kwargs = logs_manager.insert_log.call_args.kwargs
         assert kwargs['render_state'] == b'{"rendered": true}'
         assert kwargs['changes'] == {'new': []}
@@ -281,7 +283,7 @@ class TestBuildObjectLogData:
         with patch(f'{HELPER_PATH}.json.dumps', side_effect=lambda value, **_kwargs: dumped.append(value) or '{}'):
             build_object_log_data(MagicMock(), 5, '1.0.1', 'note', rendered)
 
-        assert dumped[0].type_information == {'type_id': RENDERED_TYPE_ID}
+        assert dumped[0]['type_information'] == {'type_id': RENDERED_TYPE_ID}
         assert rendered.type_information == {'type_id': RENDERED_TYPE_ID, 'allowed_operations': ['view', 'edit']}
 
     def test_an_action_without_changes_stores_no_changes_key(self) -> None:
@@ -306,6 +308,22 @@ class TestLogObjectChange:
             assert log_object_change(MagicMock(), logs_manager, LogAction.CREATE, target, 'c') is True
 
         assert logs_manager.insert_log.call_args.kwargs['version'] == '3.1.0'
+
+    def test_the_render_is_internal_and_the_actor_credited(self) -> None:
+        """The actor may not view the object (a person sync, a create-only role): the entry is written all the same"""
+        logs_manager = MagicMock()
+        actor = MagicMock()
+        actor.get_public_id.return_value = 42
+        target = MagicMock()
+        target.get_public_id.return_value = 5
+        lookups = MagicMock()
+
+        with patch(f'{HELPER_PATH}.render_single_object', return_value=_rendered()) as render, \
+             patch(f'{HELPER_PATH}.json.dumps', return_value='{}'):
+            assert log_object_change(actor, logs_manager, LogAction.CREATE, target, 'c', shared_lookups=lookups)
+
+        render.assert_called_once_with(target, actor, lookups, internal=True)
+        assert logs_manager.insert_log.call_args.kwargs['user_id'] == 42
 
     def test_a_failing_render_is_reported_not_raised(self, caplog: pytest.LogCaptureFixture) -> None:
         """An exception while rendering costs the entry, never the write"""

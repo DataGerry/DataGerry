@@ -76,6 +76,13 @@ class InvalidCloudUserError(SecurityError):
     """
 
 
+class PortalAdminFlagMissingError(SecurityError):
+    """
+    Raised when a user the tenant does not hold yet cannot be created: the Service Portal's subscription carries no
+    boolean `is_admin`, so the user's groups are unknown
+    """
+
+
 class RequestTimeoutError(SecurityError):
     """
     Raised when a request timed out

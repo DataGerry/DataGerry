@@ -40,8 +40,8 @@ candidate is invalid" - an invalid candidate is a 200 with ``valid: false`` and 
 
 The whole surface sits behind the licensed IPAM feature (the blueprint is gated in
 ``init_rest_api``) and asks for ``IpamRight.VIEW``, like the folder's other reads. Unlike them, it reads the
-stored IPAM objects unscoped by the type ACLs: the invariants are global (no two CIDRs may overlap), so a check
-narrowed to what the caller may read would pass a candidate that collides with an object hidden from them
+stored IPAM objects unscoped by the caller's access rules: the invariants are global (no two CIDRs may overlap), so
+a check narrowed to what the caller may read would pass a candidate that collides with an object hidden from them
 """
 from logging import Logger, getLogger
 from typing import Any

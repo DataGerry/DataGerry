@@ -24,8 +24,8 @@ partial report the object import returns (`ImportReportResponse`: `message`, `su
 `failed_imports`): every entry is processed independently, so a single bad entry never discards the rest
 of the batch. An imported type only adds to the `success_imports` count; a rejected one is reported as
 `{failed_type, errors}` - the data the user provided plus the reason. The type report adds
-`access_not_imported`: an uploaded `acl` is never imported (a new Type stores the default block, an updated one keeps
-its stored block), and the count says how many imported entries carried an activated one. The per-entry work lives
+`access_not_imported`: an uploaded `acl` is never imported (a Type carries none - its access is set under the access
+rules), and the count says how many imported entries carried an activated one. The per-entry work lives
 in importer_type_helper
 """
 from logging import Logger, getLogger
@@ -110,7 +110,7 @@ def update_type(request_user: CmdbUser) -> Response:
     Updates existing CmdbTypes based on uploaded JSON data
 
     Updates are applied by public_id. Each type must already exist, and the caller's groups must be allowed to
-    READ it under its stored access control list, otherwise an error is recorded for it. The requesting
+    view it under the access rules, otherwise an error is recorded for it. The requesting
     user is recorded as the editor of every type it replaces, while the stored author, creation time,
     version and `special_type` are left untouched - `special_type` is immutable and can only be set
     when a type is created. An update replaces the fields and sections

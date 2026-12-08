@@ -46,11 +46,11 @@ LOGGER: Logger = getLogger(__name__)
 # -------------------------------------------------------------------------------------------------------------------- #
 def scope_filter_joins(params: CollectionParameters, request_user: CmdbUser | None) -> None:
     """
-    Narrows the object joins of a parsed client filter to the types the request user may READ
+    Narrows the object joins of a parsed client filter to the objects the request user may view
 
     Runs in the parameter decorators, the one place every ``?filter=`` passes through once the request user is
-    known (``lookup_scope`` explains why a join needs its own ACL). The filter the route runs is replaced; the
-    one echoed in a list response stays what the client sent, so the denied type ids are never answered
+    known (``lookup_scope`` explains why a join needs its own access filter). The filter the route runs is replaced;
+    the one echoed in a list response stays what the client sent, so the caller's object filter is never answered
 
     Args:
         params (CollectionParameters): The parsed parameters, filter already guard-checked

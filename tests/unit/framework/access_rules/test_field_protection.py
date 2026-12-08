@@ -114,15 +114,38 @@ def _grants(classes: list[str], regular: bool = True) -> Any:
 
 
 def test_a_group_s_view() -> None:
-    """Write by the role writing the class, not on a Type no role names, system never; required only when written"""
+    """Write by the role writing the class, none on a Type no role names, system never; required only when written"""
     row = {'protection': 'compliance', 'required': True, 'reach': [SERVER, UNNAMED]}
 
     assert group_field_access(_grants([]), row) == [{'type_id': SERVER, 'access': 'read', 'required': False},
-                                                    {'type_id': UNNAMED, 'access': 'read', 'required': False}]
+                                                    {'type_id': UNNAMED, 'access': 'none', 'required': False}]
     assert group_field_access(_grants(['compliance']), row) == [
         {'type_id': SERVER, 'access': 'write', 'required': True},
-        {'type_id': UNNAMED, 'access': 'read', 'required': False}]
+        {'type_id': UNNAMED, 'access': 'none', 'required': False}]
     assert group_field_access(_grants(['system']), {**row, 'protection': 'system'})[0]['access'] == 'system'
+
+
+def test_a_type_the_group_cannot_view_answers_none() -> None:
+    """Deny by default: no view on the Type - none, ahead of system; a view-only role there reads"""
+    system_row = {'protection': 'system', 'required': False, 'reach': [UNNAMED]}
+    view_only = build_grants([{'public_id': 1, 'group_id': 7, 'role_id': 3, 'scope': '*'}],
+                             [{'public_id': 3, 'types': [UNNAMED], 'operations': ['view'],
+                               'write_regular_fields': False, 'field_classes': []}], [7])
+
+    assert group_field_access(_grants([]), system_row)[0]['access'] == 'none'
+    assert group_field_access(view_only, {**system_row, 'protection': 'compliance'})[0]['access'] == 'read'
+    assert group_field_access(view_only, system_row)[0]['access'] == 'system'
+
+
+def test_a_conditional_view_counts() -> None:
+    """A conditional assignment views some objects of the Type - the field is seen there"""
+    conditional = build_grants([{'public_id': 1, 'group_id': 7, 'role_id': 3,
+                                 'scope': [{'field': 'name', 'op': 'equals', 'value': 'web'}]}],
+                               [{'public_id': 3, 'types': [UNNAMED], 'operations': ['view'],
+                                 'write_regular_fields': False, 'field_classes': []}], [7])
+    row = {'protection': 'compliance', 'required': False, 'reach': [UNNAMED]}
+
+    assert group_field_access(conditional, row)[0]['access'] == 'read'
 
 
 def test_a_class_beyond_the_caller_s_reach() -> None:

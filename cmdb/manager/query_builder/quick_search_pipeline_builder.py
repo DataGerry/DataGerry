@@ -81,7 +81,7 @@ class QuickSearchPipelineBuilder(PipelineBuilder):
         """
         Builds the count pipeline for one search term
 
-        The stages run in this order: the caller's ACL, the active-only filter when asked for, the term (a usable
+        The stages run in this order: the caller's access, the active-only filter when asked for, the term (a usable
         pattern as written, any other as an escaped literal - ``as_executable_pattern``, so ``*`` is counted rather
         than refused), and one ``$group`` summing each state, projected to the three counts. Building already
         queries: ``build_text_term_stages`` reads the objects the term finds, to match the objects referencing them

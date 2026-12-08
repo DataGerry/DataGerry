@@ -78,7 +78,7 @@ def build_object_list_search_stages(
     """
     Builds the ``?search=`` stages of an object listing for the requesting user
 
-    Shared by the object list and the object reference listing, so both search the same way. The ACL stages and the
+    Shared by the object list and the object reference listing, so both search the same way. The access stages and the
     matching location nodes are resolved only when there is a term, so an unsearched listing runs no extra query
 
     Args:

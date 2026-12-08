@@ -176,7 +176,7 @@ def get_license_entitlements(request_user: CmdbUser) -> Response:
     """
     HTTP `GET`/`HEAD` route returning what the current license unlocks
 
-    **Authenticated, and carries no ACL right.** Its sibling routes demand `base.license.*` because
+    **Authenticated, and carries no right.** Its sibling routes demand `base.license.*` because
     they read or change the license itself; this one answers only what every user's own screens need
     in order to decide what to show, so gating it behind an admin right would leave a normal user's
     UI unable to tell a locked feature from a broken one

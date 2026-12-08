@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Field Rules (ACL feature): fields the server sets when a user's write changes other fields - the rule's
+Field Rules (access rules): fields the server sets when a user's write changes other fields - the rule's
 shape, its triggers, its values, applying the rules to a write, and judging a rule before it is stored
 """
 from .field_rule_constants import (

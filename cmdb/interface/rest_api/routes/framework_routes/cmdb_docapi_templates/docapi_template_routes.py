@@ -17,8 +17,8 @@
 Implementation of all API routes for DocapiTemplates
 
 A DocapiTemplate is an HTML template rendered into a PDF for one CmdbObject. The seven routes here are
-its CRUD surface plus the render call, all under ``/docapi/template``, and every one of them is gated twice: by an
-ACL right (see ``DocapiTemplateRight``) and by the licensed ``DOCUMENT_GENERATOR`` feature. The list, the create
+its CRUD surface plus the render call, all under ``/docapi/template``, and every one of them is gated twice: by a
+right (see ``DocapiTemplateRight``) and by the licensed ``DOCUMENT_GENERATOR`` feature. The list, the create
 and the update share the trailing-slash form ``/docapi/template/``
 
 There is ONE list, ``GET /docapi/template/``, paged by the collection parameters. It serves the template overview
@@ -28,7 +28,7 @@ templates for objects of one CmdbType, matched on ``template_parameters.type``),
 of the caller's filter
 
 The render route needs two rights - the object right ``RENDER_OBJECT_RIGHT`` and the template view right -
-and reads its object, and everything the document pulls in, through the caller's READ ACL. The two write
+and reads its object, and everything the document pulls in, through the caller's access rules. The two write
 routes hold their body to the template schema (``DocapiTemplate.SCHEMA``, see ``DOCAPI_TEMPLATE_CREATE_SCHEMA``
 / ``DOCAPI_TEMPLATE_UPDATE_SCHEMA``), and every route's error tail is the shared ``handle_route_errors``
 
@@ -330,8 +330,8 @@ def render_object_template(public_id: int, object_id: int, request_user: CmdbUse
     reproduces in full - plus the licensed DOCUMENT_GENERATOR feature. A deactivated template is not
     rendered. The template is not checked against the object's type: a field the object's type lacks
     renders blank, and a ``DEFAULT`` template is bound to no type at all. The object is then read
-    through the caller's READ ACL, like ``GET /objects/<id>``: an object whose type the caller's groups
-    may not read is a 403, and so is never rendered. The same ACL holds inside the document - every
+    through the caller's access rules, like ``GET /objects/<id>``: an object the caller may not view
+    is a 403, and so is never rendered. The same rules hold inside the document - every
     object it references, names by id, reaches through a relation or lists in a report table is read
     for the caller, and one they may not read renders blank
 
@@ -349,7 +349,7 @@ def render_object_template(public_id: int, object_id: int, request_user: CmdbUse
 
     Raises:
         HTTPException: 403 when the user lacks either right, the feature is unlicensed or the object's
-            type ACL denies them READ; 400 when the template is deactivated or the read of the template or the
+            access rules deny them view; 400 when the template is deactivated or the read of the template or the
             object fails; 404 when the template or the object does not exist; 500 when the render fails
 
     Returns:

@@ -50,6 +50,7 @@ from cmdb.framework.person_selector.selector_values import ids_of, selector_fiel
 __all__: list[str] = [
     'PersonSurfaces',
     'collect_render_surfaces',
+    'collect_surfaces',
     'reference_person_ids',
     'apply_to_reference',
     'summary_value',
@@ -140,12 +141,29 @@ def collect_render_surfaces(result: RenderResult, object_type: CmdbType) -> Pers
     Returns:
         PersonSurfaces: Every surface showing a selection, none read yet
     """
-    selectors: dict[str, dict[str, Any]] = selector_fields(object_type.fields)
+    return collect_surfaces(result, object_type.fields, object_type.label)
+
+
+def collect_surfaces(result: RenderResult, type_fields: list[dict[str, Any]], type_label: Any) -> PersonSurfaces:
+    """
+    Gathers the person surfaces of one rendered object, its own selectors named by the given field definitions
+
+    A stored snapshot has no Type to ask: its rendered fields carry the definitions they were rendered with
+
+    Args:
+        result (RenderResult): The rendered object
+        type_fields (list[dict[str, Any]]): The field definitions declaring its own selectors
+        type_label (Any): Its Type's label, for the summary line without summary values
+
+    Returns:
+        PersonSurfaces: Every surface showing a selection, none read yet
+    """
+    selectors: dict[str, dict[str, Any]] = selector_fields(type_fields)
     summaries: list[dict[str, Any]] = [entry for entry in result.summaries or [] if _is_person_field(entry)]
     surfaces = PersonSurfaces(
         result=result,
         default_line=default_summary_line(
-            object_type.label, (result.object_information or {}).get(RenderObjectInfoKey.OBJECT_ID.value),
+            type_label, (result.object_information or {}).get(RenderObjectInfoKey.OBJECT_ID.value),
         ) if summaries else '',
         summaries=summaries,
     )

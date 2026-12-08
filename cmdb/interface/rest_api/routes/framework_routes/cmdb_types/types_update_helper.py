@@ -17,7 +17,7 @@
 The three steps of ``PUT /types/<public_id>``, in the order the route runs them
 
 * ``prepare_type_update_payload``: the payload alone, against the stored Type - licences, the reconciled global
-  template copies, the normalisations, the structure rules and the ACL groups
+  template copies, the normalisations, the structure rules and the refused ``acl``
 * ``guard_type_update_changes``: the stored Type against the new one - every change refused while Objects (or other
   Types) depend on what it would change
 * ``write_type_update``: the one write of the Type, the alignment marker set, then everything that follows the Type

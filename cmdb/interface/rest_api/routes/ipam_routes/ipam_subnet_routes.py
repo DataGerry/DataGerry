@@ -434,7 +434,7 @@ def unassign_ips_route(public_id: int, request_user: CmdbUser) -> Response:
     Each entry in the request's ``ips`` list identifies one currently-assigned IP of the subnet;
     the route locates its owner CmdbObject(s) and applies the chosen ``mode`` to the matching
     rows, then writes each owner with a partial ``ObjectsManager.update_object`` - the owner's
-    ``multi_data_sections``, its version bump and the edit stamp; the ACL is checked per owner. Every
+    ``multi_data_sections``, its version bump and the edit stamp; the access rules are checked per owner. Every
     written owner then gets an EDIT change-log entry and an UPDATE webhook, both best-effort. The
     ``mode`` is a single selection for the whole request (not per IP):
       - 'reference' (default): flip the row's ``dg-interface-subnet`` value to None - the row, its
@@ -456,7 +456,7 @@ def unassign_ips_route(public_id: int, request_user: CmdbUser) -> Response:
     separately through ``ObjectsManager.update_object`` and there is no cross-owner transaction, so a
     failure part-way leaves the already-written owners unassigned while the response carries the
     error instead of a count; those owners still get their change log and webhook. The most likely
-    trigger is object-level ACL: ``update_object`` enforces UPDATE permission per owner, so a user
+    trigger is the access check: ``update_object`` enforces UPDATE permission per owner, so a user
     allowed to edit some owners but not others gets the allowed ones unassigned and a 403 for the
     first one they may not touch. Callers that need an exact picture after an error must re-read the
     subnet overview
@@ -484,7 +484,7 @@ def unassign_ips_route(public_id: int, request_user: CmdbUser) -> Response:
                        owner kept changing under every write attempt, when `mode` is unknown, when the public_id
                        refers to a non-subnet object, when no SUBNET CmdbType is defined or when
                        the subnet's network-range field is missing / unparsable; 403 when the
-                       object ACL denies UPDATE on an owner (see the atomicity note above - the
+                       access rules deny UPDATE on an owner (see the atomicity note above - the
                        owners written before it stay unassigned); 404 when the subnet does not
                        exist; 500 on an unexpected error
 

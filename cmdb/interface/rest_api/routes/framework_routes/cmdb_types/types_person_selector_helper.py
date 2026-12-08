@@ -25,13 +25,19 @@ by (``build_person_field_usage_payload``), so the type builder can tell before s
 
 One aggregation per narrowed field reads the usage: the selected values of every Object of the Type, the Objects
 holding several (the first ``PERSON_SELECTOR_OBJECT_ID_LIMIT``) and the types of the selected objects, joined in
-the database; the markers of those types are one more projected read
+the database; the markers of those types are one more projected read.
+
+The rule is judged over every Object of the Type, but only the Objects the caller may see are named: a caller holding
+the Type through a conditional assignment gets the visible ones and a count of the rest (``hidden_count``; the 400
+says "..., plus N object(s) you cannot see"). The split is made in the same aggregation, by the caller's view filter
 """
 from dataclasses import dataclass
 from typing import Any
 
 from flask import abort
 
+from cmdb.framework.access_engine import RecordReadScope
+from cmdb.framework.ipam.reference_disclosure import describe_reference_ids
 from cmdb.manager import ObjectsManager, TypesManager
 from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
 from cmdb.models.object_model import CmdbObject, CmdbObjectKey, CmdbObjectFieldKey
@@ -55,6 +61,9 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_constants 
 SELECTED: str = 'selected'
 SELECTED_IDS: str = 'selected_ids'
 SEVERAL: str = 'several'
+SEVERAL_COUNT: str = 'several_count'
+VISIBLE_SEVERAL_COUNT: str = 'visible_several_count'
+COUNT: str = 'count'
 SELECTED_TYPES: str = 'selected_types'
 JOINED_OBJECT: str = 'joined_object'
 MONGO_ID: str = '_id'
@@ -70,9 +79,19 @@ class SelectorNarrowing:
 
 @dataclass(frozen=True)
 class PersonFieldUsage:
-    """What the Objects of a Type hold in one person selector"""
+    """
+    What the Objects of a Type hold in one person selector
+
+    Attributes:
+        objects_with_several (list[int]): The first Objects holding several the caller may see
+        kinds_used (list[str]): The markers of the selected objects' types - over every Object of the Type
+        more_count (int): How many more Objects holding several the caller may see, past the listed ones
+        hidden_count (int): How many Objects holding several the caller may not see
+    """
     objects_with_several: list[int]
     kinds_used: list[str]
+    more_count: int = 0
+    hidden_count: int = 0
 
 
 def person_selector_narrowings(old_fields: list[dict[str, Any]], new_fields: list[dict[str, Any]]) -> list[
@@ -143,17 +162,21 @@ def selected_values_expression(field_name: str) -> dict[str, Any]:
     ]}
 
 
-def build_person_field_usage_pipeline(type_id: int, field_name: str) -> list[dict[str, Any]]:
+def build_person_field_usage_pipeline(type_id: int, field_name: str,
+                                      visible: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """
     The aggregation reading what the Objects of a Type hold in one person selector
 
-    Answers one document: ``several`` - the first Objects (by public_id) holding more than one object -, and
-    ``selected_types`` - the distinct types of the selected objects, joined from ``framework.objects``. An id that no
-    longer resolves joins nothing
+    Answers one document: ``several`` - the first Objects (by public_id) holding more than one object the caller may
+    see -, ``several_count`` - how many hold several -, with a view filter ``visible_several_count`` - how many of those
+    the caller may see -, and ``selected_types`` - the distinct types of the selected objects, joined from
+    ``framework.objects``. An id that no longer resolves joins nothing. A view filter needs the whole documents, so the
+    selected values are added to them instead of projected
 
     Args:
         type_id (int): public_id of the CmdbType
         field_name (str): The person selector's name
+        visible (dict[str, Any] | None): The caller's view filter on the Type; empty or None when nothing is hidden
 
     Returns:
         list[dict[str, Any]]: The pipeline
@@ -171,16 +194,28 @@ def build_person_field_usage_pipeline(type_id: int, field_name: str) -> list[dic
         ]}]},
     }}
 
+    seen: list[dict[str, Any]] = [Builder.match_(visible)] if visible else []
+    several: dict[str, Any] = Builder.match_({'$expr': holds_several})
+    counts: dict[str, list[dict[str, Any]]] = {SEVERAL_COUNT: [several, Builder.count_(COUNT)]}
+
+    if visible:
+        counts[VISIBLE_SEVERAL_COUNT] = [*seen, several, Builder.count_(COUNT)]
+
+    selected: dict[str, Any] = selected_values_expression(field_name)
+
     return [
         Builder.match_({CmdbObjectKey.TYPE_ID.value: type_id}),
-        Builder.project_({CmdbObjectKey.PUBLIC_ID.value: 1, SELECTED: selected_values_expression(field_name)}),
+        Builder.add_fields_({SELECTED: selected}) if visible else
+        Builder.project_({CmdbObjectKey.PUBLIC_ID.value: 1, SELECTED: selected}),
         Builder.facet_({
             SEVERAL: [
-                Builder.match_({'$expr': holds_several}),
+                *seen,
+                several,
                 Builder.sort_(CmdbObjectKey.PUBLIC_ID.value, 1),
                 Builder.limit_(PERSON_SELECTOR_OBJECT_ID_LIMIT),
                 Builder.project_({MONGO_ID: 0, CmdbObjectKey.PUBLIC_ID.value: 1}),
             ],
+            **counts,
             SELECTED_TYPES: [
                 Builder.project_({SELECTED_IDS: flattened}),
                 Builder.unwind_(f'${SELECTED_IDS}'),
@@ -205,16 +240,18 @@ def read_person_field_usage(request_user: CmdbUser, type_id: int, field_name: st
 
     Raises:
         BaseManagerIterationError: When the aggregation fails
-        BaseManagerGetError: When the types of the selected objects could not be read
+        BaseManagerGetError: When the caller's access rules or the types of the selected objects could not be read
 
     Returns:
-        PersonFieldUsage: The Objects holding several (the first few) and the markers of the selected objects
+        PersonFieldUsage: The Objects holding several the caller may see (the first few), the rest counted, and the
+            markers of the selected objects
     """
     objects_manager: ObjectsManager = ManagerProvider.get_manager(ManagerType.OBJECTS, request_user)
     types_manager: TypesManager = ManagerProvider.get_manager(ManagerType.TYPES, request_user)
+    visible: dict[str, Any] = RecordReadScope(request_user).object_filter(type_id)
 
     result: list[dict[str, Any]] = objects_manager.aggregate_all(
-        build_person_field_usage_pipeline(type_id, field_name),
+        build_person_field_usage_pipeline(type_id, field_name, visible),
     )
     usage: dict[str, Any] = result[0] if result else {}
     type_ids: list[Any] = [
@@ -230,10 +267,28 @@ def read_person_field_usage(request_user: CmdbUser, type_id: int, field_name: st
         if document.get(TypeSchemaKey.SPECIAL_TYPE.value)
     }
 
-    return PersonFieldUsage(
-        objects_with_several=[entry[CmdbObjectKey.PUBLIC_ID.value] for entry in usage.get(SEVERAL, [])],
-        kinds_used=sorted(markers),
-    )
+    listed: list[int] = [entry[CmdbObjectKey.PUBLIC_ID.value] for entry in usage.get(SEVERAL, [])]
+    total: int = _facet_count(usage, SEVERAL_COUNT)
+    seen: int = _facet_count(usage, VISIBLE_SEVERAL_COUNT) if visible else total
+
+    return PersonFieldUsage(objects_with_several=listed, kinds_used=sorted(markers),
+                            more_count=max(seen - len(listed), 0), hidden_count=max(total - seen, 0))
+
+
+def _facet_count(usage: dict[str, Any], facet: str) -> int:
+    """
+    The count a ``$count`` facet answered - an empty facet (nothing matched) is 0
+
+    Args:
+        usage (dict[str, Any]): The aggregation's one document
+        facet (str): The facet's name
+
+    Returns:
+        int: The count
+    """
+    entries: list[dict[str, Any]] = usage.get(facet) or []
+
+    return int(entries[0].get(COUNT, 0)) if entries else 0
 
 
 def person_selector_narrowing_blocker(request_user: CmdbUser, old_type: CmdbType, new_type: CmdbType) -> str | None:
@@ -253,8 +308,10 @@ def person_selector_narrowing_blocker(request_user: CmdbUser, old_type: CmdbType
     for narrowing in person_selector_narrowings(old_type.get_fields(), new_type.get_fields()):
         usage: PersonFieldUsage = read_person_field_usage(request_user, old_type.public_id, narrowing.name)
 
-        if narrowing.becomes_single and usage.objects_with_several:
-            return PERSON_SELECTOR_SINGLE_MESSAGE.format(name=narrowing.name, object_ids=usage.objects_with_several)
+        # Judged over every Object of the Type - one the caller may not see still holds several
+        if narrowing.becomes_single and (usage.objects_with_several or usage.hidden_count):
+            return PERSON_SELECTOR_SINGLE_MESSAGE.format(name=narrowing.name, object_ids=describe_reference_ids(
+                usage.objects_with_several, usage.more_count, usage.hidden_count))
 
         refused_kinds: list[str] = sorted(set(narrowing.dropped_kinds) & set(usage.kinds_used))
 
@@ -286,8 +343,9 @@ def build_person_field_usage_payload(request_user: CmdbUser, target_type: CmdbTy
     """
     Builds the "may this person selector be narrowed" pre-check payload
 
-    ``objects_with_several`` empty means it may hold only one object; a kind missing from ``kinds_used`` may leave
-    ``selectable``
+    ``objects_with_several`` empty and ``hidden_count`` 0 mean it may hold only one object - the ids are the ones the
+    caller may see, ``hidden_count`` the Objects holding several they may not; a kind missing from ``kinds_used`` may
+    leave ``selectable``
 
     Args:
         request_user (CmdbUser): User performing the request
@@ -298,7 +356,7 @@ def build_person_field_usage_payload(request_user: CmdbUser, target_type: CmdbTy
         HTTPException: 404 when the Type declares no person selector of that name
 
     Returns:
-        dict[str, Any]: ``{objects_with_several: [public_id, ...], kinds_used: [marker, ...]}``
+        dict[str, Any]: ``{objects_with_several: [public_id, ...], hidden_count: int, kinds_used: [marker, ...]}``
     """
     if not any(is_person_selector(field) and field.get(FieldKey.NAME.value) == field_name
                for field in target_type.get_fields()):
@@ -308,5 +366,6 @@ def build_person_field_usage_payload(request_user: CmdbUser, target_type: CmdbTy
 
     return {
         PersonFieldUsageKey.OBJECTS_WITH_SEVERAL.value: usage.objects_with_several,
+        PersonFieldUsageKey.HIDDEN_COUNT.value: usage.hidden_count,
         PersonFieldUsageKey.KINDS_USED.value: usage.kinds_used,
     }

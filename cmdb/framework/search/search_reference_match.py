@@ -32,7 +32,7 @@ Four rules the reversal makes explicit:
 * **only reference rows count** - a stored row whose `type` is one of `REFERENCE_FIELD_KINDS`. A
   number field whose value happens to equal an object's id is a number; a legacy row without a
   `type` is not counted either
-* **only readable referenced objects count** - the first query carries the caller's ACL stages, so an
+* **only readable referenced objects count** - the first query carries the caller's access stages, so an
   object cannot be found by the contents of an object the caller may not read
 * **only an object with a numeric `public_id` can be referenced** - every write path sets one, but the
   unique index lets one damaged document without it (missing or null) into the collection. Such a document
@@ -91,8 +91,8 @@ def collect_referenced_match_ids(
     """
     Answers the public_ids of the objects whose own field values match a term
 
-    These are the objects a candidate may reference to be found through them. The caller's ACL stages
-    run here, so an object the caller may not read is never one of them; neither is a damaged document without
+    These are the objects a candidate may reference to be found through them. The caller's access
+    stages run here, so an object the caller may not read is never one of them; neither is a damaged document without
     a numeric public_id (``REFERENCEABLE_OBJECT_CONDITION``), whose missing id would fail the read and whose null
     id would match every unset reference row.
 
@@ -162,8 +162,8 @@ def build_term_join_stages(
 
     Each candidate's reference values are collected into a working field, and the candidate joins the
     objects whose `public_id` is one of them - an equality join on an array, so each value is one read of
-    the unique `public_id` index. Of those, only objects that match the term and pass the caller's ACL
-    count; one is enough, so the join stops at the first. Both working fields are removed again, so the
+    the unique `public_id` index. Of those, only objects that match the term and pass the caller's access
+    rules count; one is enough, so the join stops at the first. Both working fields are removed again, so the
     documents leave the stages as they entered
 
     Unset reference rows (a null or missing value) are left out of the reference values, and a joined object needs

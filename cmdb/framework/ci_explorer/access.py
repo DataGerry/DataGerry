@@ -14,9 +14,9 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Object-ACL filtering for the CI Explorer graph
+Access filtering for the CI Explorer graph
 
-The ACL is applied to **every** source - object relations, dg_location, IPAM, and the focal object
+The caller's access rules are applied to **every** source - object relations, dg_location, IPAM, and the focal object
 itself - not only to the one a caller enters through. Without that, a user who can open the CI
 Explorer learns the label, type and neighbourhood of objects they are not allowed to read anywhere
 else in the product.
@@ -37,7 +37,7 @@ Two rules govern what comes out:
 
 **A denied neighbour is omitted silently.** No placeholder node, no count, no slot of the cap - nothing in the
 payload that distinguishes "there is a neighbour you may not see" from "there is no neighbour". A placeholder,
-or a cap spent on it, would leak exactly what the ACL hides: that the object exists.
+or a cap spent on it, would leak exactly what the access rules hide: that the object exists.
 
 **A denied focal object is a 404, identical to a missing one.** Same reasoning - a 403 would confirm
 the object exists. ``build_ci_explorer_graph`` raises ``CiExplorerTargetNotFoundError`` for both, so
