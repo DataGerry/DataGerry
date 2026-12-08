@@ -16,13 +16,13 @@
 """
 What a user may do on which CmdbTypes, worked out from the stored assignments and scope roles - pure, no reads
 
-A Type is **restricted** when the role of some assignment - any group's - names it; a role naming every Type restricts
-every Type. A restricted Type allows an operation only through an assignment of one of the user's groups whose role
-names the Type and lists the operation; the assignments add up and never deny. An unrestricted Type allows everything
-to everyone. Admins are not exempt
+**Deny by default**: a Type allows an operation only through an assignment of one of the user's groups whose role names
+the Type and lists the operation; the assignments add up and never deny. A Type no assignment of the user's groups
+names allows nothing. The **administrator group** is the one exception: a user in it holds every operation on every
+Type and writes the regular fields and every field class, without any assignment (``administrator_grants``)
 
-**Conditional assignments** (a scope condition list rather than ``"*"``) restrict their role's Types like any
-other, but grant only where their condition matches an object: they are kept as entries carrying their ``scope`` and
+**Conditional assignments** (a scope condition list rather than ``"*"``) grant only where their condition matches an
+object: they are kept as entries carrying their ``scope`` and
 never count in ``granted`` / ``regular_write`` - so every Type-level answer built on those (the denied Types, the
 id-list paths) treats a Type the user holds only conditionally as denied (fail closed). The object-level answers
 (``scope_filter``, ``can``) evaluate them (``scope_evaluation``); ``may`` answers "possible on some objects"
@@ -37,6 +37,7 @@ from types import MappingProxyType
 from typing import Any
 
 from cmdb.models.access_model import AccessAssignmentKey, ScopeOperation, ScopeRoleKey, UNCONDITIONAL_SCOPE
+from cmdb.models.group_model import in_administrator_group
 from cmdb.framework.access_engine.access_type_set import TypeSet
 from cmdb.framework.scope_compiler import is_conditional, scope_holds_conditions
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -91,10 +92,9 @@ class GrantEntry:
 @dataclass(frozen=True)
 class AccessGrants:
     """
-    The Types restricted by any assignment and what the user's own assignments grant on them
+    What the user's own assignments grant - or, for an administrator, everything
 
     Attributes:
-        restricted (TypeSet): The Types some assignment restricts
         granted (Mapping[ScopeOperation, TypeSet]): Per operation, the Types the user's assignments grant it on
         regular_write (Mapping[ScopeOperation, TypeSet]): Per operation, the Types where a role granting it may also
             write the fields carrying no field class
@@ -103,24 +103,14 @@ class AccessGrants:
         reachable (Mapping[ScopeOperation, TypeSet]): Per operation, the Types the user's assignments grant it on at
             least for some objects - ``granted`` and the conditional assignments' Types together; every operation
             present
+        administrator (bool): Whether the user is in the administrator group - every operation on every Type, the
+            regular fields and every field class written, no entry kept
     """
-    restricted: TypeSet
     granted: Mapping[ScopeOperation, TypeSet]
     regular_write: Mapping[ScopeOperation, TypeSet]
     entries: tuple[GrantEntry, ...]
     reachable: Mapping[ScopeOperation, TypeSet]
-
-    def is_restricted(self, type_id: int) -> bool:
-        """
-        Whether some assignment restricts a Type
-
-        Args:
-            type_id (int): The Type's public_id
-
-        Returns:
-            bool: True when a role of some assignment names it
-        """
-        return self.restricted.contains(type_id)
+    administrator: bool = False
 
     def allows(self, operation: ScopeOperation, type_id: int) -> bool:
         """
@@ -131,9 +121,10 @@ class AccessGrants:
             type_id (int): The Type's public_id
 
         Returns:
-            bool: True for an unrestricted Type, else when one of the user's assignments grants the operation
+            bool: True when one of the user's unconditional assignments grants the operation - always for an
+                administrator
         """
-        return not self.is_restricted(type_id) or self.granted[operation].contains(type_id)
+        return self.granted[operation].contains(type_id)
 
     def writes_class(self, operation: ScopeOperation, type_id: int, field_class: str) -> bool:
         """
@@ -145,10 +136,11 @@ class AccessGrants:
             field_class (str): The class
 
         Returns:
-            bool: True when such a role lists the class
+            bool: True when such a role lists the class - always for an administrator
         """
-        return any(not entry.conditional and entry.grants(operation, type_id) and field_class in entry.field_classes
-                   for entry in self.entries)
+        return self.administrator or any(
+            not entry.conditional and entry.grants(operation, type_id) and field_class in entry.field_classes
+            for entry in self.entries)
 
 
     def writes_regular_fields(self, operation: ScopeOperation, type_id: int) -> bool:
@@ -163,9 +155,9 @@ class AccessGrants:
             type_id (int): The Type's public_id
 
         Returns:
-            bool: True for an unrestricted Type, else when a role granting the operation on it writes regular fields
+            bool: True when a role granting the operation on it writes regular fields - always for an administrator
         """
-        return not self.is_restricted(type_id) or self.regular_write[operation].contains(type_id)
+        return self.regular_write[operation].contains(type_id)
 
     def granting_assignment_ids(self, operation: ScopeOperation, type_id: int) -> list[int]:
         """
@@ -191,7 +183,7 @@ class AccessGrants:
             type_id (int): The Type's public_id
 
         Returns:
-            bool: True for an unrestricted Type, a Type granted in full, or one a conditional assignment grants it on
+            bool: True for a Type granted in full, or one a conditional assignment grants it on
         """
         return self.allows(operation, type_id) or self.reachable[operation].contains(type_id)
 
@@ -227,19 +219,6 @@ def role_operations(role: Mapping[str, Any]) -> frozenset[ScopeOperation]:
         return frozenset()
 
     return frozenset(operation for operation in ScopeOperation if operation.value in stored)
-
-
-def restricted_types(assigned_roles: Iterable[Mapping[str, Any]]) -> TypeSet:
-    """
-    The Types the assigned scope roles restrict
-
-    Args:
-        assigned_roles (Iterable[Mapping[str, Any]]): Every scope role some assignment grants - any group's
-
-    Returns:
-        TypeSet: Every Type when one of them names every Type, else the Types they name together
-    """
-    return TypeSet.union_of(TypeSet.from_role_types(role.get(ScopeRoleKey.TYPES.value)) for role in assigned_roles)
 
 
 def grant_entries(user_assignments: Iterable[Mapping[str, Any]],
@@ -289,21 +268,38 @@ def build_grants(user_assignments: Iterable[Mapping[str, Any]],
                  assigned_roles: Iterable[Mapping[str, Any]],
                  group_ids: Collection[int]) -> AccessGrants:
     """
-    Works out what a user may do from the stored assignments and scope roles
+    Works out what a user may do from the stored assignments and scope roles - an administrator holds everything
+    whatever is assigned
 
     Args:
         user_assignments (Iterable[Mapping[str, Any]]): The stored assignments of the user's groups
-        assigned_roles (Iterable[Mapping[str, Any]]): Every scope role some assignment grants - any group's, since
-            each of them restricts its Types for everyone
+        assigned_roles (Iterable[Mapping[str, Any]]): The scope roles - at least those the user's assignments name; a
+            role of another group's assignment changes nothing
         group_ids (Collection[int]): The user's group ids - no groups grant nothing
 
     Returns:
-        AccessGrants: The restricted Types and the user's grants on them
+        AccessGrants: The user's grants
     """
-    roles: list[Mapping[str, Any]] = list(assigned_roles)
-    roles_by_id: dict[int, Mapping[str, Any]] = {role[ScopeRoleKey.PUBLIC_ID.value]: role for role in roles}
+    if in_administrator_group(group_ids):
+        return administrator_grants()
 
-    return _assembled(restricted_types(roles), grant_entries(user_assignments, roles_by_id, group_ids))
+    roles_by_id: dict[int, Mapping[str, Any]] = {role[ScopeRoleKey.PUBLIC_ID.value]: role for role in assigned_roles}
+
+    return assemble_grants(grant_entries(user_assignments, roles_by_id, group_ids))
+
+
+def administrator_grants() -> AccessGrants:
+    """
+    The grants of an administrator: every operation on every Type, the regular fields and every field class written
+
+    Returns:
+        AccessGrants: The grants - no entry, so nothing conditional is ever evaluated for an administrator
+    """
+    every_type: MappingProxyType[ScopeOperation, TypeSet] = MappingProxyType(
+        {operation: TypeSet.everything() for operation in ScopeOperation})
+
+    return AccessGrants(granted=every_type, regular_write=every_type, entries=(), reachable=every_type,
+                        administrator=True)
 
 
 def grants_within_scope(grants: AccessGrants, scope: Any) -> AccessGrants:
@@ -328,16 +324,15 @@ def grants_within_scope(grants: AccessGrants, scope: Any) -> AccessGrants:
     if not held:
         return grants
 
-    return _assembled(grants.restricted, tuple(replace(entry, scope=None) if entry.assignment_id in held else entry
+    return assemble_grants(tuple(replace(entry, scope=None) if entry.assignment_id in held else entry
                                                for entry in grants.entries))
 
 
-def _assembled(restricted: TypeSet, entries: tuple[GrantEntry, ...]) -> AccessGrants:
+def assemble_grants(entries: tuple[GrantEntry, ...]) -> AccessGrants:
     """
-    The grants of a user's granting assignments
+    The grants of a user's granting assignments - never an administrator's (``build_grants`` decides that)
 
     Args:
-        restricted (TypeSet): The Types some assignment restricts
         entries (tuple[GrantEntry, ...]): The user's assignments with their roles, ascending by assignment id
 
     Returns:
@@ -355,7 +350,6 @@ def _assembled(restricted: TypeSet, entries: tuple[GrantEntry, ...]) -> AccessGr
         reachable[operation] = TypeSet.union_of(entry.types for entry in granting)
 
     return AccessGrants(
-        restricted=restricted,
         granted=MappingProxyType(granted),
         regular_write=MappingProxyType(regular_write),
         entries=entries,

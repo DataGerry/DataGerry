@@ -27,7 +27,9 @@ pagination silently drops rows a restricted user is allowed to see.
 
 ``build_denied_types_criteria`` is the type ACL's own frozen reading. The access decisions - the built query's
 filter, ``permitted_types_criteria`` and ``type_document_reachable`` - are the access engine's, fed the access
-rules the seeded ACLs translate to; they are pinned against the same matrix and against the frozen reading.
+rules the seeded ACLs translate to. The group is outside the administrator group, so the engine denies by default:
+it admits exactly the Types whose ACL is activated and grants the group, never more than the frozen reading - a Type
+without an activated ACL, which the frozen reading left open, is the administrators' alone.
 """
 from typing import Any
 
@@ -42,14 +44,15 @@ from cmdb.framework.access_engine import permission_operations, permitted_types_
 from cmdb.framework.access_engine.legacy_type_acl import build_denied_types_criteria
 from cmdb.framework.access_engine.legacy_type_acl import acl_grants_access
 from cmdb.models.access_model import AccessControlPermission, ScopeOperation
+from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
 from tests.utils.type_access_seed import SeededAccess, remove_type_access, store_translated_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 # The engine reads the stored access rules through the ManagerProvider - it needs the REST app's context
 pytestmark = pytest.mark.usefixtures('rest_api_app_context')
 
-GROUP_ID: int = 1
-OTHER_GROUP_ID: int = 2
+GROUP_ID: int = 96901
+OTHER_GROUP_ID: int = 96902
 
 # (type public_id, acl document or None, expected to be readable by GROUP_ID)
 TYPE_MATRIX: list[tuple[int, dict[str, Any] | None, bool]] = [
@@ -73,6 +76,12 @@ ORPHAN_TYPE_ID: int = 96999
 ALL_TYPE_IDS: list[int] = [type_id for type_id, _acl, _readable in TYPE_MATRIX]
 DENIED_TYPE_IDS: list[int] = [type_id for type_id, _acl, readable in TYPE_MATRIX if not readable]
 READABLE_TYPE_IDS: list[int] = [type_id for type_id, _acl, readable in TYPE_MATRIX if readable]
+# What the engine admits the group: readable by the frozen reading AND carrying an activated ACL
+ENGINE_READABLE_TYPE_IDS: list[int] = [type_id for type_id, acl, readable in TYPE_MATRIX
+                                       if readable and acl is not None and acl.get('activated') is True]
+# The Types without an activated ACL - open under the frozen reading, the administrators' alone under the engine
+UNACTIVATED_TYPE_IDS: list[int] = [type_id for type_id, acl, _readable in TYPE_MATRIX
+                                   if acl is None or acl.get('activated') is not True]
 
 
 def _object_id_for(type_id: int) -> int:
@@ -297,18 +306,26 @@ class TestPermittedTypesCriteria:
 
         return sorted(doc['public_id'] for doc in types_collection.find(criteria, {'public_id': 1}))
 
-    def test_permitted_criteria_selects_exactly_the_readable_types(
+    def test_permitted_criteria_selects_exactly_the_granted_types(
         self, database_manager: MongoDatabaseManager, database_name: str
     ) -> None:
-        """Every ACL shape lands on the side the matrix says it does."""
+        """Only an activated ACL granting the group admits it; every other shape is denied by default."""
         types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
 
-        assert self._permitted_ids(types, GROUP_ID) == sorted(READABLE_TYPE_IDS)
+        assert self._permitted_ids(types, GROUP_ID) == sorted(ENGINE_READABLE_TYPE_IDS)
 
-    def test_permitted_and_denied_criteria_partition_the_collection(
+    def test_the_administrators_are_permitted_every_type(
         self, database_manager: MongoDatabaseManager, database_name: str
     ) -> None:
-        """No seeded type is both permitted and denied, and none is neither."""
+        """No assignment needed - every shape, the unactivated ones included."""
+        types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
+
+        assert self._permitted_ids(types, ADMIN_GROUP_ID) == sorted(ALL_TYPE_IDS)
+
+    def test_permitted_criteria_are_never_looser_than_the_frozen_reading(
+        self, database_manager: MongoDatabaseManager, database_name: str
+    ) -> None:
+        """No seeded type is both permitted and denied; what is neither is exactly the unactivated ACLs."""
         types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
         denied = sorted(
             doc['public_id'] for doc in types.find(
@@ -322,7 +339,7 @@ class TestPermittedTypesCriteria:
         permitted = self._permitted_ids(types, GROUP_ID)
 
         assert not set(permitted) & set(denied)
-        assert sorted(permitted + denied) == sorted(ALL_TYPE_IDS)
+        assert sorted(permitted + denied + UNACTIVATED_TYPE_IDS) == sorted(ALL_TYPE_IDS)
 
     def test_permitted_criteria_costs_no_second_query(
         self, database_manager: MongoDatabaseManager, database_name: str
@@ -378,11 +395,11 @@ class TestPermittedTypesCriteriaOverSeveralPermissions:
         assert set(read_and_create) <= set(read_only)
         assert 96003 in read_and_create
 
-    def test_an_unflagged_acl_is_permitted_whatever_is_asked(
+    def test_an_unflagged_acl_is_permitted_nothing_whatever_is_asked(
         self, database_manager: MongoDatabaseManager, database_name: str
     ) -> None:
         """
-        A missing `activated` key grants, so no permission list can narrow those two away
+        A missing `activated` key translates to no access rule, so the group is denied by default
 
         96007 and 96008 carry group entries that would matter under an activated ACL; with the flag
         absent the ACL is off and the entries are never consulted.
@@ -394,8 +411,8 @@ class TestPermittedTypesCriteriaOverSeveralPermissions:
                            AccessControlPermission.DELETE]:
             permitted = self._permitted_ids(types, permission)
 
-            assert 96007 in permitted
-            assert 96008 in permitted
+            assert 96007 not in permitted
+            assert 96008 not in permitted
 
     def test_a_different_permission_can_admit_a_type_read_denies(
         self, database_manager: MongoDatabaseManager, database_name: str
@@ -415,15 +432,15 @@ class TestPermittedTypesCriteriaOverSeveralPermissions:
         assert 96004 not in read_only
         assert 96004 in create_only
 
-    def test_a_type_with_no_acl_is_permitted_whatever_is_asked(
+    def test_a_type_with_no_acl_is_permitted_nothing_whatever_is_asked(
         self, database_manager: MongoDatabaseManager, database_name: str
     ) -> None:
-        """Access control stays opt-in no matter which permission the caller names."""
+        """Deny by default, no matter which permission the caller names."""
         types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
 
         for permission in AccessControlPermission:
-            assert 96001 in self._permitted_ids(types, permission)
-            assert 96002 in self._permitted_ids(types, permission)
+            assert 96001 not in self._permitted_ids(types, permission)
+            assert 96002 not in self._permitted_ids(types, permission)
 
     def test_repeats_do_not_change_the_answer(
         self, database_manager: MongoDatabaseManager, database_name: str
@@ -444,8 +461,8 @@ class TestTheQueryAgreesWithTheModel:
     The access engine decides for one loaded document (``type_document_reachable``, every single-Type read) and
     for a whole query (``permitted_types_criteria``, every listing). Disagreeing would make
     ``GET /objects/<id>`` and ``GET /objects/`` answer differently for the same type. This is the guard that keeps
-    them together - and both with the type ACL's own reading of the stored shape (``acl_grants_access``), a stored
-    ``acl`` carrying no ``activated`` key included.
+    them together - and both never looser than the type ACL's own reading of the stored shape
+    (``acl_grants_access``), equal to it wherever the stored ``acl`` is activated.
     """
 
     @staticmethod
@@ -474,4 +491,6 @@ class TestTheQueryAgreesWithTheModel:
         query_permits = self._query_permits(types, type_id, permission)
         acl_grants = acl_grants_access(document.get('acl'), [GROUP_ID], permission)
 
-        assert model_grants == query_permits == acl_grants
+        assert model_grants == query_permits
+        assert model_grants <= acl_grants
+        assert model_grants == acl_grants or type_id in UNACTIVATED_TYPE_IDS

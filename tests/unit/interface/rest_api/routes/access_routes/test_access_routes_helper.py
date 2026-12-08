@@ -20,6 +20,8 @@ Past MagicMock managers, no database: a missing document is a 404 naming it; eve
 the rules that found nothing left out; a write a unique index refused - a lost race the pre-check could not see - is
 the pre-check's own 400, and any other write failure is raised unchanged for the route's 500
 """
+import json
+from http import HTTPStatus
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -51,10 +53,11 @@ from cmdb.interface.rest_api.routes.access_routes.access_routes_helper import (
 
 PUBLIC_ID: int = 11
 TAKEN: str = 'taken!'
-CLASS: dict[str, Any] = {'name': 'compliance', 'label': 'Compliance', 'description': ''}
-STORED_CLASS: dict[str, Any] = {'name': 'compliance', 'label': 'Compliance', 'public_id': PUBLIC_ID}
+CLASS: dict[str, Any] = {'name': 'compliance', 'description': ''}
+STORED_CLASS: dict[str, Any] = {'name': 'compliance', 'public_id': PUBLIC_ID}
 CHANGE: ChangeContext = ChangeContext(MagicMock(), HistoryKind.FIELD_CLASS)
 CASCADED_ID: int = 23
+FOLLOW_UP_KEY: str = 'changed_fields'
 
 
 @pytest.fixture(name='no_history')
@@ -92,7 +95,7 @@ class TestLoadOr404:
 
         loaded: dict[str, Any] = load_or_404(manager, PUBLIC_ID, 'Field class')
 
-        assert list(loaded) == ['public_id', 'name', 'label', 'description']
+        assert list(loaded) == ['public_id', 'name', 'description']
         assert loaded == {**STORED_CLASS, 'description': ''}
         manager.get_item.assert_called_once_with(PUBLIC_ID, as_dict=True)
 
@@ -224,6 +227,59 @@ class TestADocumentGoneMeanwhile:
             delete_response(manager, dict(STORED_CLASS), CHANGE, cascade)
 
         assert [entry.manager for entry in undone[0].entries] == [cascaded]
+
+
+@pytest.mark.usefixtures('no_history')
+class TestACreateFollowUp:
+    """What goes with a new document runs in its ledger after it - answered beside it, undone with it"""
+
+    def test_its_answer_goes_next_to_the_document(self) -> None:
+        """The follow-up gets the create's ledger, holding the new document; its keys join the 201"""
+        manager = _manager()
+        manager.insert_item.return_value = PUBLIC_ID
+        seen: list[Any] = []
+
+        def follow_up(ledger: Any) -> dict[str, Any]:
+            seen.append([entry.manager for entry in ledger.entries])
+            return {FOLLOW_UP_KEY: [CASCADED_ID]}
+
+        response = create_response(manager, CmdbFieldClass, dict(CLASS), TAKEN, CHANGE, follow_up=follow_up)
+        payload: dict[str, Any] = json.loads(response.get_data())
+
+        assert response.status_code == HTTPStatus.CREATED
+        assert payload[FOLLOW_UP_KEY] == [CASCADED_ID]
+        assert payload['result_id'] == PUBLIC_ID
+        assert seen == [[manager]]
+
+    def test_without_one_the_answer_adds_nothing(self) -> None:
+        """The create as it always was"""
+        manager = _manager()
+        manager.insert_item.return_value = PUBLIC_ID
+
+        payload: dict[str, Any] = json.loads(create_response(manager, CmdbFieldClass, dict(CLASS), TAKEN,
+                                                             CHANGE).get_data())
+
+        assert FOLLOW_UP_KEY not in payload
+
+    def test_a_failing_follow_up_undoes_the_document_and_its_own_writes(self,
+                                                                       monkeypatch: pytest.MonkeyPatch) -> None:
+        """All or nothing: the new document and what the follow-up recorded before failing are undone"""
+        manager = _manager()
+        manager.insert_item.return_value = PUBLIC_ID
+        cascaded = MagicMock()
+        undone: list[Any] = []
+        monkeypatch.setattr(routes_helper, 'undo_or_abort', lambda ledger, _message: undone.append(ledger))
+        failure = RuntimeError('field write failed')
+
+        def follow_up(ledger: Any) -> dict[str, Any]:
+            ledger.updated(cascaded, CASCADED_ID, {'public_id': CASCADED_ID})
+            raise failure
+
+        with pytest.raises(RuntimeError) as raised:
+            create_response(manager, CmdbFieldClass, dict(CLASS), TAKEN, CHANGE, follow_up=follow_up)
+
+        assert raised.value is failure
+        assert [entry.manager for entry in undone[0].entries] == [manager, cascaded]
 
 
 @pytest.mark.usefixtures('no_history')

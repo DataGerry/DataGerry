@@ -31,7 +31,7 @@ import pytest
 
 from cmdb.database import MongoDatabaseManager
 from cmdb.models.access_model import CmdbAccessAssignment, CmdbScopeRole
-from cmdb.models.group_model import ADMIN_GROUP_ID, CmdbUserGroup
+from cmdb.models.group_model import CmdbUserGroup
 from cmdb.models.location_model.cmdb_location import CmdbLocation
 from cmdb.models.log_model.cmdb_meta_log import CmdbMetaLog
 from cmdb.models.object_model import CmdbObject
@@ -49,7 +49,6 @@ FIRST_ROLE_ID, FIRST_ASSIGNMENT_ID = 96330, 96340
 ROOT_NODE: int = 1
 OBJECT_IDS: list[int] = [LOCATION_A, LOCATION_B, SRV, DB, OTHER_SRV]
 NODE_IDS: list[int] = [NODE_A, NODE_B, NODE_SRV, NODE_DB, NODE_OTHER_SRV]
-EVERY_OPERATION: list[str] = ['view', 'create', 'edit', 'delete']
 MOVE_RIGHTS: list[str] = ['base.framework.object.*', 'base.framework.location.*']
 
 
@@ -81,9 +80,10 @@ def _node(public_id: int, object_id: int, parent: int, type_id: int) -> dict[str
 
 
 def _grants() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Both groups view every server and edit some; the administrators everything; locations open to view"""
+    """Both groups view every location and every server, and edit some servers"""
     grants: list[tuple[int, list[int], list[str], Any]] = [
-        (ADMIN_GROUP_ID, [SERVER_TYPE_ID], EVERY_OPERATION, '*'),
+        (OPERATORS, [LOCATION_TYPE_ID], ['view'], '*'),
+        (SITE_TEAM, [LOCATION_TYPE_ID], ['view'], '*'),
         (OPERATORS, [SERVER_TYPE_ID], ['view'], '*'),
         (OPERATORS, [SERVER_TYPE_ID], ['edit'], [{'field': 'host', 'op': 'starts_with', 'value': 'srv'}]),
         (SITE_TEAM, [SERVER_TYPE_ID], ['view'], '*'),

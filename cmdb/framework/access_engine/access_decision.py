@@ -20,9 +20,8 @@ and may the user write every field the write changes
 View and delete judge the stored object, create the object as it would be stored, edit both - so nobody moves an
 object out of their reach or into someone else's. A create or an edit must also be allowed to write each changed field:
 a field without a class through a role granting the operation with ``write_regular_fields``, a classed field
-through a role listing its class - on a restricted Type only, an open Type stays open - and a ``system``
-field never, by no user. With a trace the decision also names the user's assignments granting the operation on
-the judged Types
+through a role listing its class (an administrator writes both) and a ``system`` field never, by no user. With a
+trace the decision also names the user's assignments granting the operation on the judged Types
 
 A Type held only through **conditional assignments** allows the operation on a state its condition
 matches - judged in memory (``scope_matcher``) on each judged state, so an edit may neither move an object out of the
@@ -37,6 +36,7 @@ from cmdb.models.access_model import SYSTEM_FIELD_CLASS, ScopeOperation
 from cmdb.models.object_model.cmdb_object_key_enum import CmdbObjectKey
 from cmdb.models.type_model.field_key_enum import FieldKey
 from cmdb.models.user_model import CmdbUser
+from cmdb.framework.access_engine.edit_stamp_states import with_stored_edit_stamp
 from cmdb.framework.access_engine.field_class_lookup import classes_of_fields, type_field_classes
 from cmdb.framework.access_engine.engine_read_errors import as_manager_read_error
 from cmdb.framework.access_engine.access_engine_constants import (
@@ -166,13 +166,10 @@ def _may_write(grants: AccessGrants, operation: ScopeOperation, type_id: Any, fi
         matching (tuple[ConditionalGrant, ...]): The conditional assignments matching the state stored
 
     Returns:
-        bool: False for a ``system`` field always; on an open Type True; else a granting role must write it
+        bool: False for a ``system`` field always; else a granting role must write it (an administrator writes it)
     """
     if field_class == SYSTEM_FIELD_CLASS:
         return False
-
-    if not grants.is_restricted(type_id):
-        return True
 
     if field_class is None:
         return grants.writes_regular_fields(operation, type_id) or any(grant.entry.write_regular_fields
@@ -232,9 +229,8 @@ def decide(grants: AccessGrants, operation: ScopeOperation, before: Mapping[str,
             return AccessDecision(False, operation, AccessDecisionStep.FIELD_CLASS, stored_as, refused,
                                   assignment_ids)
 
-    return AccessDecision(True, operation, AccessDecisionStep.SCOPE if any(
-        grants.is_restricted(type_id) for type_id in type_ids) else AccessDecisionStep.UNRESTRICTED, stored_as, (),
-                          assignment_ids)
+    return AccessDecision(True, operation, AccessDecisionStep.ADMINISTRATOR if grants.administrator
+                          else AccessDecisionStep.SCOPE, stored_as, (), assignment_ids)
 
 
 def _written_names(operation: ScopeOperation, before: Mapping[str, Any] | None,
@@ -374,7 +370,8 @@ def can(user: CmdbUser, operation: ScopeOperation, before: Mapping[str, Any] | N
         user (CmdbUser): The user the request is made for
         operation (ScopeOperation): The operation
         before (Mapping[str, Any] | None): The stored object - needed by view, edit and delete
-        after (Mapping[str, Any] | None): The object as it would be stored - needed by create and edit
+        after (Mapping[str, Any] | None): The object as it would be stored - needed by create and edit; an edit's is
+            judged with the stored last editor and last edit time (``with_stored_edit_stamp``)
         trace (bool): Whether the decision names the granting assignments. Defaults to False
         field_classes (Mapping[str, str] | None): The classed fields of the Type the object is stored as, when the
             caller holds that Type; None reads them (once per request, only for a write changing a field)
@@ -389,6 +386,11 @@ def can(user: CmdbUser, operation: ScopeOperation, before: Mapping[str, Any] | N
     grants: AccessGrants = load_grants(user)
     evaluation: ScopeEvaluation | None = load_scope_evaluation(user, grants) \
         if grants.conditional_entries(operation) else None
+
+    if operation is ScopeOperation.EDIT:
+        # The edit stamp is the server's, not the editor's change - judged as stored
+        after = with_stored_edit_stamp(before, after)
+
     # The changed fields are worked out once, here; the Type's classes are read only for a write that changes a field
     changed: list[str] = _written_names(operation, before, after) if operation in FIELD_WRITING_OPERATIONS else []
     classes: Mapping[str, str] = field_classes if field_classes is not None else type_field_classes(

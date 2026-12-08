@@ -53,6 +53,7 @@ from cmdb.interface.rest_api.routes.port_routes.port_overview_constants import (
     PortOverviewOptionKey,
     PortOverviewRowKey,
 )
+from tests.utils.access_caller import AccessCaller, act_as, remove_access_caller, seed_access_caller
 from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -85,7 +86,7 @@ NAME_FIELD: str = 'dg-name'
 
 ALL_TYPE_IDS: list[int] = [PORT_TYPE_ID, DENIED_TYPE_ID]
 
-# The only group the seeded role grants view on DENIED_TYPE_ID - the requesting admin is not in it
+# The only group the seeded role grants view on DENIED_TYPE_ID - the requesting caller is not in it
 DENIED_TYPE_READER_GROUP_ID: int = 99
 ALL_OBJECT_IDS: list[int] = [
     DEVICE_OBJECT_ID, PANEL_OBJECT_ID, PEER_OBJECT_ID, DENIED_OBJECT_ID, NO_PORTS_OBJECT_ID,
@@ -174,10 +175,12 @@ def _connection_doc(public_id: int, endpoints: list[int], connection_type: Conne
 
 
 @pytest.fixture(name='seeded', autouse=True)
-def fixture_seeded(database_manager: MongoDatabaseManager, database_name: str):
+def fixture_seeded(database_manager: MongoDatabaseManager, database_name: str, rest_api,
+                   monkeypatch: pytest.MonkeyPatch):
     """
     Seeds a standard device, a patch panel, the CIs their cables reach and one option - the denied type restricted by
-    access rules to a group the requesting admin is not in
+    access rules to a group the requesting caller is not in; the caller, outside the administrator group, views the
+    port type
     """
     types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
     objects = database_manager.get_collection(CmdbObject.COLLECTION, database_name)
@@ -221,12 +224,17 @@ def fixture_seeded(database_manager: MongoDatabaseManager, database_name: str):
         _connection_doc(INTERNAL_CONNECTION_ID, [PANEL_FRONT_ID, PANEL_REAR_ID], ConnectionType.INTERNAL),
         _connection_doc(DENIED_CABLE_CONNECTION_ID, [PANEL_REAR_ID, DENIED_PORT_ID], ConnectionType.CABLE),
     ])
-    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name],
-                                            DENIED_TYPE_READER_GROUP_ID, [DENIED_TYPE_ID], [ScopeOperation.VIEW])
+    database = database_manager.connector.client[database_name]
+    caller: AccessCaller = seed_access_caller(database)
+    access: SeededAccess = seed_type_access(database, DENIED_TYPE_READER_GROUP_ID, [DENIED_TYPE_ID],
+                                            [ScopeOperation.VIEW]).merged(
+        seed_type_access(database, caller.group_id, [PORT_TYPE_ID], [ScopeOperation.VIEW]))
+    act_as(monkeypatch, rest_api, caller.user)
 
     yield
 
-    remove_type_access(database_manager.connector.client[database_name], access)
+    remove_type_access(database, access)
+    remove_access_caller(database)
     _purge()
 
 

@@ -37,7 +37,6 @@ from cmdb.models.object_model import CmdbObject
 from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
 from cmdb.models.object_model import ObjectWriteVerb
-from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
 
 from cmdb.errors.manager.objects_manager import ObjectsManagerDeleteError
 from cmdb.errors.security import AccessDeniedError
@@ -52,6 +51,8 @@ DELETABLE_TYPE_ID: int = 96911
 DEACTIVATED_TYPE_ID: int = 96912
 MISSING_TYPE_ID: int = 96919
 TYPE_IDS: list[int] = [READ_ONLY_TYPE_ID, DELETABLE_TYPE_ID, DEACTIVATED_TYPE_ID]
+WRITER_GROUP_ID: int = 96981
+WRITER_ID: int = 96982
 
 
 def _type_document(public_id: int, active: bool = True) -> dict[str, Any]:
@@ -67,8 +68,8 @@ def _type_document(public_id: int, active: bool = True) -> dict[str, Any]:
 @pytest.fixture(name='objects_manager')
 def fixture_objects_manager(database_manager: MongoDatabaseManager, database_name: str):
     """
-    Seeds the three types (read-only and deletable restricted by seeded roles granting the admin group VIEW, resp.
-    VIEW + DELETE) and yields an ObjectsManager over the test database.
+    Seeds the three types (seeded roles grant the writer group VIEW on the read-only one, VIEW + DELETE on the
+    deletable and the deactivated one) and yields an ObjectsManager over the test database.
     """
     types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
     types.delete_many({'public_id': {'$in': TYPE_IDS}})
@@ -78,23 +79,24 @@ def fixture_objects_manager(database_manager: MongoDatabaseManager, database_nam
         _type_document(DEACTIVATED_TYPE_ID, active=False),
     ])
     database = database_manager.connector.client[database_name]
-    access: SeededAccess = seed_type_access(database, ADMIN_GROUP_ID, [READ_ONLY_TYPE_ID],
+    access: SeededAccess = seed_type_access(database, WRITER_GROUP_ID, [READ_ONLY_TYPE_ID],
                                             [ScopeOperation.VIEW]).merged(
-        seed_type_access(database, ADMIN_GROUP_ID, [DELETABLE_TYPE_ID], [ScopeOperation.VIEW, ScopeOperation.DELETE]))
+        seed_type_access(database, WRITER_GROUP_ID, [DELETABLE_TYPE_ID, DEACTIVATED_TYPE_ID],
+                         [ScopeOperation.VIEW, ScopeOperation.DELETE]))
     yield ObjectsManager(database_manager)
     remove_type_access(database, access)
     types.delete_many({'public_id': {'$in': TYPE_IDS}})
 
 
-def _admin() -> CmdbUser:
-    """A member of the admin group - the group each seeded role above is assigned to."""
-    return CmdbUser(public_id=1, user_name='admin', active=True, group_ids=[ADMIN_GROUP_ID])
+def _writer() -> CmdbUser:
+    """A member of the writer group - the group each seeded role above is assigned to."""
+    return CmdbUser(public_id=WRITER_ID, user_name='write-guard-writer', active=True, group_ids=[WRITER_GROUP_ID])
 
 
 def _guard(objects_manager: ObjectsManager, type_id: int) -> CmdbType:
     """Asks the guard exactly what the delete routes ask it."""
     return objects_manager.guard_writable_type(
-        type_id, _admin(), AccessControlPermission.DELETE, ObjectsManagerDeleteError, ObjectWriteVerb.REMOVED.value,
+        type_id, _writer(), AccessControlPermission.DELETE, ObjectsManagerDeleteError, ObjectWriteVerb.REMOVED.value,
     )
 
 

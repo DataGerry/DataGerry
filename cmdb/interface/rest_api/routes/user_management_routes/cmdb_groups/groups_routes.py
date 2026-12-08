@@ -30,7 +30,7 @@ WriteLedger, so a failure part-way puts the members, their settings and the grou
 """
 from logging import Logger, getLogger
 from typing import Any
-from flask import request, abort
+from flask import current_app, request, abort
 from werkzeug import Response
 
 from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
@@ -125,6 +125,7 @@ from cmdb.interface.rest_api.routes.user_management_routes.cmdb_groups.group_usa
     read_group_usage,
 )
 from cmdb.interface.rest_api.routes.user_management_routes.cmdb_groups.groups_helper import (
+    abort_if_protected_group,
     resolve_move_target,
     abort_if_admin_would_be_deleted,
     abort_if_unknown_rights,
@@ -133,7 +134,7 @@ from cmdb.interface.rest_api.routes.user_management_routes.cmdb_groups.groups_he
     ensure_admin_group_keeps_master_right,
     redistribute_members,
 )
-from cmdb.interface.rest_api.routes.access_routes.access_change_guard import group_delete_effect, guard_group_delete
+from cmdb.interface.rest_api.routes.access_routes.access_change_guard import group_assignment_ids, guard_group_delete
 from cmdb.interface.iteration_error_answer import abort_on_iteration_error, abort_on_manager_error
 from cmdb.interface.rest_api.routes.routes_helper import (
     abort_if_duplicate,
@@ -325,10 +326,8 @@ def get_cmdb_user_group_usage(public_id: int, request_user: CmdbUser) -> Respons
     HTTP ``GET`` route answering where a CmdbUserGroup is still used - the pre-check of its delete
 
     The same census the delete judges: the members, whether the LDAP provider's default group or a mapping row
-    names the group (``read_group_usage``), the access assignments granting to it (``assignment_ids`` - deleted with
-    the group), and the Types their removal would lock (``locked_type_ids`` - viewable by no group afterwards) or
-    open (``opened_type_ids`` - restricted by no assigned role afterwards; the delete then needs ``unrestrict=true``)
-    - ``access_change_guard.group_delete_effect``. ``blocks_delete`` is True exactly when the delete would be refused
+    names the group (``read_group_usage``) and the access assignments granting to it (``assignment_ids`` - deleted
+    with the group). ``blocks_delete`` is True exactly when the delete would be refused
     whatever is confirmed, for a holder other than the members, which the delete's ``action`` handles
 
     Status codes:
@@ -351,7 +350,7 @@ def get_cmdb_user_group_usage(public_id: int, request_user: CmdbUser) -> Respons
             abort(404, f"The UserGroup with ID:{public_id} was not found!")
 
         usage: GroupUsage = read_group_usage(public_id, _usage_managers(request_user))
-        add_access_usage(usage, group_delete_effect(request_user, public_id))
+        add_access_usage(usage, group_assignment_ids(request_user, public_id))
 
         return GetSingleResponse(usage.to_json()).make_response()
     except GroupsManagerGetError as err:
@@ -490,9 +489,8 @@ def delete_cmdb_user_group(public_id: int, params: GroupDeletionParameters, requ
 
     Whatever the action, the delete is refused (400) while the LDAP settings name the group (its default group or a
     mapping row). The access assignments granting to the group are deleted (counted in the answer's
-    ``assignments_deleted``), inside the same ledger - refused (400) when that leaves a Type viewable by no group, or
-    opens a restricted Type to every group without ``unrestrict=true``. ``GET /groups/<id>/usage`` answers the same
-    census beforehand
+    ``assignments_deleted``), inside the same ledger - which needs the assignment edit right (403).
+    ``GET /groups/<id>/usage`` answers the same census beforehand
 
     Every refusal runs before anything is written. The writes - the redistribution
     (``redistribute_members``), then the group delete - are recorded in a WriteLedger first, so a failure
@@ -502,12 +500,13 @@ def delete_cmdb_user_group(public_id: int, params: GroupDeletionParameters, requ
 
     Status codes:
         202 ACCEPTED: Deleted; body is the serialized deleted group and ``assignments_deleted``
-        403 FORBIDDEN: ``MOVE`` into the administrator group by a caller outside it
-        400 BAD_REQUEST: Protected group, ``action`` is not a ``GroupDeleteMode`` member (refused by
+        403 FORBIDDEN: ``MOVE`` into the administrator group by a caller outside it, or assignments to delete
+            without the assignment edit right
+        400 BAD_REQUEST: Protected group (the administrator group; in every cloud build the default user group
+            too), ``action`` is not a ``GroupDeleteMode`` member (refused by
             the parameter parsing, before any side effect), no ``action`` while the group is some member's only
             group, the group
-            still named by the LDAP settings, its assignments locking a Type (or opening one without
-            ``unrestrict=true``),
+            still named by the LDAP settings,
             ``MOVE`` requested without a target ``group_id`` or into the group being deleted, the admin
             user is a member on ``DELETE``, or a read failed at the manager layer
         404 NOT_FOUND: Source group not found, or ``MOVE`` target group not found
@@ -534,8 +533,7 @@ def delete_cmdb_user_group(public_id: int, params: GroupDeletionParameters, requ
             abort(404, f"The UserGroup with ID:{public_id} was not found!")
 
         # Refuse protected bootstrap groups up front, before any user-redistribution side effects
-        if groups_manager.is_protected_group(public_id):
-            abort(400, f"Deletion of the UserGroup with ID:{public_id} is not allowed!")
+        abort_if_protected_group(groups_manager, public_id, current_app.cloud_mode)
 
         # For a MOVE this validates the target id is present, exists and is not this group (400 / 404)
         resolve_move_target(groups_manager, params.action, params.group_id, public_id)
@@ -550,7 +548,7 @@ def delete_cmdb_user_group(public_id: int, params: GroupDeletionParameters, requ
         # No action leaves the members as they are - refused while there are any, before anything is written
         abort_if_members_would_be_stranded(users_manager, public_id, params.action)
         abort_if_admin_would_be_deleted(users_manager, public_id, params.action)
-        # Its access assignments go with it - refused when that locks a Type, or opens one unconfirmed
+        # Its access assignments go with it - which needs the assignment edit right
         guard_group_delete(request_user, public_id)
 
         # The LDAP settings naming the group keep it - members are the action's
@@ -584,7 +582,7 @@ def delete_cmdb_user_group(public_id: int, params: GroupDeletionParameters, requ
                              [public_id]) for prior in priors], ledger)
 
             ledger.deleted(groups_manager, public_id, group_snapshot)
-            groups_manager.delete_group(public_id)
+            groups_manager.delete_group(public_id, cloud_mode=current_app.cloud_mode)
 
             # Its person group is unmapped; the members' persons follow their new groups, a deleted one's is unlinked
             result: SyncResult = sync_user_group_deleted(context, ledger, public_id)

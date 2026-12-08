@@ -19,11 +19,13 @@ This module provide all classes for the CmdbUserGroup logics
 from .group_constants import (
     ADMIN_GROUP_ID,
     USER_GROUP_ID,
-    PROTECTED_GROUP_IDS,
+    CLOUD_PROTECTED_GROUP_IDS,
+    ON_PREMISE_PROTECTED_GROUP_IDS,
     MASTER_RIGHT_NAME,
     GroupKey,
 )
 from .administrator_group import in_administrator_group
+from .protected_groups import protected_group_ids
 from .cmdb_user_group import CmdbUserGroup
 from .effective_rights import EffectiveRights
 from .group_delete_mode_enum import GroupDeleteMode
@@ -32,10 +34,12 @@ from .group_delete_mode_enum import GroupDeleteMode
 __all__: list[str] = [
     'ADMIN_GROUP_ID',
     'USER_GROUP_ID',
-    'PROTECTED_GROUP_IDS',
+    'CLOUD_PROTECTED_GROUP_IDS',
+    'ON_PREMISE_PROTECTED_GROUP_IDS',
     'MASTER_RIGHT_NAME',
     'GroupKey',
     'in_administrator_group',
+    'protected_group_ids',
     'CmdbUserGroup',
     'EffectiveRights',
     'GroupDeleteMode',

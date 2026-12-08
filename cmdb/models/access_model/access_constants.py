@@ -17,6 +17,8 @@
 Constants of the permission data model: the keys of field classes, scope roles and assignments, the reserved values
 and the caps their documents are held to
 """
+from typing import Any
+
 from cmdb.utils import BaseStrEnum
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -27,13 +29,12 @@ class FieldClassKey(BaseStrEnum):
 
     Attributes:
         PUBLIC_ID: The field class's public_id
-        NAME: Its identifier, the value a field and a scope role reference - unique and immutable
-        LABEL: The name it is shown under, freely editable
+        NAME: Its name - what it is shown under and the value a field and a scope role reference; unique regardless
+            of case, immutable
         DESCRIPTION: What the class protects
     """
     PUBLIC_ID = 'public_id'
     NAME = 'name'
-    LABEL = 'label'
     DESCRIPTION = 'description'
 
 
@@ -100,8 +101,7 @@ SYSTEM_FIELD_CLASS: str = 'system'
 
 # An access identifier: a lowercase slug of at most 64 characters, starting with a letter
 ACCESS_SLUG_PATTERN: str = r'^[a-z][a-z0-9_-]{0,63}$'
-# A field class name and a Field Rule name are both such slugs
-FIELD_CLASS_NAME_PATTERN: str = ACCESS_SLUG_PATTERN
+# A Field Rule name is such a slug
 FIELD_RULE_NAME_PATTERN: str = ACCESS_SLUG_PATTERN
 
 # A scope role's TYPES value covering every Type, including the ones created later
@@ -149,11 +149,16 @@ class FieldRuleKey(BaseStrEnum):
 # The most fields one Field Rule may set
 MAX_RULE_SET_FIELDS: int = 100
 
-# The longest scope role name
+# The longest scope role name and the longest field class name
 NAME_MAX_LENGTH: int = 255
 
-# The longest field class label
-LABEL_MAX_LENGTH: int = 255
+# The key a field class carried beside its name until the name became the only one - refused when a request sends it
+RETIRED_FIELD_CLASS_LABEL_KEY: str = 'label'
+
+# The unique index on a field class's name, and the collation it compares under: strength 2 ignores the case, so
+# 'Finance data' and 'finance DATA' are one name. The name check before a create counts under the same collation
+FIELD_CLASS_NAME_INDEX_NAME: str = 'name_case_insensitive'
+FIELD_CLASS_NAME_COLLATION: dict[str, Any] = {'locale': 'en', 'strength': 2}
 
 # The longest description of a field class, a scope role or an assignment
 DESCRIPTION_MAX_LENGTH: int = 4000
@@ -167,6 +172,9 @@ MAX_ROLE_FIELD_CLASSES: int = 1000
 # The schema messages of the permission data model, read by Cerberus' error reporter after the field name
 RESERVED_FIELD_CLASS_MSG: str = "is reserved for the built-in field class '{name}'"
 NOT_BLANK_MSG: str = 'must not be blank'
+SURROUNDING_WHITESPACE_MSG: str = 'must not start or end with whitespace'
+RETIRED_FIELD_CLASS_LABEL_MSG: str = 'is no longer accepted: a field class has a name only'
+TOO_LONG_MSG: str = 'must be at most {limit} characters long'
 VALUES_NOT_UNIQUE_MSG: str = 'names a value more than once: {values}'
 ROLE_TYPES_SHAPE_MSG: str = "must be '{all_types}' (every Type) or a list of Type ids"
 ROLE_TYPES_TOO_MANY_MSG: str = 'lists more than {limit} Types'

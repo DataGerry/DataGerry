@@ -19,8 +19,8 @@ What `GET /docapi/template/<id>/render/<object_id>` shows a caller whose group m
 The render reads its object through the caller's view access - a hidden object is a 403, never a PDF -
 and so does everything the document pulls in: an object the template names by id renders blank for a
 caller who may not read it. What reaches the document is checked on the HTML the template engine
-produced, captured before it becomes a PDF, for the admin group (which may read the hidden type) and
-for the default user group (which may not)
+produced, captured before it becomes a PDF, for the admin group (which reads every type) and for the
+default user group (granted view on the visible type only)
 """
 from datetime import datetime, timezone
 from http import HTTPStatus
@@ -34,7 +34,7 @@ from cmdb.manager.license_manager.license_service import LicenseService
 from cmdb.models.access_model import ScopeOperation
 from cmdb.models.docapi_model.docapi_template_type_enum import DocapiTemplateType
 from cmdb.models.docapi_model.template_engine import TemplateEngine
-from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID, USER_GROUP_ID
+from cmdb.models.group_model.group_constants import USER_GROUP_ID
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
@@ -90,8 +90,8 @@ def fixture_rendered_html(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 @pytest.fixture(autouse=True)
 def _seed(database_manager: MongoDatabaseManager, database_name: str):
     """
-    A visible and a hidden object, a DEFAULT template naming the hidden one, and a default-group user - the hidden
-    type restricted by access rules, the seeded role granting only the admin group view
+    A visible and a hidden object, a DEFAULT template naming the hidden one, and a default-group user - the seeded
+    role granting the default group view on the visible type alone; no role names the hidden one
     """
     types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
     objects = database_manager.get_collection(CmdbObject.COLLECTION, database_name)
@@ -126,8 +126,8 @@ def _seed(database_manager: MongoDatabaseManager, database_name: str):
     })
     users.insert_one({'public_id': USER_ID, 'user_name': 'docapi-render-acl', 'active': True,
                       'group_ids': [USER_GROUP_ID], 'registration_time': now})
-    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
-                                            [HIDDEN_TYPE_ID], [ScopeOperation.VIEW])
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], USER_GROUP_ID,
+                                            [VISIBLE_TYPE_ID], [ScopeOperation.VIEW])
     yield
     remove_type_access(database_manager.connector.client[database_name], access)
     _purge()

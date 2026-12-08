@@ -18,8 +18,9 @@ Unit tests for the object-level filters with conditional assignments - the grant
 and the evaluation stood in
 
 Pinned: ``scope_filter`` adds one clause per conditional assignment (its Types AND its compiled scope) beside the full
-grants, an ``$and`` for several operations, the clause alone for one Type; nothing conditional is the Type-only filter
-as before; ``record_scope_filter`` never adds a condition (history and other collections, fail closed); the Type list
+grants (deny by default: an ``$in`` of the Types granted in full), an ``$and`` for several operations, the clause alone
+for one Type; nothing conditional is the Type-only filter; ``record_scope_filter`` never adds a condition (history and
+other collections, fail closed); the Type list
 (``permitted_types_criteria``), ``type_reachable`` and ``operations_on_types`` count a conditional grant, the
 Type-level ``denied_types`` / ``denied_type_ids`` do not; ``object_operation_values`` judges the object
 """
@@ -61,7 +62,7 @@ SITE_IS_FULDA: dict[str, Any] = {'fields': {'$elemMatch': {'name': 'site', 'valu
 
 @pytest.fixture(autouse=True)
 def fixture_engine(monkeypatch: pytest.MonkeyPatch) -> None:
-    """View + edit on servers where the site is fulda; routers restricted to another group"""
+    """View + edit on servers where the site is fulda; routers granted to another group only"""
     grants = build_grants(
         [{'public_id': 1, 'group_id': GROUP, 'role_id': 31,
           'scope': [{'field': 'site', 'op': 'equals', 'value': 'fulda'}]}],
@@ -82,9 +83,9 @@ class TestScopeFilter:
     """Lists of objects"""
 
     def test_the_full_grants_or_the_condition_on_its_types(self) -> None:
-        """Servers and routers restricted, servers granted where the site is fulda"""
+        """No Type granted in full, servers granted where the site is fulda"""
         assert scope_filter(USER, VIEW) == {'$or': [
-            {'type_id': {'$nin': [SERVER, ROUTER]}},
+            {'type_id': {'$in': []}},
             {'$and': [{'type_id': {'$in': [SERVER]}}, {'$and': [SITE_IS_FULDA]}]},
         ]}
 
@@ -98,11 +99,11 @@ class TestScopeFilter:
 
     def test_an_operation_no_condition_grants_is_type_only(self) -> None:
         """Delete: nothing conditional - as before"""
-        assert scope_filter(USER, ScopeOperation.DELETE) == {'type_id': {'$nin': [SERVER, ROUTER]}}
+        assert scope_filter(USER, ScopeOperation.DELETE) == {'type_id': {'$in': []}}
 
     def test_records_never_take_a_condition(self) -> None:
         """History: a Type held only conditionally is denied"""
-        assert record_scope_filter(USER, VIEW) == {'type_id': {'$nin': [SERVER, ROUTER]}}
+        assert record_scope_filter(USER, VIEW) == {'type_id': {'$in': []}}
 
 
 class TestTypeAnswers:
@@ -110,7 +111,7 @@ class TestTypeAnswers:
 
     def test_the_reachable_answers_count_the_condition(self) -> None:
         """Type list, single Type, operations"""
-        assert permitted_types_criteria(USER, VIEW) == {'public_id': {'$nin': [ROUTER]}}
+        assert permitted_types_criteria(USER, VIEW) == {'public_id': {'$in': [SERVER]}}
         assert type_reachable(USER, VIEW, SERVER) and not type_reachable(USER, VIEW, ROUTER)
         assert operations_on_types(USER, [SERVER])[SERVER] == [VIEW, EDIT]
 

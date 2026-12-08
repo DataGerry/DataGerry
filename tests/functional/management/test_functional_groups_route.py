@@ -25,6 +25,7 @@ to the delete-mode flow hold
 """
 from datetime import datetime, timezone
 from http import HTTPStatus
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -52,9 +53,12 @@ from cmdb.errors.manager.users_manager import (
     UsersManagerUpdateError,
     UsersManagerDeleteError,
 )
+from cmdb.interface.rest_api.routes.user_management_routes.cmdb_groups import groups_routes
 from cmdb.interface.rest_api.routes.user_management_routes.cmdb_groups.groups_constants import (
     GROUP_ADMIN_MEMBER_MSG,
+    GROUP_CLOUD_DEFAULT_MSG,
     GROUP_CREATED_NOT_READABLE_MSG,
+    GROUP_PROTECTED_MSG,
 )
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -562,30 +566,75 @@ class TestDeleteGroup:
             )
             _drop_group(database_manager, database_name, GROUP_ID_FOR_DELETE_MODE)
 
+    @pytest.mark.parametrize('cloud_mode, group_id, message', [
+        (False, ADMIN_GROUP_PUBLIC_ID, GROUP_PROTECTED_MSG),
+        (True, ADMIN_GROUP_PUBLIC_ID, GROUP_PROTECTED_MSG),
+        (True, USER_GROUP_PUBLIC_ID, GROUP_CLOUD_DEFAULT_MSG),
+    ], ids=['admin-on-premise', 'admin-cloud', 'user-cloud'])
     def test_delete_protected_group_is_rejected_without_touching_members(
         self,
         rest_api,
         database_manager: MongoDatabaseManager,
         database_name: str,
+        monkeypatch: pytest.MonkeyPatch,
+        cloud_mode: bool,
+        group_id: int,
+        message: str,
     ) -> None:
-        """Deleting a protected bootstrap group is refused with 400, leaving its members untouched."""
-        # Seed a throwaway member of the protected user group; the move target (admin group) exists.
+        """Deleting a protected bootstrap group is refused with 400 naming why, leaving its members untouched. The
+        route's cloud flag alone is switched - a whole cloud app would need the cloud token key material"""
+        monkeypatch.setattr(groups_routes, 'current_app', SimpleNamespace(cloud_mode=cloud_mode))
+        _insert_user_in_group(database_manager, database_name, GUARD_USER_PUBLIC_ID, group_id)
+        try:
+            response = rest_api.delete(
+                f'{ROUTE_URL}/{group_id}',
+                query_string={'action': GroupDeleteMode.MOVE.value, 'group_id': GROUP_ID_FOR_DELETE_MOVE_TARGET},
+            )
+
+            assert response.status_code == HTTPStatus.BAD_REQUEST, response.get_json()
+            assert response.get_json()['message'] == message.format(public_id=group_id)
+            # The protected group still exists and the member was NOT moved (no side effects on a rejected delete)
+            assert database_manager.get_collection(CmdbUserGroup.COLLECTION, database_name)\
+                .count_documents({'public_id': group_id}) == 1
+            guard_user = database_manager.get_collection(CmdbUser.COLLECTION, database_name)\
+                .find_one({'public_id': GUARD_USER_PUBLIC_ID})
+            assert guard_user['group_ids'] == [group_id]
+        finally:
+            _drop_user(database_manager, database_name, GUARD_USER_PUBLIC_ID)
+
+    def test_the_user_group_is_deleted_on_premise(
+        self,
+        rest_api,
+        database_manager: MongoDatabaseManager,
+        database_name: str,
+    ) -> None:
+        """An ordinary group there: its member moved, the group gone (put back after for the session)"""
+        groups = database_manager.get_collection(CmdbUserGroup.COLLECTION, database_name)
+        users = database_manager.get_collection(CmdbUser.COLLECTION, database_name)
+        stored: dict[str, Any] = groups.find_one({'public_id': USER_GROUP_PUBLIC_ID})
+        members: dict[int, list[int]] = {user['public_id']: user['group_ids'] for user in users.find(
+            {'group_ids': USER_GROUP_PUBLIC_ID}, {'public_id': 1, 'group_ids': 1})}
+        _insert_group_doc(database_manager, database_name, GROUP_ID_FOR_DELETE_MOVE_TARGET)
         _insert_user_in_group(database_manager, database_name, GUARD_USER_PUBLIC_ID, USER_GROUP_PUBLIC_ID)
         try:
             response = rest_api.delete(
                 f'{ROUTE_URL}/{USER_GROUP_PUBLIC_ID}',
-                query_string={'action': GroupDeleteMode.MOVE.value, 'group_id': ADMIN_GROUP_PUBLIC_ID},
+                query_string={'action': GroupDeleteMode.MOVE.value, 'group_id': GROUP_ID_FOR_DELETE_MOVE_TARGET},
             )
 
-            assert response.status_code == HTTPStatus.BAD_REQUEST
-            # The protected group still exists ...
-            assert rest_api.get(f'{ROUTE_URL}/{USER_GROUP_PUBLIC_ID}').status_code == HTTPStatus.OK
-            # ... and the member was NOT moved (no side effects on a rejected delete).
-            guard_user = database_manager.get_collection(CmdbUser.COLLECTION, database_name)\
-                .find_one({'public_id': GUARD_USER_PUBLIC_ID})
-            assert guard_user['group_ids'] == [USER_GROUP_PUBLIC_ID]
+            assert response.status_code == HTTPStatus.ACCEPTED, response.get_json()
+            assert groups.count_documents({'public_id': USER_GROUP_PUBLIC_ID}) == 0
+            assert users.find_one({'public_id': GUARD_USER_PUBLIC_ID})['group_ids'] == \
+                [GROUP_ID_FOR_DELETE_MOVE_TARGET]
         finally:
+            if groups.count_documents({'public_id': USER_GROUP_PUBLIC_ID}) == 0:
+                groups.insert_one(stored)
+
+            for user_id, group_ids in members.items():
+                users.update_one({'public_id': user_id}, {'$set': {'group_ids': group_ids}})
+
             _drop_user(database_manager, database_name, GUARD_USER_PUBLIC_ID)
+            _drop_group(database_manager, database_name, GROUP_ID_FOR_DELETE_MOVE_TARGET)
 
     def test_delete_missing_group_returns_404(self, rest_api) -> None:
         """DELETE against a missing group id returns 404 regardless of action."""

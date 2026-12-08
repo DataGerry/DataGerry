@@ -25,7 +25,7 @@ from cmdb.manager.generic_manager import GenericManager
 
 from cmdb.models.right_model.all_rights import ALL_RIGHTS_FLAT, ALL_RIGHT_NAMES
 from cmdb.models.right_model.base_right import BaseRight
-from cmdb.models.group_model import CmdbUserGroup, PROTECTED_GROUP_IDS
+from cmdb.models.group_model import CmdbUserGroup, protected_group_ids
 from cmdb.framework.results import IterationResult
 
 from cmdb.errors.manager import BaseManagerGetError, BaseManagerIterationError
@@ -299,32 +299,34 @@ class GroupsManager(GenericManager):
 
 # --------------------------------------------------- CRUD - DELETE -------------------------------------------------- #
 
-    def is_protected_group(self, public_id: int) -> bool:
+    def is_protected_group(self, public_id: int, *, cloud_mode: bool) -> bool:
         """
         Check whether a CmdbUserGroup is a protected bootstrap group that must not be deleted
 
-        The bootstrap admin and user groups (public_ids in ``PROTECTED_GROUP_IDS``) are protected.
-        Call sites can use this to refuse a deletion *before* performing any side effects (e.g.
-        redistributing the group's users), so a rejected delete leaves no partial mutation behind
+        The administrator group is protected everywhere, the default user group in every cloud build only (see
+        ``protected_group_ids``). Call sites can use this to refuse a deletion *before* performing any side effects
+        (e.g. redistributing the group's users), so a rejected delete leaves no partial mutation behind
 
         Args:
             public_id (int): public_id of the CmdbUserGroup to check
+            cloud_mode (bool): Whether the application runs as a cloud build
 
         Returns:
             bool: True if the group is protected and may not be deleted
         """
-        return public_id in PROTECTED_GROUP_IDS
+        return public_id in protected_group_ids(cloud_mode)
 
 
-    def delete_group(self, public_id: int) -> bool:
+    def delete_group(self, public_id: int, *, cloud_mode: bool) -> bool:
         """
         Delete an existing CmdbUserGroup by its public_id
 
-        Refuses to delete the bootstrap admin and user groups (see ``is_protected_group``); for any
-        other id the deletion is delegated to the generic delete path
+        Refuses to delete a protected bootstrap group (see ``is_protected_group``); for any other id the deletion is
+        delegated to the generic delete path
 
         Args:
             public_id (int): public_id of the CmdbUserGroup which should be deleted
+            cloud_mode (bool): Whether the application runs as a cloud build
 
         Raises:
             GroupsManagerDeleteError: When the target id is protected, or the delete operation failed
@@ -332,7 +334,7 @@ class GroupsManager(GenericManager):
         Returns:
             bool: True if a document was actually removed, False otherwise
         """
-        if self.is_protected_group(public_id):
+        if self.is_protected_group(public_id, cloud_mode=cloud_mode):
             raise GroupsManagerDeleteError(f'Deletion of Group with ID: {public_id} is not allowed!')
 
         return self.delete_item(public_id)

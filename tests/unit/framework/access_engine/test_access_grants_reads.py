@@ -16,7 +16,8 @@
 """
 Unit tests for cmdb.framework.access_engine.access_grants_reads
 
-Past MagicMock managers and a stubbed ManagerProvider: the three reads each answer feeds its own part of the grants;
+Past MagicMock managers and a stubbed ManagerProvider: the user's assignments and the roles they name make the grants,
+an administrator reads nothing;
 within a request the grants are read once per tenant + group ids - another tenant or membership reads again, a failed
 read is not kept, forget_grants drops them; outside a request every call reads
 """
@@ -29,7 +30,6 @@ from flask import Flask
 from cmdb.framework.access_engine import access_grants_reads
 from cmdb.framework.access_engine import (
     AccessGrants,
-    TypeSet,
     forget_grants,
     grants_cache_key,
     load_access_rules,
@@ -38,6 +38,7 @@ from cmdb.framework.access_engine import (
 )
 from cmdb.manager.manager_provider_model import ManagerType
 from cmdb.models.access_model import ScopeOperation
+from cmdb.models.group_model import ADMIN_GROUP_ID
 from cmdb.models.user_model import CmdbUser
 from cmdb.errors.manager.access_assignments_manager import AccessAssignmentsManagerGetError
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -63,12 +64,11 @@ OTHER_ROLE: dict[str, Any] = {'public_id': OTHER_ROLE_ID, 'types': [OTHER_TYPE_I
 
 
 def _managers() -> tuple[MagicMock, MagicMock]:
-    """An assignments manager answering the user's assignment and both assigned roles, a roles manager both roles"""
+    """An assignments manager answering the user's assignment, a roles manager its role"""
     assignments = MagicMock()
     assignments.assignments_of_groups.return_value = [OWN_ASSIGNMENT]
-    assignments.assigned_role_ids.return_value = [OWN_ROLE_ID, OTHER_ROLE_ID]
     roles = MagicMock()
-    roles.roles_by_ids.return_value = [OWN_ROLE, OTHER_ROLE]
+    roles.roles_by_ids.return_value = [OWN_ROLE]
 
     return assignments, roles
 
@@ -81,18 +81,39 @@ def _user(group_ids: list[int], database: str = TENANT) -> CmdbUser:
 class TestReadGrants:
     """read_grants"""
 
-    def test_each_read_feeds_its_part(self) -> None:
-        """The user's assignment grants, the other role only restricts"""
+    def test_the_users_assignments_and_their_roles(self) -> None:
+        """Only the roles the user's assignments name are read; a Type none names is denied"""
         assignments, roles = _managers()
 
         grants: AccessGrants = read_grants(assignments, roles, [SECOND_GROUP_ID, FIRST_GROUP_ID, FIRST_GROUP_ID])
 
         assignments.assignments_of_groups.assert_called_once_with([FIRST_GROUP_ID, SECOND_GROUP_ID])
-        roles.roles_by_ids.assert_called_once_with([OWN_ROLE_ID, OTHER_ROLE_ID])
-        assert grants.restricted == TypeSet.of([OWN_TYPE_ID, OTHER_TYPE_ID])
+        roles.roles_by_ids.assert_called_once_with([OWN_ROLE_ID])
         assert grants.allows(ScopeOperation.VIEW, OWN_TYPE_ID)
         assert not grants.allows(ScopeOperation.EDIT, OTHER_TYPE_ID)
+        assert not grants.administrator
         assert grants.granting_assignment_ids(ScopeOperation.VIEW, OWN_TYPE_ID) == [OWN_ASSIGNMENT_ID]
+
+    def test_a_malformed_role_id_is_not_asked_for(self) -> None:
+        """Only whole-number role ids reach the role read"""
+        assignments, roles = _managers()
+        assignments.assignments_of_groups.return_value = [OWN_ASSIGNMENT, {**OWN_ASSIGNMENT, 'role_id': 'x'},
+                                                          {**OWN_ASSIGNMENT, 'role_id': True}]
+
+        read_grants(assignments, roles, [FIRST_GROUP_ID])
+
+        roles.roles_by_ids.assert_called_once_with([OWN_ROLE_ID])
+
+    def test_an_administrator_reads_nothing(self) -> None:
+        """Every operation on every Type"""
+        assignments, roles = _managers()
+
+        grants: AccessGrants = read_grants(assignments, roles, [FIRST_GROUP_ID, ADMIN_GROUP_ID])
+
+        assignments.assignments_of_groups.assert_not_called()
+        roles.roles_by_ids.assert_not_called()
+        assert grants.administrator
+        assert grants.allows(ScopeOperation.DELETE, OTHER_TYPE_ID)
 
 
 @pytest.fixture(name='provider')
@@ -188,6 +209,7 @@ class TestLoadAccessRules:
         every: list[dict[str, Any]] = [OWN_ASSIGNMENT, {**OWN_ASSIGNMENT, 'public_id': 42, 'group_id': OTHER_GROUP_ID,
                                                         'role_id': OTHER_ROLE_ID}]
         provider['assignments'].all_assignments.return_value = every
+        provider['roles'].roles_by_ids.return_value = [OWN_ROLE, OTHER_ROLE]
 
         return every
 

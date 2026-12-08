@@ -20,7 +20,8 @@ Only activated ACLs (activated true, nothing else) are translated. Groups holdin
 Types share one role; another Type set or operation set is another role, a repeated name gets a number. A gone
 group, an empty or unreadable permission list grants nothing; a Type granting no existing group anything stays
 restricted through one role without operations for the administrator group. The documents are numbered in order and
-the translated roles decide as the ACL: READ view, UPDATE edit. Distinct ids, so a swapped key fails a test
+the translated roles decide as the ACL, read as the release the ACL was replaced in (``translated_allows``: a Type no
+role names is open, the administrators not exempt): READ view, UPDATE edit. Distinct ids, so a swapped key fails a test
 """
 from typing import Any
 
@@ -29,13 +30,16 @@ import pytest
 from cmdb.framework.access_engine import (
     TRANSLATED_DESCRIPTION,
     TranslatedRole,
+    TypeSet,
     acl_is_activated,
+    assemble_grants,
     assignment_documents,
-    build_grants,
     granted_operations,
     role_documents,
     translate_type_acls,
 )
+from cmdb.framework.access_engine.access_grants import grant_entries
+from cmdb.framework.access_engine.type_acl_migration import translated_allows
 from cmdb.models.access_model import ScopeOperation
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -229,10 +233,16 @@ def test_the_translated_roles_decide_as_the_acl() -> None:
                        _type(SWITCH_TYPE_ID, {GONE_GROUP_ID: ['READ']}))
     stored_roles: list[dict[str, Any]] = role_documents(roles, 1)
     assignments: list[dict[str, Any]] = assignment_documents(roles, 1, 1)
-    operators = build_grants(assignments, stored_roles, [OPERATORS_GROUP_ID])
-    admins = build_grants(assignments, stored_roles, [ADMIN_GROUP_ID])
+    roles_by_id: dict[int, dict[str, Any]] = {role['public_id']: role for role in stored_roles}
+    restricted: TypeSet = TypeSet.union_of(TypeSet.from_role_types(role['types']) for role in stored_roles)
 
-    assert operators.allows(EDIT, SERVER_TYPE_ID) and not operators.allows(DELETE, SERVER_TYPE_ID)
-    assert not operators.allows(VIEW, ROUTER_TYPE_ID)
-    assert not admins.allows(VIEW, SWITCH_TYPE_ID) and not admins.allows(VIEW, SERVER_TYPE_ID)
-    assert admins.allows(DELETE, FREE_TYPE_ID)
+    def decides(group_id: int, operation: ScopeOperation, type_id: int) -> bool:
+        """The frozen reading for a user in the one group"""
+        grants = assemble_grants(grant_entries(assignments, roles_by_id, (group_id,)))
+
+        return translated_allows(grants, restricted, operation, type_id)
+
+    assert decides(OPERATORS_GROUP_ID, EDIT, SERVER_TYPE_ID) and not decides(OPERATORS_GROUP_ID, DELETE, SERVER_TYPE_ID)
+    assert not decides(OPERATORS_GROUP_ID, VIEW, ROUTER_TYPE_ID)
+    assert not decides(ADMIN_GROUP_ID, VIEW, SWITCH_TYPE_ID) and not decides(ADMIN_GROUP_ID, VIEW, SERVER_TYPE_ID)
+    assert decides(ADMIN_GROUP_ID, DELETE, FREE_TYPE_ID)

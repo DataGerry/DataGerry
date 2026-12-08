@@ -72,7 +72,7 @@ def _decided(monkeypatch: pytest.MonkeyPatch, access: dict[int, dict[int, list[S
     Args:
         monkeypatch (pytest.MonkeyPatch): The test's monkeypatch
         access (dict[int, dict[int, list[ScopeOperation]]]): Restricted Type id -> group id -> operations; a Type
-            mapped to no group is locked, a Type not given unrestricted
+            mapped to no group is locked, a Type not given allows everyone (the stub's default)
     """
     decide_by_type_access(monkeypatch, access)
 

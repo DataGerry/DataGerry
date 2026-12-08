@@ -91,4 +91,4 @@ def test_a_reordered_list_is_no_change_for_a_self_edit() -> None:
     body = with_canonical_group_ids({**CmdbUser.to_json(stored), KEY: [OTHER_GROUP_ID, USER_GROUP_ID]})
     body.pop(CmdbUserKey.PASSWORD.value)
 
-    guard_user_update(stored, body, may_administer=False)
+    guard_user_update(stored, body, may_administer=False, cloud_mode=False)

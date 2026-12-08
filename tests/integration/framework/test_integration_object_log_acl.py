@@ -19,8 +19,9 @@ Integration tests for the object-log read rule against a real MongoDB
 A log is read through the access rules of the Type of the object it records, by the ``type_id`` stamped on it. Two
 implementations decide it: the lists hand the caller's READ to ``LogsManager.iterate`` (the access stage matches
 ``type_id`` ahead of the paging), and a single read asks ``logs_helper.is_log_readable``. Pinned for every stamp a log
-can carry - a restricted type granting or denying the group, an unrestricted type, a type carrying a switched-off
-``acl`` block, a type that no longer exists, null and a missing key:
+can carry - a type granting the group, one granting another group only, a type no role names, a type carrying a
+switched-off ``acl`` block, a type that no longer exists, null and a missing key. The reader is outside the
+administrator group, so only the granting type's log is readable (deny by default):
 
   - both implementations agree, log by log
   - the list leaves a hidden log out of the page AND the total, so paging a restricted user's history is correct
@@ -44,8 +45,8 @@ from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_
 # Every test here reaches the database through ManagerProvider, which reads the REST app's context
 pytestmark = pytest.mark.usefixtures('rest_api_app_context')
 
-GROUP_ID: int = 1
-OTHER_GROUP_ID: int = 2
+GROUP_ID: int = 98031
+OTHER_GROUP_ID: int = 98032
 LOGGED_OBJECT_ID: int = 98000
 
 GRANTING_TYPE_ID: int = 98001
@@ -59,12 +60,16 @@ MISSING: object = object()
 LOG_MATRIX: list[tuple[int, Any, bool]] = [
     (98011, GRANTING_TYPE_ID, True),
     (98012, DENYING_TYPE_ID, False),
-    (98013, OPEN_TYPE_ID, True),
-    (98014, DEACTIVATED_TYPE_ID, True),
-    (98015, GONE_TYPE_ID, True),
-    (98016, None, True),
-    (98017, MISSING, True),
+    (98013, OPEN_TYPE_ID, False),
+    (98014, DEACTIVATED_TYPE_ID, False),
+    (98015, GONE_TYPE_ID, False),
+    (98016, None, False),
+    (98017, MISSING, False),
     (98018, DENYING_TYPE_ID, False),
+    # Readable logs after the hidden ones, so a page past the first readable log has to skip them
+    (98019, GRANTING_TYPE_ID, True),
+    (98020, GRANTING_TYPE_ID, True),
+    (98021, GRANTING_TYPE_ID, True),
 ]
 ALL_LOG_IDS: list[int] = [public_id for public_id, _stamp, _readable in LOG_MATRIX]
 READABLE_LOG_IDS: list[int] = [public_id for public_id, _stamp, readable in LOG_MATRIX if readable]
@@ -79,7 +84,7 @@ TYPE_DOCUMENTS: list[dict[str, Any]] = [
 ALL_TYPE_IDS: list[int] = [document['public_id'] for document in TYPE_DOCUMENTS]
 
 
-READER: CmdbUser = CmdbUser(public_id=1, user_name='log-acl-reader', active=True, group_ids=[GROUP_ID])
+READER: CmdbUser = CmdbUser(public_id=98033, user_name='log-acl-reader', active=True, group_ids=[GROUP_ID])
 
 
 def _log(public_id: int, stamp: Any) -> dict[str, Any]:

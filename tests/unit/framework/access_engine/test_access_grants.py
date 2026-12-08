@@ -16,10 +16,10 @@
 """
 Unit tests for cmdb.framework.access_engine.access_grants
 
-A Type no assigned role names allows everything to everyone; a Type an assigned role names - any group's - is
-restricted and allows an operation only through the user's own assignments, which add up over the groups. A role
-naming every Type restricts every Type. An empty-operations role restricts and grants nothing; no groups grant
-nothing. Regular fields are written only through a role granting the very operation. Assignments of other groups,
+Deny by default: a Type allows an operation only through the user's own assignments, which add up over the groups -
+another group's assignment grants nothing, a Type no role names nothing. A role naming every Type grants every Type its
+operations. An empty-operations role grants nothing; no groups grant nothing. The administrator group holds every
+operation, the regular fields and every field class on every Type, whatever is assigned. Regular fields are written only through a role granting the very operation. Assignments of other groups,
 with a role not read or a scope condition grant nothing. Distinct ids per document, so a swapped key fails a test
 """
 from typing import Any
@@ -30,9 +30,10 @@ from cmdb.framework.access_engine import (
     AccessGrants,
     GrantEntry,
     TypeSet,
+    administrator_grants,
+    assemble_grants,
     build_grants,
     grant_entries,
-    restricted_types,
     role_operations,
 )
 from cmdb.models.access_model import ScopeOperation
@@ -45,6 +46,7 @@ ORPHAN_TYPE_ID: int = 999
 USER_GROUP_ID: int = 21
 SECOND_USER_GROUP_ID: int = 22
 OTHER_GROUP_ID: int = 23
+ADMIN_GROUP_ID: int = 1
 VIEW_ROLE_ID: int = 31
 EDIT_ROLE_ID: int = 32
 EMPTY_ROLE_ID: int = 33
@@ -96,24 +98,50 @@ class TestRoleOperations:
         assert role_operations({'operations': stored}) == frozenset()
 
 
-class TestRestrictedTypes:
-    """restricted_types"""
+class TestAdministratorGrants:
+    """build_grants for the administrator group, administrator_grants"""
 
-    def test_no_assigned_role_restricts_nothing(self) -> None:
-        """Every Type is free"""
-        assert restricted_types([]).is_empty()
+    def test_every_operation_on_every_type_without_an_assignment(self) -> None:
+        """No assignment, no role - a Type no role names and an id no Type carries included"""
+        grants: AccessGrants = _grants([], [], group_ids=[ADMIN_GROUP_ID])
 
-    def test_the_named_types_together(self) -> None:
-        """Every assigned role's Types, an empty-operations role's too"""
-        assert restricted_types([VIEW_ROLE, EMPTY_ROLE]) == TypeSet.of([SERVER_TYPE_ID, ROUTER_TYPE_ID])
+        assert grants.administrator
+        assert all(grants.allows(operation, type_id) for operation in ScopeOperation
+                   for type_id in (FREE_TYPE_ID, ORPHAN_TYPE_ID))
 
-    def test_a_role_on_every_type_restricts_every_type(self) -> None:
-        """E1"""
-        assert restricted_types([VIEW_ROLE, EVERY_TYPE_ROLE]) == TypeSet.everything()
+    def test_the_admins_own_assignments_change_nothing(self) -> None:
+        """An empty-operations role assigned to the administrator group takes nothing away"""
+        grants: AccessGrants = _grants([_assignment(41, ADMIN_GROUP_ID, EMPTY_ROLE_ID)], [EMPTY_ROLE],
+                                       group_ids=[ADMIN_GROUP_ID, USER_GROUP_ID])
 
-    def test_a_role_with_no_type_restricts_nothing(self) -> None:
-        """types: [] - left by a Type delete"""
-        assert restricted_types([_role(VIEW_ROLE_ID, [], ['view'])]).is_empty()
+        assert grants == administrator_grants()
+        assert grants.allows(DELETE, ROUTER_TYPE_ID)
+
+    def test_regular_fields_and_every_class_are_written(self) -> None:
+        """Even a class no role lists"""
+        grants: AccessGrants = administrator_grants()
+
+        assert grants.writes_regular_fields(EDIT, SERVER_TYPE_ID)
+        assert grants.writes_class(CREATE, SERVER_TYPE_ID, 'secret')
+
+    def test_no_entry_and_nothing_conditional(self) -> None:
+        """So no scope is ever evaluated, and no assignment is named"""
+        grants: AccessGrants = administrator_grants()
+
+        assert grants.entries == ()
+        assert grants.conditional_entries(VIEW) == ()
+        assert grants.granting_assignment_ids(VIEW, SERVER_TYPE_ID) == []
+
+    def test_a_user_outside_the_group_is_no_administrator(self) -> None:
+        """The flag follows the group, not the grants"""
+        grants: AccessGrants = _grants([_assignment(41, USER_GROUP_ID, EVERY_TYPE_ROLE_ID)], [EVERY_TYPE_ROLE])
+
+        assert not grants.administrator
+        assert not grants.writes_class(CREATE, SERVER_TYPE_ID, 'secret')
+
+    def test_assembled_grants_never_exempt(self) -> None:
+        """assemble_grants reads entries only - the old ACL migration's check relies on it"""
+        assert not assemble_grants(()).administrator
 
 
 class TestGrantEntries:
@@ -156,11 +184,17 @@ class TestGrantEntries:
 class TestAllows:
     """AccessGrants.allows"""
 
-    def test_an_unrestricted_type_allows_everything_to_everyone(self) -> None:
-        """No groups, no assignments, a Type no role names"""
+    def test_a_type_no_role_names_allows_nothing(self) -> None:
+        """Deny by default - no groups, no assignments, a Type no role names"""
         grants: AccessGrants = _grants([], [VIEW_ROLE], group_ids=[])
 
-        assert all(grants.allows(operation, FREE_TYPE_ID) for operation in ScopeOperation)
+        assert not any(grants.allows(operation, FREE_TYPE_ID) for operation in ScopeOperation)
+
+    def test_a_type_the_users_roles_do_not_name_allows_nothing(self) -> None:
+        """The user holds the server Type - the free Type stays denied"""
+        grants: AccessGrants = _grants([_assignment(41, USER_GROUP_ID, VIEW_ROLE_ID)], [VIEW_ROLE])
+
+        assert not grants.allows(VIEW, FREE_TYPE_ID)
 
     def test_a_restricted_type_allows_only_what_is_granted(self) -> None:
         """View on the server Type, nothing else"""
@@ -169,11 +203,10 @@ class TestAllows:
         assert grants.allows(VIEW, SERVER_TYPE_ID)
         assert not grants.allows(EDIT, SERVER_TYPE_ID)
 
-    def test_another_groups_assignment_restricts_but_grants_nothing(self) -> None:
+    def test_another_groups_assignment_grants_nothing(self) -> None:
         """The role is assigned - to someone else"""
         grants: AccessGrants = _grants([_assignment(41, OTHER_GROUP_ID, VIEW_ROLE_ID)], [VIEW_ROLE])
 
-        assert grants.is_restricted(SERVER_TYPE_ID)
         assert not grants.allows(VIEW, SERVER_TYPE_ID)
 
     def test_the_groups_add_up(self) -> None:
@@ -185,20 +218,20 @@ class TestAllows:
         assert grants.allows(VIEW, SERVER_TYPE_ID) and grants.allows(EDIT, SERVER_TYPE_ID)
         assert not grants.allows(VIEW, ROUTER_TYPE_ID)
 
-    def test_an_empty_operations_role_restricts_and_grants_nothing(self) -> None:
+    def test_an_empty_operations_role_grants_nothing(self) -> None:
         """A15 - even to the group holding it"""
         grants: AccessGrants = _grants([_assignment(41, USER_GROUP_ID, EMPTY_ROLE_ID)], [EMPTY_ROLE])
 
         assert not any(grants.allows(operation, ROUTER_TYPE_ID) for operation in ScopeOperation)
 
-    def test_no_groups_are_denied_a_restricted_type(self) -> None:
+    def test_no_groups_are_denied_every_type(self) -> None:
         """Fail closed - the assignment of the user's former group no longer counts"""
         grants: AccessGrants = _grants([_assignment(41, USER_GROUP_ID, VIEW_ROLE_ID)], [VIEW_ROLE], group_ids=[])
 
         assert not grants.allows(VIEW, SERVER_TYPE_ID)
 
-    def test_a_role_on_every_type_elsewhere_denies_every_type(self) -> None:
-        """E1 + E5: also a Type no role lists and an id no Type carries"""
+    def test_a_role_on_every_type_elsewhere_grants_nothing(self) -> None:
+        """Another group's - also a Type no role lists and an id no Type carries stay denied"""
         grants: AccessGrants = _grants([_assignment(41, OTHER_GROUP_ID, EVERY_TYPE_ROLE_ID)], [EVERY_TYPE_ROLE])
 
         assert not grants.allows(VIEW, FREE_TYPE_ID)
@@ -226,9 +259,9 @@ class TestWritesRegularFields:
         assert not grants.writes_regular_fields(EDIT, SERVER_TYPE_ID)
         assert grants.writes_regular_fields(VIEW, SERVER_TYPE_ID)
 
-    def test_an_unrestricted_type_writes_every_regular_field(self) -> None:
-        """Nobody restricts it"""
-        assert _grants([], [VIEW_ROLE], group_ids=[]).writes_regular_fields(EDIT, FREE_TYPE_ID)
+    def test_a_type_no_role_names_writes_no_regular_field(self) -> None:
+        """Deny by default"""
+        assert not _grants([], [VIEW_ROLE], group_ids=[]).writes_regular_fields(EDIT, FREE_TYPE_ID)
 
 
 class TestGrantingAssignmentIds:
@@ -262,4 +295,4 @@ def test_reachable_names_every_operation() -> None:
 
     with pytest.raises(TypeError):
         # pylint: disable-next=no-value-for-parameter
-        AccessGrants(grants.restricted, grants.granted, grants.regular_write, grants.entries)
+        AccessGrants(grants.granted, grants.regular_write, grants.entries)

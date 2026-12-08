@@ -36,7 +36,6 @@ import pytest
 from cmdb.database import MongoDatabaseManager
 from cmdb.manager.license_manager.license_service import LicenseService
 from cmdb.models.group_model import CmdbUserGroup
-from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
 from cmdb.models.isms_model import IsmsControlMeasureAssignment, IsmsRisk, IsmsRiskAssessment
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.type_model import CmdbType
@@ -79,7 +78,6 @@ READER_RIGHTS: list[str] = [
     'base.isms.report.view', 'base.isms.riskAssessment.view', 'base.isms.controlMeasureAssignment.view',
 ]
 
-ALL_OPERATIONS: list[ScopeOperation] = list(ScopeOperation)
 OPEN_ACL: dict[str, Any] = {'activated': False, 'groups': {'includes': None}}
 NAME_FIELD: str = 'name'
 
@@ -140,8 +138,8 @@ def _isms_licensed(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(autouse=True)
 def _seeded(database_manager: MongoDatabaseManager, database_name: str):
     """
-    The two types (the hidden one restricted to the administrators), their objects, the assessments and assignments, and
-    the reader; removed again afterwards
+    The two types (the open one viewed by the reader's group, the hidden one by the administrators only), their
+    objects, the assessments and assignments, and the reader; removed again afterwards
     """
     collection = partial(database_manager.get_collection, db_name=database_name)
 
@@ -153,8 +151,8 @@ def _seeded(database_manager: MongoDatabaseManager, database_name: str):
     for name, docs in SEEDS.items():
         collection(name).insert_many([dict(doc) for doc in docs])
 
-    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
-                                            [HIDDEN_TYPE_ID], ALL_OPERATIONS)
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], READER_GROUP_ID,
+                                            [OPEN_TYPE_ID], [ScopeOperation.VIEW])
 
     yield
 

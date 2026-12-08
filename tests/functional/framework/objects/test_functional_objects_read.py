@@ -55,6 +55,7 @@ from tests.functional.framework.objects.objects_route_helpers import (
     object_payload,
     type_doc,
 )
+from tests.utils.access_caller import AccessCaller, act_as, remove_access_caller, seed_access_caller
 from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -700,14 +701,12 @@ DENIED_OBJECT_IDS: list[int] = [9431, 9432]
 
 READABLE_OBJECT_ID: int = 9433
 
-ADMIN_GROUP_ID: int = 1
-
 # Everything except VIEW - what the seeded role grants the caller's group on the denied type
 ALL_BUT_VIEW: list[ScopeOperation] = [ScopeOperation.CREATE, ScopeOperation.EDIT, ScopeOperation.DELETE]
 
 
 def _denied_type_doc() -> dict[str, Any]:
-    """The seed type under another id - restricted by the seeded access rules."""
+    """The seed type under another id - the caller holds everything there but view."""
     doc = type_doc()
     doc['public_id'] = DENIED_TYPE_ID
     doc['name'] = 'route-smoke-denied-type'
@@ -726,8 +725,10 @@ class TestListingTotalUnderAcl:
     """
 
     @pytest.fixture(autouse=True)
-    def _seed(self, database_manager: MongoDatabaseManager, database_name: str):
-        """Two objects of an unreadable type and one of the readable seed type."""
+    def _seed(self, database_manager: MongoDatabaseManager, database_name: str, rest_api,
+              monkeypatch: pytest.MonkeyPatch):
+        """Two objects of an unreadable type and one of the readable seed type, listed by a caller outside the
+        administrator group"""
         types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
         objects = database_manager.get_collection(CmdbObject.COLLECTION, database_name)
 
@@ -737,12 +738,16 @@ class TestListingTotalUnderAcl:
             denied_object['type_id'] = DENIED_TYPE_ID
             objects.insert_one(denied_object)
         objects.insert_one(object_doc(READABLE_OBJECT_ID, ORIGINAL_VALUE))
-        access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
-                                                [DENIED_TYPE_ID], ALL_BUT_VIEW)
+        database = database_manager.connector.client[database_name]
+        caller: AccessCaller = seed_access_caller(database)
+        act_as(monkeypatch, rest_api, caller.user)
+        access: SeededAccess = seed_type_access(database, caller.group_id, [DENIED_TYPE_ID], ALL_BUT_VIEW).merged(
+            seed_type_access(database, caller.group_id, [TYPE_ID], [ScopeOperation.VIEW]))
 
         yield
 
-        remove_type_access(database_manager.connector.client[database_name], access)
+        remove_type_access(database, access)
+        remove_access_caller(database)
         types.delete_one({'public_id': DENIED_TYPE_ID})
         objects.delete_many({'public_id': {'$in': DENIED_OBJECT_IDS + [READABLE_OBJECT_ID]}})
 

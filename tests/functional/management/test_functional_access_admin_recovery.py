@@ -14,12 +14,12 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Functional tests: administrators can always re-grant themselves a Type hidden from them
+Functional tests: administrators never lose a Type - and nobody else can grant themselves one
 
-An access rule editor (not an administrator) restricts a Type to another group - the administrators lose view. They
-name the hidden Type in a new role and assign it to their own group, and read the Type again - without ever opening
-it. A Type the migration locked (a role without operations, assigned to the administrators) is opened up to them by
-widening that role. A non-administrator stays refused both ways
+Another group holds view on a Type and an empty role (as the old-ACL migration leaves one) is assigned to the
+administrators: the administrators still read both Types without an assignment of their own, and a new assignment for
+their group is refused (400). An access rule editor outside the administrator group holds neither Type: it may not
+name one in a role (like a missing one), nor give its own group the other group's role (403)
 """
 from datetime import datetime, timezone
 from http import HTTPStatus
@@ -28,11 +28,12 @@ from typing import Any, Iterator
 import pytest
 
 from cmdb.database import MongoDatabaseManager
-from cmdb.models.access_model import CmdbAccessAssignment, CmdbScopeRole
+from cmdb.models.access_model import CmdbAccessAssignment, CmdbScopeRole, ScopeOperation
 from cmdb.models.group_model import ADMIN_GROUP_ID, CmdbUserGroup
 from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
 from cmdb.framework.access_rules import AccessRuleMessage
+from tests.utils.type_access_seed import SeededAccess, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 EDITOR_GROUP_ID: int = 9881
@@ -50,7 +51,8 @@ ASSIGNMENTS_URL: str = '/access/assignments'
 
 @pytest.fixture(name='database', autouse=True)
 def fixture_database(database_manager: MongoDatabaseManager, database_name: str) -> Iterator[Any]:
-    """Two Types; an editor holding the access rule rights; the locked Type as the migration leaves it"""
+    """Two Types; an editor holding the access rule rights; the empty role on the locked Type as the migration leaves
+    it"""
     database = database_manager.connector.client[database_name]
     database[CmdbUserGroup.COLLECTION].insert_many([
         {'public_id': EDITOR_GROUP_ID, 'name': 'recovery-editors', 'label': 'Editors', 'rights': ['base.access.*']},
@@ -83,50 +85,36 @@ def _editor() -> dict[str, Any]:
 
 
 def _role(rest_api: Any, operations: list[str], **kwargs: Any) -> Any:
-    """Creates a role on the hidden Type"""
+    """Creates a role on the hidden Type, writing its regular fields"""
     return rest_api.post(ROLES_URL, json={'name': f'recovery-{operations}-{len(kwargs)}', 'types': [HIDDEN_TYPE_ID],
-                                          'operations': operations}, **kwargs)
+                                          'operations': operations, 'write_regular_fields': True}, **kwargs)
 
 
-def _hide_from_the_administrators(rest_api: Any) -> None:
-    """The editor gives the other group view on the hidden Type - restricted from then on"""
-    role = _role(rest_api, ['view'], **_editor())
-    assert role.status_code == HTTPStatus.CREATED
-    assigned = rest_api.post(ASSIGNMENTS_URL, json={'group_id': OTHER_GROUP_ID, 'role_id': role.get_json()['result_id'],
-                                                    'scope': '*'}, **_editor())
-    assert assigned.status_code == HTTPStatus.CREATED
+def _hide_from_everyone_else(database: Any) -> SeededAccess:
+    """The other group holds view on the hidden Type"""
+    return seed_type_access(database, OTHER_GROUP_ID, [HIDDEN_TYPE_ID], [ScopeOperation.VIEW])
 
 
-def test_the_administrators_regain_a_hidden_type_without_opening_it(rest_api, database: Any) -> None:
-    """Hidden (403), a role naming it, assigned to group 1, readable again - the other group's assignment stays"""
-    _hide_from_the_administrators(rest_api)
-    assert rest_api.get(f'/types/{HIDDEN_TYPE_ID}').status_code == HTTPStatus.FORBIDDEN
+def test_the_administrators_read_every_type_without_an_assignment(rest_api, database: Any) -> None:
+    """The Type another group holds and the Type the empty role names - no assignment of group 1 needed or allowed"""
+    _hide_from_everyone_else(database)
+
+    assert rest_api.get(f'/types/{HIDDEN_TYPE_ID}').status_code == HTTPStatus.OK
+    assert rest_api.get(f'/types/{LOCKED_TYPE_ID}').status_code == HTTPStatus.OK
 
     role = _role(rest_api, ['view', 'edit'])
     assigned = rest_api.post(ASSIGNMENTS_URL, json={'group_id': ADMIN_GROUP_ID,
                                                     'role_id': role.get_json()['result_id'], 'scope': '*'})
 
-    assert (role.status_code, assigned.status_code) == (HTTPStatus.CREATED, HTTPStatus.CREATED)
-    assert rest_api.get(f'/types/{HIDDEN_TYPE_ID}').status_code == HTTPStatus.OK
+    assert (role.status_code, assigned.status_code) == (HTTPStatus.CREATED, HTTPStatus.BAD_REQUEST)
     assert database[CmdbAccessAssignment.COLLECTION].count_documents({'group_id': OTHER_GROUP_ID}) == 1
 
 
-def test_the_administrators_widen_the_migrations_locked_role(rest_api) -> None:
-    """The empty role assigned to group 1 gains view - the locked Type is theirs again"""
-    assert rest_api.get(f'/types/{LOCKED_TYPE_ID}').status_code == HTTPStatus.FORBIDDEN
-
-    widened = rest_api.put(f'{ROLES_URL}/{LOCKED_ROLE_ID}', json={'operations': ['view']})
-
-    assert widened.status_code == HTTPStatus.ACCEPTED
-    assert rest_api.get(f'/types/{LOCKED_TYPE_ID}').status_code == HTTPStatus.OK
-
-
-def test_a_non_administrator_stays_refused(rest_api) -> None:
+def test_a_non_administrator_stays_refused(rest_api, database: Any) -> None:
     """The editor may not name the hidden Type (like a missing one), nor give its own group the role (403)"""
-    _hide_from_the_administrators(rest_api)
+    seeded: SeededAccess = _hide_from_everyone_else(database)
     named = _role(rest_api, ['view', 'delete'], **_editor())
-    other_role = rest_api.get(f'/access/assignments?filter={{"group_id": {OTHER_GROUP_ID}}}').get_json()['results'][0]
-    assigned = rest_api.post(ASSIGNMENTS_URL, json={'group_id': EDITOR_GROUP_ID, 'role_id': other_role['role_id'],
+    assigned = rest_api.post(ASSIGNMENTS_URL, json={'group_id': EDITOR_GROUP_ID, 'role_id': seeded.role_ids[0],
                                                     'scope': '*'}, **_editor())
 
     assert named.status_code == HTTPStatus.BAD_REQUEST

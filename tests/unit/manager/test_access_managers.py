@@ -29,7 +29,12 @@ import pytest
 
 from cmdb.manager.access_assignments_manager import BY_PUBLIC_ID, AccessAssignmentsManager
 from cmdb.manager.generic_manager import GenericManager
-from cmdb.models.access_model import ASSIGNMENT_SCOPE_KEY, CmdbAccessAssignment, assignment_scope_key
+from cmdb.models.access_model import (
+    ASSIGNMENT_SCOPE_KEY,
+    FIELD_CLASS_NAME_COLLATION,
+    CmdbAccessAssignment,
+    assignment_scope_key,
+)
 from cmdb.manager.field_classes_manager import FieldClassesManager
 from cmdb.manager.scope_roles_manager import ScopeRolesManager
 from cmdb.errors.manager import BaseManagerDeleteError, BaseManagerGetError, BaseManagerUpdateError
@@ -94,6 +99,31 @@ class TestFindExistingNames:
 
         with pytest.raises(FieldClassesManagerGetError) as raised:
             FieldClassesManager.find_existing_names(mock, [CLASS_NAME])
+
+        assert raised.value.args[0] is cause
+
+
+class TestNameTaken:
+    """FieldClassesManager.name_taken - one read of at most one document under the name index's collation."""
+
+    @pytest.mark.parametrize('found, expected', [([{'_id': 'x'}], True), ([], False)], ids=['taken', 'free'])
+    def test_the_read_and_the_answer(self, found: list[dict[str, Any]], expected: bool) -> None:
+        """The exact name under the case-insensitive collation, the _id only, one document at most"""
+        mock = MagicMock(spec=FieldClassesManager)
+        mock.find.return_value = found
+
+        assert FieldClassesManager.name_taken(mock, CLASS_NAME) is expected
+        mock.find.assert_called_once_with(criteria={'name': CLASS_NAME}, projection={'_id': 1},
+                                          collation=FIELD_CLASS_NAME_COLLATION, limit=1)
+
+    def test_a_failed_read_is_the_managers_error(self) -> None:
+        """Carrying the cause"""
+        mock = MagicMock(spec=FieldClassesManager)
+        cause = BaseManagerGetError('down')
+        mock.find.side_effect = cause
+
+        with pytest.raises(FieldClassesManagerGetError) as raised:
+            FieldClassesManager.name_taken(mock, CLASS_NAME)
 
         assert raised.value.args[0] is cause
 
@@ -382,22 +412,3 @@ class TestAssignmentReads:
 
         assert getattr(AccessAssignmentsManager, method)(mock, []) == []
         mock.find.assert_not_called()
-
-    def test_the_assigned_role_ids_ascending(self) -> None:
-        """Distinct over every assignment, sorted"""
-        mock = _mock(AccessAssignmentsManager)
-        mock.get_distinct.return_value = [ROLE_ID, 2, 5]
-
-        assert AccessAssignmentsManager.assigned_role_ids(mock) == [2, 5, ROLE_ID]
-        mock.get_distinct.assert_called_once_with('role_id', {})
-
-    def test_a_failed_distinct_read_is_the_managers_error(self) -> None:
-        """Carrying the cause"""
-        mock = _mock(AccessAssignmentsManager)
-        cause = BaseManagerGetError('down')
-        mock.get_distinct.side_effect = cause
-
-        with pytest.raises(AccessAssignmentsManagerGetError) as raised:
-            AccessAssignmentsManager.assigned_role_ids(mock)
-
-        assert raised.value.args[0] is cause

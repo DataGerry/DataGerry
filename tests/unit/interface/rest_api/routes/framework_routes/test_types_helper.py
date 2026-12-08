@@ -132,7 +132,7 @@ READER: SimpleNamespace = SimpleNamespace(group_ids=[READER_GROUP_ID])
     (_grants(READER_GROUP_ID, [ScopeOperation.VIEW]), True),
     (_grants(READER_GROUP_ID, [ScopeOperation.EDIT, ScopeOperation.DELETE]), False),
     (_grants(OTHER_GROUP_ID, [ScopeOperation.VIEW]), False),
-], ids=['unrestricted', 'granted', 'other-operations-only', 'other-group-only'])
+], ids=['not-given', 'granted', 'other-operations-only', 'other-group-only'])
 def test_is_type_readable_reads_the_access_the_same_from_a_document_and_a_model(
         monkeypatch: pytest.MonkeyPatch, access: dict[int, dict[int, list[ScopeOperation]]], readable: bool) -> None:
     """VIEW is the operation asked, and the stored document and the hydrated model agree"""

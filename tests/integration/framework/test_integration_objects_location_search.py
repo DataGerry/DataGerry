@@ -95,7 +95,7 @@ def _node(public_id: int, name: str, parent: int, object_id: int, type_id: int) 
 
 @pytest.fixture(autouse=True)
 def _seed(database_manager: MongoDatabaseManager, database_name: str):
-    """The types (the hidden one restricted to the admin group), the objects and the nodes; removed after"""
+    """The types (the default user group granted the open one only), the objects and the nodes; removed after"""
     database = database_manager.connector.client[database_name]
 
     def _purge() -> None:
@@ -116,7 +116,7 @@ def _seed(database_manager: MongoDatabaseManager, database_name: str):
         _node(ROOM_NODE, ROOM_NAME, BUILDING_NODE, ROOM_ID, OPEN_TYPE_ID),
         _node(BESIDE_NODE, BESIDE_NAME, ROOT, BESIDE_ID, OPEN_TYPE_ID),
     ])
-    access: SeededAccess = seed_type_access(database, ADMIN_GROUP_ID, [HIDDEN_TYPE_ID], [ScopeOperation.VIEW])
+    access: SeededAccess = seed_type_access(database, USER_GROUP_ID, [OPEN_TYPE_ID], [ScopeOperation.VIEW])
 
     yield
 
@@ -150,7 +150,7 @@ class TestTheMatchingNodes:
     """The nodes a term finds by their own name, judged by the reader's view."""
 
     def test_every_matching_node_for_a_reader_who_sees_all(self) -> None:
-        """The admin group holds the hidden Type, so all three are found"""
+        """The admin group holds every Type, so all three are found"""
         assert _locations(SHARED_TERM, _user(ADMIN_GROUP_ID)) == set(NODE_IDS)
 
     def test_an_ancestor_is_no_match_by_its_childs_name(self) -> None:

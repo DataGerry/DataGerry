@@ -28,7 +28,9 @@ from cmdb.class_schema.id_schema_helper import MIN_PUBLIC_ID, check_unique_ids
 __all__: list[str] = [
     'check_not_blank',
     'check_unique_values',
+    'check_field_class_name',
     'check_not_reserved_field_class',
+    'refuse_retired_field_class_label',
     'check_role_types',
     'check_scope_type',
     'get_description_rule',
@@ -78,9 +80,31 @@ def check_unique_values(field: str, value: Any, error: Callable[[str, str], None
         error(field, VALUES_NOT_UNIQUE_MSG.format(values=sorted(repeated)))
 
 
+def check_field_class_name(field: str, value: Any, error: Callable[[str, str], None]) -> None:
+    """
+    Refuses a malformed field class name - blank, surrounded by whitespace or too long; the type rule refuses anything
+    that is no string
+
+    Args:
+        field (str): The field being validated
+        value (Any): Its value
+        error (Callable[[str, str], None]): Cerberus' error reporter
+    """
+    # pylint: disable=import-outside-toplevel
+    from cmdb.models.access_model.field_class_name import field_class_name_problem
+
+    if not isinstance(value, str):
+        return
+
+    problem: str | None = field_class_name_problem(value)
+
+    if problem:
+        error(field, problem)
+
+
 def check_not_reserved_field_class(field: str, value: Any, error: Callable[[str, str], None]) -> None:
     """
-    Refuses the name of the built-in field class - it is a code constant no stored class or role may name
+    Refuses the name of the built-in field class in any casing - it is a code constant no stored class or role may name
 
     Args:
         field (str): The field being validated
@@ -89,9 +113,28 @@ def check_not_reserved_field_class(field: str, value: Any, error: Callable[[str,
     """
     # pylint: disable=import-outside-toplevel
     from cmdb.models.access_model.access_constants import RESERVED_FIELD_CLASS_MSG, SYSTEM_FIELD_CLASS
+    from cmdb.models.access_model.field_class_name import is_reserved_field_class
 
-    if value == SYSTEM_FIELD_CLASS:
+    if isinstance(value, str) and is_reserved_field_class(value):
         error(field, RESERVED_FIELD_CLASS_MSG.format(name=SYSTEM_FIELD_CLASS))
+
+
+def refuse_retired_field_class_label(field: str, _value: Any, error: Callable[[str, str], None]) -> None:
+    """
+    Refuses the retired ``label`` of a field class, whatever its value
+
+    The request validator drops an undeclared key, so a client still sending a label would get a 2xx and its label
+    silently lost. Declared in the request schemas with this rule, the key is the request's 400 naming it
+
+    Args:
+        field (str): The retired key
+        _value (Any): Its value - any value is refused
+        error (Callable[[str, str], None]): Cerberus' error reporter
+    """
+    # pylint: disable=import-outside-toplevel
+    from cmdb.models.access_model.access_constants import RETIRED_FIELD_CLASS_LABEL_MSG
+
+    error(field, RETIRED_FIELD_CLASS_LABEL_MSG)
 
 
 def check_role_types(field: str, value: Any, error: Callable[[str, str], None]) -> None:
@@ -162,13 +205,10 @@ def get_description_rule() -> dict[str, Any]:
 
 def get_field_class_name_rule() -> dict[str, Any]:
     """
-    Builds the rule of a field class name - a stored class's identifier and each class a scope role grants: a slug,
-    never the built-in class. A new dict on every call
+    Builds the rule of a field class name - a stored class's name and each class a scope role grants: free text, not
+    blank, without surrounding whitespace, never the built-in class in any casing. A new dict on every call
 
     Returns:
         dict[str, Any]: The Cerberus rule
     """
-    # pylint: disable=import-outside-toplevel
-    from cmdb.models.access_model.access_constants import FIELD_CLASS_NAME_PATTERN
-
-    return {'type': 'string', 'regex': FIELD_CLASS_NAME_PATTERN, 'check_with': check_not_reserved_field_class}
+    return {'type': 'string', 'check_with': [check_field_class_name, check_not_reserved_field_class]}

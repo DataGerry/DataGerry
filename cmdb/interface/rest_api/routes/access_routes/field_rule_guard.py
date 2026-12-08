@@ -35,7 +35,13 @@ from cmdb.models.section_template_model import CmdbSectionTemplate
 from cmdb.models.section_template_model.section_template_constants import SectionTemplateKey
 from cmdb.models.type_model import CmdbType, FieldKey, SectionType
 from cmdb.models.user_model import CmdbUser
-from cmdb.framework.scope_compiler import ScopeField, field_views, field_views_of_document, scope_field_names
+from cmdb.framework.scope_compiler import (
+    ScopeField,
+    field_views,
+    field_views_of_document,
+    is_object_key,
+    scope_field_names,
+)
 from cmdb.framework.field_rules import FieldRuleMessage, rule_set_fields, type_change_rule_problems
 from cmdb.interface.rest_api.routes.routes_helper import abort_on_problems
 from cmdb.framework.access_rules import RoleReader
@@ -220,7 +226,8 @@ def scope_rule_problems(request_user: CmdbUser, role_types: Any, scope: Any) -> 
 
 def _compared_rule_fields(rules: list[dict[str, Any]], role_types: Any, scope: Any) -> list[str]:
     """
-    The fields a scope compares that an active rule sets on an overlapping Type set
+    The fields a scope compares that an active rule sets on an overlapping Type set - the object's own keys are no
+    field a rule sets
 
     Args:
         rules (list[dict[str, Any]]): The stored rules
@@ -236,7 +243,8 @@ def _compared_rule_fields(rules: list[dict[str, Any]], role_types: Any, scope: A
     setters: dict[str, list[int]] = rule_set_fields(rules, role_types)
 
     return [FieldRuleMessage.RULE_FIELD.value.format(field=name, rule_ids=setters[name])
-            for name in scope_field_names({AccessAssignmentKey.SCOPE.value: scope}) if name in setters]
+            for name in scope_field_names({AccessAssignmentKey.SCOPE.value: scope})
+            if name in setters and not is_object_key(name)]
 
 
 def guard_scope_rule_fields(request_user: CmdbUser, roles: ScopeRolesManager | RoleReader, role_id: int,

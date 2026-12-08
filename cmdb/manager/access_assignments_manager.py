@@ -260,23 +260,6 @@ class AccessAssignmentsManager(GenericManager):
         return self._find_assignments({AccessAssignmentKey.GROUP_ID.value: {'$in': list(group_ids)}},
                                       'assignments_of_groups')
 
-
-    def assigned_role_ids(self) -> list[int]:
-        """
-        Reads the scope roles some assignment grants - any group's: each restricts its Types for everyone
-
-        Raises:
-            AccessAssignmentsManagerGetError: When the read fails
-
-        Returns:
-            list[int]: The roles' public_ids, ascending, each once
-        """
-        try:
-            return sorted(self.get_distinct(AccessAssignmentKey.ROLE_ID.value, {}))
-        except BaseManagerGetError as err:
-            LOGGER.error("[assigned_role_ids] Exception: %s. Type: %s", err, type(err))
-            raise AccessAssignmentsManagerGetError(err) from err
-
 # --------------------------------------------------- CRUD - DELETE -------------------------------------------------- #
 
     def delete_assignments(self, public_ids: list[int]) -> int:

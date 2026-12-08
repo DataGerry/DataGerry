@@ -17,10 +17,9 @@
 The shape of a Field Rule's ``when``, ``unless`` and ``set`` - pure; the schema has already held
 the document's keys to their types
 """
-import re
 from typing import Any
 
-from cmdb.models.access_model import FIELD_CLASS_NAME_PATTERN, FieldRuleKey
+from cmdb.models.access_model import FieldRuleKey, field_class_name_problem
 from cmdb.framework.field_rules.field_rule_constants import AUDIT_FLAG, FieldRuleMessage, TriggerKey
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -28,9 +27,6 @@ __all__: list[str] = [
     'trigger_problems',
     'rule_shape_problems',
 ]
-
-_CLASS_NAME: re.Pattern[str] = re.compile(FIELD_CLASS_NAME_PATTERN)
-
 
 def trigger_problems(key: str, trigger: Any) -> list[str]:
     """
@@ -73,7 +69,7 @@ def _is_changed_any(any_of: Any) -> bool:
 
     name: Any = any_of.get(TriggerKey.CLASS.value)
 
-    return isinstance(name, str) and _CLASS_NAME.match(name) is not None
+    return isinstance(name, str) and field_class_name_problem(name) is None
 
 
 def rule_shape_problems(rule: dict[str, Any]) -> list[str]:

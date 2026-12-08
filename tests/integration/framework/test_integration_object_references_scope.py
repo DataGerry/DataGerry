@@ -97,7 +97,7 @@ def _object(public_id: int, type_id: int, fields: list[dict[str, Any]] | None = 
 
 @pytest.fixture(name='objects_manager')
 def fixture_objects_manager(database_manager: MongoDatabaseManager, database_name: str):
-    """The seeded Types (the hidden MDS Type restricted, VIEW granted the admin group alone) and objects - removed"""
+    """The seeded Types (VIEW granted the reader group on all but the hidden MDS Type) and objects - removed"""
     types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
     objects = database_manager.get_collection(CmdbObject.COLLECTION, database_name)
 
@@ -123,8 +123,9 @@ def fixture_objects_manager(database_manager: MongoDatabaseManager, database_nam
         _object(OTHER_ROW_ID, VISIBLE_MDS_TYPE_ID, row=(REF_FIELD, OTHER_ROW_ID)),
         _object(FIELD_REFERRER_ID, FIELD_REF_TYPE_ID, fields=[{'name': FIELD_REF, 'value': REFERENCED_ID}]),
     ])
-    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
-                                            [HIDDEN_MDS_TYPE_ID], [ScopeOperation.VIEW])
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], READER_GROUP_ID,
+                                            [type_id for type_id in TYPE_IDS if type_id != HIDDEN_MDS_TYPE_ID],
+                                            [ScopeOperation.VIEW])
     yield ObjectsManager(database_manager, database_name)
     remove_type_access(database_manager.connector.client[database_name], access)
     purge()

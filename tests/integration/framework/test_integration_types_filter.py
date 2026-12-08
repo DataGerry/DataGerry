@@ -31,7 +31,6 @@ from cmdb.manager.types_manager import TypesManager
 from cmdb.manager.query_builder.builder_parameters import BuilderParameters
 from cmdb.models.type_model import CmdbType
 from cmdb.models.access_model import ScopeOperation
-from cmdb.models.group_model import ADMIN_GROUP_ID
 from cmdb.models.user_model import CmdbUser
 from tests.utils.type_access_seed import remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -147,15 +146,17 @@ class TestIteratePagination:
 # -------------------------------------------------------------------------------------------------------------------- #
 
 CREATE_ONLY_TYPE_ID: int = ACTIVE_TYPE_IDS[0]
-ADMIN: CmdbUser = CmdbUser(public_id=1, user_name='admin', active=True, group_ids=[ADMIN_GROUP_ID])
+CALLER_GROUP_ID: int = 97861
+CALLER: CmdbUser = CmdbUser(public_id=97862, user_name='types-filter', active=True, group_ids=[CALLER_GROUP_ID])
 
 
 @pytest.fixture(name='create_only')
 def fixture_create_only(database_manager: MongoDatabaseManager, database_name: str):
-    """The first seeded Type restricted to create + edit for the administrators - they may not view it"""
+    """The caller's group may create + edit the first seeded Type - not view it - and view + create the others"""
     database = database_manager.connector.client.get_database(database_name)
-    seeded = seed_type_access(database, ADMIN_GROUP_ID, [CREATE_ONLY_TYPE_ID],
-                              [ScopeOperation.CREATE, ScopeOperation.EDIT])
+    seeded = seed_type_access(database, CALLER_GROUP_ID, [CREATE_ONLY_TYPE_ID],
+                              [ScopeOperation.CREATE, ScopeOperation.EDIT]).merged(
+        seed_type_access(database, CALLER_GROUP_ID, ACTIVE_TYPE_IDS[1:], [ScopeOperation.VIEW, ScopeOperation.CREATE]))
 
     yield
 
@@ -163,8 +164,8 @@ def fixture_create_only(database_manager: MongoDatabaseManager, database_name: s
 
 
 def _listed(types_manager: TypesManager, operations: Any) -> set[int]:
-    """The seeded active Types listed for the administrator under the operations"""
-    result = types_manager.iterate(BuilderParameters(ACTIVE_FILTER, limit=0), ADMIN, operations)
+    """The seeded active Types listed for the caller under the operations"""
+    result = types_manager.iterate(BuilderParameters(ACTIVE_FILTER, limit=0), CALLER, operations)
 
     return {type_.public_id for type_ in result.results}
 

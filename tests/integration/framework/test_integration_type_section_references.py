@@ -35,6 +35,8 @@ import pytest
 from cmdb.database import MongoDatabaseManager
 from cmdb.manager.manager_provider_model import ManagerType
 from cmdb.manager.types_manager import TypesManager
+from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
+from cmdb.models.user_model import CmdbUser
 from cmdb.models.type_model import CmdbType
 from cmdb.models.type_model.field_type_enum import FieldType
 from cmdb.models.type_model.section_type_enum import SectionType
@@ -161,11 +163,14 @@ def _without_section(doc: dict[str, Any], section_name: str) -> CmdbType:
 
     return CmdbType.from_data(stripped)
 
+# The caller the blockers judge the dependents' visibility for - an administrator sees every Type
+ADMINISTRATOR: CmdbUser = CmdbUser(public_id=1, user_name='admin', active=True, group_ids=[ADMIN_GROUP_ID])
+
 # -------------------------------------------------------------------------------------------------------------------- #
 
 def test_finds_the_real_dependent(types) -> None:
     """The dependent type is found for the section it actually references"""
-    found = get_types_referencing_section(MagicMock(), REFERENCED_TYPE_ID, REFERENCED_SECTION)
+    found = get_types_referencing_section(ADMINISTRATOR, REFERENCED_TYPE_ID, REFERENCED_SECTION)
 
     assert [dependent['public_id'] for dependent in found] == [DEPENDENT_TYPE_ID]
 
@@ -177,28 +182,28 @@ def test_does_not_match_the_decoy(types) -> None:
     The decoy has a ref-section AND a section naming the referenced type, but in two different
     array elements. Two dotted paths would match it and refuse a dependency that does not exist.
     """
-    found = get_types_referencing_section(MagicMock(), REFERENCED_TYPE_ID, REFERENCED_SECTION)
+    found = get_types_referencing_section(ADMINISTRATOR, REFERENCED_TYPE_ID, REFERENCED_SECTION)
 
     assert DECOY_TYPE_ID not in [dependent['public_id'] for dependent in found]
 
 
 def test_finds_nothing_for_an_unreferenced_section(types) -> None:
     """The referenced type's other section is free to remove"""
-    assert get_types_referencing_section(MagicMock(), REFERENCED_TYPE_ID, OTHER_SECTION) == []
+    assert get_types_referencing_section(ADMINISTRATOR, REFERENCED_TYPE_ID, OTHER_SECTION) == []
 
 
 def test_without_a_section_name_matches_any_reference_to_the_type(types) -> None:
     """The type-deletion check: is this type referenced at all"""
-    found = get_types_referencing_section(MagicMock(), REFERENCED_TYPE_ID)
+    found = get_types_referencing_section(ADMINISTRATOR, REFERENCED_TYPE_ID)
 
     assert [dependent['public_id'] for dependent in found] == [DEPENDENT_TYPE_ID]
 
 
 def test_the_exclusion_leaves_out_the_given_type(types) -> None:
     """A self-referencing type must not block its own update or deletion"""
-    with_self = get_types_referencing_section(MagicMock(), UNRELATED_TYPE_ID, REFERENCED_SECTION)
+    with_self = get_types_referencing_section(ADMINISTRATOR, UNRELATED_TYPE_ID, REFERENCED_SECTION)
     without_self = get_types_referencing_section(
-        MagicMock(), UNRELATED_TYPE_ID, REFERENCED_SECTION, exclude_type_id=UNRELATED_TYPE_ID,
+        ADMINISTRATOR, UNRELATED_TYPE_ID, REFERENCED_SECTION, exclude_type_id=UNRELATED_TYPE_ID,
     )
 
     assert [dependent['public_id'] for dependent in with_self] == [UNRELATED_TYPE_ID]
@@ -207,7 +212,7 @@ def test_the_exclusion_leaves_out_the_given_type(types) -> None:
 
 def test_the_result_carries_no_object_id(types) -> None:
     """These dicts go into a REST response, where an ObjectId is not serialisable"""
-    found = get_types_referencing_section(MagicMock(), REFERENCED_TYPE_ID, REFERENCED_SECTION)
+    found = get_types_referencing_section(ADMINISTRATOR, REFERENCED_TYPE_ID, REFERENCED_SECTION)
 
     assert set(found[0]) == {'public_id', 'name', 'label'}
 
@@ -217,7 +222,7 @@ def test_the_blocker_refuses_removing_the_referenced_section(types) -> None:
     old_type = CmdbType.from_data(_referenced_type_doc())
     new_type = _without_section(_referenced_type_doc(), REFERENCED_SECTION)
 
-    blocker = referenced_section_removal_blocker(MagicMock(), old_type, new_type)
+    blocker = referenced_section_removal_blocker(ADMINISTRATOR, old_type, new_type)
 
     assert blocker is not None
     assert REFERENCED_SECTION in blocker
@@ -229,7 +234,7 @@ def test_the_blocker_allows_removing_the_unreferenced_section(types) -> None:
     old_type = CmdbType.from_data(_referenced_type_doc())
     new_type = _without_section(_referenced_type_doc(), OTHER_SECTION)
 
-    assert referenced_section_removal_blocker(MagicMock(), old_type, new_type) is None
+    assert referenced_section_removal_blocker(ADMINISTRATOR, old_type, new_type) is None
 
 
 def test_the_blocker_refuses_a_self_reference_that_survives(types) -> None:
@@ -237,7 +242,7 @@ def test_the_blocker_refuses_a_self_reference_that_survives(types) -> None:
     old_type = CmdbType.from_data(_self_referencing_type_doc())
     new_type = _without_section(_self_referencing_type_doc(), REFERENCED_SECTION)
 
-    blocker = referenced_section_removal_blocker(MagicMock(), old_type, new_type)
+    blocker = referenced_section_removal_blocker(ADMINISTRATOR, old_type, new_type)
 
     assert blocker is not None
     assert str(UNRELATED_TYPE_ID) in blocker
@@ -249,7 +254,7 @@ def test_the_blocker_allows_dropping_a_section_and_its_own_reference_together(ty
     old_type = CmdbType.from_data(doc)
     stripped = {**doc, 'render_meta': {**doc['render_meta'], 'sections': []}}
 
-    assert referenced_section_removal_blocker(MagicMock(), old_type, CmdbType.from_data(stripped)) is None
+    assert referenced_section_removal_blocker(ADMINISTRATOR, old_type, CmdbType.from_data(stripped)) is None
 
 
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -274,7 +279,7 @@ def _referenced_type_with_fields(section_field_names: list[str]) -> CmdbType:
 def test_the_selections_of_a_section_are_read_back(types) -> None:
     """The field check needs the dependents' selections, not just their identity"""
     selections = get_section_reference_selections(
-        MagicMock(), REFERENCED_TYPE_ID, REFERENCED_SECTION, exclude_type_id=REFERENCED_TYPE_ID,
+        ADMINISTRATOR, REFERENCED_TYPE_ID, REFERENCED_SECTION, exclude_type_id=REFERENCED_TYPE_ID,
     )
 
     assert len(selections) == 1
@@ -285,7 +290,7 @@ def test_the_selections_of_a_section_are_read_back(types) -> None:
 def test_the_selection_lookup_ignores_the_decoy(types) -> None:
     """Same $elemMatch reasoning as the identity lookup, on the projection that reads sections too"""
     selections = get_section_reference_selections(
-        MagicMock(), REFERENCED_TYPE_ID, REFERENCED_SECTION, exclude_type_id=REFERENCED_TYPE_ID,
+        ADMINISTRATOR, REFERENCED_TYPE_ID, REFERENCED_SECTION, exclude_type_id=REFERENCED_TYPE_ID,
     )
 
     assert DECOY_TYPE_ID not in [selection['public_id'] for selection in selections]
@@ -311,7 +316,7 @@ def test_the_field_blocker_refuses_exactly_the_emptying_edits(
     an EMPTY block, the allowed ones still render something.
     """
     blocker = referenced_section_field_removal_blocker(
-        MagicMock(), _referenced_type_with_fields(before), _referenced_type_with_fields(after),
+        ADMINISTRATOR, _referenced_type_with_fields(before), _referenced_type_with_fields(after),
     )
 
     assert (blocker is not None) is refused
@@ -320,7 +325,7 @@ def test_the_field_blocker_refuses_exactly_the_emptying_edits(
 def test_the_field_blocker_names_the_dependent(types) -> None:
     """The refusal has to say which Type it is protecting"""
     blocker = referenced_section_field_removal_blocker(
-        MagicMock(), _referenced_type_with_fields([TEXT_FIELD]), _referenced_type_with_fields([]),
+        ADMINISTRATOR, _referenced_type_with_fields([TEXT_FIELD]), _referenced_type_with_fields([]),
     )
 
     assert 'would show nothing' in blocker
@@ -330,7 +335,7 @@ def test_the_field_blocker_names_the_dependent(types) -> None:
 def test_a_section_that_already_showed_nothing_is_not_protected(types) -> None:
     """An already-broken configuration must not block unrelated edits"""
     blocker = referenced_section_field_removal_blocker(
-        MagicMock(), _referenced_type_with_fields([SECOND_FIELD]), _referenced_type_with_fields([]),
+        ADMINISTRATOR, _referenced_type_with_fields([SECOND_FIELD]), _referenced_type_with_fields([]),
     )
 
     assert blocker is None

@@ -16,19 +16,17 @@
 """
 Unit tests for cmdb.models.access_model.access_constants and scope_operation_enum
 
-Pure tests: the stored keys and operation values are the API's spelling, the field class name pattern accepts slugs
-only, the reserved and unconditional values, the caps, and the package's re-exports
+Pure tests: the stored keys and operation values are the API's spelling, the reserved and unconditional values, the
+case-insensitive name index's collation, the caps, and the package's re-exports
 """
-import re
-
 import pytest
 
 from cmdb.models import access_model
 from cmdb.models.access_model import (
     ALL_TYPES,
     DESCRIPTION_MAX_LENGTH,
-    FIELD_CLASS_NAME_PATTERN,
-    LABEL_MAX_LENGTH,
+    FIELD_CLASS_NAME_COLLATION,
+    FIELD_CLASS_NAME_INDEX_NAME,
     MAX_ROLE_FIELD_CLASSES,
     MAX_ROLE_TYPES,
     NAME_MAX_LENGTH,
@@ -41,14 +39,11 @@ from cmdb.models.access_model import (
 )
 # -------------------------------------------------------------------------------------------------------------------- #
 
-LONGEST_NAME_LENGTH: int = 64
-
-
 class TestKeys:
     """The stored keys are the API's spelling."""
 
     @pytest.mark.parametrize('enum, values', [
-        (FieldClassKey, ['public_id', 'name', 'label', 'description']),
+        (FieldClassKey, ['public_id', 'name', 'description']),
         (ScopeRoleKey, ['public_id', 'name', 'description', 'types', 'operations', 'write_regular_fields',
                         'field_classes']),
         (AccessAssignmentKey, ['public_id', 'group_id', 'role_id', 'scope', 'description']),
@@ -71,23 +66,13 @@ class TestScopeOperation:
         assert ScopeOperation.is_valid(value) is valid
 
 
-class TestFieldClassName:
-    """A lowercase slug starting with a letter, at most 64 characters."""
+class TestFieldClassNameIndex:
+    """The unique name index compares regardless of case."""
 
-    @pytest.mark.parametrize('name', ['compliance', 'iso-27001', 'a', 'audit_trail2', 'a' * LONGEST_NAME_LENGTH])
-    def test_accepted(self, name: str) -> None:
-        """Letters, digits, dash and underscore after a first letter"""
-        assert re.fullmatch(FIELD_CLASS_NAME_PATTERN, name)
-
-    @pytest.mark.parametrize('name', ['', 'Compliance', '1st', '-x', 'with space', 'ümlaut', 'a.b',
-                                      'a' * (LONGEST_NAME_LENGTH + 1)])
-    def test_refused(self, name: str) -> None:
-        """Upper case, a leading digit or dash, other characters, too long"""
-        assert re.fullmatch(FIELD_CLASS_NAME_PATTERN, name) is None
-
-    def test_the_reserved_class_is_a_valid_name(self) -> None:
-        """'system' fits the pattern - it is refused for being reserved, not for its spelling"""
-        assert re.fullmatch(FIELD_CLASS_NAME_PATTERN, SYSTEM_FIELD_CLASS)
+    def test_the_index_name_and_collation(self) -> None:
+        """Strength 2 ignores the case, not the accents"""
+        assert FIELD_CLASS_NAME_INDEX_NAME == 'name_case_insensitive'
+        assert FIELD_CLASS_NAME_COLLATION == {'locale': 'en', 'strength': 2}
 
 
 class TestValues:
@@ -98,9 +83,9 @@ class TestValues:
         assert (SYSTEM_FIELD_CLASS, ALL_TYPES, UNCONDITIONAL_SCOPE) == ('system', '*', '*')
 
     def test_the_caps(self) -> None:
-        """Names and labels 255, descriptions 4000, 5000 Types and 1000 classes per role"""
-        assert (NAME_MAX_LENGTH, LABEL_MAX_LENGTH, DESCRIPTION_MAX_LENGTH, MAX_ROLE_TYPES,
-                MAX_ROLE_FIELD_CLASSES) == (255, 255, 4000, 5000, 1000)
+        """Names 255, descriptions 4000, 5000 Types and 1000 classes per role"""
+        assert (NAME_MAX_LENGTH, DESCRIPTION_MAX_LENGTH, MAX_ROLE_TYPES,
+                MAX_ROLE_FIELD_CLASSES) == (255, 4000, 5000, 1000)
 
 
 def test_the_package_exports_what_it_declares() -> None:

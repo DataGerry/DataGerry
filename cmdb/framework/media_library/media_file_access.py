@@ -106,7 +106,8 @@ def list_visible_files(media_files_manager: MediaFilesManager, request_user: Cmd
                        sort: list[tuple[str, int]] | None = None) -> IterationResult[dict[str, Any]]:
     """
     A page of the files matching the criteria that the reader may see - the files attached only to objects the reader
-    may not see are left out of the page and the total, in the one read of the page (none for an unrestricted reader)
+    may not see are left out of the page and the total, in the one read of the page (no filter for a reader holding
+    every Type in full)
 
     Args:
         media_files_manager (MediaFilesManager): db interface for MediaFiles

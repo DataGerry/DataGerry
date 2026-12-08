@@ -62,8 +62,8 @@ def _object(public_id: int, type_id: int, name: str) -> dict[str, Any]:
 @pytest.fixture(name='seeded')
 def fixture_seeded(rest_api, database_manager: MongoDatabaseManager, database_name: str):
     """
-    A type restricted to the administrators by the seeded access rules (they may view it), an open one, one object
-    each; a group of neither
+    A type no role names (the administrators alone may view it), one the seeded access rules grant the group VIEW on,
+    one object each; the group
     """
     types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
     objects = database_manager.get_collection(CmdbObject.COLLECTION, database_name)
@@ -83,8 +83,8 @@ def fixture_seeded(rest_api, database_manager: MongoDatabaseManager, database_na
         _object(HIDDEN_OBJECT_ID, HIDDEN_TYPE_ID, 'secret'), _object(SHOWN_OBJECT_ID, SHOWN_TYPE_ID, 'public'),
     ])
     groups.insert_one({'public_id': GROUP_ID, 'name': 'rack-acl-int', 'label': 'Rack ACL', 'rights': []})
-    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
-                                            [HIDDEN_TYPE_ID], VIEW_ONLY)
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], GROUP_ID,
+                                            [SHOWN_TYPE_ID], VIEW_ONLY)
 
     with rest_api.application.test_request_context():
         yield ObjectsManager(database_manager), TypesManager(database_manager)

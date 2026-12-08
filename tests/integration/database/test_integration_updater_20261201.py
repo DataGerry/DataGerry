@@ -18,8 +18,8 @@ Integration tests for cmdb.database.updater.versions.updater_20261201 against a 
 
 A database from before the access rules - Types with an activated, a switched-off and no ``acl`` - runs the type ACL
 migration (``updater_20261125``) and then this update, in their date order: the migration still reads the blocks and
-stores the access rules they translate to, then every block is gone while the rules stay and decide as before; the
-migration report keeps the translated block; a second run writes nothing. A database without a block - a fresh one -
+stores the access rules they translate to, then every block is gone while the rules stay: the reader keeps the
+activated Type, a group no rule names holds nothing, the administrators everything; the migration report keeps the translated block; a second run writes nothing. A database without a block - a fresh one -
 is only stamped
 """
 from typing import Any, Iterator
@@ -42,6 +42,8 @@ REPORT: str = 'access.migrationReport'
 COUNTERS: str = 'framework.counter'
 ADMIN_GROUP_ID: int = 1
 READER_GROUP_ID: int = 2
+# A group no stored rule names
+UNNAMED_GROUP_ID: int = 3
 LOCKED_TYPE_ID: int = 51
 OFF_TYPE_ID: int = 52
 BARE_TYPE_ID: int = 53
@@ -87,10 +89,13 @@ def test_the_migration_reads_the_blocks_then_they_are_removed(database_manager: 
     assert all('acl' not in document for document in _stored(database, TYPES))
     assignments, roles = _stored(database, ASSIGNMENTS), _stored(database, ROLES)
     reader = build_grants(assignments, roles, [READER_GROUP_ID])
-    other = build_grants(assignments, roles, [ADMIN_GROUP_ID])
+    unnamed = build_grants(assignments, roles, [UNNAMED_GROUP_ID])
+    administrators = build_grants(assignments, roles, [ADMIN_GROUP_ID])
     assert reader.allows(ScopeOperation.VIEW, LOCKED_TYPE_ID)
-    assert not other.allows(ScopeOperation.VIEW, LOCKED_TYPE_ID)
-    assert other.allows(ScopeOperation.VIEW, OFF_TYPE_ID) and other.allows(ScopeOperation.VIEW, BARE_TYPE_ID)
+    assert not any(unnamed.allows(ScopeOperation.VIEW, type_id) for type_id in (LOCKED_TYPE_ID, OFF_TYPE_ID,
+                                                                                 BARE_TYPE_ID))
+    assert all(administrators.allows(ScopeOperation.VIEW, type_id) for type_id in (LOCKED_TYPE_ID, OFF_TYPE_ID,
+                                                                                   BARE_TYPE_ID))
     assert str(ACTIVATED_ACL) in str(database[REPORT].find_one({}, {'_id': 0}))
 
 

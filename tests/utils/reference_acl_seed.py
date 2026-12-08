@@ -21,12 +21,12 @@ may not read, in every way a render resolves a reference
   MID, and a reference section that is unset
 * MID (visible type) - its own reference-section field points at HIDDEN, so MAIN's section on MID leads
   to HIDDEN through a nested reference section
-* HIDDEN (a type only the admin group may read) - carries HIDDEN_VALUE, the value that must never reach a
+* HIDDEN (a type no role names - only the administrators may read it) - carries HIDDEN_VALUE, the value that must never reach a
   render for the default user group
 
 Two users may not read HIDDEN: a member of the default user group, and an EXPORTER whose group holds the
 object export right alone - the default group may not export. The ids are written straight into the
-collections - with the access rules restricting HIDDEN - so the tests can render or request them as
+collections - with both users' groups granted VIEW on MAIN and MID alone - so the tests can render or request them as
 they like
 """
 from datetime import datetime, timezone
@@ -36,7 +36,7 @@ from cmdb.database import MongoDatabaseManager
 from cmdb.interface.rest_api.routes.exporter_routes.exporter_constants import ExporterRight
 from cmdb.models.group_model import CmdbUserGroup
 from cmdb.models.access_model import ScopeOperation
-from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID, USER_GROUP_ID
+from cmdb.models.group_model.group_constants import USER_GROUP_ID
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.type_model import CmdbType
 from cmdb.models.type_model.field_type_enum import FieldType
@@ -75,6 +75,7 @@ HIDDEN_VALUE: str = 'hidden-render-value'
 DEFAULT_VALUE: str = 'the-type-default-proposal'
 
 ALL_TYPE_IDS: list[int] = [MAIN_TYPE_ID, MID_TYPE_ID, HIDDEN_TYPE_ID]
+VISIBLE_TYPE_IDS: list[int] = [MAIN_TYPE_ID, MID_TYPE_ID]
 ALL_OBJECT_IDS: list[int] = [MAIN_ID, MID_ID, HIDDEN_ID, SECOND_MAIN_ID]
 
 
@@ -180,11 +181,12 @@ def _user_doc(public_id: int, user_name: str, group_id: int) -> dict[str, Any]:
 
 
 def seed(database_manager: MongoDatabaseManager, database_name: str) -> None:
-    """Writes the three types, the four objects, the exporter group and the two users."""
+    """Writes the three types, the four objects, the exporter group, the two users and their groups' VIEW grants."""
     purge(database_manager, database_name)
     database_manager.get_collection(CmdbType.COLLECTION, database_name).insert_many(_type_docs())
-    seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID, [HIDDEN_TYPE_ID],
-                     [ScopeOperation.VIEW])
+    database = database_manager.connector.client[database_name]
+    for group_id in (USER_GROUP_ID, EXPORTER_GROUP_ID):
+        seed_type_access(database, group_id, VISIBLE_TYPE_IDS, [ScopeOperation.VIEW])
     database_manager.get_collection(CmdbObject.COLLECTION, database_name).insert_many([
         _object_doc(MAIN_ID, MAIN_TYPE_ID, _main_fields(MAIN_VALUE)),
         _object_doc(SECOND_MAIN_ID, MAIN_TYPE_ID, _main_fields(MAIN_VALUE)),

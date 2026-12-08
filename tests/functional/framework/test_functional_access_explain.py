@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-The release check of the explain routes on a restricted server Type
+The release check of the explain routes on a server Type
 
 The operators hold a conditional assignment (``host equals a``), the readers an unconditional view-only one, the
 auditors may view the access rules and users but hold nothing on the Type. Pinned: a user's explanation names the
@@ -217,7 +217,7 @@ class TestExplainingAUser:
         assert {row['step'] for row in answer['operations']} == {step}
 
     def test_the_caller_must_view_the_object(self, rest_api) -> None:
-        """The auditors hold nothing on the restricted Type"""
+        """The auditors hold nothing on the server Type"""
         assert _explain(rest_api, OPERATOR, **_as(AUDITOR, AUDITORS)).status_code == HTTPStatus.FORBIDDEN
 
     def test_the_caller_needs_both_rights(self, rest_api) -> None:
@@ -236,7 +236,8 @@ class TestWhoMayDoWhatHere:
     """GET /access/objects/<id>/explain"""
 
     def test_each_group_by_itself(self, rest_api) -> None:
-        """The operators by their condition, the readers view only, the auditors nothing; the Type is restricted"""
+        """The operators by their condition, the readers view only, the auditors nothing, the administrators
+        everything"""
         response = rest_api.get(f'/access/objects/{OBJECT_ID}/explain')
 
         assert response.status_code == HTTPStatus.OK, response.get_json()
@@ -244,7 +245,7 @@ class TestWhoMayDoWhatHere:
         verdicts: dict[int, dict[str, str]] = {group['group_id']: {row['operation']: row['verdict']
                                                                    for row in group['operations']}
                                                for group in answer['groups']}
-        assert answer['restricted'] is True
+        assert 'restricted' not in answer
         assert verdicts[OPERATORS] == {'view': 'allowed', 'create': 'allowed', 'edit': 'allowed', 'delete': 'denied'}
         assert verdicts[READERS] == {'view': 'allowed', 'create': 'denied', 'edit': 'denied', 'delete': 'denied'}
         assert set(verdicts[AUDITORS].values()) == {'denied'}

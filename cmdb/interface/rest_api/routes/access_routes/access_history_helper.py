@@ -68,6 +68,7 @@ __all__: list[str] = [
     'concerned_groups',
     'concerned_groups_each',
     'field_concerned_groups',
+    'field_concerned_groups_each',
     'record_change',
     'record_changes',
     'pull_types_with_history',
@@ -239,6 +240,30 @@ def field_concerned_groups(request_user: CmdbUser, field_classes: Iterable[str |
         set[int]: The group ids
     """
     return groups_writing_field(_grants_by_group(request_user), field_classes, type_ids)
+
+
+def field_concerned_groups_each(request_user: CmdbUser,
+                                changes: list[tuple[Iterable[str | None], Iterable[Any]]]) -> list[set[int]]:
+    """
+    ``field_concerned_groups`` for several fields - one read of the access rules and the groups for all of them
+
+    Args:
+        request_user (CmdbUser): The caller
+        changes (list[tuple[Iterable[str | None], Iterable[Any]]]): Per field its class before and after, and the
+            Types carrying it
+
+    Raises:
+        BaseManagerGetError: When a read fails
+
+    Returns:
+        list[set[int]]: The group ids, per field in the given order
+    """
+    if not changes:
+        return []
+
+    grants: dict[int, AccessGrants] = _grants_by_group(request_user)
+
+    return [groups_writing_field(grants, field_classes, type_ids) for field_classes, type_ids in changes]
 
 
 def concerned_groups(context: ChangeContext, before: Mapping[str, Any] | None,

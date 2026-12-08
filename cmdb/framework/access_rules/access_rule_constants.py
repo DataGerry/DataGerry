@@ -27,19 +27,26 @@ class AccessRuleMessage(BaseStrEnum):
     FIELD_CLASS_NAME_FIXED = (
         "The name of field class {public_id} cannot change - fields and scope roles reference it: '{stored}' stays!"
     )
-    FIELD_CLASS_NAME_TAKEN = "A field class named '{name}' exists already!"
+    FIELD_CLASS_NAME_TAKEN = "A field class named '{name}' exists already - names are compared regardless of case!"
     SCOPE_ROLE_NAME_TAKEN = "A scope role named '{name}' exists already!"
     SCOPE_FILTER_NAME_TAKEN = "A scope filter named '{name}' exists already!"
     UNKNOWN_TYPES = "The scope role names Types that do not exist: {ids}"
     UNKNOWN_FIELD_CLASSES = "The scope role names field classes that do not exist: {names}"
+    SCOPE_ROLE_NO_FIELD_CHOICE = (
+        "A scope role granting create or edit must choose its fields: write the regular fields, name a field class or "
+        "both!"
+    )
+    FIELD_CLASS_LAST_FIELD_CHOICE = (
+        "Field class '{name}' is the only field choice of scope roles {ids} granting create or edit - give them "
+        "another one first!"
+    )
     UNKNOWN_GROUP = "User group {group_id} does not exist!"
+    ADMINISTRATOR_GROUP = (
+        "User group {group_id} is the administrator group - it holds every access without an assignment!"
+    )
     UNKNOWN_ROLE = "Scope role {role_id} does not exist!"
     ASSIGNMENT_TAKEN = "User group {group_id} holds scope role {role_id} with this scope already!"
     GROUP_ASSIGNMENTS_DELETED = "the assignments of user group {group_id}"
-    TYPES_LOCKED = "The change would leave Types {ids} readable by no user group - not even the administrators!"
-    TYPES_OPENED = (
-        "The change would open Types {ids} to every user group - send unrestrict=true to confirm!"
-    )
     BEYOND_OWN_REACH = (
         "Scope role {role_id} would give a user group you are in more than you hold yourself: {beyond}"
     )

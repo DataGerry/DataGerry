@@ -58,7 +58,6 @@ CLASS_EDITOR, ROLE_EDITOR = 96613, 96614
 CLASS_NAME: str = 'audit'
 VIEW_ROLE_NAME: str = 'cascade-view'
 EDIT_ROLE_NAME: str = 'cascade-edit'
-UNRESTRICT: dict[str, str] = {'unrestrict': 'true'}
 EDITOR_GROUPS: list[tuple[int, int, list[str]]] = [
     (CLASS_EDITORS, CLASS_EDITOR, ['base.access.view', 'base.access.fieldclass.edit']),
     (ROLE_EDITORS, ROLE_EDITOR, ['base.access.view', 'base.access.scoperole.edit']),
@@ -89,7 +88,7 @@ def fixture_db(database_manager: MongoDatabaseManager, database_name: str) -> It
         'render_meta': {'icon': '', 'externals': [], 'summary': {'fields': ['host']},
                         'sections': [{'type': 'section', 'name': 'main', 'label': 'Main', 'fields': ['host', 'iso']}]},
         'acl': {'activated': False, 'groups': {'includes': {}}}})
-    database[CmdbFieldClass.COLLECTION].insert_one({'public_id': CLASS_ID, 'name': CLASS_NAME, 'label': 'Audit',
+    database[CmdbFieldClass.COLLECTION].insert_one({'public_id': CLASS_ID, 'name': CLASS_NAME,
                                                     'description': ''})
     database[CmdbScopeRole.COLLECTION].insert_many([
         _role(VIEW_ROLE, VIEW_ROLE_NAME, ['view'], [CLASS_NAME]), _role(EDIT_ROLE, EDIT_ROLE_NAME, ['edit'], []),
@@ -216,23 +215,21 @@ class TestTheScopeRoleCascade:
         assert rest_api.delete(f'{ROLES_URL}/{EDIT_ROLE}', query_string={CONFIRM_PARAM: EDIT_ROLE_NAME},
                                **_as(ROLE_EDITORS, ROLE_EDITOR)).status_code == HTTPStatus.ACCEPTED
 
-    def test_a_cascade_locking_the_type_is_refused(self, rest_api, db: Any) -> None:
-        """Without the admin view, the view role's assignment is the only view left: 400, nothing deleted"""
+    def test_a_cascade_taking_the_last_view_is_not_refused(self, rest_api, db: Any) -> None:
+        """No lock guard: the Type is simply left to the administrators"""
         db[CmdbAccessAssignment.COLLECTION].delete_one({'public_id': ADMIN_ASSIGNMENT})
-        response = rest_api.delete(f'{ROLES_URL}/{VIEW_ROLE}',
-                                   query_string={CONFIRM_PARAM: VIEW_ROLE_NAME, **UNRESTRICT})
+        response = rest_api.delete(f'{ROLES_URL}/{VIEW_ROLE}', query_string={CONFIRM_PARAM: VIEW_ROLE_NAME})
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
-        assert str(TYPE_ID) in _message(response)
-        assert _assignment_ids(db) == [VIEW_ASSIGNMENT, EDIT_ASSIGNMENT]
+        assert response.status_code == HTTPStatus.ACCEPTED, _message(response)
+        assert _assignment_ids(db) == [EDIT_ASSIGNMENT]
 
-    def test_the_usage_names_the_assignments_and_the_type_effect(self, rest_api, db: Any) -> None:
+    def test_the_usage_names_the_assignments_only(self, rest_api, db: Any) -> None:
         """What the confirmation box shows"""
         db[CmdbAccessAssignment.COLLECTION].delete_one({'public_id': ADMIN_ASSIGNMENT})
         usage: dict[str, Any] = rest_api.get(f'{ROLES_URL}/{VIEW_ROLE}/usage').get_json()['result']
 
-        assert ([item['public_id'] for item in usage['assignments']], usage['locked_type_ids'],
-                usage['opened_type_ids']) == ([VIEW_ASSIGNMENT], [TYPE_ID], [])
+        assert list(usage) == ['assignments']
+        assert [item['public_id'] for item in usage['assignments']] == [VIEW_ASSIGNMENT]
 
     def test_a_failing_delete_puts_the_assignments_back(self, rest_api, db: Any,
                                                         monkeypatch: pytest.MonkeyPatch) -> None:

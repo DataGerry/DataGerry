@@ -15,8 +15,10 @@
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
 The write rules of a scope role: its name is unique, its Types are stored ones the caller may read, its field
-classes stored ones
+classes stored ones, and a role granting a field writing operation chooses its fields - the regular ones, a field
+class or both
 """
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from cmdb.manager.field_classes_manager import FieldClassesManager
@@ -25,6 +27,7 @@ from cmdb.manager.types_manager import TypesManager
 from cmdb.models.access_model import AccessControlPermission, ALL_TYPES, ScopeRoleKey
 from cmdb.models.group_model import in_administrator_group
 from cmdb.models.user_model import CmdbUser
+from cmdb.framework.access_engine import FIELD_WRITING_OPERATIONS
 from cmdb.framework.access_rules.access_rule_constants import AccessRuleMessage
 from cmdb.framework.access_rules.access_rule_reads import clashes
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -128,3 +131,56 @@ def scope_role_name_taken(manager: ScopeRolesManager, name: str, own_id: int | N
         return AccessRuleMessage.SCOPE_ROLE_NAME_TAKEN.value.format(name=name)
 
     return None
+
+
+def grants_field_writing(role: Mapping[str, Any]) -> bool:
+    """
+    Whether a role grants an operation that writes fields - create or edit
+
+    Args:
+        role (Mapping[str, Any]): The role as stored or as it would be stored
+
+    Returns:
+        bool: True when one of its operations writes fields
+    """
+    return any(operation in FIELD_WRITING_OPERATIONS for operation in role.get(ScopeRoleKey.OPERATIONS.value) or [])
+
+
+def scope_role_field_choice_problem(role: Mapping[str, Any]) -> str | None:
+    """
+    Refuses a role granting create or edit that chooses no fields: neither the regular ones nor a field class. A
+    role granting neither needs no choice - only the writing operations read it. The class names count as sent;
+    whether they are stored is the reference rule's answer
+
+    Args:
+        role (Mapping[str, Any]): The role as it would be stored - an update already completed
+
+    Returns:
+        str | None: The problem, or None when the role needs no choice or makes one
+    """
+    if not grants_field_writing(role):
+        return None
+
+    if role.get(ScopeRoleKey.WRITE_REGULAR_FIELDS.value) is True or role.get(ScopeRoleKey.FIELD_CLASSES.value):
+        return None
+
+    return AccessRuleMessage.SCOPE_ROLE_NO_FIELD_CHOICE.value
+
+
+def roles_left_without_field_choice(roles: Iterable[Mapping[str, Any]], name: str) -> list[int]:
+    """
+    The roles a field class's delete would leave granting create or edit without a field choice: those whose only
+    choice is this class
+
+    Args:
+        roles (Iterable[Mapping[str, Any]]): The roles granting the class, as stored
+        name (str): The class being deleted
+
+    Returns:
+        list[int]: Their public_ids, ascending; empty when the delete leaves every role a choice
+    """
+    return sorted(role[ScopeRoleKey.PUBLIC_ID.value] for role in roles
+                  if scope_role_field_choice_problem(
+                      {**role, ScopeRoleKey.FIELD_CLASSES.value: [granted for granted in
+                                                                  role.get(ScopeRoleKey.FIELD_CLASSES.value) or []
+                                                                  if granted != name]}) is not None)

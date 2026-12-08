@@ -16,13 +16,15 @@
 """
 Integration tests: the pieces of the cascading access deletes against the test MongoDB
 
-The class pull changes exactly the listed roles still granting the class and keeps their other classes; a role's
-delete effect names its assignments and the Types their removal locks or opens; taking a class off the fields changes
-a Type's field, a global template's field and its copy on a Type in one go, writes an entry per field, and the
-ledger puts every one back
+The class pull changes exactly the listed roles still granting the class and keeps their other classes; taking a class
+off the fields changes a Type's field, a global template's field and its copy on a Type in one go, writes an entry per
+field, and the ledger puts every one back. Giving a new class to picked fields is the reverse: judged on the stored
+sources, set on a Type field, a global template's field and its copy, one entry per field - and undone by the ledger too
 """
 from datetime import datetime, timezone
 from typing import Any, Iterator
+
+from werkzeug.exceptions import BadRequest
 
 import pytest
 
@@ -34,9 +36,9 @@ from cmdb.models.group_model import ADMIN_GROUP_ID
 from cmdb.models.section_template_model.cmdb_section_template import CmdbSectionTemplate
 from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
-from cmdb.interface.rest_api.routes.access_routes.access_change_guard import (
-    AssignmentRemovalEffect,
-    role_delete_effect,
+from cmdb.interface.rest_api.routes.access_routes.field_class_fields_helper import (
+    classify_fields,
+    judge_selected_fields,
 )
 from cmdb.interface.rest_api.routes.access_routes.field_protection_helper import (
     fields_carrying_class,
@@ -131,14 +133,6 @@ def test_the_pull_changes_exactly_the_listed_roles(database_manager: MongoDataba
     assert ScopeRolesManager(database_manager).pull_class_from_roles(CLASS_NAME, [VIEW_ROLE]) == 0
 
 
-def test_a_role_delete_effect_names_its_assignments_and_the_type_locked(db: Any) -> None:
-    """The view role's only assignment goes - the edit assignment keeps the Type restricted, so it locks"""
-    assert role_delete_effect(CALLER, VIEW_ROLE) == AssignmentRemovalEffect([96711], [TYPE_ID], [])
-    assert role_delete_effect(CALLER, EDIT_ROLE) == AssignmentRemovalEffect([96712], [], [])
-    assert role_delete_effect(CALLER, OTHER_ROLE) == AssignmentRemovalEffect([], [], [])
-    assert db[CmdbAccessAssignment.COLLECTION].count_documents({}) == 2
-
-
 class TestStripFieldClass:
     """The fields carrying the class become regular - and come back with the ledger"""
 
@@ -167,3 +161,60 @@ class TestStripFieldClass:
         assert not ledger.undo()
         assert _protections(db) == before
         assert db[CmdbAccessHistory.COLLECTION].count_documents({}) == 0
+
+
+class TestClassifyFields:
+    """Picked regular fields get a new class - and lose it again with the ledger"""
+
+    NEW_CLASS: str = 'picked'
+    PICKED: list[dict[str, Any]] = [{'source': 'type', 'source_id': COPY_TYPE_ID, 'name': 'host'},
+                                    {'source': 'template', 'source_id': TEMPLATE_ID, 'name': 'note'}]
+
+    @pytest.fixture(autouse=True)
+    def _regular_template_field(self, db: Any) -> None:
+        """The template's field and its copy without a class - pickable"""
+        db[CmdbSectionTemplate.COLLECTION].update_one({'public_id': TEMPLATE_ID},
+                                                      {'$unset': {'fields.0.protection': ''}})
+        db[CmdbType.COLLECTION].update_one({'public_id': COPY_TYPE_ID, 'fields.name': 'note'},
+                                           {'$unset': {'fields.$.protection': ''}})
+
+    def _classify(self, ledger: WriteLedger) -> dict[str, Any]:
+        """Judged on the stored sources, then written into the ledger"""
+        selected, sources = judge_selected_fields(CALLER, self.PICKED)
+
+        return classify_fields(CALLER, selected, sources, self.NEW_CLASS, 'new')(ledger)
+
+    def test_the_type_field_the_template_field_and_its_copy(self, db: Any) -> None:
+        """The other fields keep their class; one entry per picked field"""
+        answer: dict[str, Any] = self._classify(WriteLedger())
+
+        assert answer == {'changed_fields': self.PICKED}
+        assert _protections(db) == {('type', TYPE_ID, 'iso'): CLASS_NAME, ('type', TYPE_ID, 'cost'): OTHER_CLASS,
+                                    ('type', COPY_TYPE_ID, 'host'): self.NEW_CLASS,
+                                    ('type', COPY_TYPE_ID, 'note'): self.NEW_CLASS,
+                                    ('template', TEMPLATE_ID, 'note'): self.NEW_CLASS}
+        entries: list[dict[str, Any]] = list(db[CmdbAccessHistory.COLLECTION].find())
+        assert sorted(entry['document_id'] for entry in entries) == [f'template:{TEMPLATE_ID}:note',
+                                                                     f'type:{COPY_TYPE_ID}:host']
+        assert {(entry['source'], entry['comment']) for entry in entries} == {('field_class_create', 'new')}
+
+    def test_the_ledger_takes_every_class_and_entry_back(self, db: Any) -> None:
+        """Undone: as before, no entry left"""
+        before: dict[tuple[str, int, str], Any] = _protections(db)
+        ledger: WriteLedger = WriteLedger()
+
+        self._classify(ledger)
+
+        assert not ledger.undo()
+        assert _protections(db) == before
+        assert db[CmdbAccessHistory.COLLECTION].count_documents({}) == 0
+
+    def test_a_classed_field_is_refused_on_the_stored_class(self, db: Any) -> None:
+        """iso carries a class - the 400 names it; nothing written"""
+        before: dict[tuple[str, int, str], Any] = _protections(db)
+
+        with pytest.raises(BadRequest) as raised:
+            judge_selected_fields(CALLER, [{'source': 'type', 'source_id': TYPE_ID, 'name': 'iso'}])
+
+        assert f"'{CLASS_NAME}'" in raised.value.description
+        assert _protections(db) == before

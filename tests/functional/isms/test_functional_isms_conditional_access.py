@@ -48,6 +48,7 @@ from tests.utils.conditional_access_seed import (
     seed_conditional_access,
 )
 from tests.utils.ipam_doc_builders import make_type_doc
+from tests.utils.person_objects import TEST_TYPE_IDS as PERSON_TEST_TYPE_IDS
 # -------------------------------------------------------------------------------------------------------------------- #
 
 BASE_ID: int = 99720
@@ -99,7 +100,8 @@ def fixture_access(database_manager: MongoDatabaseManager, database_name: str) -
     ])
     seed_referenced_persons(database_manager, database_name)
     access = seed_conditional_access(database, ConditionalAccessSpec(
-        BASE_ID, (SERVER_TYPE,), SITE, 'fulda', operations=('view', 'create', 'edit'), rights=RIGHTS))
+        BASE_ID, (SERVER_TYPE,), SITE, 'fulda', full_type_ids=tuple(PERSON_TEST_TYPE_IDS.values()),
+        operations=('view', 'create', 'edit'), rights=RIGHTS))
 
     yield access
 

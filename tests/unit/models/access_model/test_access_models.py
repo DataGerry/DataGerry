@@ -55,7 +55,6 @@ from cmdb.errors.models.cmdb_scope_role import (
 FIELD_CLASS: dict[str, Any] = {
     FieldClassKey.PUBLIC_ID.value: 11,
     FieldClassKey.NAME.value: 'compliance',
-    FieldClassKey.LABEL.value: 'Compliance',
     FieldClassKey.DESCRIPTION.value: 'Only auditors set these',
 }
 SCOPE_ROLE: dict[str, Any] = {
@@ -206,7 +205,7 @@ class TestAssignmentScopeKey:
 
 
 @pytest.mark.parametrize('model, expected', [
-    (CmdbFieldClass, {'name': True, 'public_id': True}),
+    (CmdbFieldClass, {'name_case_insensitive': True, 'public_id': True}),
     (CmdbScopeRole, {'name': True, 'types': False, 'field_classes': False, 'public_id': True}),
     (CmdbAccessAssignment, {'group_id_public_id': False, 'role_id_public_id': False, ASSIGNMENT_UNIQUE_INDEX_NAME: True,
                             'public_id': True}),

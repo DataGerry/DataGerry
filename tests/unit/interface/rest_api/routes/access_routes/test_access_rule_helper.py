@@ -24,8 +24,9 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
-from werkzeug.exceptions import Forbidden
+from werkzeug.exceptions import BadRequest, Forbidden
 
+from cmdb.framework.access_rules import AccessRuleMessage
 from cmdb.manager.scope_roles_manager import identical_role_criteria
 from cmdb.interface.rest_api.routes.access_routes import access_delegation, access_rule_helper
 from cmdb.interface.rest_api.routes.access_routes.access_rule_helper import JudgedRule, PendingRoleReader, judge_rule
@@ -147,6 +148,21 @@ class TestJudgeRule:
         assert judged['rights'] == []
         assert (rule.reused, rule.role_id, rule.role['name']) == (True, STORED_ROLE_ID, 'stored')
         assert judged['beyond'] == [('delegate', (STORED_ROLE_ID, '*'))]
+
+    @pytest.mark.parametrize('identical', [None, {**NEW_ROLE, 'public_id': STORED_ROLE_ID,
+                                                  'write_regular_fields': False, 'field_classes': []}],
+                             ids=['new', 'reused'])
+    def test_a_writing_role_without_a_field_choice_is_refused(self, judged: dict[str, Any],
+                                                              identical: dict[str, Any] | None) -> None:
+        """Also when an identical stored role (saved before the rule) would be reused"""
+        judged['identical'] = identical
+        body: dict[str, Any] = {**self._body(), 'role': {**NEW_ROLE, 'write_regular_fields': False,
+                                                         'field_classes': []}}
+
+        with pytest.raises(BadRequest) as refused:
+            judge_rule(MagicMock(group_ids=[1]), body, enforce_rights=False)
+
+        assert AccessRuleMessage.SCOPE_ROLE_NO_FIELD_CHOICE.value in refused.value.description
 
     def test_the_callers_own_group_names_a_new_role_by_its_name(self, judged: dict[str, Any]) -> None:
         """Its id is not one yet"""

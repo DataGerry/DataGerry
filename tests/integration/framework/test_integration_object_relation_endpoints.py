@@ -56,7 +56,7 @@ SECOND_CHILD_ID: int = 98023
 PROTECTED_ID: int = 98024
 STAMPED_INSTANCE_ID: int = 98031
 KEPT_INSTANCE_ID: int = 98032
-ADMIN_GROUP_ID: int = 1
+CALLER_GROUP_ID: int = 98041        # viewing every type but the protected one
 PROTECTED_READER_GROUP_ID: int = 2   # the one group the protected type grants VIEW
 
 ALL_TYPE_IDS: list[int] = [PARENT_TYPE_ID, CHILD_TYPE_ID, SECOND_CHILD_TYPE_ID, PROTECTED_TYPE_ID]
@@ -69,14 +69,15 @@ RELATION: dict[str, Any] = {
     'parent_type_ids': [PARENT_TYPE_ID],
     'child_type_ids': [CHILD_TYPE_ID, SECOND_CHILD_TYPE_ID, PROTECTED_TYPE_ID],
 }
-REQUEST_USER: CmdbUser = CmdbUser(public_id=1, user_name='relation-endpoints', active=True, group_ids=[ADMIN_GROUP_ID])
+REQUEST_USER: CmdbUser = CmdbUser(public_id=98042, user_name='relation-endpoints', active=True,
+                                  group_ids=[CALLER_GROUP_ID])
 
 
 @pytest.fixture(name='collections', autouse=True)
 def fixture_collections(database_manager: MongoDatabaseManager, database_name: str):
     """
-    Types (one restricted by a seeded role granting VIEW to another group than the admin group), their objects;
-    instances purged after
+    Types (the protected one granted VIEW to another group than the caller's, the others to the caller's), their
+    objects; instances purged after
     """
     types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
     objects = database_manager.get_collection(CmdbObject.COLLECTION, database_name)
@@ -93,10 +94,13 @@ def fixture_collections(database_manager: MongoDatabaseManager, database_name: s
                        for type_id in ALL_TYPE_IDS])
 
     objects.insert_many([make_object_doc(object_id, type_id, []) for object_id, type_id in ALL_OBJECTS.items()])
-    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name],
-                                            PROTECTED_READER_GROUP_ID, [PROTECTED_TYPE_ID], [ScopeOperation.VIEW])
+    database = database_manager.connector.client[database_name]
+    access: SeededAccess = seed_type_access(database, PROTECTED_READER_GROUP_ID, [PROTECTED_TYPE_ID],
+                                            [ScopeOperation.VIEW]).merged(
+        seed_type_access(database, CALLER_GROUP_ID, [PARENT_TYPE_ID, CHILD_TYPE_ID, SECOND_CHILD_TYPE_ID],
+                         [ScopeOperation.VIEW]))
     yield instances
-    remove_type_access(database_manager.connector.client[database_name], access)
+    remove_type_access(database, access)
     _purge()
 
 
@@ -114,7 +118,7 @@ def test_the_real_types_are_answered(database_manager) -> None:
 
 
 def test_an_endpoint_the_group_may_not_read_is_refused(database_manager) -> None:
-    """The real access engine denies the protected type to the admin group"""
+    """The real access engine denies the protected type to the caller's group"""
     with pytest.raises(HTTPException) as caught:
         _resolve(database_manager, PROTECTED_ID)
 

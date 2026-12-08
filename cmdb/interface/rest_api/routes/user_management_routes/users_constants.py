@@ -72,6 +72,15 @@ SERVER_OWNED_FIELDS: frozenset[CmdbUserKey] = frozenset({
     CmdbUserKey.PASSWORD,
 })
 
+# Fields the Service Portal owns in cloud mode: nobody changes them through the update route there, whatever their
+# rights. A cloud login finds the tenant user by the portal's email, so a changed email would leave the portal account
+# without its user and the next login would create a second one. An overlay on the sets above and below, not a part of
+# their partition: on premise these fields follow their own set's rule
+CLOUD_PORTAL_OWNED_FIELDS: frozenset[CmdbUserKey] = frozenset({
+    CmdbUserKey.EMAIL,
+    CmdbUserKey.USER_NAME,
+})
+
 # Fields the update route takes from elsewhere, whatever the body says: the public_id from the URL, the
 # registration_time from the stored user, the sync_pending mark from the user -> person sync alone (no user write
 # stores it). The write schemas drop all three from the body. Together with the three sets above they name every
@@ -87,6 +96,9 @@ ADMINISTRATIVE_FIELD_REFUSED: str = (
     "The field '{field}' can only be changed by a user holding the right " + UserAccessRight.EDIT.value + "!"
 )
 SERVER_OWNED_FIELD_REFUSED: str = "The field '{field}' cannot be changed through this route!"
+CLOUD_PORTAL_OWNED_FIELD_REFUSED: str = (
+    "The field '{field}' is managed by the DataGerry Service Portal in the cloud edition and cannot be changed here!"
+)
 PASSWORD_FIELD_REFUSED: str = (
     "A password cannot be set through this route - use PATCH /users/<public_id>/password instead!"
 )

@@ -16,9 +16,9 @@
 """
 Unit tests for field classes in the access decision - pure: grants built from documents
 
-Pinned: a role's ``field_classes`` reach its grant entries; on a restricted Type a regular field needs
-``write_regular_fields``, a classed field a role listing its class (unconditional or matching the state), a ``system``
-field is refused always - on an open Type too, where every other field stays writable; the decision names the
+Pinned: a role's ``field_classes`` reach its grant entries; a regular field needs ``write_regular_fields``, a classed
+field a role listing its class (unconditional or matching the state), a ``system`` field is refused always - to an
+administrator too, who writes every other field; a Type no role names writes no field; the decision names the
 refused fields at the FIELD_CLASS step; ``classes_of_fields`` reads the classed fields of a definition list
 """
 from typing import Any
@@ -29,6 +29,7 @@ import pytest
 from cmdb.framework.access_engine import (
     AccessDecisionStep,
     AccessGrants,
+    administrator_grants,
     build_grants,
     classes_of_fields,
     decide,
@@ -37,7 +38,7 @@ from cmdb.framework.access_engine import (
 from cmdb.models.access_model import ScopeOperation
 # -------------------------------------------------------------------------------------------------------------------- #
 
-SERVER, OPEN = 11, 12
+SERVER, UNNAMED = 11, 12
 GROUP: int = 21
 EDIT, CREATE = ScopeOperation.EDIT, ScopeOperation.CREATE
 CLASSES: dict[str, str] = {'iso': 'compliance', 'iso_at': 'system'}
@@ -76,9 +77,15 @@ def test_each_field_by_its_class(regular: bool, classes: list[str], refused: tup
     assert refused_fields(_grants(regular, classes), EDIT, SERVER, ['host', 'iso', 'iso_at'], (), CLASSES) == refused
 
 
-def test_on_an_open_type_only_the_system_field_is_refused() -> None:
-    """On an open Type every field but the system one stays writable"""
-    assert refused_fields(_grants(False, []), EDIT, OPEN, ['host', 'iso', 'iso_at'], (), CLASSES) == ('iso_at',)
+def test_on_a_type_no_role_names_every_field_is_refused() -> None:
+    """Deny by default: nothing is written there"""
+    assert refused_fields(_grants(True, ['compliance']), EDIT, UNNAMED, ['host', 'iso', 'iso_at'], (), CLASSES) == (
+        'host', 'iso', 'iso_at')
+
+
+def test_an_administrator_is_refused_only_the_system_field() -> None:
+    """Every regular and classed field, with no assignment"""
+    assert refused_fields(administrator_grants(), EDIT, UNNAMED, ['host', 'iso', 'iso_at'], (), CLASSES) == ('iso_at',)
 
 
 def test_without_classes_every_field_is_regular() -> None:
