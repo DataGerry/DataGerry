@@ -16,8 +16,9 @@
 """
 Unit tests for ``access_engine.access_reach`` - the reach by Type and the object judgement of records
 
-The grants and the evaluation are stood in (servers granted where the site is fulda, routers restricted to another
-group, switches granted in full, printers unrestricted); the objects manager is a stand-in answering the admitted ids.
+The grants and the evaluation are stood in (servers granted where the site is fulda, routers granted to another
+group only, switches granted in full, printers named by no role - denied by default); the objects manager is a
+stand-in answering the existing Types, the Type ids the objects carry and the admitted ids.
 Pinned: the split (full / conditional / unreached) per Type and operation, with no conditional assignment nothing is
 judged; ``unreachable_type_ids`` lists only the unreached Types; ``admitted_object_ids`` reads nothing without
 candidates or without a restricting filter, and otherwise one distinct of the candidates through ``scope_filter``;
@@ -31,6 +32,7 @@ import pytest
 
 from cmdb.framework.access_engine import access_filters, access_reach
 from cmdb.framework.access_engine import (
+    administrator_grants,
     admitted_object_ids,
     build_grants,
     reach_of,
@@ -74,7 +76,8 @@ def fixture_engine(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     monkeypatch.setattr(access_filters, 'load_scope_evaluation', lambda _user, _grants: evaluation)
 
     manager = MagicMock(name='objects_manager')
-    manager.get_distinct.return_value = [ADMITTED_SERVER]
+    manager.get_distinct.side_effect = lambda key, _criteria: (
+        [SERVER, ROUTER, SWITCH, PRINTER] if key == 'type_id' else [ADMITTED_SERVER])
     manager.get_all_type_ids.return_value = [SERVER, ROUTER, SWITCH, PRINTER]
     monkeypatch.setattr(access_reach.ManagerProvider, 'get_manager', lambda *_args: manager)
 
@@ -86,10 +89,10 @@ class TestTheSplit:
 
     @pytest.mark.parametrize('type_id, admits, judges, hides', [
         (SWITCH, True, False, False),
-        (PRINTER, True, False, False),
+        (PRINTER, False, False, True),
         (SERVER, False, True, False),
         (ROUTER, False, False, True),
-    ], ids=['granted-in-full', 'unrestricted', 'conditional', 'another-groups'])
+    ], ids=['granted-in-full', 'named-by-no-role', 'conditional', 'another-groups'])
     def test_each_type_falls_into_one_class(self, type_id: int, admits: bool, judges: bool, hides: bool) -> None:
         """Exactly one of the three answers per Type"""
         reach = reach_of(GRANTS, VIEW)
@@ -107,6 +110,14 @@ class TestTheSplit:
         """View + delete on servers: delete reaches no server"""
         assert reach_of(GRANTS, [VIEW, DELETE]).hides_type(SERVER)
 
+    def test_an_administrator_reaches_every_type_in_full(self) -> None:
+        """No Type judged, none hidden"""
+        reach = reach_of(administrator_grants(), [VIEW, DELETE])
+
+        assert not reach.conditional
+        assert all((reach.admits_type(type_id), reach.hides_type(type_id)) == (True, False)
+                   for type_id in (SERVER, ROUTER, SWITCH, PRINTER))
+
     def test_without_a_conditional_entry_nothing_is_judged_even_if_the_denials_differ(self) -> None:
         """The flag guards the judgement"""
         reach = access_reach.ObjectReach(DeniedTypes(ids=frozenset({SERVER})), DeniedTypes(), conditional=False)
@@ -118,12 +129,12 @@ class TestUnreachableTypeIds:
     """The no-grant list"""
 
     def test_only_the_unreached_types(self) -> None:
-        """Routers - not the conditionally held servers"""
-        assert unreachable_type_ids(USER, VIEW) == [ROUTER]
+        """Routers and printers - not the conditionally held servers"""
+        assert unreachable_type_ids(USER, VIEW) == [ROUTER, PRINTER]
 
     def test_with_an_operation_no_condition_grants_the_conditional_types_join(self) -> None:
-        """Delete reaches no server and no router"""
-        assert unreachable_type_ids(USER, DELETE) == [SERVER, ROUTER]
+        """Delete reaches no server, router or printer"""
+        assert unreachable_type_ids(USER, DELETE) == [SERVER, ROUTER, PRINTER]
 
 
 class TestAdmittedObjectIds:
@@ -168,11 +179,11 @@ class TestRecordReadScope:
         return RecordReadScope(USER).hidden_ids({object_id: type_id for type_id, object_id in records})
 
     def test_full_types_admitted_unreached_hidden_conditional_read(self, objects_manager: MagicMock) -> None:
-        """Only the servers' objects are read; the one not admitted and the router are hidden"""
+        """Only the servers' objects are read; the one not admitted, the router and the printer are hidden"""
         records = [(SERVER, ADMITTED_SERVER), (SERVER, OTHER_SERVER), (SWITCH, SWITCH_OBJECT),
                    (ROUTER, ROUTER_OBJECT), (PRINTER, PRINTER_OBJECT)]
 
-        assert self._hidden(records) == {OTHER_SERVER, ROUTER_OBJECT}
+        assert self._hidden(records) == {OTHER_SERVER, ROUTER_OBJECT, PRINTER_OBJECT}
         _, criteria = objects_manager.get_distinct.call_args.args
         assert criteria['$and'][0] == {'public_id': {'$in': [ADMITTED_SERVER, OTHER_SERVER]}}
 

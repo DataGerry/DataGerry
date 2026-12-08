@@ -41,6 +41,7 @@ from cmdb.manager.objects_config_item_helper import config_item_criteria
 from cmdb.manager.users_manager import UsersManager
 from cmdb.models.object_model import CmdbObject, CmdbObjectKey, CmdbObjectSystemRefKey, SystemRefKind
 from cmdb.models.type_model import CmdbType
+from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
 from cmdb.models.user_model import CmdbUser
 from cmdb.class_schema.user_model.cmdb_user_schema import DEFAULT_CONFIG_ITEMS_LIMIT
 from cmdb.framework.importer.importers.object_importer import ObjectImporter
@@ -140,8 +141,9 @@ def _importer(database_manager: MongoDatabaseManager, limit: int, overwrite: boo
     """A real ObjectImporter over a real ObjectsManager, built without a file or a parser."""
     importer: ObjectImporter = ObjectImporter.__new__(ObjectImporter)
     importer.objects_manager = ObjectsManager(database_manager)
+    # An administrator, so the access rules admit every row and the limit alone decides
     importer.request_user = CmdbUser(public_id=AUTHOR_ID, user_name='importer', active=True,
-                                     config_items_limit=limit)
+                                     group_ids=[ADMIN_GROUP_ID], config_items_limit=limit)
     importer.target_type = None
     importer._object_count = None  # pylint: disable=protected-access
     importer._types = {}  # pylint: disable=protected-access

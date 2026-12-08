@@ -47,7 +47,8 @@ def fixture_stub_side_effects(monkeypatch) -> dict[str, list]:
 @pytest.fixture(name='no_type_restricted', autouse=True)
 def fixture_no_type_restricted(monkeypatch: pytest.MonkeyPatch) -> None:
     """
-    Lets the access engine answer from no access rule - every Type unrestricted, no database read
+    Lets the access engine answer from no access rule - the stub lets everyone do everything on every Type, no
+    database read
 
     The import steps judge the stored Type (and the importer's rights on it) through the access engine, which reads
     the stored grants through the ManagerProvider. A test judging a Type's access registers the rules it judges

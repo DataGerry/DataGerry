@@ -17,10 +17,9 @@
 `GET /objects/references/<id>` - both halves of the listing obey the caller's access rules and the caller's filter
 
 The referenced object is the seed's VISIBLE object. It is referenced by a plain ref field (the seed's SUMMARY_REF
-object) and from multi-data-section rows: of a Type only the admin group may read, of a readable Type, of an
-inactive object of that Type - and a decoy holds the id in a text field of a row, which is no reference. Requested
-as a group with the object view right and no VIEW on the hidden Type, and as the admin - the hidden MDS Type is
-restricted by a seeded role granting the admin group VIEW
+object) and from multi-data-section rows: of a Type no role names (only the administrators read it), of a readable
+Type, of an inactive object of that Type - and a decoy holds the id in a text field of a row, which is no reference.
+Requested as a group with the object view right and VIEW on the readable MDS Type only, and as the admin
 """
 from datetime import datetime, timezone
 from http import HTTPStatus
@@ -33,7 +32,6 @@ from cmdb.database import MongoDatabaseManager
 from cmdb.interface.rest_api.routes.routes_helper import ONLY_ACTIVE_OBJECTS_PARAM
 from cmdb.models.access_model import ScopeOperation
 from cmdb.models.group_model import CmdbUserGroup
-from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
 from cmdb.models.location_model.location_constants import RootLocationDefault
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.right_model.right_constants import ObjectRightName
@@ -131,8 +129,8 @@ def _seeded(database_manager: MongoDatabaseManager, database_name: str):
     database_manager.get_collection(CmdbUserGroup.COLLECTION, database_name).update_one(
         {'public_id': seed.EDITOR_GROUP_ID}, {'$push': {'rights': ObjectRightName.VIEW.value}},
     )
-    seeded: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
-                                            [HIDDEN_MDS_TYPE_ID], [ScopeOperation.VIEW])
+    seeded: SeededAccess = seed_type_access(database_manager.connector.client[database_name], seed.EDITOR_GROUP_ID,
+                                            [VISIBLE_MDS_TYPE_ID], [ScopeOperation.VIEW])
     yield
     remove_type_access(database_manager.connector.client[database_name], seeded)
     _purge(database_manager, database_name)

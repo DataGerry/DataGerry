@@ -19,8 +19,8 @@ The access checks a caller asks with a Type id, a Type document or a stored obje
 Each answers on the engine's own decisions (``type_reachable``, ``can``) and adds what the callers
 need around them:
 
-- **A Type without an id is refused** (fail closed): a document read without its ``public_id`` must not pass as an
-  unrestricted one - a value that is no int (a bool included) counts as no id
+- **A Type without an id is refused** (fail closed): a document read without its ``public_id`` must not pass as a
+  granted one - a value that is no int (a bool included) counts as no id
 - **No user or no operation checks nothing**: an internal caller (an updater, a sync, a cascade) passes ``None`` -
   the ``verify_*`` functions return then
 - **A refusal is an ``AccessDeniedError``** with ``ACCESS_DENIED_MESSAGE``

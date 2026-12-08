@@ -19,7 +19,8 @@ Types no longer carry - or carry with another kind - is refused, naming the assi
 
 * **A Type update** may not remove, retype, or move into a multi-data section a field the scope of an assignment
   covering the Type compares, nor stop a person selector compared with a user token selecting that token's kind
-  (``type_change_problems``). A Type that did not carry the field is not judged.
+  (``type_change_problems``). A Type that did not carry the field is not judged, nor a name of the object's own keys
+  (``is_object_key``) - every object carries those, whatever its Type.
 * **A scope role update** may not give a conditional assignment of the role a Type set on which its conditions no
   longer resolve or cast (``role_change_problems``) - a Type without the field is fine (its objects never match).
 
@@ -31,7 +32,7 @@ from typing import Any, Iterable
 from cmdb.models.access_model import UNCONDITIONAL_SCOPE, AccessAssignmentKey
 from cmdb.framework.scope_compiler.scope_casting import TOKEN_MARKERS, cast_scope
 from cmdb.framework.scope_compiler.scope_compiler_constants import ScopeBlockKey, ScopeMessage, UserTokenKey
-from cmdb.framework.scope_compiler.scope_fields import ScopeField, resolve_scope_fields
+from cmdb.framework.scope_compiler.scope_fields import ScopeField, is_object_key, resolve_scope_fields
 from cmdb.framework.scope_compiler.scope_grammar import is_user_token, scope_shape_problems
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -81,7 +82,7 @@ def scope_field_names(assignment: dict[str, Any]) -> list[str]:
 
 def token_markers(assignment: dict[str, Any]) -> dict[str, set[str]]:
     """
-    The special types each field compared with a user token must stay selecting
+    The special types each field compared with a person token must stay selecting - ``{user: me}`` names none
 
     Args:
         assignment (dict[str, Any]): A stored assignment
@@ -97,7 +98,7 @@ def token_markers(assignment: dict[str, Any]) -> dict[str, set[str]]:
     for block in assignment[AccessAssignmentKey.SCOPE.value]:
         value: Any = block.get(ScopeBlockKey.VALUE.value)
 
-        if is_user_token(value):
+        if is_user_token(value) and value[UserTokenKey.USER.value] in TOKEN_MARKERS:
             markers.setdefault(block[ScopeBlockKey.FIELD.value], set()).add(
                 TOKEN_MARKERS[value[UserTokenKey.USER.value]])
 
@@ -137,7 +138,7 @@ def type_change_problems(type_id: int, before: dict[str, ScopeField], after: dic
         stored: ScopeField | None = before.get(name)
         updated: ScopeField | None = after.get(name)
 
-        if stored is None:
+        if stored is None or is_object_key(name):
             continue
 
         if updated is None or updated.kind != stored.kind or (updated.in_mds and not stored.in_mds):

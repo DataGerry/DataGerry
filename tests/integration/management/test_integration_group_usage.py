@@ -20,7 +20,7 @@ Seeds two groups, a member, an auth section naming the group, a Type with a stor
 roles and assignments, and asserts:
 
   - the census reads the members and the LDAP default and mapping rows
-  - the delete's access effect lists the group's own assignments and the Types their removal locks or opens
+  - the group's own assignments are listed - they go with the delete; another group's are not
   - a stored type ACL naming the group is no part of the census
 """
 from typing import Any, Iterator
@@ -28,7 +28,7 @@ from typing import Any, Iterator
 import pytest
 
 from cmdb.database import MongoDatabaseManager
-from cmdb.interface.rest_api.routes.access_routes.access_change_guard import AssignmentRemovalEffect, group_delete_effect
+from cmdb.interface.rest_api.routes.access_routes.access_change_guard import group_assignment_ids
 from cmdb.interface.rest_api.routes.user_management_routes.cmdb_groups.group_usage_helper import (
     add_access_usage,
     read_group_usage,
@@ -74,8 +74,7 @@ def _assignment(public_id: int, group_id: int, role_id: int) -> dict[str, Any]:
 @pytest.fixture(name='seeded', autouse=True)
 def fixture_seeded(database_manager: MongoDatabaseManager, database_name: str) -> Iterator[None]:
     """
-    The group views VIEWED_TYPE alone (its removal opens it) and views EDITED_TYPE, which the other group may only
-    edit (its removal locks it) - all restored after
+    The group views VIEWED_TYPE and EDITED_TYPE, which the other group may edit - all restored after
     """
     database = database_manager.connector.client[database_name]
     settings = database[SettingsManager.COLLECTION]
@@ -127,20 +126,19 @@ def test_the_census_reads_the_members_and_the_ldap_settings(database_manager) ->
 
     assert (usage.members, usage.sole_members, usage.ldap_default_group, usage.ldap_group_mappings) == (
         1, 1, True, [GROUP_DN])
-    assert (usage.locked_type_ids, usage.opened_type_ids, usage.assignment_ids) == ([], [], [])
+    assert usage.assignment_ids == []
 
 
-def test_the_delete_effect_lists_own_assignments_and_the_types_locked_and_opened() -> None:
-    """VIEWED_TYPE loses its only restriction (opened), EDITED_TYPE its only viewer (locked)"""
-    effect: AssignmentRemovalEffect = group_delete_effect(CALLER, GROUP)
-
-    assert effect == AssignmentRemovalEffect([OWN_VIEW_ASSIGNMENT, OWN_EDITED_VIEW_ASSIGNMENT], [EDITED_TYPE], [VIEWED_TYPE])
+def test_the_group_assignments_are_its_own() -> None:
+    """Both of the group's, in stored order - not the other group's"""
+    assert group_assignment_ids(CALLER, GROUP) == [OWN_VIEW_ASSIGNMENT, OWN_EDITED_VIEW_ASSIGNMENT]
 
 
-def test_the_effect_joins_the_census(database_manager) -> None:
-    """The answer the usage route gives - a locked Type blocks"""
+def test_the_assignments_join_the_census(database_manager) -> None:
+    """The answer the usage route gives - the assignments do not block, the LDAP settings do"""
     usage = read_group_usage(GROUP, (UsersManager(database_manager), SettingsManager(database_manager)))
 
-    add_access_usage(usage, group_delete_effect(CALLER, GROUP))
+    add_access_usage(usage, group_assignment_ids(CALLER, GROUP))
 
-    assert (usage.locked_type_ids, usage.opened_type_ids, usage.blocks_delete) == ([EDITED_TYPE], [VIEWED_TYPE], True)
+    assert usage.assignment_ids == [OWN_VIEW_ASSIGNMENT, OWN_EDITED_VIEW_ASSIGNMENT]
+    assert usage.blocks_delete and usage.ldap_holds

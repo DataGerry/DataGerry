@@ -35,7 +35,8 @@ import pytest
 
 from cmdb.database import MongoDatabaseManager
 from cmdb.models.access_model import CmdbAccessAssignment, CmdbAccessHistory, CmdbFieldClass, CmdbScopeRole
-from cmdb.interface.rest_api.routes.access_routes import field_protection_helper
+from cmdb.framework.access_rules import AccessRuleMessage
+from cmdb.interface.rest_api.routes.access_routes import field_class_fields_helper, field_protection_helper
 from cmdb.interface.rest_api.routes.access_routes.access_route_constants import CONFIRM_PARAM
 from cmdb.models.group_model import CmdbUserGroup
 from cmdb.models.log_model.cmdb_meta_log import CmdbMetaLog
@@ -63,6 +64,8 @@ SERVER_FIELDS: list[dict[str, Any]] = [
 ]
 TEMPLATE_FIELDS: list[dict[str, Any]] = [{'type': 'text', 'name': 'audit_note', 'label': 'Audit note'}]
 FIELD_PROTECTION: str = '/access/field_protection'
+FIELD_CLASSES: str = '/access/field_classes'
+NEW_CLASS: str = 'dg-picked-class'
 STAMPED_AT: datetime = datetime(2026, 11, 30, 12, 0)
 
 
@@ -93,7 +96,7 @@ def fixture_db(database_manager: MongoDatabaseManager, database_name: str) -> It
     """The class, the template, the Types, the groups, users, roles, assignments and one server; all removed after"""
     database = database_manager.connector.client[database_name]
     assert database[CmdbAccessAssignment.COLLECTION].count_documents({}) == 0, 'an access rule left by another test'
-    database[CmdbFieldClass.COLLECTION].insert_one({'public_id': CLASS_ID, 'name': COMPLIANCE, 'label': 'Compliance',
+    database[CmdbFieldClass.COLLECTION].insert_one({'public_id': CLASS_ID, 'name': COMPLIANCE,
                                                     'description': ''})
     database[CmdbSectionTemplate.COLLECTION].insert_one({
         'public_id': TEMPLATE_ID, 'name': TEMPLATE_NAME, 'label': 'Audit', 'type': 'section', 'is_global': True,
@@ -469,8 +472,20 @@ class TestTheConfirmedDelete:
         assert db[CmdbFieldClass.COLLECTION].count_documents({'public_id': CLASS_ID}) == 1
         assert _field(db, SERVER, 'iso')['protection'] == COMPLIANCE
 
+    def test_the_only_field_choice_of_a_writing_role_is_refused(self, rest_api, db) -> None:
+        """The auditors edit through the class alone: 400 naming their role, the class, roles and fields kept"""
+        response = rest_api.delete(f'/access/field_classes/{CLASS_ID}', query_string={CONFIRM_PARAM: COMPLIANCE})
+
+        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.get_json()['message'] == AccessRuleMessage.FIELD_CLASS_LAST_FIELD_CHOICE.value.format(
+            name=COMPLIANCE, ids=[AUDITOR_ROLE])
+        assert db[CmdbFieldClass.COLLECTION].count_documents({'public_id': CLASS_ID}) == 1
+        assert db[CmdbScopeRole.COLLECTION].find_one({'public_id': AUDITOR_ROLE})['field_classes'] == [COMPLIANCE]
+        assert _field(db, SERVER, 'iso')['protection'] == COMPLIANCE
+
     def test_the_fields_become_regular_and_the_roles_lose_the_class(self, rest_api, db) -> None:
         """The Type's field, the template's field and its copy; both roles; one history entry per change"""
+        _give_the_auditors_regular_fields(db)
         rest_api.put(FIELD_PROTECTION, json={'source': 'template', 'source_id': TEMPLATE_ID, 'name': 'audit_note',
                                              'protection': COMPLIANCE})
 
@@ -491,12 +506,151 @@ class TestTheConfirmedDelete:
             {'source': 'field_class_delete'})) == [('field_protection', 'field_class_delete')] * 2 + [
             ('scope_role', 'field_class_delete')] * 2
 
-    def test_the_operator_now_writes_the_former_compliance_field(self, rest_api) -> None:
+    def test_the_operator_now_writes_the_former_compliance_field(self, rest_api, db) -> None:
         """A regular field: the operators write regular fields"""
         operator = _as(OPERATOR, OPERATORS)
+        _give_the_auditors_regular_fields(db)
         rest_api.delete(f'/access/field_classes/{CLASS_ID}', query_string={CONFIRM_PARAM: COMPLIANCE})
 
         assert _put(rest_api, _body(OBJECT_ID, iso=True), **operator).status_code == HTTPStatus.ACCEPTED
+
+
+class TestACreateWithFields:
+    """A new class given to regular fields in its create - only the class, all or nothing"""
+
+    @pytest.fixture(autouse=True)
+    def _drop_the_new_class(self, db: Any) -> Iterator[None]:
+        """The new class removed after, whatever the test left"""
+        yield
+        db[CmdbFieldClass.COLLECTION].delete_many({'name': NEW_CLASS})
+
+    def _create(self, rest_api: Any, fields: list[dict[str, Any]], **kwargs: Any) -> Any:
+        """POST the new class with the picked fields"""
+        return rest_api.post(FIELD_CLASSES, json={'name': NEW_CLASS, 'description': '', 'comment': 'picked',
+                                                  'fields': fields}, **kwargs)
+
+    def test_the_picked_fields_get_only_the_class(self, rest_api, db: Any) -> None:
+        """A Type field and a global template field (its copy too): the class set, the rest as stored; answered"""
+        db[CmdbType.COLLECTION].update_one({'public_id': SERVER, 'fields.name': 'host'}, {'$set': {
+            'fields.$.required': True, 'fields.$.regex': '^[a-z]+$', 'fields.$.audit_relevant': True}})
+        host_before = _field(db, SERVER, 'host')
+
+        response = self._create(rest_api, [_picked('type', SERVER, 'host'),
+                                           _picked('template', TEMPLATE_ID, 'audit_note')])
+
+        assert response.status_code == HTTPStatus.CREATED, response.get_json()
+        assert response.get_json()['changed_fields'] == [_picked('type', SERVER, 'host'),
+                                                         _picked('template', TEMPLATE_ID, 'audit_note')]
+        assert response.get_json()['raw']['name'] == NEW_CLASS
+        assert _field(db, SERVER, 'host') == {**host_before, 'protection': NEW_CLASS}
+        assert _field(db, AUDITED, 'audit_note')['protection'] == NEW_CLASS
+        template = db[CmdbSectionTemplate.COLLECTION].find_one({'public_id': TEMPLATE_ID})
+        assert template['fields'][0]['protection'] == NEW_CLASS
+        assert 'fields' not in db[CmdbFieldClass.COLLECTION].find_one({'name': NEW_CLASS})
+
+    def test_the_field_protection_list_shows_the_class(self, rest_api) -> None:
+        """Configured there afterwards"""
+        self._create(rest_api, [_picked('type', SERVER, 'host')])
+        listed = rest_api.get(FIELD_PROTECTION, query_string={'type_id': SERVER}).get_json()['results']
+
+        assert next(row for row in listed if row['name'] == 'host')['protection'] == NEW_CLASS
+
+    def test_the_history_has_the_class_and_one_entry_per_field(self, rest_api, db: Any) -> None:
+        """The field entries' source names the create; the comment is the create's"""
+        self._create(rest_api, [_picked('type', SERVER, 'host'), _picked('template', TEMPLATE_ID, 'audit_note')])
+        entries = list(db[CmdbAccessHistory.COLLECTION].find({'kind': 'field_protection'}))
+
+        assert sorted(entry['document_id'] for entry in entries) == [f'template:{TEMPLATE_ID}:audit_note',
+                                                                    f'type:{SERVER}:host']
+        assert {(entry['source'], entry['comment']) for entry in entries} == {('field_class_create', 'picked')}
+        assert db[CmdbAccessHistory.COLLECTION].count_documents({'kind': 'field_class', 'action': 'create'}) == 1
+
+    def test_no_fields_is_the_plain_create(self, rest_api) -> None:
+        """Answered with an empty list"""
+        response = rest_api.post(FIELD_CLASSES, json={'name': NEW_CLASS, 'description': ''})
+
+        assert response.status_code == HTTPStatus.CREATED, response.get_json()
+        assert response.get_json()['changed_fields'] == []
+
+    def test_every_problem_is_one_400_and_nothing_is_stored(self, rest_api, db: Any) -> None:
+        """Classed, unknown, template-owned and picked twice - all named; neither the class nor a field written"""
+        host_before = _field(db, SERVER, 'host')
+        response = self._create(rest_api, [
+            _picked('type', SERVER, 'host'), _picked('type', SERVER, 'iso'), _picked('type', SERVER, 'gone'),
+            _picked('type', AUDITED, 'audit_note'), _picked('type', 99999, 'host'), _picked('type', SERVER, 'host')])
+
+        assert response.status_code == HTTPStatus.BAD_REQUEST, response.get_json()
+        message: str = response.get_json()['message']
+        for named in (f"'iso' of type {SERVER}", "'gone'", 'audit_note', '99999', 'more than once'):
+            assert named in message
+        assert db[CmdbFieldClass.COLLECTION].count_documents({'name': NEW_CLASS}) == 0
+        assert _field(db, SERVER, 'host') == host_before
+
+    @pytest.mark.parametrize('fields', [[{'source': 'object', 'source_id': SERVER, 'name': 'host'}],
+                                        [{'source': 'type', 'source_id': 0, 'name': 'host'}],
+                                        [{'source': 'type', 'source_id': SERVER, 'name': ''}],
+                                        [{'source': 'type', 'source_id': SERVER}]],
+                             ids=['unknown-kind', 'id-zero', 'blank-name', 'no-name'])
+    def test_a_malformed_pick_fails_the_schema(self, rest_api, db: Any, fields: list[dict[str, Any]]) -> None:
+        """400 before anything is read"""
+        assert self._create(rest_api, fields).status_code == HTTPStatus.BAD_REQUEST
+        assert db[CmdbFieldClass.COLLECTION].count_documents({'name': NEW_CLASS}) == 0
+
+    def test_picking_fields_needs_the_field_edit_right(self, rest_api, db: Any) -> None:
+        """The operators may create classes but not change field protections - without fields they still may"""
+        db[CmdbUserGroup.COLLECTION].update_one({'public_id': OPERATORS},
+                                                {'$push': {'rights': 'base.access.fieldclass.edit'}})
+
+        refused = self._create(rest_api, [_picked('type', SERVER, 'host')], **_as(OPERATOR, OPERATORS))
+
+        assert refused.status_code == HTTPStatus.FORBIDDEN, refused.get_json()
+        assert db[CmdbFieldClass.COLLECTION].count_documents({'name': NEW_CLASS}) == 0
+        assert self._create(rest_api, [], **_as(OPERATOR, OPERATORS)).status_code == HTTPStatus.CREATED
+
+    def test_a_non_administrator_picks_only_fields_they_write(self, rest_api, db: Any) -> None:
+        """The auditors write no regular field: 403, nothing stored; the operators write host: 201"""
+        for group_id in (OPERATORS, AUDITORS):
+            db[CmdbUserGroup.COLLECTION].update_one({'public_id': group_id}, {'$push': {'rights': {
+                '$each': ['base.access.fieldclass.edit', 'base.access.field.edit']}}})
+
+        refused = self._create(rest_api, [_picked('type', SERVER, 'host')], **_as(AUDITOR, AUDITORS))
+
+        assert refused.status_code == HTTPStatus.FORBIDDEN, refused.get_json()
+        assert 'host' in refused.get_json()['message']
+        assert db[CmdbFieldClass.COLLECTION].count_documents({'name': NEW_CLASS}) == 0
+        assert 'protection' not in _field(db, SERVER, 'host')
+
+        allowed = self._create(rest_api, [_picked('type', SERVER, 'host')], **_as(OPERATOR, OPERATORS))
+
+        assert allowed.status_code == HTTPStatus.CREATED, allowed.get_json()
+        assert _field(db, SERVER, 'host')['protection'] == NEW_CLASS
+
+    def test_a_failing_field_write_undoes_the_class_and_the_fields(self, rest_api, db: Any,
+                                                                   monkeypatch: pytest.MonkeyPatch) -> None:
+        """The template's copies fail after the Type field and the template were written: all undone, a 500"""
+        def _copies_fail(*_args: Any, **_kwargs: Any) -> None:
+            raise RuntimeError('copy write failed')
+
+        monkeypatch.setattr(field_class_fields_helper, 'write_template_copies_with', _copies_fail)
+
+        response = self._create(rest_api, [_picked('type', SERVER, 'host'),
+                                           _picked('template', TEMPLATE_ID, 'audit_note')])
+
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+        assert db[CmdbFieldClass.COLLECTION].count_documents({'name': NEW_CLASS}) == 0
+        assert 'protection' not in _field(db, SERVER, 'host')
+        assert 'protection' not in db[CmdbSectionTemplate.COLLECTION].find_one({'public_id': TEMPLATE_ID})['fields'][0]
+        assert db[CmdbAccessHistory.COLLECTION].count_documents({}) == 0
+
+
+def _picked(source: str, source_id: int, name: str) -> dict[str, Any]:
+    """A field picked for the new class, as Field Protection names it"""
+    return {'source': source, 'source_id': source_id, 'name': name}
+
+
+def _give_the_auditors_regular_fields(db: Any) -> None:
+    """The auditors' role writes the regular fields too - the class is no longer its only field choice"""
+    db[CmdbScopeRole.COLLECTION].update_one({'public_id': AUDITOR_ROLE}, {'$set': {'write_regular_fields': True}})
 
 
 def _grant_field_edit(db: Any, group_id: int) -> None:

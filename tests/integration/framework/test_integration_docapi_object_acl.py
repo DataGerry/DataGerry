@@ -19,8 +19,8 @@ Integration tests for the object access rules inside a DocAPI document, against 
 A document is built from more than its root object: the objects it references, the objects the
 template names by id, the partners of the relations it follows and the rows of the report tables it
 embeds. Each of those is read here through the real managers for two users - the admin group, which
-may read the hidden type, and the default user group, which may not - and only the first may see the
-hidden object's values
+reads every type, and the default user group, granted the visible type alone - and only the first may see
+the hidden object's values
 """
 from datetime import datetime, timezone
 from typing import Any
@@ -62,8 +62,8 @@ REFERENCE_DEPTH: int = 2
 @pytest.fixture(autouse=True)
 def _seed(database_manager: MongoDatabaseManager, database_name: str):
     """
-    A visible type whose object references an object of a type only the admin group may read - the hidden type
-    restricted by a seeded role granting the admin group VIEW.
+    A visible type whose object references an object of a type only the admin group may read - a seeded role grants
+    the default user group VIEW on the visible type; no role names the hidden one.
     """
     types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
     objects = database_manager.get_collection(CmdbObject.COLLECTION, database_name)
@@ -92,8 +92,8 @@ def _seed(database_manager: MongoDatabaseManager, database_name: str):
          'creation_time': now, 'fields': [{'type': 'text', 'name': NAME_FIELD, 'value': VISIBLE_VALUE},
                                           {'type': 'ref', 'name': UPLINK_FIELD, 'value': HIDDEN_ID}]},
     ])
-    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
-                                            [HIDDEN_TYPE_ID], [ScopeOperation.VIEW])
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], USER_GROUP_ID,
+                                            [VISIBLE_TYPE_ID], [ScopeOperation.VIEW])
     yield
     remove_type_access(database_manager.connector.client[database_name], access)
     _purge()

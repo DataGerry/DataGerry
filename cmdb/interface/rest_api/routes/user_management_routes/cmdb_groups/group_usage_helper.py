@@ -19,10 +19,9 @@ Where a CmdbUserGroup is still used - the census behind the group delete and its
 Besides its members a group is named by the LDAP provider's settings (its ``default_group`` and the ``group_id`` of
 each mapping row) and by the access assignments granting to it. Deleting a group the LDAP settings still name would
 provision or move directory users into a group that no longer exists - the delete refuses it
-(``abort_if_group_in_use``). The group's assignments go with it: the census answers which they are and the Types
-their removal would lock (no group may view them any more - refused) or open (no assigned role restricts them any
-more - refused unless confirmed), as ``access_change_guard.group_delete_effect`` judges them. The pre-check route
-answers the whole census (``read_group_usage`` + ``add_access_usage``)
+(``abort_if_group_in_use``). The group's assignments go with it: the census answers which they are
+(``access_change_guard.group_assignment_ids``). The pre-check route answers the whole census (``read_group_usage`` +
+``add_access_usage``)
 """
 from dataclasses import dataclass, field
 from typing import Any
@@ -33,7 +32,6 @@ from cmdb.manager import SettingsManager, UsersManager
 from cmdb.models.security_models.auth_settings_constants import AUTH_SETTINGS_ID
 from cmdb.models.user_model import CmdbUserKey
 from cmdb.security.auth.providers.ldap_group_references import as_group_id, ldap_group_references
-from cmdb.interface.rest_api.routes.access_routes.access_change_guard import AssignmentRemovalEffect
 from cmdb.interface.rest_api.routes.user_management_routes.cmdb_groups.groups_constants import (
     GROUP_IN_USE_MSG,
     GROUP_USE_LDAP_DEFAULT,
@@ -61,17 +59,12 @@ class GroupUsage:
         sole_members (int): How many of them have no other group - the delete's ``action`` decides about them
         ldap_default_group (bool): Whether it is the LDAP provider's default group
         ldap_group_mappings (list[str]): The directory group DNs whose mapping row names it
-        locked_type_ids (list[int]): The Types the delete would leave viewable by no group - it is refused
-        opened_type_ids (list[int]): The Types the delete would leave restricted by no assigned role - it needs
-            ``unrestrict=true``
         assignment_ids (list[int]): The access assignments granting to it - they are deleted with it
     """
     members: int = 0
     sole_members: int = 0
     ldap_default_group: bool = False
     ldap_group_mappings: list[str] = field(default_factory=list)
-    locked_type_ids: list[int] = field(default_factory=list)
-    opened_type_ids: list[int] = field(default_factory=list)
     assignment_ids: list[int] = field(default_factory=list)
 
     @property
@@ -82,7 +75,7 @@ class GroupUsage:
     @property
     def blocks_delete(self) -> bool:
         """Whether something other than the members keeps the group from being deleted, whatever is confirmed"""
-        return self.ldap_holds or bool(self.locked_type_ids)
+        return self.ldap_holds
 
     def holders(self) -> list[str]:
         """
@@ -113,8 +106,6 @@ class GroupUsage:
             GroupUsageKey.SOLE_MEMBERS.value: self.sole_members,
             GroupUsageKey.LDAP_DEFAULT_GROUP.value: self.ldap_default_group,
             GroupUsageKey.LDAP_GROUP_MAPPINGS.value: list(self.ldap_group_mappings),
-            GroupUsageKey.LOCKED_TYPE_IDS.value: list(self.locked_type_ids),
-            GroupUsageKey.OPENED_TYPE_IDS.value: list(self.opened_type_ids),
             GroupUsageKey.ASSIGNMENT_IDS.value: list(self.assignment_ids),
             GroupUsageKey.BLOCKS_DELETE.value: self.blocks_delete,
         }
@@ -161,25 +152,20 @@ def read_group_usage(group_id: int, managers: tuple[UsersManager, SettingsManage
     return usage
 
 
-def add_access_usage(usage: GroupUsage, effect: AssignmentRemovalEffect) -> None:
+def add_access_usage(usage: GroupUsage, assignment_ids: list[int]) -> None:
     """
-    Adds what the delete would do to the access rules to the group's census
+    Adds the access assignments the delete takes along to the group's census
 
     Args:
         usage (GroupUsage): The census, extended in place
-        effect (AssignmentRemovalEffect): The group's assignments and the Types their removal locks and opens
+        assignment_ids (list[int]): The group's assignments
     """
-    usage.assignment_ids = list(effect.assignment_ids)
-    usage.locked_type_ids = list(effect.locked)
-    usage.opened_type_ids = list(effect.opened)
+    usage.assignment_ids = list(assignment_ids)
 
 
 def abort_if_group_in_use(usage: GroupUsage, group_id: int) -> None:
     """
     Refuses a group delete while the LDAP settings name the group
-
-    The Types the delete would lock or open are judged by ``access_change_guard.guard_group_delete``, with the
-    access rules' own messages
 
     Args:
         usage (GroupUsage): The census of the group

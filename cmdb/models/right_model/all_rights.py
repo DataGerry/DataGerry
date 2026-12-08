@@ -198,7 +198,7 @@ FRAMEWORK_RIGHTS = (
                 'view',
                 description=(
                     'View types and their definitions, and the checks shown before a type is changed or deleted. A'
-                    " restricted type the user's groups hold no access rule on stays hidden"
+                    " type the user's groups hold no access rule on stays hidden"
                 ),
             ),
             TypeRight('add', description='Create types - also with the start assistant, together with Add categories'),

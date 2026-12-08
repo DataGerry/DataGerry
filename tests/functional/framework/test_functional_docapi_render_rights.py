@@ -37,6 +37,7 @@ from cmdb.framework.docapi.docapi_template.docapi_template import DocapiTemplate
 from cmdb.manager.license_manager.license_service import LicenseService
 from cmdb.models.docapi_model.docapi_template_type_enum import DocapiTemplateType
 from cmdb.models.docapi_model.template_engine import TemplateEngine
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.group_model import CmdbUserGroup
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.right_model.right_constants import ObjectRightName
@@ -47,6 +48,7 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_docapi_templates.docap
     DocapiTemplateRight,
 )
 from tests.utils.ipam_doc_builders import make_type_doc
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 API_BLUEPRINT_PATH: str = 'cmdb.interface.blueprints.api_blueprint.user_has_right'
@@ -108,7 +110,8 @@ def _template(public_id: int, active: bool, type_id: int, field: str) -> dict[st
 
 @pytest.fixture(autouse=True)
 def _seed(database_manager: MongoDatabaseManager, database_name: str):
-    """A type with one object, three templates and one group + member per combination of rights"""
+    """A type with one object, three templates and one group + member per combination of rights - each group granted
+    view on the type, so only the rights decide"""
     collections = {model: database_manager.get_collection(model.COLLECTION, database_name)
                    for model in (CmdbType, CmdbObject, DocapiTemplate, CmdbUserGroup, CmdbUser)}
 
@@ -143,7 +146,11 @@ def _seed(database_manager: MongoDatabaseManager, database_name: str):
                                                'label': f'Render rights {group_id}', 'rights': rights})
         collections[CmdbUser].insert_one({'public_id': user_id, 'user_name': f'render-rights-{user_id}',
                                           'active': True, 'group_ids': [group_id], 'registration_time': now})
+    database = database_manager.connector.client[database_name]
+    access: SeededAccess = SeededAccess().merged(*(
+        seed_type_access(database, group_id, [TYPE_ID], [ScopeOperation.VIEW]) for group_id, _, _ in GROUPS))
     yield
+    remove_type_access(database, access)
     _purge()
 
 

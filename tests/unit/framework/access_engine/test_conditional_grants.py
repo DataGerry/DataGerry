@@ -17,8 +17,8 @@
 Unit tests for conditional assignments in the access engine - pure: grants built from
 documents, the evaluation built by ``build_scope_evaluation``
 
-Pinned: a conditional assignment restricts its Types, never counts in ``granted`` (Type-level answers stay fail
-closed), but counts in ``reachable`` / ``may``; a malformed scope grants nothing; ``decide`` allows a Type held only
+Pinned: a conditional assignment never counts in ``granted`` (Type-level answers stay fail closed), but counts in
+``reachable`` / ``may``; a malformed scope grants nothing; ``decide`` allows a Type held only
 conditionally on a state the condition matches - judging every state (an edit may neither leave nor enter the scope),
 field writing per matching assignment (beside a full grant too - they add up), the trace naming it; an entry whose
 fields no longer resolve grants nothing; a location or network condition judges each state by the scope block computed
@@ -108,7 +108,7 @@ class TestGrantsWithinScope:
 
         assert within.allows(EDIT, SERVER) and within.writes_regular_fields(EDIT, SERVER)
         assert within.granting_assignment_ids(EDIT, SERVER) == [1]
-        assert within.restricted == _grants().restricted
+        assert not within.administrator
 
     @pytest.mark.parametrize('scope', [
         '*', [{'within': WITHIN_OBJECT_ID}], [{'field': 'site', 'op': 'equals', 'value': 'hanau'}],
@@ -131,11 +131,10 @@ class TestGrantsWithinScope:
 class TestGrants:
     """build_grants with a conditional assignment"""
 
-    def test_it_restricts_but_grants_only_reachably(self) -> None:
+    def test_it_grants_only_reachably(self) -> None:
         """Not in granted - every Type-level answer stays closed; in reachable / may"""
         grants = _grants()
 
-        assert grants.is_restricted(SERVER)
         assert not grants.allows(VIEW, SERVER) and grants.may(VIEW, SERVER)
         assert not grants.may(DELETE, SERVER)
         assert denied_for(grants, VIEW).denies(SERVER) and not denied_for(grants, VIEW, reachable=True).denies(SERVER)
@@ -143,10 +142,10 @@ class TestGrants:
         assert grants.granting_assignment_ids(VIEW, SERVER) == []
 
     def test_a_malformed_scope_grants_nothing(self) -> None:
-        """Neither in full nor conditionally - it still restricts"""
+        """Neither in full nor conditionally"""
         grants = _grants(scope=[{'field': 'site'}])
 
-        assert grants.is_restricted(SERVER) and not grants.may(VIEW, SERVER)
+        assert not grants.allows(VIEW, SERVER) and not grants.may(VIEW, SERVER)
         assert [entry.assignment_id for entry in grants.entries] == [2]
 
 

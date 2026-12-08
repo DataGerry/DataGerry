@@ -30,11 +30,6 @@ from cmdb.models.user_model import CmdbUser
 from cmdb.models.access_model import AccessAssignmentKey, CmdbAccessAssignment, CmdbScopeRole, ScopeRoleKey
 from cmdb.utils import keep_omitted_keys
 from cmdb.framework.access_rules import AccessRuleMessage, conditional_only
-from cmdb.interface.rest_api.routes.access_routes.access_change_guard import (
-    AssignmentRemovalEffect,
-    guard_role_update,
-    role_delete_effect,
-)
 from cmdb.interface.rest_api.routes.access_routes.access_delete_cascade import (
     abort_unless_confirmed,
     scope_role_cascade,
@@ -231,9 +226,8 @@ def get_scope_role(public_id: int, request_user: CmdbUser) -> Response:
 @handle_route_errors("while retrieving the usage of the scope role with ID: {public_id}")
 def get_scope_role_usage(public_id: int, request_user: CmdbUser) -> Response:
     """
-    HTTP `GET`/`HEAD` route for what a scope role's delete takes along - the assignments granting it - and the Types
-    their removal locks (the delete is refused) or opens (the delete needs ``unrestrict=true``), so a screen can tell
-    before a delete
+    HTTP `GET`/`HEAD` route for what a scope role's delete takes along - the assignments granting it - so a screen can
+    tell before a delete
 
     Args:
         public_id (int): The scope role's public_id
@@ -243,18 +237,13 @@ def get_scope_role_usage(public_id: int, request_user: CmdbUser) -> Response:
         HTTPException: 404 when it does not exist
 
     Returns:
-        GetSingleResponse: ``{assignments: [documents as stored], locked_type_ids: [...], opened_type_ids: [...]}``,
-            ascending; empty lists when nothing holds it
+        GetSingleResponse: ``{assignments: [documents as stored]}``, ascending; empty when nothing holds it
     """
     load_or_404(_manager(request_user), public_id, LABEL)
     assignments: AccessAssignmentsManager = ManagerProvider.get_manager(ManagerType.ACCESS_ASSIGNMENTS, request_user)
     holders: list[dict[str, Any]] = as_model_json(CmdbAccessAssignment, assignments.assignments_of_role(public_id))
-    effect: AssignmentRemovalEffect | None = role_delete_effect(request_user, public_id) if holders else None
 
-    return GetSingleResponse({AccessUsageKey.ASSIGNMENTS.value: holders,
-                              AccessUsageKey.LOCKED_TYPE_IDS.value: effect.locked if effect else [],
-                              AccessUsageKey.OPENED_TYPE_IDS.value: effect.opened if effect else []},
-                             body=request_wants_body()).make_response()
+    return GetSingleResponse({AccessUsageKey.ASSIGNMENTS.value: holders}, body=request_wants_body()).make_response()
 
 # --------------------------------------------------- CRUD - UPDATE -------------------------------------------------- #
 
@@ -274,10 +263,9 @@ def update_scope_role(public_id: int, data: dict[str, Any], request_user: CmdbUs
         request_user (CmdbUser): The caller
 
     Raises:
-        HTTPException: 404 when it does not exist; 400 for a body failing the schema or the write rules, locking a
-            Type or opening one without ``unrestrict=true``; 403 when the role, assigned to a group the caller is in,
-            would grant more than the caller holds, or - assigned to any group, the caller unable to edit assignments -
-            would grant beyond the caller's own access
+        HTTPException: 404 when it does not exist; 400 for a body failing the schema or the write rules; 403 when
+            the role, assigned to a group the caller is in, would grant more than the caller holds, or - assigned to
+            any group, the caller unable to edit assignments - would grant beyond the caller's own access
 
     Returns:
         UpdateSingleResponse: 202 with the scope role as stored
@@ -292,7 +280,6 @@ def update_scope_role(public_id: int, data: dict[str, Any], request_user: CmdbUs
     holders: list[int] = [assignment[AccessAssignmentKey.GROUP_ID.value] for assignment in role_assignments]
     abort_if_beyond_own_reach(request_user, public_id, payload, holders)
     abort_unless_assigned_role_within_reach(request_user, public_id, payload, holders)
-    guard_role_update(request_user, public_id, payload, role_assignments)
     conditional: list[dict[str, Any]] = conditional_only(role_assignments)
     guard_role_scope_change(request_user, public_id, payload, conditional)
     guard_role_rule_change(request_user, payload, conditional)
@@ -315,8 +302,7 @@ def delete_scope_role(public_id: int, request_user: CmdbUser) -> Response:
         request_user (CmdbUser): The caller
 
     Raises:
-        HTTPException: 404 when it does not exist; 400 without the confirmation, or naming the Types the removal of
-            its assignments locks or opens (``unrestrict=true`` confirms an opening); 403 when assignments go along and
+        HTTPException: 404 when it does not exist; 400 without the confirmation; 403 when assignments go along and
             the caller lacks ``base.access.assignment.edit``
 
     Returns:

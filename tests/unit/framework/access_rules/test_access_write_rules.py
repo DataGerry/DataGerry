@@ -33,6 +33,9 @@ from cmdb.framework.access_rules import (
     clashes,
     field_class_name_change,
     field_class_name_taken,
+    grants_field_writing,
+    roles_left_without_field_choice,
+    scope_role_field_choice_problem,
     scope_role_name_taken,
     scope_role_reference_problems,
     unknown_field_classes,
@@ -51,7 +54,7 @@ CALLER: CmdbUser = CmdbUser(public_id=51, user_name='role-editor', active=True, 
 ADMINISTRATOR: CmdbUser = CmdbUser(public_id=52, user_name='admin-editor', active=True, group_ids=[21, 1])
 ROLE_ID: int = 21
 GROUP_ID: int = 4
-STORED_CLASS: dict[str, Any] = {'public_id': CLASS_ID, 'name': CLASS_NAME, 'label': 'Compliance'}
+STORED_CLASS: dict[str, Any] = {'public_id': CLASS_ID, 'name': CLASS_NAME, 'description': ''}
 ASSIGNMENT: dict[str, Any] = {'group_id': GROUP_ID, 'role_id': ROLE_ID, 'scope': '*'}
 
 
@@ -85,28 +88,31 @@ class TestClashes:
 
 
 class TestFieldClassRules:
-    """The name is fixed once stored and unique."""
+    """The name is fixed once stored and unique regardless of case."""
 
-    @pytest.mark.parametrize('body', [{}, {'name': CLASS_NAME, 'label': 'Other'}], ids=['left-out', 'same'])
+    @pytest.mark.parametrize('body', [{}, {'name': CLASS_NAME, 'description': 'Other'}], ids=['left-out', 'same'])
     def test_the_name_may_stay(self, body: dict[str, Any]) -> None:
         """Left out or the stored one"""
         assert field_class_name_change(STORED_CLASS, body) is None
 
-    def test_a_rename_is_refused_naming_the_stored_name(self) -> None:
-        """The class and its name"""
-        assert field_class_name_change(STORED_CLASS, {'name': 'audit'}) == \
+    @pytest.mark.parametrize('sent', ['audit', CLASS_NAME.upper()], ids=['other', 'other-casing'])
+    def test_a_rename_is_refused_naming_the_stored_name(self, sent: str) -> None:
+        """The class and its name - a change of case is a rename too: references compare exactly"""
+        assert field_class_name_change(STORED_CLASS, {'name': sent}) == \
             AccessRuleMessage.FIELD_CLASS_NAME_FIXED.value.format(public_id=CLASS_ID, stored=CLASS_NAME)
 
-    @pytest.mark.parametrize('count, expected', [
-        (1, AccessRuleMessage.FIELD_CLASS_NAME_TAKEN.value.format(name=CLASS_NAME)),
-        (0, None),
+    @pytest.mark.parametrize('taken, expected', [
+        (True, AccessRuleMessage.FIELD_CLASS_NAME_TAKEN.value.format(name=CLASS_NAME)),
+        (False, None),
     ], ids=['taken', 'free'])
-    def test_a_taken_name(self, count: int, expected: str | None) -> None:
-        """Counted by name"""
-        manager = _counting(count)
+    def test_a_taken_name(self, taken: bool, expected: str | None) -> None:
+        """Asked of the manager's case-insensitive read"""
+        manager = MagicMock()
+        manager.name_taken.return_value = taken
 
         assert field_class_name_taken(manager, CLASS_NAME) == expected
-        manager.count_documents.assert_called_once_with({'name': CLASS_NAME}, limit=CLASH_COUNT_LIMIT)
+        manager.name_taken.assert_called_once_with(CLASS_NAME)
+        manager.count_documents.assert_not_called()
 
 
 class TestUnknownReferences:
@@ -179,6 +185,62 @@ class TestScopeRoleReferences:
         assert scope_role_name_taken(manager, 'Operator', own_id) == \
             AccessRuleMessage.SCOPE_ROLE_NAME_TAKEN.value.format(name='Operator')
         manager.count_documents.assert_called_once_with(criteria, limit=CLASH_COUNT_LIMIT)
+
+
+class TestScopeRoleFieldChoice:
+    """A role granting create or edit chooses the regular fields, a field class or both"""
+
+    @pytest.mark.parametrize('operations, writing', [
+        ([], False), (['view'], False), (['delete'], False), (['view', 'delete'], False),
+        (['create'], True), (['edit'], True), (['view', 'edit', 'delete'], True),
+    ])
+    def test_only_create_and_edit_write_fields(self, operations: list[str], writing: bool) -> None:
+        """The stored operation strings"""
+        assert grants_field_writing({'operations': operations}) is writing
+
+    def test_a_role_without_operations_writes_nothing(self) -> None:
+        """A missing or null key"""
+        assert not grants_field_writing({}) and not grants_field_writing({'operations': None})
+
+    @pytest.mark.parametrize('regular, classes', [(True, []), (False, [CLASS_NAME]), (True, [CLASS_NAME])],
+                             ids=['regular', 'class', 'both'])
+    def test_a_writing_role_with_a_choice_passes(self, regular: bool, classes: list[str]) -> None:
+        """Any of the three choices"""
+        role: dict[str, Any] = {'operations': ['edit'], 'write_regular_fields': regular, 'field_classes': classes}
+
+        assert scope_role_field_choice_problem(role) is None
+
+    @pytest.mark.parametrize('role', [
+        {'operations': ['create'], 'write_regular_fields': False, 'field_classes': []},
+        {'operations': ['view', 'edit']},
+        {'operations': ['edit'], 'write_regular_fields': 'true', 'field_classes': None},
+    ], ids=['both-off', 'keys-missing', 'not-a-boolean'])
+    def test_a_writing_role_without_a_choice_is_refused(self, role: dict[str, Any]) -> None:
+        """Only a stored true counts as the regular fields"""
+        assert scope_role_field_choice_problem(role) == AccessRuleMessage.SCOPE_ROLE_NO_FIELD_CHOICE.value
+
+    @pytest.mark.parametrize('operations', [[], ['view'], ['view', 'delete']])
+    def test_a_role_writing_nothing_needs_no_choice(self, operations: list[str]) -> None:
+        """Neither key set"""
+        assert scope_role_field_choice_problem({'operations': operations}) is None
+
+    def test_a_class_delete_names_the_roles_left_without_a_choice(self) -> None:
+        """Only writing roles whose only choice is the class; ascending"""
+        roles: list[dict[str, Any]] = [
+            {'public_id': 9, 'operations': ['edit'], 'write_regular_fields': False, 'field_classes': [CLASS_NAME]},
+            {'public_id': 3, 'operations': ['create'], 'field_classes': [CLASS_NAME]},
+            {'public_id': 4, 'operations': ['edit'], 'write_regular_fields': True, 'field_classes': [CLASS_NAME]},
+            {'public_id': 5, 'operations': ['edit'], 'field_classes': [CLASS_NAME, 'other']},
+            {'public_id': 6, 'operations': ['view'], 'field_classes': [CLASS_NAME]},
+        ]
+
+        assert roles_left_without_field_choice(roles, CLASS_NAME) == [3, 9]
+
+    def test_a_class_delete_leaving_every_role_a_choice_names_none(self) -> None:
+        """Also for no roles at all"""
+        assert roles_left_without_field_choice([], CLASS_NAME) == []
+        assert roles_left_without_field_choice([{'public_id': 5, 'operations': ['edit'],
+                                                 'field_classes': [CLASS_NAME, 'other']}], CLASS_NAME) == []
 
 
 class TestCanonicalScope:

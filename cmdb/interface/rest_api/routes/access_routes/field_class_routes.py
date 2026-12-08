@@ -35,6 +35,11 @@ from cmdb.interface.rest_api.routes.access_routes.access_delete_cascade import (
     field_class_cascade,
 )
 from cmdb.interface.rest_api.routes.access_routes.field_protection_helper import fields_carrying_class
+from cmdb.interface.rest_api.routes.access_routes.field_class_fields_helper import (
+    SelectedField,
+    classify_fields,
+    judge_selected_fields,
+)
 from cmdb.interface.rest_api.routes.access_routes.access_payloads import (
     field_class_create_payload,
     field_class_update_payload,
@@ -53,6 +58,7 @@ from cmdb.interface.rest_api.responses.response_parameters import CollectionPara
 from cmdb.interface.rest_api.routes.routes_helper import request_wants_body
 from cmdb.interface.rest_api.routes.access_routes.access_route_constants import (
     FIELD_CLASS_CREATE_SCHEMA,
+    FIELD_CLASS_FIELDS_KEY,
     FIELD_CLASS_SEARCHABLE_FIELDS,
     FIELD_CLASS_UPDATE_SCHEMA,
     AccessRightName,
@@ -96,24 +102,35 @@ def _manager(request_user: CmdbUser) -> FieldClassesManager:
 @handle_route_errors("while creating a field class")
 def create_field_class(data: dict[str, Any], request_user: CmdbUser) -> Response:
     """
-    HTTP `POST` route storing a new field class
+    HTTP `POST` route storing a new field class - and giving the regular fields picked in ``fields`` (``{source,
+    source_id, name}`` each, as Field Protection names them) the class in the same write: only their class, their audit
+    flag, required and pattern stay as stored. All or nothing - the class and every field, or none
 
     Args:
         data (dict[str, Any]): The validated body
         request_user (CmdbUser): The caller
 
     Raises:
-        HTTPException: 400 for a body failing the schema or the write rules
+        HTTPException: 403 when fields are picked without ``base.access.field.edit`` or a non-administrator picks a
+            field beyond their reach; 400 for a body failing the schema or the write rules, naming every picked field
+            that is unknown, picked twice, owned by a template or carrying a class already
 
     Returns:
-        InsertSingleResponse: 201 with the stored field class and its public_id
+        InsertSingleResponse: 201 with the stored field class, its public_id and ``changed_fields`` (the fields that
+            got the class; empty when none were picked)
     """
     change: ChangeContext = ChangeContext(request_user, HistoryKind.FIELD_CLASS, take_comment(data))
+    rows: list[dict[str, Any]] = data.pop(FIELD_CLASS_FIELDS_KEY, None) or []
+    selected: list[SelectedField]
+    sources: dict[tuple[str, int], dict[str, Any]]
+    selected, sources = judge_selected_fields(request_user, rows)
     manager: FieldClassesManager = _manager(request_user)
     payload: dict[str, Any] = field_class_create_payload(manager, data)
+    class_name: str = payload[FieldClassKey.NAME.value]
 
-    return create_response(manager, CmdbFieldClass, payload, AccessRuleMessage.FIELD_CLASS_NAME_TAKEN.value.format(
-        name=payload[FieldClassKey.NAME.value]), change)
+    return create_response(manager, CmdbFieldClass, payload,
+                           AccessRuleMessage.FIELD_CLASS_NAME_TAKEN.value.format(name=class_name), change,
+                           follow_up=classify_fields(request_user, selected, sources, class_name, change.comment))
 
 # ---------------------------------------------------- CRUD - READ --------------------------------------------------- #
 
@@ -243,7 +260,7 @@ def delete_field_class(public_id: int, request_user: CmdbUser) -> Response:
     Raises:
         HTTPException: 404 when it does not exist; 400 without the confirmation; 403 when roles grant it and the
             caller lacks ``base.access.scoperole.edit``, or fields carry it and the caller lacks
-            ``base.access.field.edit``
+            ``base.access.field.edit``; 400 when it is the only field choice of a role granting create or edit
 
     Returns:
         DeleteSingleResponse: 202 with the field class as it was stored, and ``changed_role_ids`` / ``changed_fields``

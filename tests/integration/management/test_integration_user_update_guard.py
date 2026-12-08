@@ -73,7 +73,7 @@ def fixture_stored_user(database_manager: MongoDatabaseManager, database_name: s
 def _save(users_manager: UsersManager, stored_user: CmdbUser, data: dict[str, Any], may_administer: bool) -> CmdbUser:
     """The route's write path: complete, guard, rebuild, store - then the user as the database now holds it."""
     data = complete_user_update(data, stored_user)
-    guard_user_update(stored_user, data, may_administer=may_administer)
+    guard_user_update(stored_user, data, may_administer=may_administer, cloud_mode=False)
     data[CmdbUserKey.PUBLIC_ID.value] = USER_ID
     users_manager.update_user(USER_ID, CmdbUser.from_data(data))
 

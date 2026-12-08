@@ -66,7 +66,6 @@ class SimulationKey(BaseStrEnum):
     TRUNCATED = 'truncated'
     USER_ID = 'user_id'
     USER_NAME = 'user_name'
-    NEWLY_RESTRICTED_TYPES = 'newly_restricted_types'
     WARNINGS = 'warnings'
     CODE = 'code'
     MESSAGE = 'message'
@@ -91,7 +90,6 @@ class SimulationWarning(BaseStrEnum):
     EMPTY = 'empty'
     EVERY_OBJECT = 'every_object'
     UNRESOLVED_TOKEN = 'unresolved_token'
-    NEWLY_RESTRICTED = 'newly_restricted'
     STORED_SCOPE_STALE = 'stored_scope_stale'
     MEMBERS_TRUNCATED = 'members_truncated'
 
@@ -108,8 +106,6 @@ SIMULATION_WARNING_MESSAGES: dict[SimulationWarning, str] = {
     SimulationWarning.EVERY_OBJECT: "The scope matches every object of the role's Types - '*' would say the same",
     SimulationWarning.UNRESOLVED_TOKEN: (
         "The user token resolves to nothing for the member(s) {user_ids} - no linked person or person group"),
-    SimulationWarning.NEWLY_RESTRICTED: (
-        "The Type(s) {type_ids} become restricted - every other user group loses them unless assigned"),
     SimulationWarning.STORED_SCOPE_STALE: (
         "The stored scope no longer fits the role's Types ({problems}) - it grants nothing now, so everything the "
         "changed assignment reaches counts as gained"),

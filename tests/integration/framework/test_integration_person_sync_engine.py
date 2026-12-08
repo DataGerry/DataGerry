@@ -40,6 +40,7 @@ from cmdb.models.object_model import CmdbObject
 from cmdb.models.special_type_model.person_type_constants import PersonField, PersonGroupField
 from cmdb.models.special_type_model.special_type_enum import SpecialType
 from cmdb.models.type_model import CmdbType
+from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
 from cmdb.models.user_model import CmdbUser, CmdbUserKey
 from cmdb.framework.write_ledger import WriteLedger
 from cmdb.framework.person_types.default_person_types import build_default_person_type
@@ -149,7 +150,7 @@ def _context(database_manager: MongoDatabaseManager, database_name: str,
         users_manager=UsersManager(database_manager, database_name),
         groups_manager=GroupsManager(database_manager, database_name),
         settings=settings,
-        acting_user=CmdbUser(public_id=ACTING_USER_ID, user_name='admin', active=True),
+        acting_user=CmdbUser(public_id=ACTING_USER_ID, user_name='admin', active=True, group_ids=[ADMIN_GROUP_ID]),
     )
 
 

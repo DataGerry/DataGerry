@@ -14,14 +14,13 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-The write rules of a field class: its name is fixed once stored and unique
+The write rules of a field class: its name is fixed once stored and unique regardless of case
 """
 from typing import Any
 
 from cmdb.manager.field_classes_manager import FieldClassesManager
 from cmdb.models.access_model import FieldClassKey
 from cmdb.framework.access_rules.access_rule_constants import AccessRuleMessage
-from cmdb.framework.access_rules.access_rule_reads import clashes
 # -------------------------------------------------------------------------------------------------------------------- #
 
 
@@ -50,20 +49,20 @@ def field_class_name_change(stored: dict[str, Any], body: dict[str, Any]) -> str
 
 def field_class_name_taken(manager: FieldClassesManager, name: str) -> str | None:
     """
-    Refuses a new field class under a name another one carries - one count. An update cannot rename, so only the
-    create asks
+    Refuses a new field class under a name another one carries in any casing - one read. An update cannot rename, so
+    only the create asks
 
     Args:
         manager (FieldClassesManager): The field classes of the request's database
         name (str): The name the new class would carry
 
     Raises:
-        BaseManagerGetError: When the count fails
+        FieldClassesManagerGetError: When the read fails
 
     Returns:
         str | None: The problem, or None when the name is free
     """
-    if clashes(manager, {FieldClassKey.NAME.value: name}):
+    if manager.name_taken(name):
         return AccessRuleMessage.FIELD_CLASS_NAME_TAKEN.value.format(name=name)
 
     return None

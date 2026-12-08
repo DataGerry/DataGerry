@@ -38,7 +38,7 @@ from cmdb.models.access_model import (
     CmdbScopeFilter,
     CmdbScopeRole,
 )
-from cmdb.models.group_model import ADMIN_GROUP_ID, CmdbUserGroup
+from cmdb.models.group_model import CmdbUserGroup
 from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -264,8 +264,6 @@ class TestTheCopy:
         """The filter's spelling is the assignment's; editing and deleting the filter leave the assignment alone"""
         scope_filter: dict[str, Any] = _created(rest_api, FILTERS_URL, FILTER)
         role_id: int = _created(rest_api, ROLES_URL, ROLE)['public_id']
-        # The administrators keep the Type - the guard refuses an assignment locking everybody out
-        _created(rest_api, ASSIGNMENTS_URL, {'group_id': ADMIN_GROUP_ID, 'role_id': role_id, 'scope': '*'})
         assignment: dict[str, Any] = _created(rest_api, ASSIGNMENTS_URL, {
             'group_id': VIEW_GROUP_ID, 'role_id': role_id, 'scope': scope_filter['scope']})
 

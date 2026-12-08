@@ -47,6 +47,7 @@ from cmdb.framework.access_rules import (
     judge_scope,
     own_reach_problem,
     role_type_documents,
+    scope_role_field_choice_problem,
     scope_role_name_taken,
     scope_role_reference_problems,
 )
@@ -97,7 +98,8 @@ def scope_role_payload(roles: ScopeRolesManager, types: TypesManager, classes: F
                        sent: dict[str, Any] | None = None) -> dict[str, Any]:
     """
     Judges a scope role as it would be stored: its name is free, the Types it sends are stored ones the caller may
-    read, the field classes it sends stored ones
+    read, the field classes it sends stored ones, and granting create or edit it chooses its fields - judged on the
+    completed role, so an update of a stored role lacking a choice must add one
 
     Args:
         roles (ScopeRolesManager): The scope roles of the request's database
@@ -116,6 +118,7 @@ def scope_role_payload(roles: ScopeRolesManager, types: TypesManager, classes: F
     """
     abort_on_problems([
         scope_role_name_taken(roles, role[ScopeRoleKey.NAME.value], own_id),
+        scope_role_field_choice_problem(role),
         *scope_role_reference_problems(role if sent is None else sent, types, classes, request_user),
     ])
 

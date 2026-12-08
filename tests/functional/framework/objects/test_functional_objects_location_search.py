@@ -29,7 +29,6 @@ import pytest
 
 from cmdb.database import MongoDatabaseManager
 from cmdb.models.access_model import ScopeOperation
-from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
 from cmdb.models.location_model.cmdb_location import CmdbLocation
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.type_model import CmdbType
@@ -189,7 +188,7 @@ class TestAHiddenLocationIsNotFoundByItsName:
 
     @pytest.fixture(name='viewer')
     def fixture_viewer(self, database_manager: MongoDatabaseManager, database_name: str):
-        """The room Type restricted to the admin group, and a view-only user outside it"""
+        """A view-only user outside the administrator group, granted the client Type but not the room Type"""
         database = database_manager.connector.client[database_name]
         database['management.groups'].insert_one({'public_id': VIEWER_GROUP_ID, 'name': 'location-search-viewers',
                                                   'label': 'Location Search Viewers', 'rights': VIEW_ONLY_RIGHTS})
@@ -197,7 +196,7 @@ class TestAHiddenLocationIsNotFoundByItsName:
                                                  'active': True, 'group_ids': [VIEWER_GROUP_ID],
                                                  'password': 'hashed-stub',
                                                  'registration_time': datetime.now(timezone.utc)})
-        access: SeededAccess = seed_type_access(database, ADMIN_GROUP_ID, [ROOM_TYPE_ID], [ScopeOperation.VIEW])
+        access: SeededAccess = seed_type_access(database, VIEWER_GROUP_ID, [CLIENT_TYPE_ID], [ScopeOperation.VIEW])
 
         yield SimpleNamespace(public_id=VIEWER_USER_ID)
 

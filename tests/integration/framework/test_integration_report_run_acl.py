@@ -45,8 +45,8 @@ from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_
 # Every test here reaches the database through ManagerProvider, which reads the REST app's context
 pytestmark = pytest.mark.usefixtures('rest_api_app_context')
 
-GROUP_ID: int = 1
-OTHER_GROUP_ID: int = 2
+GROUP_ID: int = 98141
+OTHER_GROUP_ID: int = 98142
 
 READABLE_TYPE_ID: int = 98101
 DENIED_TYPE_ID: int = 98102
@@ -56,7 +56,7 @@ ALL_OBJECT_IDS: list[int] = READABLE_OBJECT_IDS + DENIED_OBJECT_IDS
 PREVIEW_LIMIT: int = 2
 VIEW_ONLY: list[ScopeOperation] = [ScopeOperation.VIEW]
 
-READER: CmdbUser = CmdbUser(public_id=1, user_name='report-run-reader', active=True, group_ids=[GROUP_ID])
+READER: CmdbUser = CmdbUser(public_id=98143, user_name='report-run-reader', active=True, group_ids=[GROUP_ID])
 
 # A stored query naming both types - what the run would read without the access rules
 STORED_QUERY: str = str({'$or': [{'type_id': READABLE_TYPE_ID}, {'type_id': DENIED_TYPE_ID}]})

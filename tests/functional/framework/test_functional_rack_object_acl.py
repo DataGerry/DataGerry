@@ -16,8 +16,8 @@
 """
 Functional coverage for what the rack read routes show a caller who may not read every object
 
-A rack editor - the rack rights and the object view/edit rights - whose group the member type's access rules leave
-out:
+A rack editor - the rack rights and the object view/edit rights - whose group holds every operation on the rack
+suite's Types, but not on the hidden member type, which no role names:
 
   - the assignable-objects picker offers only what the caller may READ, and its total follows
   - the "in another rack" hint keeps a holding rack's id but blanks its name when the caller may not read racks
@@ -25,7 +25,7 @@ out:
     blank, and tallies its type under a blank legend entry; the height-conflict pre-check reports it the same way
   - an administrator still sees every name
 
-The restricted Types are seeded as access rules - a scope role per restriction, assigned to the administrators
+The editor's grants are access rules - a scope role per Type, assigned to the editor's group
 """
 from datetime import datetime, timezone
 from http import HTTPStatus
@@ -36,7 +36,6 @@ import pytest
 from cmdb.database import MongoDatabaseManager
 from cmdb.models.access_model import ScopeOperation
 from cmdb.models.group_model import CmdbUserGroup
-from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.right_model.right_constants import ObjectRightName
 from cmdb.models.type_model import CmdbType
@@ -49,6 +48,7 @@ from tests.functional.framework.test_functional_rack_locations import (
     RACK_ID,
     RACK_TYPE_ID,
     WITH_LOCATION_TYPE_ID,
+    WITHOUT_LOCATION_TYPE_ID,
     _mount,
     _object_doc,
     _place_rack,
@@ -61,7 +61,7 @@ from tests.functional.framework.test_functional_rack_locations import (  # noqa:
     fixture_collections,
 )
 from tests.utils.type_access_seed import (
-    SeededAccess, remove_type_access, remove_type_access_of_types, seed_type_access,
+    remove_type_access_of_types, seed_type_access,
 )
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -70,12 +70,13 @@ EDITOR_GROUP_ID: int = 89841
 EDITOR_ID: int = 89851
 HIDDEN_TYPE_ID: int = 89861
 HIDDEN_OBJECT_ID: int = 89871
-# A second rack type, readable by the administrators only, for a rack the caller may not read
+# A second rack type, named by no role - readable by the administrators only - for a rack the caller may not read
 HIDDEN_RACK_TYPE_ID: int = 89862
 HIDDEN_NAME: str = 'secret-server'
 
-# Every operation, for the administrators only: the editor's group is left out
+# Every operation, for the editor's group on the rack suite's Types
 ALL_OPERATIONS: list[ScopeOperation] = list(ScopeOperation)
+EDITOR_TYPE_IDS: list[int] = [RACK_TYPE_ID, WITH_LOCATION_TYPE_ID, WITHOUT_LOCATION_TYPE_ID]
 
 # The candidate height a conflict pre-check is asked about, below the hidden member's slot
 LOW_HEIGHT: int = 5
@@ -98,12 +99,12 @@ def fixture_editor(collections, database_manager: MongoDatabaseManager, database
         locations.delete_many({'object_id': HIDDEN_OBJECT_ID})
         groups.delete_many({'public_id': EDITOR_GROUP_ID})
         users.delete_many({'public_id': EDITOR_ID})
-        remove_type_access_of_types(database_manager.connector.client[database_name], [HIDDEN_TYPE_ID, RACK_TYPE_ID])
+        remove_type_access_of_types(database_manager.connector.client[database_name], EDITOR_TYPE_IDS)
 
     _purge()
     types.insert_one(_type_doc(HIDDEN_TYPE_ID, 'rack-acl-hidden-member', True))
-    seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID, [HIDDEN_TYPE_ID],
-                     ALL_OPERATIONS)
+    for type_id in EDITOR_TYPE_IDS:
+        seed_type_access(database_manager.connector.client[database_name], EDITOR_GROUP_ID, [type_id], ALL_OPERATIONS)
     hidden_object: dict[str, Any] = _object_doc(HIDDEN_OBJECT_ID, WITH_LOCATION_TYPE_ID, HIDDEN_NAME, None)
     hidden_object['type_id'] = HIDDEN_TYPE_ID
     objects.insert_one(hidden_object)
@@ -162,15 +163,12 @@ class TestThePicker:
         hidden_rack_type: dict[str, Any] = types.find_one({'public_id': RACK_TYPE_ID}, {'_id': 0})
         types.insert_one(hidden_rack_type | {'public_id': HIDDEN_RACK_TYPE_ID, 'name': 'rack-acl-hidden-rack'})
         objects.update_one({'public_id': OTHER_RACK_ID}, {'$set': {'type_id': HIDDEN_RACK_TYPE_ID}})
-        access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
-                                                [HIDDEN_RACK_TYPE_ID], ALL_OPERATIONS)
 
         try:
             response = rest_api.get(f'{RACKS_URL}/{RACK_ID}/assignable_objects/', query_string={'limit': 0},
                                     user=editor)
             row = next(row for row in response.get_json()['results'] if row['public_id'] == MEMBER_WITH_FIELD_ID)
         finally:
-            remove_type_access(database_manager.connector.client[database_name], access)
             objects.update_one({'public_id': OTHER_RACK_ID}, {'$set': {'type_id': RACK_TYPE_ID}})
             types.delete_many({'public_id': HIDDEN_RACK_TYPE_ID})
 
@@ -181,9 +179,8 @@ class TestThePicker:
         self, rest_api, editor: CmdbUser, database_manager: MongoDatabaseManager, database_name: str,
     ) -> None:
         """The same answer GET /objects/<rack> gives - nothing about the rack, not even what it would offer"""
-        # Removed again by the editor fixture's clean-up
-        seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID, [RACK_TYPE_ID],
-                         ALL_OPERATIONS)
+        # Granted again by the editor fixture of the next test
+        remove_type_access_of_types(database_manager.connector.client[database_name], [RACK_TYPE_ID])
 
         response = rest_api.get(f'{RACKS_URL}/{RACK_ID}/assignable_objects/', user=editor)
 

@@ -17,9 +17,9 @@
 Functional tests for the owner scope of webhook deliveries, through the real REST app
 
 Objects are deleted through ``DELETE /objects/<id>`` by the test user (admin). Five webhooks listen, one per owner
-kind: the admin, a user whose group the denied type leaves out, a deactivated admin, a deleted user, and none. For an
-object of the denied type only the admin's webhook is posted to; for an unrestricted type's object the narrow
-owner's webhook is posted to as well. Nothing is recorded for a skipped webhook.
+kind: the admin, a user whose group only the open type is granted to, a deactivated admin, a deleted user, and none.
+For an object of the denied type (no role names it) only the admin's webhook is posted to; for an object of the open
+type the narrow owner's webhook is posted to as well. Nothing is recorded for a skipped webhook.
 
 The write routes set ``owner_id`` themselves: a body naming another owner is overridden, an update makes the editor
 the owner, and the read answers it.
@@ -33,7 +33,6 @@ import pytest
 from cmdb.database import MongoDatabaseManager
 from cmdb.interface.rest_api.routes.webhook_routes import webhook_helper
 from cmdb.models.access_model import ScopeOperation
-from cmdb.models.group_model import ADMIN_GROUP_ID
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
@@ -67,7 +66,6 @@ ALL_HOOK_IDS: list[int] = [
 ]
 CREATED_NAME: str = 'Scope Created Hook'
 
-ALL_OPERATIONS: list[ScopeOperation] = list(ScopeOperation)
 
 
 def _hook_url(webhook_id: int) -> str:
@@ -132,8 +130,8 @@ def fixture_posted(database_manager: MongoDatabaseManager, database_name: str, m
     monkeypatch.setattr(webhook_helper, 'refused_destination_reason', lambda *_a, **_k: None)
     monkeypatch.setattr(webhook_helper.requests, 'post', _post)
 
-    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
-                                            [DENIED_TYPE_ID], ALL_OPERATIONS)
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], NARROW_GROUP_ID,
+                                            [OPEN_TYPE_ID], [ScopeOperation.VIEW])
     yield posted
     remove_type_access(database_manager.connector.client[database_name], access)
     _purge()

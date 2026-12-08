@@ -21,13 +21,20 @@ is refused, carriers disagreeing on the field's kind are refused (one kind casts
 Type without the field never match the condition. A person selector holding several persons is its own kind
 (``MULTIPLE_PERSON_KIND``); a field in a multi-data section is marked, the condition is refused for it; the
 options of a select / radio field, and the kinds a person selector selects, are the union over the carriers
+
+The object's own keys (``ObjectScopeKey``: author, last editor, creation and last edit time) are reserved names: they
+resolve without any Type - every object carries them - and a Type field of such a name is never compared in a scope
 """
 from dataclasses import dataclass
 from typing import Any, Iterable
 
 from cmdb.models.type_model import FieldKey, FieldType, SectionKey, SectionType, TypeSchemaKey
 from cmdb.models.type_model.person_selector_rules import selectable_kinds
-from cmdb.framework.scope_compiler.scope_compiler_constants import MULTIPLE_PERSON_KIND, ScopeMessage
+from cmdb.framework.scope_compiler.scope_compiler_constants import (
+    MULTIPLE_PERSON_KIND,
+    OBJECT_KEY_KINDS,
+    ScopeMessage,
+)
 # -------------------------------------------------------------------------------------------------------------------- #
 
 __all__: list[str] = [
@@ -35,6 +42,7 @@ __all__: list[str] = [
     'field_views',
     'field_views_of_document',
     'resolve_scope_fields',
+    'is_object_key',
 ]
 
 
@@ -124,6 +132,10 @@ def resolve_scope_fields(names: Iterable[str], types: Iterable[dict[str, ScopeFi
     problems: list[str] = []
 
     for name in dict.fromkeys(names):
+        if is_object_key(name):
+            resolved[name] = ScopeField(OBJECT_KEY_KINDS[name])
+            continue
+
         carriers: list[ScopeField] = [views[name] for views in type_views if name in views]
         kinds: list[str] = sorted({carrier.kind for carrier in carriers})
 
@@ -137,6 +149,19 @@ def resolve_scope_fields(names: Iterable[str], types: Iterable[dict[str, ScopeFi
                                         frozenset().union(*(carrier.selectable for carrier in carriers)))
 
     return resolved, problems
+
+
+def is_object_key(name: str) -> bool:
+    """
+    Whether a condition's field name is one of the object's own keys - compared on the object, not on a field entry
+
+    Args:
+        name (str): The compared name
+
+    Returns:
+        bool: True for author_id, editor_id, creation_time and last_edit_time
+    """
+    return name in OBJECT_KEY_KINDS
 
 
 def _selectable(field: dict[str, Any]) -> frozenset[str]:

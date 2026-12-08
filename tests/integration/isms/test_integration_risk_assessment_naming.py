@@ -134,8 +134,8 @@ def _seed(database_manager: MongoDatabaseManager, database_name: str):
         _assessment(RA_FOREIGN_ID, ObjectReferenceType.OBJECT_GROUP, FOREIGN_GROUP_ID),
         _assessment(RA_OTHER_OBJECT_ID, ObjectReferenceType.OBJECT, HIDDEN_OBJECT_ID),
     ])
-    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
-                                            [HIDDEN_TYPE_ID], [ScopeOperation.VIEW])
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], USER_GROUP_ID,
+                                            [OPEN_TYPE_ID], [ScopeOperation.VIEW])
     yield
     remove_type_access(database_manager.connector.client[database_name], access)
     _purge()

@@ -282,7 +282,6 @@ class TestGroupDeleteAndUsage:
             GroupUsageKey.MEMBERS.value: 0, GroupUsageKey.SOLE_MEMBERS.value: 0,
             GroupUsageKey.LDAP_DEFAULT_GROUP.value: True,
             GroupUsageKey.LDAP_GROUP_MAPPINGS.value: [GROUP_DN],
-            GroupUsageKey.LOCKED_TYPE_IDS.value: [], GroupUsageKey.OPENED_TYPE_IDS.value: [],
             GroupUsageKey.ASSIGNMENT_IDS.value: [],
             GroupUsageKey.BLOCKS_DELETE.value: True,
         }

@@ -19,9 +19,9 @@ The confirmed, cascading deletes of the access rules
 Every delete of a field class, a scope role and an assignment is confirmed with ``?confirm=``: the class's or the
 role's name, the fixed word for an assignment - a missing or wrong text is a 400 before anything else is judged. A
 scope role takes its assignments along, a field class is taken out of every role granting it and off every field
-carrying it (those become regular fields). Each kind the cascade changes asks its own edit right (403), the
-assignments a role takes along are judged by the lock / open guard, and the cascade runs in the delete's ledger with
-one history entry per changed document - all or nothing
+carrying it (those become regular fields) - refused with 400 while it is the only field choice of a role granting
+create or edit. Each kind the cascade changes asks its own edit right (403), and the cascade runs in the delete's
+ledger with one history entry per changed document - all or nothing
 """
 from collections.abc import Callable
 from typing import Any
@@ -42,12 +42,8 @@ from cmdb.models.access_model import (
 from cmdb.models.user_model import CmdbUser
 from cmdb.framework.write_ledger import WriteLedger
 from cmdb.framework.access_engine import forget_grants
+from cmdb.framework.access_rules import AccessRuleMessage, roles_left_without_field_choice
 from cmdb.interface.route_utils import user_has_right
-from cmdb.interface.rest_api.routes.access_routes.access_change_guard import (
-    AssignmentRemovalEffect,
-    abort_if_effect_refused,
-    role_delete_effect,
-)
 from cmdb.interface.rest_api.routes.access_routes.access_history_helper import (
     ChangeContext,
     concerned_groups_each,
@@ -147,7 +143,7 @@ def abort_unless_right(request_user: CmdbUser, right: AccessRightName) -> None:
 def scope_role_cascade(request_user: CmdbUser, role_id: int, comment: str | None) -> Cascade | None:
     """
     Judges what deleting a scope role takes along - its assignments - and answers the cascade to run in the delete's
-    ledger. Judged now: the assignment edit right, and the Types the assignments' removal locks or opens
+    ledger. Judged now: the assignment edit right
 
     Args:
         request_user (CmdbUser): The caller
@@ -155,8 +151,7 @@ def scope_role_cascade(request_user: CmdbUser, role_id: int, comment: str | None
         comment (str | None): The delete's comment, for the assignments' history entries
 
     Raises:
-        HTTPException: 403 without ``base.access.assignment.edit``; 400 naming the Types locked, or opened without
-            ``unrestrict=true``
+        HTTPException: 403 without ``base.access.assignment.edit``
         BaseManagerGetError: When a read fails
 
     Returns:
@@ -169,8 +164,6 @@ def scope_role_cascade(request_user: CmdbUser, role_id: int, comment: str | None
         return None
 
     abort_unless_right(request_user, AccessRightName.ASSIGNMENT_EDIT)
-    effect: AssignmentRemovalEffect = role_delete_effect(request_user, role_id)
-    abort_if_effect_refused(effect.locked, effect.opened)
     context: ChangeContext = ChangeContext(request_user, HistoryKind.ASSIGNMENT, comment,
                                            HistorySource.SCOPE_ROLE_DELETE)
     documents: list[dict[str, Any]] = as_model_json(CmdbAccessAssignment, priors)
@@ -193,7 +186,8 @@ def scope_role_cascade(request_user: CmdbUser, role_id: int, comment: str | None
 def field_class_cascade(request_user: CmdbUser, stored: dict[str, Any], comment: str | None) -> Cascade | None:
     """
     Judges what deleting a field class changes - the roles granting it and the fields carrying it - and answers the
-    cascade to run in the delete's ledger. Judged now: the scope role and the field protection edit rights
+    cascade to run in the delete's ledger. Judged now: the scope role and the field protection edit rights, then
+    that no role granting create or edit is left without a field choice
 
     Args:
         request_user (CmdbUser): The caller
@@ -202,7 +196,7 @@ def field_class_cascade(request_user: CmdbUser, stored: dict[str, Any], comment:
 
     Raises:
         HTTPException: 403 without ``base.access.scoperole.edit`` (roles grant it) or ``base.access.field.edit``
-            (fields carry it)
+            (fields carry it); 400 when the class is the only field choice of a role granting create or edit
         BaseManagerGetError: When a read fails
 
     Returns:
@@ -221,6 +215,11 @@ def field_class_cascade(request_user: CmdbUser, stored: dict[str, Any], comment:
 
     if carrying:
         abort_unless_right(request_user, AccessRightName.FIELD_EDIT)
+
+    left_without_choice: list[int] = roles_left_without_field_choice(roles, name)
+
+    if left_without_choice:
+        abort(400, AccessRuleMessage.FIELD_CLASS_LAST_FIELD_CHOICE.value.format(name=name, ids=left_without_choice))
 
     context: ChangeContext = ChangeContext(request_user, HistoryKind.SCOPE_ROLE, comment,
                                            HistorySource.FIELD_CLASS_DELETE)

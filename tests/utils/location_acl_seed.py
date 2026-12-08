@@ -17,8 +17,8 @@
 The seed of the CmdbLocation write tests: objects a location node can be written for, under every rule
 the write routes apply
 
-* VISIBLE and HIDDEN types - both with a location field and a summary on their name field; only the
-  admin group may read (and change) HIDDEN
+* VISIBLE and HIDDEN types - both with a location field and a summary on their name field; no role names HIDDEN, so
+  only the administrators read (and change) it
 * READ_ONLY type - the location editor may read its objects but not change them
 * DEACTIVATED type - an inactive type, whose objects no write may change
 * PLAIN type - no location field, so its objects can never sit in the tree
@@ -26,9 +26,10 @@ the write routes apply
   expansion; and its summary also names the location field, to see what a move does to a derived name
 * a node that is not selectable as a parent
 * a LOCATION_EDITOR - a group holding the location rights alone (view, add, edit, delete), reading neither
-  HIDDEN's objects nor anything else the ACL grants the admin group only
+  HIDDEN's objects nor anything else no role grants its group
 
-Everything is written straight into the collections, with the access rules restricting HIDDEN and READ_ONLY
+Everything is written straight into the collections. Every Type is denied by default: the access rules grant the
+editor's group every operation on VISIBLE, PLAIN, SUMMARY_REF and DEACTIVATED, and view on READ_ONLY
 """
 from datetime import datetime, timezone
 from typing import Any
@@ -37,7 +38,6 @@ from cmdb.database import MongoDatabaseManager
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_constants import LocationRight
 from cmdb.models.access_model import ScopeOperation
 from cmdb.models.group_model import CmdbUserGroup
-from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
 from cmdb.models.location_model.cmdb_location import CmdbLocation
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.type_model import CmdbType
@@ -54,6 +54,8 @@ SUMMARY_REF_TYPE_ID: int = 89504
 READ_ONLY_TYPE_ID: int = 89505
 DEACTIVATED_TYPE_ID: int = 89506
 MISSING_TYPE_ID: int = 89509
+# The Types the editor's group holds every operation on
+EDITOR_TYPE_IDS: list[int] = [VISIBLE_TYPE_ID, PLAIN_TYPE_ID, SUMMARY_REF_TYPE_ID, DEACTIVATED_TYPE_ID]
 
 VISIBLE_ID: int = 89511
 HIDDEN_ID: int = 89512
@@ -166,8 +168,7 @@ def seed(database_manager: MongoDatabaseManager, database_name: str, root_id: in
         read_only, deactivated,
     ])
     database = database_manager.connector.client[database_name]
-    seed_type_access(database, ADMIN_GROUP_ID, [HIDDEN_TYPE_ID, READ_ONLY_TYPE_ID],
-                     [ScopeOperation.VIEW, ScopeOperation.EDIT])
+    seed_type_access(database, EDITOR_GROUP_ID, EDITOR_TYPE_IDS, list(ScopeOperation))
     seed_type_access(database, EDITOR_GROUP_ID, [READ_ONLY_TYPE_ID], [ScopeOperation.VIEW])
     database_manager.get_collection(CmdbObject.COLLECTION, database_name).insert_many([
         _object_doc(VISIBLE_ID, VISIBLE_TYPE_ID, VISIBLE_VALUE),

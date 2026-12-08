@@ -38,7 +38,7 @@ from cmdb.interface.rest_api.routes.access_routes.access_history_helper import C
 
 SCRATCH_SUFFIX: str = '-access-race'
 TAKEN: str = 'taken!'
-CLASS: dict[str, Any] = {'name': 'compliance', 'label': 'Compliance', 'description': ''}
+CLASS: dict[str, Any] = {'name': 'compliance', 'description': ''}
 ADMIN: CmdbUser = CmdbUser(public_id=1, user_name='admin', active=True, group_ids=[1])
 
 
@@ -75,6 +75,19 @@ def test_a_create_losing_the_race(database_manager: MongoDatabaseManager, scratc
 
     with pytest.raises(BadRequest) as raised:
         create_response(manager, CmdbFieldClass, dict(CLASS), TAKEN, ChangeContext(ADMIN, HistoryKind.FIELD_CLASS))
+
+    assert raised.value.description == TAKEN
+    assert manager.count_documents({}) == 1
+
+
+def test_a_create_losing_the_race_in_another_casing(database_manager: MongoDatabaseManager, scratch: str) -> None:
+    """The booted unique name index compares regardless of case: the same 400, one class stored"""
+    manager = FieldClassesManager(database_manager, scratch)
+    manager.insert_item(dict(CLASS))
+
+    with pytest.raises(BadRequest) as raised:
+        create_response(manager, CmdbFieldClass, {**CLASS, 'name': CLASS['name'].upper()}, TAKEN,
+                        ChangeContext(ADMIN, HistoryKind.FIELD_CLASS))
 
     assert raised.value.description == TAKEN
     assert manager.count_documents({}) == 1

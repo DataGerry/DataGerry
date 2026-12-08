@@ -82,6 +82,8 @@ __all__: list[str] = [
     'strip_field_class',
     'group_grants',
     'test_pattern',
+    'field_change_beyond_reach',
+    'write_template_copies_with',
 ]
 
 # What an update may change on a field - its class and flag, and its validation
@@ -317,11 +319,36 @@ def abort_unless_field_change_within_reach(request_user: CmdbUser, type_ids: lis
             the classes when they change, and the Types refused
         AccessAssignmentsManagerGetError | ScopeRolesManagerGetError: When the caller's grants could not be read
     """
+    problem: str | None = field_change_beyond_reach(request_user, type_ids, name, old_class, new_class)
+
+    if problem is not None:
+        abort(403, problem)
+
+
+def field_change_beyond_reach(request_user: CmdbUser, type_ids: list[int], name: str, old_class: str | None,
+                              new_class: str | None) -> str | None:
+    """
+    What ``abort_unless_field_change_within_reach`` refuses, as text - so a write changing several fields names every
+    refused one in one answer
+
+    Args:
+        request_user (CmdbUser): The caller
+        type_ids (list[int]): The Types the field reaches
+        name (str): The field's name
+        old_class (str | None): Its class as stored; None for a regular field
+        new_class (str | None): Its class as it would be stored
+
+    Raises:
+        AccessAssignmentsManagerGetError | ScopeRolesManagerGetError: When the caller's grants could not be read
+
+    Returns:
+        str | None: The refusal, or None when the caller may make the change
+    """
     if in_administrator_group(request_user.group_ids):
-        return
+        return None
 
     if SYSTEM_FIELD_CLASS in (old_class, new_class):
-        abort(403, SYSTEM_FIELD_ADMIN_ONLY_MESSAGE.format(field=name))
+        return SYSTEM_FIELD_ADMIN_ONLY_MESSAGE.format(field=name)
 
     grants: AccessGrants = load_grants(request_user)
     judged_classes: tuple[str | None, ...] = (old_class,) if old_class == new_class else (old_class, new_class)
@@ -331,13 +358,13 @@ def abort_unless_field_change_within_reach(request_user: CmdbUser, type_ids: lis
                               else {}) for field_class in judged_classes))
 
     if not beyond:
-        return
+        return None
 
     if old_class == new_class:
-        abort(403, FIELD_BEYOND_REACH_MESSAGE.format(field=name, type_ids=beyond))
+        return FIELD_BEYOND_REACH_MESSAGE.format(field=name, type_ids=beyond)
 
-    abort(403, CLASS_BEYOND_REACH_MESSAGE.format(field=name, old=old_class or REGULAR_FIELD_LABEL,
-                                                 new=new_class or REGULAR_FIELD_LABEL, type_ids=beyond))
+    return CLASS_BEYOND_REACH_MESSAGE.format(field=name, old=old_class or REGULAR_FIELD_LABEL,
+                                             new=new_class or REGULAR_FIELD_LABEL, type_ids=beyond)
 
 
 def _abort_unless_editable(source: str, document: dict[str, Any], name: str) -> None:
@@ -443,10 +470,10 @@ def _write_template_copies(types: TypesManager, ledger: Any, template_name: str,
         template_name (str): The template's name
         changed (dict[str, Any]): The field's new definition
     """
-    _write_template_copies_with(types, ledger, template_name, lambda type_id: _set_field(types, type_id, changed))
+    write_template_copies_with(types, ledger, template_name, lambda type_id: _set_field(types, type_id, changed))
 
 
-def _write_template_copies_with(types: TypesManager, ledger: Any, template_name: str,
+def write_template_copies_with(types: TypesManager, ledger: Any, template_name: str,
                                 write: Callable[[int], None]) -> None:
     """
     Writes into every Type carrying a template - each recorded first
@@ -533,7 +560,7 @@ def _strip_source(request_user: CmdbUser, ledger: WriteLedger, managers: tuple[T
     _unset_class(manager, source_id, names)
 
     if source == FieldSource.TEMPLATE.value:
-        _write_template_copies_with(types, ledger, document[SectionTemplateKey.NAME.value],
+        write_template_copies_with(types, ledger, document[SectionTemplateKey.NAME.value],
                                     lambda type_id: _unset_class(types, type_id, names))
 
     return changes

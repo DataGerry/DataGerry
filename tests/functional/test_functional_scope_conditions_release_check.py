@@ -377,13 +377,13 @@ class TestTheAssignmentRoutes:
         assert response.status_code == HTTPStatus.OK
         assert response.get_json()['result']['kind_operators']['number'][-2:] == ['exists', 'is_empty']
 
-    def test_a_conditional_assignment_on_an_open_type_is_the_lock_guards_400(self, rest_api) -> None:
-        """Nobody would view all its objects"""
+    def test_a_conditional_assignment_on_a_type_no_group_views_in_full_is_stored(self, rest_api, db: Any) -> None:
+        """No lock guard: only the administrators view all its objects"""
         response = rest_api.post('/access/assignments', json={'group_id': GROUP_ID, 'role_id': OPEN_ROLE_ID,
                                                               'scope': SCOPE})
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
-        assert response.get_json()['message'] == AccessRuleMessage.TYPES_LOCKED.value.format(ids=[OPEN_TYPE_ID])
+        assert response.status_code == HTTPStatus.CREATED, response.get_json()
+        db[CmdbAccessAssignment.COLLECTION].delete_one({'public_id': response.get_json()['result_id']})
 
 
 def test_a_list_under_ten_conditional_assignments_is_timed(rest_api, db: Any) -> None:

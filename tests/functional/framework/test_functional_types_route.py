@@ -41,7 +41,6 @@ from cmdb.models.category_model import CmdbCategory
 from cmdb.models.relation_model import CmdbRelation
 from cmdb.manager.relations_manager import RelationsManager
 from cmdb.errors.manager.relations_manager import RelationsManagerGetError
-from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_types import types_update_helper
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_types.types_constants import (
     RELATION_LAST_TYPE_CHECK_FAILED_MESSAGE,
@@ -61,8 +60,9 @@ from cmdb.errors.manager.types_manager import (
     TypesManagerDeleteError,
 )
 from cmdb.errors.manager.objects_manager import ObjectsManagerGetError
+from tests.utils.access_caller import AccessCaller, act_as, remove_access_caller, seed_access_caller
 from tests.utils.type_access_seed import (
-    SeededAccess, lock_types, remove_type_access, remove_type_access_of_types, seed_type_access,
+    SeededAccess, remove_type_access, remove_type_access_of_types, seed_type_access,
 )
 from cmdb.interface.rest_api.responses.response_parameters.type_parameters import OPERATIONS_RENAMED_MESSAGE
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -978,14 +978,19 @@ class TestReferencedSectionGuard:
         _drop_type(database_manager, database_name, TYPE_ID_DEPENDENT)
 
     @pytest.fixture(name='dependent_hidden')
-    def fixture_dependent_hidden(self, database_manager: MongoDatabaseManager, database_name: str):
-        """Restricts the dependent Type so nobody - the suite's admin included - may read it; removed afterwards"""
+    def fixture_dependent_hidden(self, database_manager: MongoDatabaseManager, database_name: str, rest_api,
+                                 monkeypatch: pytest.MonkeyPatch):
+        """The caller from here on is outside the administrator group, holding every operation on the referenced Type
+        and none on the dependent one - which no role names; removed afterwards"""
         database = database_manager.connector.client.get_database(database_name)
-        seeded = lock_types(database, [TYPE_ID_DEPENDENT])
+        caller: AccessCaller = seed_access_caller(database)
+        act_as(monkeypatch, rest_api, caller.user)
+        seeded = seed_type_access(database, caller.group_id, [TYPE_ID_REFERENCED], list(ScopeOperation))
 
         yield
 
         remove_type_access(database, seeded)
+        remove_access_caller(database)
 
     @pytest.mark.usefixtures('dependent_hidden')
     def test_a_hidden_dependent_is_counted_not_named_in_the_removal_refusal(self, rest_api) -> None:
@@ -1408,15 +1413,20 @@ class TestListingAccessControl:
     """Both listings are restricted to the types the requesting user's group may VIEW."""
 
     @pytest.fixture(autouse=True)
-    def _seed(self, database_manager: MongoDatabaseManager, database_name: str):
-        """One type the admin group may read and one it may not."""
+    def _seed(self, database_manager: MongoDatabaseManager, database_name: str, rest_api,
+              monkeypatch: pytest.MonkeyPatch):
+        """One type the caller (outside the administrator group) may read and one it may not."""
+        database = database_manager.connector.client[database_name]
         types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
         types.insert_one(_type_doc(TYPE_ID_UNCATEGORIZED, ORIGINAL_LABEL))
         types.insert_one(_type_doc(TYPE_ID_ACL_DENIED, ORIGINAL_LABEL))
-        access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
-                                                [TYPE_ID_ACL_DENIED], ALL_BUT_VIEW)
+        caller: AccessCaller = seed_access_caller(database)
+        act_as(monkeypatch, rest_api, caller.user)
+        access: SeededAccess = seed_type_access(database, caller.group_id, [TYPE_ID_ACL_DENIED], ALL_BUT_VIEW).merged(
+            seed_type_access(database, caller.group_id, [TYPE_ID_UNCATEGORIZED], [ScopeOperation.VIEW]))
         yield
-        remove_type_access(database_manager.connector.client[database_name], access)
+        remove_type_access(database, access)
+        remove_access_caller(database)
         types.delete_many({'public_id': {'$in': [TYPE_ID_UNCATEGORIZED, TYPE_ID_ACL_DENIED]}})
 
     def test_a_denied_type_is_absent_from_the_listing(self, rest_api) -> None:
@@ -1462,31 +1472,41 @@ class TestListingAccessControl:
         assert response.status_code == HTTPStatus.OK
         assert response.get_json()['results'] == []
 
-    def test_an_unrestricted_type_is_listed(
-        self, rest_api, database_manager: MongoDatabaseManager, database_name: str
+    def test_a_type_no_role_names_is_listed_to_the_administrators_only(
+        self, rest_api, database_manager: MongoDatabaseManager, database_name: str, full_access_user
     ) -> None:
-        """Access control is opt-in: a Type no role names is not restricted."""
+        """Deny by default: with its role gone the caller still does not list it - an administrator does"""
         remove_type_access_of_types(database_manager.connector.client[database_name], [TYPE_ID_ACL_DENIED])
 
-        response = rest_api.get(f'{ROUTE_URL}/?limit=0')
-        listed = [result['public_id'] for result in response.get_json()['results']]
+        listed = [result['public_id'] for result in rest_api.get(f'{ROUTE_URL}/?limit=0').get_json()['results']]
+        administrators = [result['public_id'] for result in rest_api.get(
+            f'{ROUTE_URL}/?limit=0', user=full_access_user).get_json()['results']]
 
-        assert TYPE_ID_ACL_DENIED in listed
+        assert TYPE_ID_ACL_DENIED not in listed
+        assert TYPE_ID_ACL_DENIED in administrators
 
 
 class TestListingOperationsParameter:
     """``?operations=`` names the operations the listing filter asks about, replacing the view default."""
 
     @pytest.fixture(autouse=True)
-    def _seed(self, database_manager: MongoDatabaseManager, database_name: str):
-        """One viewable type and one the admin group may create and edit but not view."""
+    def _seed(self, database_manager: MongoDatabaseManager, database_name: str, rest_api,
+              monkeypatch: pytest.MonkeyPatch):
+        """One type the caller (outside the administrator group) may view and create, one it may create and edit but
+        not view."""
+        database = database_manager.connector.client[database_name]
         types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
         types.insert_one(_type_doc(TYPE_ID_UNCATEGORIZED, ORIGINAL_LABEL))
         types.insert_one(_type_doc(TYPE_ID_ACL_CREATE_ONLY, ORIGINAL_LABEL))
-        access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
-                                                [TYPE_ID_ACL_CREATE_ONLY], CREATE_AND_EDIT)
+        caller: AccessCaller = seed_access_caller(database)
+        act_as(monkeypatch, rest_api, caller.user)
+        access: SeededAccess = seed_type_access(database, caller.group_id, [TYPE_ID_ACL_CREATE_ONLY],
+                                                CREATE_AND_EDIT).merged(
+            seed_type_access(database, caller.group_id, [TYPE_ID_UNCATEGORIZED],
+                             [ScopeOperation.VIEW, ScopeOperation.CREATE]))
         yield
-        remove_type_access(database_manager.connector.client[database_name], access)
+        remove_type_access(database, access)
+        remove_access_caller(database)
         types.delete_many({'public_id': {'$in': [TYPE_ID_UNCATEGORIZED, TYPE_ID_ACL_CREATE_ONLY]}})
 
     @staticmethod

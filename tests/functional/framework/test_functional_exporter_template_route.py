@@ -32,7 +32,7 @@ import pytest
 
 from cmdb.database import MongoDatabaseManager
 from cmdb.models.type_model import CmdbType
-from tests.utils.type_access_seed import lock_types, remove_type_access
+from tests.utils.access_caller import act_as, remove_access_caller, seed_access_caller
 # -------------------------------------------------------------------------------------------------------------------- #
 
 TEMPLATE_URL: str = '/export/object/template'
@@ -165,14 +165,16 @@ class TestObjectImportTemplate:
 
 
 @pytest.fixture(name='locked_types')
-def fixture_locked_types(database_manager: MongoDatabaseManager, database_name: str):
-    """Restricts both seeded types so nobody - the suite's admin included - may read them; removed afterwards."""
+def fixture_locked_types(database_manager: MongoDatabaseManager, database_name: str, rest_api,
+                         monkeypatch: pytest.MonkeyPatch):
+    """The test's requests are sent by a caller outside the administrator group whom no role grants either seeded type;
+    removed afterwards."""
     database = database_manager.connector.client.get_database(database_name)
-    seeded = lock_types(database, ALL_TYPE_IDS)
+    act_as(monkeypatch, rest_api, seed_access_caller(database).user)
 
     yield
 
-    remove_type_access(database, seeded)
+    remove_access_caller(database)
 
 
 @pytest.mark.usefixtures('locked_types')

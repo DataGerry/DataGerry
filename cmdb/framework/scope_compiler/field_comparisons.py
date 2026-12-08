@@ -21,13 +21,17 @@ named field entry (the shared ``database.field_query_fragments``). What "empty" 
 ``[]`` - ``exists`` the opposite, ``is_empty`` also matching an object without the entry; ``not_equals`` and
 ``not_in`` never match an empty or missing field (a missing field grants no access), nor a value of another type than
 the field's (a number stored as text - a negation would otherwise grant access by a mistyped value). Dates
-compare day-granularly; a relative date ``{days_ago: n}`` is resolved against the evaluation day (UTC). ``contains``
+compare day-granularly; a relative date ``{days_ago: n}`` is resolved against the evaluation day (UTC), ``'${now}'``
+is the evaluation instant itself, compared exactly. ``contains``
 is a substring on a text, the membership of an id on a multi-value person field. Values are compared on the field's
 stored type only - a value stored with another type never matches (fail closed)
 
-A user token becomes the person / person group ids it stands for, resolved per user (``ScopeContext``); an unresolved
-token matches nothing. The location and network conditions read the object's materialised scope block (``_scope``):
-``{within: L}`` is L itself or an object whose location chain names L, ``{in_network: N}`` an object whose
+The object's own keys (author, last editor, creation and last edit time) are compared on the object itself, not on a
+field entry - the same comparisons on the key's path; a missing or ``null`` key is empty.
+
+A user token becomes the person / person group / user ids it stands for, resolved per user (``ScopeContext``); an
+unresolved token matches nothing. The location and network conditions read the object's materialised scope block
+(``_scope``): ``{within: L}`` is L itself or an object whose location chain names L, ``{in_network: N}`` an object whose
 networks name the subnet or supernet N, ``{in_network: <CIDR>}`` an object with an interface address inside the
 range - also one in no stored subnet, ``{related_to: A, relation?: R}`` an object whose related list names A
 (through a relation R)
@@ -37,7 +41,6 @@ from typing import Any
 
 from cmdb.models.object_model import CmdbObjectKey, CmdbObjectScopeKey, CmdbObjectScopeRelatedKey
 from cmdb.models.object_model.object_scope_block import network_bounds, scope_path
-from cmdb.models.type_model import FieldType
 from cmdb.database.field_query_fragments import (
     FIELDS_PATH,
     contains_fragment,
@@ -49,15 +52,17 @@ from cmdb.database.field_query_fragments import (
 )
 from cmdb.framework.scope_compiler.scope_compiler_constants import (
     DATE_FORMAT,
+    DATE_KINDS,
     KIND_BSON_TYPES,
     MULTIPLE_PERSON_KIND,
+    NOW_TOKEN,
     RELATION_FILTER_KEY,
     RelativeDateKey,
     ScopeBlockKey,
     ScopeBlockKind,
     ScopeOperator,
 )
-from cmdb.framework.scope_compiler.scope_fields import ScopeField
+from cmdb.framework.scope_compiler.scope_fields import ScopeField, is_object_key
 from cmdb.framework.scope_compiler.scope_grammar import block_kind, is_relative_date, is_user_token
 from cmdb.framework.scope_compiler.scope_resolution import ScopeContext
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -71,6 +76,7 @@ __all__: list[str] = [
     'in_network_fragment',
     'related_to_fragment',
     'resolve_date',
+    'naive_utc',
 ]
 
 # What counts as empty in a field entry - a missing entry too, matched separately
@@ -133,7 +139,7 @@ def compile_block(block: dict[str, Any], fields: dict[str, ScopeField], now: dat
     value: Any = block.get(ScopeBlockKey.VALUE.value)
 
     if is_user_token(value):
-        return {FIELDS_PATH: elem_match(block[ScopeBlockKey.FIELD.value], {'$in': context.token_ids(value)})}
+        return _on_field(block[ScopeBlockKey.FIELD.value], {'$in': context.token_ids(value)})
 
     return compile_condition(block, fields[block[ScopeBlockKey.FIELD.value]], now)
 
@@ -205,17 +211,37 @@ def compile_condition(block: dict[str, Any], field: ScopeField, now: datetime) -
     operator: ScopeOperator = ScopeOperator(block[ScopeBlockKey.OP.value])
 
     if operator == ScopeOperator.IS_EMPTY:
+        if is_object_key(name):
+            return {name: {'$in': EMPTY_VALUES}}
+
         return {'$or': [{FIELDS_PATH: elem_match(name, {'$in': EMPTY_VALUES})}, no_entry(name)]}
 
     if operator == ScopeOperator.EXISTS:
-        return {FIELDS_PATH: elem_match(name, {'$nin': EMPTY_VALUES})}
+        return _on_field(name, {'$nin': EMPTY_VALUES})
 
     value: Any = block.get(ScopeBlockKey.VALUE.value)
 
-    if field.kind == FieldType.DATE.value:
-        return {FIELDS_PATH: elem_match(name, _date_fragment(operator, value, now))}
+    if field.kind in DATE_KINDS:
+        return _on_field(name, _date_fragment(operator, value, now, KIND_BSON_TYPES[field.kind]))
 
-    return {FIELDS_PATH: elem_match(name, _value_fragment(operator, value, field))}
+    return _on_field(name, _value_fragment(operator, value, field))
+
+
+def _on_field(name: str, value_fragment: dict[str, Any]) -> dict[str, Any]:
+    """
+    A comparison put where the compared value lives: on the object's own key, or on the named field entry
+
+    Args:
+        name (str): The compared name
+        value_fragment (dict[str, Any]): The comparison of the value
+
+    Returns:
+        dict[str, Any]: The fragment
+    """
+    if is_object_key(name):
+        return {name: value_fragment}
+
+    return {FIELDS_PATH: elem_match(name, value_fragment)}
 
 
 def _value_fragment(operator: ScopeOperator, value: Any, field: ScopeField) -> dict[str, Any]:
@@ -255,22 +281,26 @@ def _value_fragment(operator: ScopeOperator, value: Any, field: ScopeField) -> d
     return {_ORDER_OPERATORS[operator]: value}
 
 
-def _date_fragment(operator: ScopeOperator, value: Any, now: datetime) -> dict[str, Any]:
+def _date_fragment(operator: ScopeOperator, value: Any, now: datetime, bson_type: str) -> dict[str, Any]:
     """
-    The day-granular comparison of a condition on a date field
+    The comparison of a condition on a date: day-granular for a day, exact for ``'${now}'``
 
     Args:
         operator (ScopeOperator): The comparison
-        value (Any): A ``YYYY-MM-DD`` text, a relative date, or a pair of them for ``between``
+        value (Any): A ``YYYY-MM-DD`` text, a relative date, ``'${now}'``, or a pair of them for ``between``
         now (datetime): The evaluation instant
+        bson_type (str): The stored type a negation requires
 
     Returns:
-        dict[str, Any]: The fragment for the entry's value
+        dict[str, Any]: The fragment for the value
     """
     if operator == ScopeOperator.BETWEEN:
-        low, high = sorted((resolve_date(value[0], now), resolve_date(value[1], now)))
+        bounds: list[tuple[datetime, datetime]] = [_date_bounds(value[0], now), _date_bounds(value[1], now)]
 
-        return {'$gte': low, '$lte': end_of_day(high)}
+        return {'$gte': min(start for start, _ in bounds), '$lte': max(end for _, end in bounds)}
+
+    if value == NOW_TOKEN:
+        return {_ORDER_OPERATORS[operator]: naive_utc(now)}
 
     day: datetime = resolve_date(value, now)
 
@@ -278,11 +308,45 @@ def _date_fragment(operator: ScopeOperator, value: Any, now: datetime) -> dict[s
         return day_granular_fragment('$eq', day) or {}
 
     if operator == ScopeOperator.NOT_EQUALS:
-        return {**(day_granular_fragment('$ne', day) or {}), '$type': KIND_BSON_TYPES[FieldType.DATE.value]}
+        return {**(day_granular_fragment('$ne', day) or {}), '$type': bson_type}
 
     mongo_operator: str = _ORDER_OPERATORS[operator]
 
     return day_granular_fragment(mongo_operator, day) or {mongo_operator: day}
+
+
+def _date_bounds(value: Any, now: datetime) -> tuple[datetime, datetime]:
+    """
+    The first and the last instant a ``between`` bound covers: a whole day, or the evaluation instant for ``'${now}'``
+
+    Args:
+        value (Any): A ``YYYY-MM-DD`` text, a relative date or ``'${now}'``
+        now (datetime): The evaluation instant
+
+    Returns:
+        tuple[datetime, datetime]: The bound's start and end, naive UTC
+    """
+    if value == NOW_TOKEN:
+        instant: datetime = naive_utc(now)
+
+        return instant, instant
+
+    day: datetime = resolve_date(value, now)
+
+    return day, end_of_day(day)
+
+
+def naive_utc(moment: datetime) -> datetime:
+    """
+    An instant as stored dates are read: naive UTC
+
+    Args:
+        moment (datetime): The instant - a naive one is taken as UTC
+
+    Returns:
+        datetime: The same instant, naive
+    """
+    return moment.astimezone(timezone.utc).replace(tzinfo=None) if moment.tzinfo else moment
 
 
 def resolve_date(value: Any, now: datetime) -> datetime:

@@ -96,6 +96,19 @@ class RestAPITestClient(FlaskClient):
         self.content_type = 'application/json'
 
 
+    def token_for(self, public_id: int) -> str:
+        """
+        A Bearer token for the user
+
+        Args:
+            public_id (int): The user's public_id
+
+        Returns:
+            str: The token
+        """
+        return self._token_generator.generate_token(payload={'user': {'public_id': public_id}}).decode('UTF-8')
+
+
     def inject_auth(self, kwargs: dict) -> dict:
         """
         Injects authentication headers into request parameters

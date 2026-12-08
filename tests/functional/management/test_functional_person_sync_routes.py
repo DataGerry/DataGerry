@@ -43,6 +43,9 @@ from cmdb.models.user_model import CmdbUser, CmdbUserKey
 from cmdb.framework.person_types.default_person_types import build_default_person_type
 from cmdb.framework.person_sync.person_sync_constants import PERSON_SYNC_SETTINGS_SECTION
 from cmdb.framework.person_sync.sync_settings import read_sync_settings
+from cmdb.interface.rest_api.routes.user_management_routes.person_sync_route_constants import (
+    PERSON_SYNC_EDIT_RIGHT,
+)
 from tests.utils.type_access_seed import remove_type_access_of_types, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -393,10 +396,15 @@ class TestMappings:
         assert admin_person not in _values(_object(db, EXISTING_GROUP_ID))[PersonGroupField.MEMBERS.value]
 
     def test_a_type_the_callers_acl_denies_is_a_403(self, rest_api, db: Any) -> None:
-        """The sync writes as the system - the caller is judged on what it chose; nothing is mapped"""
-        seed_type_access(db, RIGHTLESS_GROUP_ID, [GROUP_TYPE_ID], [ScopeOperation.VIEW])
+        """The sync writes as the system - the caller is judged on what it chose; nothing is mapped. A caller with the
+        sync right but no assignment on the person group Type"""
+        db[CmdbUserGroup.COLLECTION].update_one({'public_id': RIGHTLESS_GROUP_ID},
+                                                {'$set': {'rights': [PERSON_SYNC_EDIT_RIGHT]}})
+        caller = CmdbUser(public_id=RIGHTLESS_USER_ID, user_name='fn-sync-rightless', active=True,
+                          group_ids=[RIGHTLESS_GROUP_ID])
 
-        response = rest_api.put(f'{SYNC_URL}/groups/{USER_GROUP_ID}', json={'person_group_id': EXISTING_GROUP_ID})
+        response = rest_api.put(f'{SYNC_URL}/groups/{USER_GROUP_ID}', json={'person_group_id': EXISTING_GROUP_ID},
+                                user=caller)
 
         assert response.status_code == HTTPStatus.FORBIDDEN
         assert rest_api.get(f'{SYNC_URL}/groups').get_json()['result']['mappings'] == []

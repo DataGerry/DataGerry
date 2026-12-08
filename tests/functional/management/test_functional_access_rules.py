@@ -150,6 +150,18 @@ class TestANewRole:
             response.get_json()['message']
         assert _counts(database) == before
 
+    def test_a_writing_role_without_a_field_choice_writes_nothing(self, rest_api: Any, database: Any) -> None:
+        """The check and the save answer the same 400"""
+        before = _counts(database)
+        body: dict[str, Any] = _rule({**_role('wizard-no-fields'), 'write_regular_fields': False})
+        checked = rest_api.post(CHECK_URL, json=body)
+        saved = rest_api.post(RULES_URL, json=body)
+
+        assert (checked.status_code, saved.status_code) == (HTTPStatus.BAD_REQUEST, HTTPStatus.BAD_REQUEST)
+        assert checked.get_json()['message'] == saved.get_json()['message'] == \
+            AccessRuleMessage.SCOPE_ROLE_NO_FIELD_CHOICE.value
+        assert _counts(database) == before
+
     def test_a_scope_the_role_cannot_resolve_writes_no_role(self, rest_api: Any, database: Any) -> None:
         """The assignment half refused - no orphan role stays behind"""
         before = _counts(database)
@@ -158,14 +170,13 @@ class TestANewRole:
         assert response.status_code == HTTPStatus.BAD_REQUEST
         assert _counts(database) == before
 
-    def test_a_rule_locking_a_type_writes_nothing(self, rest_api: Any, database: Any) -> None:
-        """Edit without view on a fresh Type: nobody could read it any more"""
+    def test_a_rule_no_group_may_view_a_type_by_is_written(self, rest_api: Any, database: Any) -> None:
+        """Edit without view on a fresh Type: no lock guard - the Type stays the administrators' to view"""
         before = _counts(database)
         response = rest_api.post(RULES_URL, json=_rule(_role(types=[FRESH_TYPE_ID], operations=['edit']), scope='*'))
 
-        assert response.status_code == HTTPStatus.BAD_REQUEST
-        assert AccessRuleMessage.TYPES_LOCKED.value.format(ids=[FRESH_TYPE_ID]) in response.get_json()['message']
-        assert _counts(database) == before
+        assert response.status_code == HTTPStatus.CREATED, response.get_json()
+        assert _counts(database) != before
 
     def test_a_failed_assignment_insert_removes_the_role_again(self, rest_api: Any, database: Any,
                                                                monkeypatch: pytest.MonkeyPatch) -> None:

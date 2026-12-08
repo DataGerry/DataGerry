@@ -37,8 +37,10 @@ from cmdb.models.group_model.effective_rights import EffectiveRights
 from cmdb.interface.route_utils import request_groups
 from cmdb.interface.rest_api.routes.user_management_routes.cmdb_groups.groups_constants import (
     GROUP_ADMIN_MEMBER_MSG,
+    GROUP_CLOUD_DEFAULT_MSG,
     GROUP_MEMBERS_NEED_ACTION_MSG,
     GROUP_MOVE_TARGET_IS_SOURCE_MSG,
+    GROUP_PROTECTED_MSG,
     GROUP_RIGHTS_NOT_HELD_MSG,
     GROUP_UNKNOWN_RIGHTS_MSG,
 )
@@ -48,11 +50,34 @@ from cmdb.models.group_model import (
     GroupKey,
     ADMIN_GROUP_ID,
     MASTER_RIGHT_NAME,
+    ON_PREMISE_PROTECTED_GROUP_IDS,
 )
 # -------------------------------------------------------------------------------------------------------------------- #
 
 # A find projection returning every field, `_id` included
 WHOLE_DOCUMENT: None = None
+
+
+def abort_if_protected_group(groups_manager: GroupsManager, public_id: int, cloud_mode: bool) -> None:
+    """
+    Refuses the delete of a protected bootstrap group: the administrator group everywhere, the default user group in
+    every cloud build - the latter told apart, so the answer says why it stays
+
+    Args:
+        groups_manager (GroupsManager): The groups of the request's database
+        public_id (int): The group to delete
+        cloud_mode (bool): Whether the application runs as a cloud build
+
+    Raises:
+        HTTPException: 400 when the group is protected
+    """
+    if not groups_manager.is_protected_group(public_id, cloud_mode=cloud_mode):
+        return
+
+    if public_id in ON_PREMISE_PROTECTED_GROUP_IDS:
+        abort(400, GROUP_PROTECTED_MSG.format(public_id=public_id))
+
+    abort(400, GROUP_CLOUD_DEFAULT_MSG.format(public_id=public_id))
 
 
 def resolve_move_target(

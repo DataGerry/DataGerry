@@ -62,7 +62,6 @@ COMMENT: str = 'ISO change 42'
 SEARCHED_COMMENT: str = 'quarterly review'
 SECONDS_PER_DAY: int = 86400
 RETENTION_DAYS: int = 30
-UNRESTRICT: dict[str, str] = {'unrestrict': 'true'}
 
 
 def _type(type_id: int) -> dict[str, Any]:
@@ -117,8 +116,7 @@ def _role(rest_api: Any, types: list[int] | None = None) -> int:
 
 def _assign(rest_api: Any, role_id: int) -> int:
     """POST the group's unconditional assignment of the role"""
-    response = rest_api.post(ASSIGNMENTS, json={'group_id': GROUP_ID, 'role_id': role_id, 'scope': '*'},
-                             query_string=UNRESTRICT)
+    response = rest_api.post(ASSIGNMENTS, json={'group_id': GROUP_ID, 'role_id': role_id, 'scope': '*'})
     assert response.status_code == HTTPStatus.CREATED, response.get_json()
 
     return response.get_json()['result_id']
@@ -129,7 +127,7 @@ class TestRecording:
 
     def test_a_create_with_its_comment(self, rest_api, db) -> None:
         """The document after, every key changed, the comment, no group yet; the comment is not stored on it"""
-        response = rest_api.post(CLASSES, json={'name': 'history-class', 'label': 'H', 'comment': COMMENT})
+        response = rest_api.post(CLASSES, json={'name': 'history-class', 'comment': COMMENT})
 
         assert response.status_code == HTTPStatus.CREATED, response.get_json()
         class_id: int = response.get_json()['result_id']
@@ -143,8 +141,7 @@ class TestRecording:
         """The role's update names the group of its assignment; the assignment its group"""
         role_id: int = _role(rest_api)
         _assign(rest_api, role_id)
-        response = rest_api.put(f'{ROLES}/{role_id}', json={'operations': ['view', 'edit']},
-                                query_string=UNRESTRICT)
+        response = rest_api.put(f'{ROLES}/{role_id}', json={'operations': ['view', 'edit']})
 
         assert response.status_code == HTTPStatus.ACCEPTED, response.get_json()
         update: dict[str, Any] = _entries(db, kind='scope_role', action='update')[0]
@@ -155,8 +152,7 @@ class TestRecording:
         """The document before, none after"""
         assignment_id: int = _assign(rest_api, _role(rest_api))
         response = rest_api.delete(f'{ASSIGNMENTS}/{assignment_id}',
-                                   query_string={'comment': COMMENT, **UNRESTRICT,
-                                                 CONFIRM_PARAM: ASSIGNMENT_CONFIRM_WORD})
+                                   query_string={'comment': COMMENT, CONFIRM_PARAM: ASSIGNMENT_CONFIRM_WORD})
 
         assert response.status_code == HTTPStatus.ACCEPTED, response.get_json()
         entry: dict[str, Any] = _entries(db, kind='assignment', action='delete')[0]
@@ -189,7 +185,7 @@ class TestRecording:
     def test_a_group_delete_records_its_assignments(self, rest_api, db) -> None:
         """Under its source"""
         _assign(rest_api, _role(rest_api))
-        response = rest_api.delete(f'/groups/{GROUP_ID}', query_string=UNRESTRICT)
+        response = rest_api.delete(f'/groups/{GROUP_ID}')
 
         assert response.status_code == HTTPStatus.ACCEPTED, response.get_json()
         [entry] = _entries(db, source='group_delete')
@@ -214,7 +210,7 @@ class TestRecording:
 
         monkeypatch.setattr(AccessHistoryManager, 'insert_entries', fail)
 
-        assert rest_api.post(CLASSES, json={'name': 'history-lost', 'label': 'L'}).status_code == \
+        assert rest_api.post(CLASSES, json={'name': 'history-lost'}).status_code == \
             HTTPStatus.INTERNAL_SERVER_ERROR
         assert db[CmdbFieldClass.COLLECTION].count_documents({'name': 'history-lost'}) == 0
 
@@ -228,7 +224,7 @@ class TestRecording:
 
         monkeypatch.setattr(AccessHistoryManager, 'insert_many', store_one_then_fail)
 
-        assert rest_api.post(CLASSES, json={'name': 'history-half', 'label': 'H'}).status_code == \
+        assert rest_api.post(CLASSES, json={'name': 'history-half'}).status_code == \
             HTTPStatus.INTERNAL_SERVER_ERROR
         assert db[CmdbFieldClass.COLLECTION].count_documents({'name': 'history-half'}) == 0
         assert not _entries(db)
@@ -275,8 +271,8 @@ class TestReading:
 
     def test_the_export_holds_exactly_the_searched_entries(self, rest_api) -> None:
         """``?search=`` narrows the export like the list - the searched-then-exported file is what the screen showed"""
-        rest_api.post(CLASSES, json={'name': 'history-searched', 'label': 'S', 'comment': SEARCHED_COMMENT})
-        rest_api.post(CLASSES, json={'name': 'history-other', 'label': 'O', 'comment': COMMENT})
+        rest_api.post(CLASSES, json={'name': 'history-searched', 'comment': SEARCHED_COMMENT})
+        rest_api.post(CLASSES, json={'name': 'history-other', 'comment': COMMENT})
         search: dict[str, str] = {'search': SEARCHED_COMMENT}
 
         listed = rest_api.get(HISTORY, query_string=search).get_json()['results']
@@ -304,7 +300,7 @@ class TestReading:
     def test_the_csv_export_writes_a_formula_comment_as_text(self, rest_api) -> None:
         """A comment a spreadsheet would run opens as text - the stored entry and the JSON export keep it as sent"""
         comment: str = '=HYPERLINK("http://example.invalid","click")'
-        response = rest_api.post(CLASSES, json={'name': 'history-formula', 'label': 'F', 'comment': comment})
+        response = rest_api.post(CLASSES, json={'name': 'history-formula', 'comment': comment})
         assert response.status_code == HTTPStatus.CREATED, response.get_json()
 
         as_csv = rest_api.get(f'{HISTORY}/export', query_string={'format': 'csv'})

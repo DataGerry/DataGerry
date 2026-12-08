@@ -16,8 +16,8 @@
 """
 Unit tests for cmdb.framework.access_engine.access_denial
 
-A Type is denied an operation when restricted and not granted; with every Type restricted the denial is the
-complement of the granted Types, and the filters admit those ($in) instead of excluding ($nin). Several operations
+A Type is denied an operation unless granted (deny by default): the denial is the complement of the granted Types, and
+the filters admit those ($in); an administrator, or a grant on every Type, is denied nothing. Listed ids exclude ($nin). Several operations
 must all be held: the denials join - two lists add up, a complement loses the listed ids, two complements keep what
 both admit. An empty operation list is refused
 """
@@ -29,6 +29,7 @@ from cmdb.framework.access_engine import (
     NO_OPERATION_MESSAGE,
     AccessGrants,
     DeniedTypes,
+    administrator_grants,
     build_grants,
     denied_for,
     denied_types_of,
@@ -150,32 +151,37 @@ class TestOperationList:
 class TestDeniedFor:
     """denied_for + denied_types_of"""
 
-    def test_restricted_and_not_granted(self) -> None:
-        """View on servers granted; routers restricted by another group; the free Type is not restricted"""
+    def test_every_type_not_granted_is_denied(self) -> None:
+        """Deny by default: only the granted Type is admitted - another group's role changes nothing"""
         grants: AccessGrants = _grants([(31, [SERVER_TYPE_ID], ['view'])], [(32, [ROUTER_TYPE_ID], ['view'])])
 
-        assert denied_for(grants, VIEW) == DeniedTypes(ids=frozenset({ROUTER_TYPE_ID}))
-        assert denied_for(grants, EDIT) == DeniedTypes(ids=frozenset({SERVER_TYPE_ID, ROUTER_TYPE_ID}))
-
-    def test_every_type_restricted_is_a_complement(self) -> None:
-        """A role on every Type elsewhere: only the granted Type is admitted"""
-        grants: AccessGrants = _grants([(31, [SERVER_TYPE_ID], ['view'])], [(32, '*', ['view'])])
-
         assert denied_for(grants, VIEW) == DeniedTypes(admitted=frozenset({SERVER_TYPE_ID}))
+        assert denied_for(grants, EDIT) == DeniedTypes(admitted=frozenset())
+
+    def test_no_assignment_denies_everything(self) -> None:
+        """An empty complement"""
+        grants: AccessGrants = _grants([], [(32, '*', ['view'])])
+
+        assert denied_for(grants, VIEW) == DeniedTypes(admitted=frozenset())
+        assert denied_for(grants, VIEW).denies(FREE_TYPE_ID)
 
     def test_granted_on_every_type_denies_nothing(self) -> None:
-        """Whatever is restricted"""
+        """Whatever another group holds"""
         grants: AccessGrants = _grants([(31, '*', ['view'])], [(32, [ROUTER_TYPE_ID], ['edit'])])
 
         assert denied_for(grants, VIEW).denies_nothing()
 
+    def test_an_administrator_is_denied_nothing(self) -> None:
+        """Every operation, with no assignment"""
+        for operation in (VIEW, CREATE, EDIT, DELETE):
+            assert denied_for(administrator_grants(), operation).denies_nothing()
+
     def test_several_operations_must_all_be_held(self) -> None:
-        """View on servers, edit on routers: asking both denies both"""
+        """View on servers, edit on routers: asking both admits neither"""
         grants: AccessGrants = _grants([(31, [SERVER_TYPE_ID], ['view']), (32, [ROUTER_TYPE_ID], ['edit'])], [])
 
-        assert denied_types_of(grants, [VIEW, EDIT]) == DeniedTypes(ids=frozenset({SERVER_TYPE_ID,
-                                                                                   ROUTER_TYPE_ID}))
-        assert denied_types_of(grants, VIEW) == DeniedTypes(ids=frozenset({ROUTER_TYPE_ID}))
+        assert denied_types_of(grants, [VIEW, EDIT]) == DeniedTypes(admitted=frozenset())
+        assert denied_types_of(grants, VIEW) == DeniedTypes(admitted=frozenset({SERVER_TYPE_ID}))
 
 
 class TestCriteria:
@@ -212,11 +218,11 @@ class TestCriteria:
 
 
 def test_operations_allowed() -> None:
-    """Per Type, in enum order; the free Type everything"""
+    """Per Type, in enum order; a Type no own role names nothing"""
     grants: AccessGrants = _grants([(31, [SERVER_TYPE_ID], ['delete', 'view'])], [(32, [ROUTER_TYPE_ID], ['view'])])
 
     assert operations_allowed(grants, [SERVER_TYPE_ID, ROUTER_TYPE_ID, FREE_TYPE_ID]) == {
         SERVER_TYPE_ID: [VIEW, DELETE],
         ROUTER_TYPE_ID: [],
-        FREE_TYPE_ID: [VIEW, CREATE, EDIT, DELETE],
+        FREE_TYPE_ID: [],
     }

@@ -73,8 +73,8 @@ class HiddenObjects:
 
     def hides_anything(self) -> bool:
         """
-        Whether anything can be hidden from the reader - a Type not held in full (a conditionally held one among them,
-        or every Type but some when every Type is restricted). Answered from the grants alone: no Type or object is read
+        Whether anything can be hidden from the reader - a Type not held in full (a conditionally held one among
+        them). Answered from the grants alone: no Type or object is read
 
         The probe ahead of a judgement: False lets a caller skip its reads, True sends it to ``hidden_ids`` /
         ``hides`` / ``object_criteria``, which judge the objects themselves

@@ -30,8 +30,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from cmdb.manager.generic_manager import GenericManager
-from cmdb.manager.groups_manager import GroupsManager, PROTECTED_GROUP_IDS
-from cmdb.models.group_model import CmdbUserGroup, MASTER_RIGHT_NAME
+from cmdb.manager.groups_manager import GroupsManager
+from cmdb.models.group_model import ADMIN_GROUP_ID, USER_GROUP_ID, CmdbUserGroup, MASTER_RIGHT_NAME
 from cmdb.models.right_model.all_rights import ALL_RIGHTS, ALL_RIGHT_NAMES, ALL_RIGHTS_FLAT, flat_rights_tree
 
 from cmdb.errors.database import DocumentLockTimeoutError, DocumentNetworkError
@@ -52,8 +52,8 @@ NEW_GROUP_PUBLIC_ID: int = 17
 MISSING_GROUP_PUBLIC_ID: int = 9999
 REGULAR_GROUP_PUBLIC_ID: int = 5
 QUERY_TOTAL: int = 12
-ADMIN_GROUP_PUBLIC_ID: int = PROTECTED_GROUP_IDS[0]
-USER_GROUP_PUBLIC_ID: int = PROTECTED_GROUP_IDS[1]
+ADMIN_GROUP_PUBLIC_ID: int = ADMIN_GROUP_ID
+USER_GROUP_PUBLIC_ID: int = USER_GROUP_ID
 
 SAMPLE_GROUP_DICT: dict[str, Any] = {'public_id': NEW_GROUP_PUBLIC_ID, 'name': 'g', 'label': 'G', 'rights': []}
 SERIALIZED_GROUP_DICT: dict[str, Any] = {'public_id': NEW_GROUP_PUBLIC_ID, 'name': 'g', 'label': 'G', 'rights': ['r']}
@@ -305,16 +305,24 @@ class TestGetGroups:
 
 
 class TestIsProtectedGroup:
-    """``is_protected_group`` reports membership in ``PROTECTED_GROUP_IDS``."""
+    """``is_protected_group``: the administrator group everywhere, the default user group in the cloud only"""
 
-    @pytest.mark.parametrize('protected_id', [ADMIN_GROUP_PUBLIC_ID, USER_GROUP_PUBLIC_ID])
-    def test_bootstrap_ids_are_protected(self, protected_id: int) -> None:
-        """The bootstrap admin / user group ids are reported as protected."""
-        assert GroupsManager.is_protected_group(_mock_manager(), protected_id) is True
+    @pytest.mark.parametrize('cloud_mode', [True, False], ids=['cloud', 'on-premise'])
+    def test_the_administrator_group_is_always_protected(self, cloud_mode: bool) -> None:
+        """Both modes"""
+        assert GroupsManager.is_protected_group(_mock_manager(), ADMIN_GROUP_PUBLIC_ID, cloud_mode=cloud_mode) is True
 
-    def test_regular_id_is_not_protected(self) -> None:
+    @pytest.mark.parametrize('cloud_mode', [True, False], ids=['cloud', 'on-premise'])
+    def test_the_user_group_is_protected_in_the_cloud_only(self, cloud_mode: bool) -> None:
+        """Deletable on premise"""
+        assert GroupsManager.is_protected_group(_mock_manager(), USER_GROUP_PUBLIC_ID,
+                                                cloud_mode=cloud_mode) is cloud_mode
+
+    @pytest.mark.parametrize('cloud_mode', [True, False], ids=['cloud', 'on-premise'])
+    def test_regular_id_is_not_protected(self, cloud_mode: bool) -> None:
         """A regular group id is not protected."""
-        assert GroupsManager.is_protected_group(_mock_manager(), REGULAR_GROUP_PUBLIC_ID) is False
+        assert GroupsManager.is_protected_group(_mock_manager(), REGULAR_GROUP_PUBLIC_ID,
+                                                cloud_mode=cloud_mode) is False
 
 
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -582,8 +590,9 @@ class TestDeleteGroup:
         mgr.is_protected_group.return_value = True
 
         with pytest.raises(GroupsManagerDeleteError):
-            GroupsManager.delete_group(mgr, ADMIN_GROUP_PUBLIC_ID)
+            GroupsManager.delete_group(mgr, ADMIN_GROUP_PUBLIC_ID, cloud_mode=True)
 
+        mgr.is_protected_group.assert_called_once_with(ADMIN_GROUP_PUBLIC_ID, cloud_mode=True)
         mgr.delete_item.assert_not_called()
 
     def test_unprotected_id_delegates_to_delete_item(self) -> None:
@@ -592,7 +601,7 @@ class TestDeleteGroup:
         mgr.is_protected_group.return_value = False
         mgr.delete_item.return_value = True
 
-        result = GroupsManager.delete_group(mgr, REGULAR_GROUP_PUBLIC_ID)
+        result = GroupsManager.delete_group(mgr, REGULAR_GROUP_PUBLIC_ID, cloud_mode=False)
 
         mgr.delete_item.assert_called_once_with(REGULAR_GROUP_PUBLIC_ID)
         assert result is True

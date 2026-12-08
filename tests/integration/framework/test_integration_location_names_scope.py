@@ -16,8 +16,8 @@
 """
 Integration tests: the location names an export or a document prints are only those of nodes the reader may see
 
-Against real location nodes and real access rules: a node of a Type nobody may read, a readable node below it and one
-beside it. The hidden node and the node below it give no name; the one beside it does; an internal caller (no user)
+Against real location nodes and real access rules: a reader granted view on one Type only, a node of the Type no role
+names, a readable node below it and one beside it. The hidden node and the node below it give no name; the one beside it does; an internal caller (no user)
 gets every name
 """
 from typing import Any, Iterator
@@ -31,7 +31,8 @@ from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
 from cmdb.framework.location_names import readable_location_names
 from tests.utils.ipam_doc_builders import make_type_doc
-from tests.utils.type_access_seed import lock_types, remove_type_access
+from cmdb.models.access_model import ScopeOperation
+from tests.utils.type_access_seed import remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 pytestmark = pytest.mark.usefixtures('rest_api_app_context')
@@ -42,6 +43,8 @@ NODE_BESIDE, NODE_HIDDEN, NODE_BELOW = 49811, 49812, 49813
 NODE_IDS: list[int] = [NODE_BESIDE, NODE_HIDDEN, NODE_BELOW]
 NAMES: dict[int, str] = {NODE_BESIDE: 'beside', NODE_HIDDEN: 'hidden', NODE_BELOW: 'below'}
 ADMIN: CmdbUser = CmdbUser(public_id=1, user_name='admin', active=True, group_ids=[1])
+READER_GROUP_ID: int = 49831
+READER: CmdbUser = CmdbUser(public_id=49832, user_name='loc-names-reader', active=True, group_ids=[READER_GROUP_ID])
 
 
 def _node(public_id: int, parent: int, object_id: int, type_id: int) -> dict[str, Any]:
@@ -52,7 +55,8 @@ def _node(public_id: int, parent: int, object_id: int, type_id: int) -> dict[str
 
 @pytest.fixture(autouse=True)
 def _seed(database_manager: MongoDatabaseManager, database_name: str) -> Iterator[None]:
-    """The two Types and three nodes: beside (open), hidden (locked Type), below (open, under the hidden one)"""
+    """The two Types and three nodes: beside (open), hidden (no role names its Type), below (open, under the hidden
+    one)"""
     types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
     nodes = database_manager.get_collection(CmdbLocation.COLLECTION, database_name)
     types.delete_many({'public_id': {'$in': [OPEN_TYPE, HIDDEN_TYPE]}})
@@ -71,11 +75,11 @@ def _seed(database_manager: MongoDatabaseManager, database_name: str) -> Iterato
     types.delete_many({'public_id': {'$in': [OPEN_TYPE, HIDDEN_TYPE]}})
 
 
-@pytest.fixture(name='locked')
-def fixture_locked(database_manager: MongoDatabaseManager, database_name: str) -> Iterator[None]:
-    """Restricts the hidden Type so nobody - the administrator included - may read its objects"""
+@pytest.fixture(name='granted')
+def fixture_granted(database_manager: MongoDatabaseManager, database_name: str) -> Iterator[None]:
+    """Grants the reader's group view on the open Type alone"""
     database = database_manager.connector.client.get_database(database_name)
-    seeded = lock_types(database, [HIDDEN_TYPE])
+    seeded = seed_type_access(database, READER_GROUP_ID, [OPEN_TYPE], [ScopeOperation.VIEW])
 
     yield
 
@@ -88,18 +92,19 @@ def fixture_locations_manager(database_manager: MongoDatabaseManager) -> Locatio
     return LocationsManager(database_manager)
 
 
-@pytest.mark.usefixtures('locked')
+@pytest.mark.usefixtures('granted')
 def test_a_hidden_node_and_the_node_below_it_give_no_name(locations_manager: LocationsManager) -> None:
     """Only the node beside the hidden one is named"""
-    assert readable_location_names(locations_manager, NODE_IDS, ADMIN) == {NODE_BESIDE: 'beside'}
+    assert readable_location_names(locations_manager, NODE_IDS, READER) == {NODE_BESIDE: 'beside'}
 
 
-def test_without_a_lock_every_name_is_given(locations_manager: LocationsManager) -> None:
-    """The control: nothing hidden, all three named"""
+@pytest.mark.usefixtures('granted')
+def test_an_administrator_gets_every_name(locations_manager: LocationsManager) -> None:
+    """The control: nothing hidden from the administrators, all three named"""
     assert readable_location_names(locations_manager, NODE_IDS, ADMIN) == NAMES
 
 
-@pytest.mark.usefixtures('locked')
+@pytest.mark.usefixtures('granted')
 def test_an_internal_caller_gets_every_name(locations_manager: LocationsManager) -> None:
     """No user - no judgement"""
     assert readable_location_names(locations_manager, NODE_IDS, None) == NAMES

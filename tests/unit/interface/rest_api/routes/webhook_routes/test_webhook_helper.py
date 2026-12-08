@@ -619,7 +619,7 @@ class TestSendWebhookEventOwnerScope:
     def _wire(monkeypatch: pytest.MonkeyPatch, webhooks: list, types_manager, users_manager,
               access: Mapping[int, Mapping[int, list[ScopeOperation]]] | None = None) -> _StubEventManager:
         """Routes the four managers to their stubs and makes every POST a 200 - the access engine answering from the
-        given access rules (none: every Type unrestricted)"""
+        given access rules (none: the stub lets everyone do everything on every Type)"""
         decide_by_type_access(monkeypatch, access or {})
         event_manager = _StubEventManager()
         managers = {'WEBHOOKS': _StubWebhooksManager(webhooks), 'TYPES': types_manager,

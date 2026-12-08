@@ -62,9 +62,9 @@ def create_access_rule(data: dict[str, Any], request_user: CmdbUser) -> Response
 
     Raises:
         HTTPException: 400 for a body failing the schema or the write rules of either half, a taken name or an
-            assignment already held, or a Type locked or opened (unless ``?unrestrict=true``); 403 for a new role
-            without ``base.access.scoperole.edit`` + ``base.access.assignment.edit``, a role beyond the caller's own
-            access (its own group, or a delegate's); 500 when a failed write could not be undone
+            assignment already held, or an assignment for the administrator group; 403 for a new role without
+            ``base.access.scoperole.edit`` + ``base.access.assignment.edit``, a role beyond the caller's own access
+            (its own group, or a delegate's); 500 when a failed write could not be undone
 
     Returns:
         InsertSingleResponse: 201 - ``{role_id, role_reused, assignment_id, result: {role, assignment}}``, the

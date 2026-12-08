@@ -20,7 +20,8 @@ A user holds the union of their groups' ACL entries: a type is granted when the 
 permission - one group may hold READ and another CREATE. The type ACL's own frozen listing reading
 (``build_denied_types_criteria``) runs against seeded types; the access engine - fed the access rules the seeded ACLs
 translate to - must answer alike, both as a listing (``permitted_types_criteria``) and per type
-(``type_document_reachable``), for every type
+(``type_document_reachable``), for every type but the switched-off one: the groups are outside the administrator
+group, so the engine denies a Type without an activated ACL by default, where the frozen reading left it open
 """
 from collections.abc import Iterator
 from types import SimpleNamespace
@@ -39,9 +40,9 @@ from tests.utils.type_access_seed import SeededAccess, remove_type_access, store
 # The engine reads the stored access rules through the ManagerProvider - it needs the REST app's context
 pytestmark = pytest.mark.usefixtures('rest_api_app_context')
 
-GROUP_A: int = 1
-GROUP_B: int = 2
-GROUP_C: int = 3
+GROUP_A: int = 96601
+GROUP_B: int = 96602
+GROUP_C: int = 96603
 USER_GROUPS: list[int] = [GROUP_A, GROUP_B]
 
 READ: str = AccessControlPermission.READ.value
@@ -111,11 +112,11 @@ def test_the_groups_combine_in_the_listing(
 @pytest.mark.parametrize('permissions, expected', EXPECTED_DENIED, ids=EXPECTED_DENIED_IDS)
 def test_the_permitted_listing_is_the_complement(
         types: Any, permissions: list[AccessControlPermission], expected: set[int]) -> None:
-    """The engine's listing permits exactly what the type ACL does not deny"""
+    """The engine's listing permits exactly what the type ACL does not deny, the switched-off type aside"""
     user: SimpleNamespace = SimpleNamespace(group_ids=USER_GROUPS)
 
     permitted: set[int] = _matching(types, permitted_types_criteria(user, permission_operations(permissions)))
-    assert permitted == set(ALL_TYPE_IDS) - expected
+    assert permitted == set(ALL_TYPE_IDS) - expected - {SWITCHED_OFF}
 
 
 @pytest.mark.parametrize('group_ids', [[GROUP_A], [GROUP_B], [GROUP_C], USER_GROUPS, [GROUP_A, GROUP_B, GROUP_C]],
@@ -123,8 +124,8 @@ def test_the_permitted_listing_is_the_complement(
 @pytest.mark.parametrize('permission', list(AccessControlPermission), ids=lambda permission: permission.value)
 def test_a_single_type_read_agrees_with_the_listing(
         types: Any, group_ids: list[int], permission: AccessControlPermission) -> None:
-    """The engine's decision on one type document, its listing and the type ACL's listing never disagree, for any
-    group set"""
+    """The engine's decision on one type document and its listing never disagree, for any group set; both deny what
+    the type ACL's listing denies, and the switched-off type besides"""
     denied_by_listing: set[int] = _matching(types, build_denied_types_criteria(group_ids, permission))
     user: SimpleNamespace = SimpleNamespace(group_ids=group_ids)
     permitted_by_engine: set[int] = _matching(types, permitted_types_criteria(user, permission_operations(permission)))
@@ -134,8 +135,8 @@ def test_a_single_type_read_agrees_with_the_listing(
         if not type_document_reachable(user, permission_operations(permission), document)
     }
 
-    assert denied_by_listing == denied_by_single_read
-    assert permitted_by_engine == set(ALL_TYPE_IDS) - denied_by_listing
+    assert denied_by_listing | {SWITCHED_OFF} == denied_by_single_read
+    assert permitted_by_engine == set(ALL_TYPE_IDS) - denied_by_single_read
 
 
 def test_no_groups_are_a_valid_query_denying_every_activated_acl(types: Any) -> None:

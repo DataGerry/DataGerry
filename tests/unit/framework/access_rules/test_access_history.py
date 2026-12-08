@@ -43,10 +43,11 @@ from cmdb.framework.access_rules.access_history import (
     json_chunks,
 )
 from cmdb.models.access_model import SYSTEM_FIELD_CLASS, AccessHistoryKey, HistoryKind
+from cmdb.models.group_model import ADMIN_GROUP_ID
 # -------------------------------------------------------------------------------------------------------------------- #
 
 NOW: datetime = datetime(2026, 11, 26, tzinfo=timezone.utc)
-SERVER, OPEN = 11, 12
+SERVER, UNNAMED = 11, 12
 WRITERS, READERS, OTHERS = 21, 22, 23
 
 
@@ -76,17 +77,18 @@ def test_assignment_groups() -> None:
 
 
 def test_the_groups_writing_a_field() -> None:
-    """On a restricted Type by a role writing the class; on an open Type every group"""
+    """By a role writing the class; on a Type no role names only the administrator group"""
     def grants(group_id: int, classes: list[str]) -> Any:
         return build_grants([{'public_id': group_id, 'group_id': group_id, 'role_id': 31, 'scope': '*'}],
                             [{'public_id': 31, 'types': [SERVER], 'operations': ['view', 'edit'],
                               'write_regular_fields': False, 'field_classes': classes}], [group_id])
 
-    by_group = {WRITERS: grants(WRITERS, ['compliance']), READERS: grants(READERS, [])}
+    by_group = {WRITERS: grants(WRITERS, ['compliance']), READERS: grants(READERS, []),
+                ADMIN_GROUP_ID: grants(ADMIN_GROUP_ID, [])}
 
-    assert groups_writing_field(by_group, ['compliance'], [SERVER]) == {WRITERS}
-    assert groups_writing_field(by_group, [None, 'compliance'], [SERVER]) == {WRITERS}
-    assert groups_writing_field(by_group, ['compliance'], [OPEN]) == {WRITERS, READERS}
+    assert groups_writing_field(by_group, ['compliance'], [SERVER]) == {WRITERS, ADMIN_GROUP_ID}
+    assert groups_writing_field(by_group, [None, 'compliance'], [SERVER]) == {WRITERS, ADMIN_GROUP_ID}
+    assert groups_writing_field(by_group, ['compliance'], [UNNAMED]) == {ADMIN_GROUP_ID}
 
 
 @pytest.mark.parametrize('operations, conditional', [(['view', 'create'], False), (['view', 'edit'], True)])
@@ -104,7 +106,7 @@ def test_nobody_writes_a_system_field() -> None:
     """Not even on an open Type"""
     grants = build_grants([], [], [READERS])
 
-    assert not groups_writing_field({READERS: grants}, [SYSTEM_FIELD_CLASS], [OPEN])
+    assert not groups_writing_field({READERS: grants}, [SYSTEM_FIELD_CLASS], [UNNAMED])
 
 
 @pytest.mark.parametrize('entries', [[], [{'public_id': 1, 'time': NOW}, {'public_id': 2, 'comment': 'a "b"'}]],

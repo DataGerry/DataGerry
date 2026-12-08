@@ -51,6 +51,7 @@ from cmdb.framework.scope_compiler import (
     compile_scope,
     document_matches,
     field_views_of_document,
+    is_object_key,
     resolve_scope_fields,
     scope_field_names,
     scope_references,
@@ -328,7 +329,8 @@ def _compared_names(entry: GrantEntry) -> list[str]:
 def _compared_field_carriers(user: CmdbUser, entries: tuple[GrantEntry, ...]) -> list[dict[str, Any]]:
     """
     The Types the conditions' fields are resolved against: those of the roles carrying a compared field - a Type
-    without one adds nothing to the resolution, and conditions comparing no field (only blocks) read no Type at all
+    without one adds nothing to the resolution, and conditions comparing no field (only blocks, or only the object's
+    own keys) read no Type at all
 
     Args:
         user (CmdbUser): The user the request is made for
@@ -340,7 +342,7 @@ def _compared_field_carriers(user: CmdbUser, entries: tuple[GrantEntry, ...]) ->
     Returns:
         list[dict[str, Any]]: The Types' public_id, fields and render meta
     """
-    names: list[str] = sorted({name for entry in entries for name in _compared_names(entry)})
+    names: list[str] = sorted({name for entry in entries for name in _compared_names(entry) if not is_object_key(name)})
 
     if not names:
         return []

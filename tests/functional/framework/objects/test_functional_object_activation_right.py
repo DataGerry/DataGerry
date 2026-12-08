@@ -30,6 +30,7 @@ from typing import Any
 import pytest
 
 from cmdb.database import MongoDatabaseManager
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.group_model import CmdbUserGroup
 from cmdb.models.log_model.cmdb_meta_log import CmdbMetaLog
 from cmdb.models.log_model.log_action_enum import LogAction
@@ -44,10 +45,12 @@ from tests.functional.framework.objects.objects_route_helpers import (
     NAME_FIELD,
     ORIGINAL_VALUE,
     ROUTE_URL,
+    TYPE_ID,
     UPDATED_VALUE,
     object_doc,
     object_payload,
 )
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 FIRST_ID: int = 93731
@@ -69,7 +72,8 @@ ACTIVATION_MESSAGE: str = ACTIVATION_RIGHT_MISSING_MESSAGE.format(
 
 @pytest.fixture(name='collections', autouse=True)
 def fixture_collections(database_manager: MongoDatabaseManager, database_name: str):
-    """Two active objects, an edit-only group and a group with the activation right too, one user each."""
+    """Two active objects, an edit-only group and a group with the activation right too, one user each - both groups
+    hold every operation on the objects' Type"""
     def collection(name: str) -> Any:
         return database_manager.get_collection(name, database_name)
 
@@ -90,9 +94,13 @@ def fixture_collections(database_manager: MongoDatabaseManager, database_name: s
         {'public_id': ACTIVATOR_ID, 'user_name': ACTIVATOR_NAME, 'active': True, 'group_ids': [ACTIVATOR_GROUP_ID],
          'registration_time': datetime.now(timezone.utc)},
     ])
+    database = database_manager.connector.client.get_database(database_name)
+    access: SeededAccess = seed_type_access(database, EDITOR_GROUP_ID, [TYPE_ID], list(ScopeOperation)).merged(
+        seed_type_access(database, ACTIVATOR_GROUP_ID, [TYPE_ID], list(ScopeOperation)))
 
     yield collections
 
+    remove_type_access(database, access)
     _purge(collections)
 
 

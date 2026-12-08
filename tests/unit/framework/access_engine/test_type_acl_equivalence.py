@@ -14,14 +14,15 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Unit tests: the access engine fed by the translated type ACLs decides exactly as the type ACLs do
+Unit tests: the translated type ACLs, read as the release the ACL was replaced in, decide exactly as the type ACLs do
 
 For generated scenarios (see tests/utils/type_acl_scenarios.py), every membership of up to three existing groups and
 every permission list: each Type's answer of the type ACL (its own frozen reading ``acl_grants_access`` on the
-stored ``acl``, every permission held - not the access helpers, which now ask the engine) equals the engine's
-(``denied_types_of``), an object of a gone Type passes both, and the single-object decision (``decide``) for each
-operation equals the type ACL's - an edit changing a field included. A user still carrying a deleted group
-is the one intended difference (E7): the engine answers as the type ACL does for the user without that group
+stored ``acl``, every permission held) equals the frozen reading of the translated roles and assignments
+(``translated_allows`` - a Type no translated role names is open, the administrators not exempt), the reading the
+migration's self-check (``acl_differences``) judges by; an object of a gone Type passes both. Today's engine denies by
+default and is deliberately not compared. A user still carrying a deleted group is the one intended difference (E7):
+the translation answers as the type ACL does for the user without that group
 """
 from typing import Any
 
@@ -30,17 +31,16 @@ import pytest
 from cmdb.framework.access_engine import (
     PERMISSION_OPERATIONS,
     AccessGrants,
+    TypeSet,
+    assemble_grants,
     assignment_documents,
-    build_grants,
-    decide,
-    denied_types_of,
-    permission_operations,
     role_documents,
     translate_type_acls,
 )
-from cmdb.models.access_model import AccessControlPermission, ScopeOperation
+from cmdb.framework.access_engine.access_grants import grant_entries
+from cmdb.framework.access_engine.type_acl_migration import translated_allows
+from cmdb.models.access_model import AccessControlPermission
 from cmdb.models.group_model import ADMIN_GROUP_ID
-from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
 from cmdb.models.user_model import CmdbUser
 from cmdb.framework.access_engine.legacy_type_acl import ACL_FIELD, acl_grants_access
 from tests.utils.type_acl_scenarios import (
@@ -90,37 +90,39 @@ def _acl_allows(type_document: dict[str, Any], user: CmdbUser, permissions: list
                for permission in permissions)
 
 
-def _object_states(operation: ScopeOperation, type_id: int) -> dict[str, Any]:
-    """The before / after an operation is judged on - an edit changes a field"""
-    before: dict[str, Any] = {'public_id': 9951, 'type_id': type_id,
-                              'fields': [{'name': 'hostname', 'value': 'old', 'type': 'text'}]}
-    after: dict[str, Any] = {**before, 'fields': [{'name': 'hostname', 'value': 'new', 'type': 'text'}]}
+class _Translation:
+    """The translated roles and assignments of one scenario, read by the frozen rule"""
 
-    return {ScopeOperation.VIEW: {'before': before}, ScopeOperation.DELETE: {'before': before},
-            ScopeOperation.CREATE: {'after': after}, ScopeOperation.EDIT: {'before': before, 'after': after}}[operation]
+    def __init__(self, roles: list[dict[str, Any]], assignments: list[dict[str, Any]]) -> None:
+        self.roles_by_id: dict[int, dict[str, Any]] = {role['public_id']: role for role in roles}
+        self.assignments: list[dict[str, Any]] = assignments
+        self.restricted: TypeSet = TypeSet.union_of(TypeSet.from_role_types(role['types']) for role in roles)
+
+    def grants(self, group_ids: tuple[int, ...]) -> AccessGrants:
+        """The grants of a user in the groups - no administrator exemption"""
+        return assemble_grants(grant_entries(self.assignments, self.roles_by_id, group_ids))
+
+    def allows(self, grants: AccessGrants, permissions: list[AccessControlPermission], type_id: int) -> bool:
+        """Every permission held on the Type"""
+        return all(translated_allows(grants, self.restricted, PERMISSION_OPERATIONS[permission], type_id)
+                   for permission in permissions)
 
 
-def _mismatches(types: list[dict[str, Any]], grants: AccessGrants, user: CmdbUser) -> list[str]:
-    """Every answer of the engine that differs from the type ACL's, for one user"""
+def _mismatches(types: list[dict[str, Any]], translation: _Translation, grants: AccessGrants,
+                user: CmdbUser) -> list[str]:
+    """Every answer of the translation that differs from the type ACL's, for one user"""
     found: list[str] = []
 
     for permissions in PERMISSION_LISTS:
-        denied = denied_types_of(grants, permission_operations(permissions))
         names: list[str] = [permission.value for permission in permissions]
 
         for type_document in types:
-            if _acl_allows(type_document, user, permissions) == denied.denies(type_document['public_id']):
+            if _acl_allows(type_document, user, permissions) != translation.allows(grants, permissions,
+                                                                                    type_document['public_id']):
                 found.append(f"type {type_document['public_id']} {names} groups {user.group_ids}")
 
-        if denied.denies(GONE_TYPE_ID):
+        if not translation.allows(grants, permissions, GONE_TYPE_ID):
             found.append(f'gone type {names} groups {user.group_ids}')
-
-    for type_document in types:
-        for permission, operation in PERMISSION_OPERATIONS.items():
-            decided: bool = decide(grants, operation, **_object_states(operation, type_document['public_id'])).allowed
-
-            if decided != _acl_allows(type_document, user, [permission]):
-                found.append(f"decide {operation.value} type {type_document['public_id']} groups {user.group_ids}")
 
     return found
 
@@ -129,27 +131,27 @@ def _mismatches(types: list[dict[str, Any]], grants: AccessGrants, user: CmdbUse
 def test_the_engine_decides_as_the_type_acl(number: int) -> None:
     """Every membership, every permission list, every Type"""
     types: list[dict[str, Any]] = scenario(number, TYPE_IDS)
-    roles, assignments = _engine_documents(types)
+    translation: _Translation = _Translation(*_engine_documents(types))
     found: list[str] = []
 
     for group_ids in USER_GROUP_SETS:
-        found += _mismatches(types, build_grants(assignments, roles, group_ids), _user(group_ids))
+        found += _mismatches(types, translation, translation.grants(group_ids), _user(group_ids))
 
     assert not found, f'scenario {number}: {found[:MAX_REPORTED]}'
 
 
 def test_a_deleted_group_is_the_one_difference() -> None:
-    """A user still carrying a gone group: the engine answers as the type ACL for the user without it - and the two
-    differ somewhere, so the case is really exercised"""
+    """A user still carrying a gone group: the translation answers as the type ACL for the user without it - and the
+    two differ somewhere, so the case is really exercised"""
     with_gone: tuple[int, ...] = (OPERATOR_GROUP_ID, GONE_GROUP_ID)
     differs: int = 0
 
     for number in range(SCENARIO_COUNT):
         types: list[dict[str, Any]] = scenario(number, TYPE_IDS)
-        roles, assignments = _engine_documents(types)
-        grants: AccessGrants = build_grants(assignments, roles, with_gone)
+        translation: _Translation = _Translation(*_engine_documents(types))
+        grants: AccessGrants = translation.grants(with_gone)
 
-        assert not _mismatches(types, grants, _user((OPERATOR_GROUP_ID,))), f'scenario {number}'
-        differs += len(_mismatches(types, grants, _user(with_gone)))
+        assert not _mismatches(types, translation, grants, _user((OPERATOR_GROUP_ID,))), f'scenario {number}'
+        differs += len(_mismatches(types, translation, grants, _user(with_gone)))
 
     assert differs
