@@ -19,7 +19,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, injec
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
-import { Observable, finalize, forkJoin, map } from 'rxjs';
+import { Observable, concatMap, finalize, forkJoin, from, last, map, of } from 'rxjs';
 
 import { CoreModule } from 'src/app/core/core.module';
 import { LoaderService } from 'src/app/core/services/loader.service';
@@ -33,12 +33,17 @@ import {
     FieldClassForm
 } from '../../models/field-class.model';
 import { AccessTypeOptionsService } from '../../services/access-type-options.service';
+import { FieldProtectionUpdate } from '../../models/field-protection.model';
 import { FieldClassService } from '../../services/field-class.service';
 import { FieldProtectionService } from '../../services/field-protection.service';
 import { ACCESS_COMMENT_HINT, commentError, createCommentControl } from '../../utils/access-comment.utils';
 import { accessErrorMessage } from '../../utils/access-error.utils';
 import { fieldClassNameValidator, notBlankValidator } from '../../utils/access-validators.utils';
-import { matchesFieldClassFieldOption, toFieldClassFieldOptions } from '../../utils/field-protection.utils';
+import {
+    fieldKeysWithClass,
+    matchesFieldClassFieldOption,
+    toFieldClassFieldOptions
+} from '../../utils/field-protection.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Component({
@@ -51,7 +56,7 @@ import { matchesFieldClassFieldOption, toFieldClassFieldOptions } from '../../ut
 export class FieldClassModalComponent implements OnInit {
     /** Set before open to edit; left null to create. */
     public fieldClass: FieldClass | null = null;
-    /** Offers the regular fields on create; needs the Field Protection right. */
+    /** Offers the class's fields and the regular ones; needs the Field Protection right. */
     public canPickFields = false;
 
     public readonly activeModal = inject(NgbActiveModal);
@@ -67,6 +72,8 @@ export class FieldClassModalComponent implements OnInit {
     public readonly fieldOptions = signal<FieldClassFieldOption[]>([]);
     public readonly fieldsLoading = signal(false);
     public readonly fieldSearch = matchesFieldClassFieldOption;
+    /** The class's fields when the dialog opened, to save only what changed. */
+    private initialFieldKeys: string[] = [];
 
     public readonly form: FieldClassForm = new FormGroup({
         name: new FormControl('', {
@@ -96,7 +103,13 @@ export class FieldClassModalComponent implements OnInit {
     }
 
     public get showsFieldPicker(): boolean {
-        return !this.isEditMode && this.canPickFields;
+        return this.canPickFields;
+    }
+
+    public get fieldsHint(): string {
+        return this.isEditMode
+            ? 'Fields in this class. A field you remove becomes a regular field again.'
+            : 'Optional. Fields without a class that get this class now. Set their audit flag, required and pattern under Field Protection.';
     }
 
 /* --------------------------------------------------- LIFE CYCLE --------------------------------------------------- */
@@ -190,8 +203,12 @@ export class FieldClassModalComponent implements OnInit {
         const { name, description, fields, comment } = this.form.getRawValue();
 
         if (this.fieldClass) {
-            return this.fieldClassService.putFieldClass(this.fieldClass.public_id, { description }, comment)
-                .pipe(map(saved => `Field class "${saved.name}" was saved.`));
+            const fieldClass = this.fieldClass;
+
+            return this.fieldClassService.putFieldClass(fieldClass.public_id, { description }, comment).pipe(
+                concatMap(() => this.saveFieldChanges(fieldClass.name, fields, comment)),
+                map(() => `Field class "${fieldClass.name}" was saved.`)
+            );
         }
 
         const picked = fields.map(key => this.optionsByKey().get(key)?.ref).filter(ref => ref !== undefined);
@@ -217,9 +234,45 @@ export class FieldClassModalComponent implements OnInit {
             }),
             takeUntilDestroyed(this.destroyRef)
         ).subscribe({
-            next: ({ rows, typeLabels }) => this.fieldOptions.set(toFieldClassFieldOptions(rows, typeLabels)),
+            next: ({ rows, typeLabels }) => {
+                const className = this.fieldClass?.name ?? null;
+
+                this.fieldOptions.set(toFieldClassFieldOptions(rows, typeLabels, className));
+
+                if (className) {
+                    this.initialFieldKeys = fieldKeysWithClass(rows, className);
+                    this.form.controls.fields.setValue(this.initialFieldKeys);
+                }
+            },
             error: error => this.toastService.error(accessErrorMessage(error, 'The fields could not be loaded.'))
         });
+    }
+
+
+    /** One request per changed field, in order; the server has no bulk call. */
+    private saveFieldChanges(className: string, pickedKeys: string[], comment: string): Observable<unknown> {
+        const picked = new Set(pickedKeys);
+        const initial = new Set(this.initialFieldKeys);
+        const updates: FieldProtectionUpdate[] = [
+            ...pickedKeys.filter(key => !initial.has(key)).map(key => this.toUpdate(key, className)),
+            ...this.initialFieldKeys.filter(key => !picked.has(key)).map(key => this.toUpdate(key, null))
+        ].filter(update => update !== null);
+
+        if (!updates.length) {
+            return of(null);
+        }
+
+        return from(updates).pipe(
+            concatMap(update => this.fieldProtectionService.updateField(update, comment)),
+            last()
+        );
+    }
+
+
+    private toUpdate(key: string, protection: string | null): FieldProtectionUpdate | null {
+        const ref = this.optionsByKey().get(key)?.ref;
+
+        return ref ? { ...ref, protection } : null;
     }
 
 
