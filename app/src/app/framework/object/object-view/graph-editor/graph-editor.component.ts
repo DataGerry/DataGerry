@@ -745,6 +745,7 @@ export class GraphEditorComponent implements OnInit, AfterViewInit, OnChanges, O
     const modalRef = this.fullscreenModalService.open(this.modalService, NodeDetailsModalComponent, {
       size: 'xl',
       backdrop: 'static',
+      ariaLabelledBy: 'node-details-title',
       scrollable: true,
       windowClass: 'dg-modal-window',
       backdropClass: 'dg-modal-window-backdrop'

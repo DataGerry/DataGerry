@@ -31,6 +31,10 @@
     padding: 24px;
     overflow-y: auto;
     background: white;
+    &:focus-visible {
+      outline: 2px solid var(--dg-brand);
+      outline-offset: -2px;
+    }
   }
   
   .node-configuration {
