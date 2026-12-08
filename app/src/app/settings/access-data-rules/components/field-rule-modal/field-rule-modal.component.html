@@ -102,7 +102,7 @@
 
         @for (row of form.controls.set.controls; track row; let index = $index) {
           <div class="rule-set-row" role="group" [attr.aria-label]="'Field ' + (index + 1)">
-            <app-form-select label="Field" [formControl]="row.controls.field" [items]="fieldOptions()"
+            <app-form-select label="Field" [formControl]="row.controls.field" [items]="fillOptions()"
               bindLabel="label" bindValue="name" placeholder="Select a field..."
               (selectedItemChange)="onSetFieldChange(row)">
             </app-form-select>

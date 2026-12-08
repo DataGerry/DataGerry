@@ -27,6 +27,7 @@ import { DateSimpleComponent } from './date/date-simple.component';
 import { RefSectionSimpleComponent } from './special/ref-section-simple.component';
 import NumberComponent from '../fields/math/number.component';
 import { LinkSimpleComponent } from './text/link-simple.component';
+import { IconSimpleComponent } from './special/icon-simple.component';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 export const simpleComponents: { [type: string]: any } = {
@@ -42,5 +43,6 @@ export const simpleComponents: { [type: string]: any } = {
     'person': PersonSimpleComponent,
     'date': DateSimpleComponent,
     'ref-section-field': RefSectionSimpleComponent,
-    'link': LinkSimpleComponent
+    'link': LinkSimpleComponent,
+    'icon': IconSimpleComponent
 };

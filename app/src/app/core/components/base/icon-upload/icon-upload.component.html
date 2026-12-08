@@ -1,0 +1,37 @@
+<div class="icon-upload" [class.icon-upload--invalid]="invalid() || !!error()">
+    <div class="icon-upload__preview">
+        @if (preview(); as source) {
+        <app-icon-value [value]="source" [label]="label()" [size]="64"></app-icon-value>
+        } @else {
+        <i class="far fa-image icon-upload__placeholder" aria-hidden="true"></i>
+        @if (!hasIcon()) {
+        <span class="visually-hidden">No icon</span>
+        }
+        }
+    </div>
+
+    <div class="icon-upload__body">
+        <input #fileInput class="visually-hidden" type="file" tabindex="-1" [id]="inputId()"
+            [accept]="acceptAttribute" [disabled]="disabled()" [attr.aria-describedby]="descriptionIds()"
+            [attr.aria-invalid]="invalid() || !!error()" (change)="onFilePicked(fileInput)">
+
+        <div class="icon-upload__actions">
+            <app-button #uploadButton variant="outline" tone="neutral" size="sm" icon="fas fa-upload" [label]="uploadText()"
+                [ariaLabel]="uploadAriaLabel()" [ariaDescribedBy]="descriptionIds()"
+                [disabled]="disabled()" (clicked)="fileInput.click()"></app-button>
+            @if (hasIcon()) {
+            <app-button variant="outline" tone="danger" size="sm" icon="far fa-trash-alt" label="Remove icon"
+                [ariaLabel]="removeAriaLabel()" [disabled]="disabled() || reading()" (clicked)="remove()"></app-button>
+            }
+        </div>
+
+        <small class="icon-upload__hint" [id]="inputId() + '-hint'">PNG, JPEG, GIF, WebP or ICO, at most 2 MB</small>
+
+        @if (error(); as message) {
+        <p class="icon-upload__error" [id]="inputId() + '-error'" role="alert">
+            <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
+            {{ message }}
+        </p>
+        }
+    </div>
+</div>

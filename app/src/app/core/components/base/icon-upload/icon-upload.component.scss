@@ -1,0 +1,72 @@
+:host {
+    display: block;
+    min-width: 0;
+}
+
+.icon-upload {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 0.875rem;
+
+    &__preview {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        width: 4.5rem;
+        height: 4.5rem;
+        border: 1px solid var(--dg-border);
+        border-radius: var(--dg-radius-md);
+        background: var(--dg-surface);
+    }
+
+    &--invalid &__preview {
+        border-color: var(--dg-danger);
+    }
+
+    &__placeholder {
+        font-size: 1.5rem;
+        color: var(--dg-muted);
+    }
+
+    &__body {
+        display: flex;
+        flex: 1 1 9rem;
+        flex-direction: column;
+        gap: 0.375rem;
+        min-width: 0;
+    }
+
+    &__actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+    }
+
+    &__hint {
+        font-size: 0.8rem;
+        color: var(--dg-muted);
+    }
+
+    &__error {
+        display: flex;
+        align-items: flex-start;
+        gap: 0.4rem;
+        margin: 0;
+        font-size: 0.82rem;
+        color: var(--dg-danger);
+
+        i {
+            margin-top: 0.15rem;
+            flex-shrink: 0;
+        }
+    }
+}
+
+// Touch screens get 44px targets.
+@media (pointer: coarse) {
+    .icon-upload__actions ::ng-deep .dg-button {
+        --dgb-h: 44px;
+    }
+}

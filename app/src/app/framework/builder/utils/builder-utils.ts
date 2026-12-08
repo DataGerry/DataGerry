@@ -138,6 +138,8 @@ export class BuilderUtils {
                 return 'calendar-alt';
             case 'link':
                 return 'link';
+            case 'icon':
+                return 'image';
             default:
                 return 'font';
         }
