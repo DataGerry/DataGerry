@@ -29,9 +29,16 @@ export class CategoryTreeFilterPipe implements PipeTransform {
   /**
    * Filter the category tree structure by category label
    * Letters will be transformed to lowercase.
+   * Categories without types in their subtree are left out.
    */
-  transform(categoryTree: CmdbCategoryTree, label: string): any {
-    return categoryTree.filter(node =>
+  transform(categoryTree: CmdbCategoryTree, label: string): CmdbCategoryTree {
+    return this.pruneEmptyCategories(categoryTree).filter(node =>
       node.category.label.toLowerCase().includes(label.toLowerCase()));
+  }
+
+  private pruneEmptyCategories(categoryTree: CmdbCategoryTree): CmdbCategoryTree {
+    return (categoryTree ?? [])
+      .map(node => ({ ...node, children: this.pruneEmptyCategories(node.children) }))
+      .filter(node => node.types?.length > 0 || node.children.length > 0);
   }
 }
