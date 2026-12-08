@@ -43,12 +43,9 @@ export interface GroupUsage {
   ldap_default_group: boolean;
   /** Directory group DNs whose LDAP mapping names the group. */
   ldap_group_mappings: Array<string>;
-  /** Types no group could view after the delete; the delete is refused. */
-  locked_type_ids: Array<number>;
-  /** Types no assigned role restricts after the delete; the delete needs unrestrict. */
-  opened_type_ids: Array<number>;
   /** Assignments granting to the group; they are deleted with it. */
   assignment_ids: Array<number>;
+  /** True while the LDAP settings name the group. */
   blocks_delete: boolean;
 }
 

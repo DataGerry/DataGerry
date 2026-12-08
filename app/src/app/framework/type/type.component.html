@@ -4,7 +4,7 @@
 <hr />
 
 <cmdb-table [items]="types" [columns]="columns" [page]="page" [sort]="sort" [id]="id" [tableState]="tableState"
-  [stateEnabled]="true" [emptyMessage]="'No types were found!'" [customButtons]="[addTemplate, exportTemplate]"
+  [stateEnabled]="true" [emptyMessage]="emptyMessage" [customButtons]="[addTemplate, exportTemplate]"
   [totalItems]="totalTypes" [selectEnabled]="selectEnabled" [loading]="loading" [pageSize]="limit"
   (pageChange)="onPageChange($event)" (pageSizeChange)="onPageSizeChange($event)" (sortChange)="onSortChange($event)"
   (selectedChange)="onSelectedChange($event)" (searchChange)="onSearchChange($event)"
