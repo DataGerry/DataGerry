@@ -204,7 +204,8 @@ def delete_or_404(manager: GenericManager, public_id: int) -> None:
 
 
 def create_response(manager: GenericManager, model: type[CmdbDAO], payload: dict[str, Any],
-                    duplicate_message: str, change: ChangeContext) -> Response:
+                    duplicate_message: str, change: ChangeContext,
+                    follow_up: Callable[[WriteLedger], dict[str, Any]] | None = None) -> Response:
     """
     Stores a new document with its history entry and answers it as stored; a unique index refusing it is the
     pre-check's 400
@@ -215,11 +216,13 @@ def create_response(manager: GenericManager, model: type[CmdbDAO], payload: dict
         payload (dict[str, Any]): The judged document, without a public_id
         duplicate_message (str): What a lost uniqueness race says
         change (ChangeContext): The writer, the kind and the comment - recorded in the history
+        follow_up (Callable[[WriteLedger], dict[str, Any]] | None): What goes with the new document - run after it,
+            in the create's ledger, answering what the response adds beside it; None when nothing goes with it
 
     Raises:
         HTTPException: 400 when a unique index refused the document; 404 when it was deleted since it was judged
         Exception: The manager's 'insert' error for any other failure; the history's when its entry could not be
-            written (the document is removed again)
+            written, or the follow-up's own (the document and every follow-up write are undone)
 
     Returns:
         Response: 201 with the stored document and its new id
@@ -231,11 +234,12 @@ def create_response(manager: GenericManager, model: type[CmdbDAO], payload: dict
         ledger.inserted(manager, public_id)
         stored: dict[str, Any] = model.to_json(model.from_data({**payload, CmdbDAO.PUBLIC_ID_KEY: public_id}))
         record_change(change, HistoryAction.CREATE, public_id, None, stored, group_ids, ledger)
+        extra: dict[str, Any] | None = follow_up(ledger) if follow_up is not None else None
 
     # The request's access grants are stale now
     forget_grants()
 
-    return InsertSingleResponse(stored, public_id).make_response()
+    return InsertSingleResponse(stored, public_id, extra=extra).make_response()
 
 
 def _read_or_gone(manager: GenericManager, public_id: int) -> dict[str, Any]:

@@ -107,7 +107,6 @@ class ExplainAnswerKey:
     OBJECT = 'object'
     TYPE_ID = 'type_id'
     TYPE_ACTIVE = 'type_active'
-    RESTRICTED = 'restricted'
     OPERATIONS = 'operations'
     ASSIGNMENTS = 'assignments'
     FIELDS = 'fields'
@@ -403,7 +402,7 @@ def explain_group_access(request_user: CmdbUser, object_id: int) -> dict[str, An
         BaseManagerGetError | ScopeResolutionError: When a read fails
 
     Returns:
-        dict[str, Any]: ``{object, restricted, groups: [{group_id, name, operations, assignments}]}``
+        dict[str, Any]: ``{object, groups: [{group_id, name, operations, assignments}]}``
     """
     document, object_type = _object_and_type(request_user, object_id)
     every_assignment, roles = load_access_rules(request_user)
@@ -424,8 +423,6 @@ def explain_group_access(request_user: CmdbUser, object_id: int) -> dict[str, An
                                              now)
 
     return {ExplainAnswerKey.OBJECT: _object_section(document, object_type),
-            ExplainAnswerKey.RESTRICTED: build_grants(every_assignment, roles, []).is_restricted(
-                object_type.public_id),
             ExplainAnswerKey.GROUPS: [_group_row(group, grants_of[group.public_id], context) for group in groups]}
 
 

@@ -21,13 +21,13 @@ The seed of the DocAPI reference tests: a root object whose document reads into 
   LOCATION_NODE_ID
 * MID - its own plain reference to LEAF
 * LEAF - a name
-* HIDDEN - a type only the admin group may read
+* HIDDEN - a type no role names: only the administrators may read it
 * DECOY - an object whose public_id is LOCATION_NODE_ID: a location field followed as an object reference would
   read this one instead of the location
 * a location node LOCATION_NODE_ID named LOCATION_NAME, a DEFAULT and an OBJECT (legacy) template reading every
   value, and a member of the default user group (who may not read HIDDEN)
 
-Everything is written straight into the collections, with the access rules restricting HIDDEN
+Everything is written straight into the collections, with the default user group granted VIEW on every type but HIDDEN
 """
 from datetime import datetime, timezone
 from typing import Any
@@ -36,7 +36,7 @@ from cmdb.database import MongoDatabaseManager
 from cmdb.framework.docapi.docapi_template.docapi_template import DocapiTemplate
 from cmdb.models.docapi_model.docapi_template_type_enum import DocapiTemplateType
 from cmdb.models.access_model import ScopeOperation
-from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID, USER_GROUP_ID
+from cmdb.models.group_model.group_constants import USER_GROUP_ID
 from cmdb.models.location_model.cmdb_location import CmdbLocation
 from cmdb.models.location_model.location_constants import RootLocationDefault
 from cmdb.models.object_model import CmdbObject
@@ -82,6 +82,7 @@ DECOY_VALUE: str = 'docref-decoy-value'
 LOCATION_NAME: str = 'docref-location-name'
 
 ALL_TYPE_IDS: list[int] = [ROOT_TYPE_ID, MID_TYPE_ID, LEAF_TYPE_ID, HIDDEN_TYPE_ID]
+VISIBLE_TYPE_IDS: list[int] = [ROOT_TYPE_ID, MID_TYPE_ID, LEAF_TYPE_ID]
 ALL_OBJECT_IDS: list[int] = [ROOT_ID, MID_ID, LEAF_ID, HIDDEN_ID, DECOY_ID]
 ALL_TEMPLATE_IDS: list[int] = [DEFAULT_TEMPLATE_ID, OBJECT_TEMPLATE_ID]
 
@@ -173,10 +174,11 @@ def _template_doc(public_id: int, template_type: DocapiTemplateType, body: str) 
 
 
 def seed(database_manager: MongoDatabaseManager, database_name: str) -> None:
-    """Writes the types, the objects, the location node, the two templates and the default-group user."""
+    """Writes the types, the objects, the location node, the two templates, the default-group user and its group's
+    VIEW grant."""
     purge(database_manager, database_name)
     database_manager.get_collection(CmdbType.COLLECTION, database_name).insert_many(_type_docs())
-    seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID, [HIDDEN_TYPE_ID],
+    seed_type_access(database_manager.connector.client[database_name], USER_GROUP_ID, VISIBLE_TYPE_IDS,
                      [ScopeOperation.VIEW])
     database_manager.get_collection(CmdbObject.COLLECTION, database_name).insert_many([
         _object_doc(ROOT_ID, ROOT_TYPE_ID, ROOT_VALUE,

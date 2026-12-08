@@ -32,6 +32,7 @@ from cmdb.framework.access_engine import (
     AccessDecisionStep,
     ExplainStep,
     ExplainSubject,
+    administrator_grants,
     build_grants,
     condition_marks,
     explain_assignment,
@@ -151,12 +152,19 @@ class TestSteps:
 
         assert explain_operation(EVERYONE, grants, _evaluation(grants), _object(), False, {}, VIEW)['allowed']
 
-    def test_an_open_type_is_unrestricted(self) -> None:
-        """No assignment names it"""
+    def test_a_type_no_assignment_names_is_refused(self) -> None:
+        """Deny by default: decided by the scope step"""
         grants = _grants()
         row = explain_operation(EVERYONE, grants, None, {**_object(), 'type_id': OTHER}, True, {}, DELETE)
 
-        assert (row['allowed'], row['step']) == (True, 'unrestricted')
+        assert (row['allowed'], row['step']) == (False, 'scope')
+
+    def test_an_administrator_is_allowed_by_the_administrator_step(self) -> None:
+        """Every operation, with no assignment"""
+        grants = administrator_grants()
+        row = explain_operation(EVERYONE, grants, None, {**_object(), 'type_id': OTHER}, True, {}, DELETE)
+
+        assert (row['allowed'], row['step']) == (True, 'administrator')
 
     def test_a_create_refused_by_a_field_class(self) -> None:
         """An object like it carries a classed field the role may not write"""

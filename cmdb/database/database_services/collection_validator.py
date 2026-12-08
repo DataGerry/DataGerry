@@ -54,7 +54,7 @@ from cmdb.manager import (
 )
 
 from cmdb.models.user_model import CmdbUser
-from cmdb.models.group_model import ADMIN_GROUP_ID, CmdbUserGroup
+from cmdb.models.group_model import ADMIN_GROUP_ID, USER_GROUP_ID, CmdbUserGroup
 from cmdb.models.object_model.cmdb_object import CmdbObject
 from cmdb.models.object_model.cmdb_object_key_enum import CmdbObjectKey
 from cmdb.models.location_model.cmdb_location import CmdbLocation
@@ -470,7 +470,8 @@ class CollectionValidator:
             indexes; if it already exists, its indexes are reconciled against the current model
             definition (additively), matching init_framework_collections.
           - Either way, on EVERY pass: the CmdbUserGroup collection gets each fixed user group
-            (__FIXED_GROUPS__) it is missing, by public_id; the CmdbUser collection gets the
+            (__FIXED_GROUPS__) it is missing, by public_id - on premise the default user group only on the pass
+            creating the collection, since there it may be deleted; the CmdbUser collection gets the
             default admin/admin user when it holds no user at all - on premise only, since in the
             cloud product the initial user is provisioned through the service portal.
 
@@ -487,8 +488,9 @@ class CollectionValidator:
 
             for management_class in USER_MANAGEMENT_COLLECTION:
                 expected_indexes: list[IndexModel] = management_class.get_index_keys()
+                created: bool = management_class.COLLECTION not in all_collections
 
-                if management_class.COLLECTION not in all_collections:
+                if created:
                     self.dbm.create_collection(management_class.COLLECTION, self.db_name)
                     self.dbm.create_indexes(management_class.COLLECTION, self.db_name, expected_indexes)
                 else:
@@ -497,7 +499,7 @@ class CollectionValidator:
                 # Seeded on every pass for the same reason as the framework side, each step deciding
                 # for itself whether anything is missing
                 if management_class == CmdbUserGroup:
-                    self._seed_fixed_groups()
+                    self._seed_fixed_groups(created)
 
                 if management_class == CmdbUser and self.on_premise:
                     self._seed_default_admin_user()
@@ -507,20 +509,42 @@ class CollectionValidator:
 
 # ------------------------------------- USER-MANAGEMENT PREDEFINED-DATA SEEDERS -------------------------------------- #
 
-    def _seed_fixed_groups(self) -> None:
+    def _seed_fixed_groups(self, collection_created: bool) -> None:
         """
         Inserts every fixed CmdbUserGroup the database does not already carry
 
         Identified by public_id, because that is what a CmdbUser's group_ids point at: a user
         referencing group 1 in a database that has no group 1 cannot be authorised at all, so a
-        missing fixed group is restored rather than left for an operator to notice
+        missing fixed group is restored rather than left for an operator to notice. On premise the
+        default user group is an ordinary, deletable group once installed: it is seeded only on the
+        pass creating the collection, so a deleted one is not brought back by the next start
+
+        Args:
+            collection_created (bool): Whether this pass created the CmdbUserGroup collection
         """
         groups_manager: GroupsManager = GroupsManager(self.dbm, self.db_name)
         collection = self.dbm.get_collection(CmdbUserGroup.COLLECTION, self.db_name)
 
-        for group in __FIXED_GROUPS__:
+        for group in self._groups_to_seed(collection_created):
             if collection.find_one({BootstrapDocumentKey.PUBLIC_ID.value: group.public_id}) is None:
                 groups_manager.insert_group(group)
+
+
+    def _groups_to_seed(self, collection_created: bool) -> list[CmdbUserGroup]:
+        """
+        The fixed groups this pass restores when missing: all of them in the cloud and on a fresh collection; on
+        premise afterwards every one except the deletable default user group
+
+        Args:
+            collection_created (bool): Whether this pass created the CmdbUserGroup collection
+
+        Returns:
+            list[CmdbUserGroup]: The groups to restore when missing
+        """
+        if collection_created or not self.on_premise:
+            return list(__FIXED_GROUPS__)
+
+        return [group for group in __FIXED_GROUPS__ if group.public_id != USER_GROUP_ID]
 
 
     def _seed_default_admin_user(self) -> None:

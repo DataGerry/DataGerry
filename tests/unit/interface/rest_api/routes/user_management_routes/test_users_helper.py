@@ -20,7 +20,8 @@ Pure tests of the extracted route helpers: ``complete_user_update`` (an omitted 
 password excepted), ``prepare_cloud_user``
 (the cloud-mode-only create preparation - non-cloud no-op, email presence + uniqueness guards, the
 manager-get error mapping, and the local users-file mirror), and the update's field guard -
-``guard_user_update`` over every field class, for a self-edit and for a holder of the edit right (the right
+``guard_user_update`` over every field class, for a self-edit and for a holder of the edit right, on premise and
+in cloud mode (the portal-owned email and user_name) (the right
 itself is ``route_utils.user_has_right``, tested with it). No app or DB is booted; the manager and request user
 are lightweight stubs and the local users file is patched with mock_open.
 """
@@ -38,6 +39,7 @@ from cmdb.interface.rest_api.routes.user_management_routes.users_helper import (
 )
 from cmdb.interface.rest_api.routes.user_management_routes.users_constants import (
     ADMINISTRATIVE_FIELDS,
+    CLOUD_PORTAL_OWNED_FIELDS,
     PROFILE_FIELDS,
     ROUTE_HANDLED_FIELDS,
     SERVER_OWNED_FIELDS,
@@ -194,6 +196,13 @@ CHANGED_VALUES: dict[CmdbUserKey, Any] = {
     CmdbUserKey.CONFIG_ITEMS_LIMIT: 999_999,
 }
 
+# A changed value per field the Service Portal owns in cloud mode
+CHANGED_PORTAL_VALUES: dict[CmdbUserKey, Any] = {
+    CmdbUserKey.EMAIL: 'alice@elsewhere.example.com',
+    CmdbUserKey.USER_NAME: 'someone-else',
+}
+PORTAL_REFUSAL_HINT: str = 'Service Portal'
+
 
 def _stored_user() -> CmdbUser:
     """The user as stored: a local account in the default group of one tenant."""
@@ -211,10 +220,10 @@ def _as_sent_back() -> dict[str, Any]:
     return document
 
 
-def _refusal(data: dict[str, Any], may_administer: bool) -> HTTPException:
+def _refusal(data: dict[str, Any], may_administer: bool, cloud_mode: bool = False) -> HTTPException:
     """Runs the guard expecting a refusal and answers it."""
     with pytest.raises(HTTPException) as refused:
-        guard_user_update(_stored_user(), data, may_administer=may_administer)
+        guard_user_update(_stored_user(), data, may_administer=may_administer, cloud_mode=cloud_mode)
 
     return refused.value
 
@@ -248,7 +257,7 @@ class TestGuardUserUpdate:
         data = _as_sent_back()
         data[CmdbUserKey.FIRST_NAME.value] = 'Alicia'
 
-        guard_user_update(_stored_user(), data, may_administer=may_administer)
+        guard_user_update(_stored_user(), data, may_administer=may_administer, cloud_mode=False)
 
         assert data[CmdbUserKey.FIRST_NAME.value] == 'Alicia'
 
@@ -267,7 +276,7 @@ class TestGuardUserUpdate:
         """Holding the edit right lifts exactly this class"""
         data = {**_as_sent_back(), field.value: CHANGED_VALUES[field]}
 
-        guard_user_update(_stored_user(), data, may_administer=True)
+        guard_user_update(_stored_user(), data, may_administer=True, cloud_mode=False)
 
         assert data[field.value] == CHANGED_VALUES[field]
 
@@ -294,7 +303,7 @@ class TestGuardUserUpdate:
         """No password, or a null one, keeps the stored digest rather than wiping it"""
         data = {**_as_sent_back(), **sent}
 
-        guard_user_update(_stored_user(), data, may_administer=True)
+        guard_user_update(_stored_user(), data, may_administer=True, cloud_mode=False)
 
         assert data[CmdbUserKey.PASSWORD.value] == STORED_DIGEST
 
@@ -302,7 +311,7 @@ class TestGuardUserUpdate:
         """Only a sent value is judged; the guard adds nothing but the digest (the route completed the body)"""
         data: dict[str, Any] = {CmdbUserKey.USER_NAME.value: 'alice'}
 
-        guard_user_update(_stored_user(), data, may_administer=False)
+        guard_user_update(_stored_user(), data, may_administer=False, cloud_mode=False)
 
         assert data == {CmdbUserKey.USER_NAME.value: 'alice', CmdbUserKey.PASSWORD.value: STORED_DIGEST}
 
@@ -311,9 +320,73 @@ class TestGuardUserUpdate:
         """Names, email and image are the user's own"""
         data = {**_as_sent_back(), field.value: 'changed'}
 
-        guard_user_update(_stored_user(), data, may_administer=False)
+        guard_user_update(_stored_user(), data, may_administer=False, cloud_mode=False)
 
         assert data[field.value] == 'changed'
+
+
+class TestGuardUserUpdateInCloud:
+    """In cloud mode the email and the user_name are the portal's; the groups and active stay editable"""
+
+    def test_every_portal_owned_field_has_a_changed_value_under_test(self) -> None:
+        """The refusal tests below cover every portal-owned field, not a sample"""
+        assert set(CHANGED_PORTAL_VALUES) == CLOUD_PORTAL_OWNED_FIELDS
+
+    @pytest.mark.parametrize('may_administer', [False, True])
+    @pytest.mark.parametrize('field', sorted(CLOUD_PORTAL_OWNED_FIELDS))
+    def test_nobody_changes_a_portal_owned_field(self, field: CmdbUserKey, may_administer: bool) -> None:
+        """Refused for a holder of the edit right and for a self-edit alike, naming the field and the portal"""
+        data = {**_as_sent_back(), field.value: CHANGED_PORTAL_VALUES[field]}
+
+        refused = _refusal(data, may_administer=may_administer, cloud_mode=True)
+
+        assert refused.code == 400
+        assert field.value in refused.description
+        assert PORTAL_REFUSAL_HINT in refused.description
+
+    @pytest.mark.parametrize('field', sorted(CLOUD_PORTAL_OWNED_FIELDS))
+    def test_on_premise_an_administrator_still_changes_them(self, field: CmdbUserKey) -> None:
+        """The overlay is cloud-only: on premise the field keeps its own class's rule"""
+        data = {**_as_sent_back(), field.value: CHANGED_PORTAL_VALUES[field]}
+
+        guard_user_update(_stored_user(), data, may_administer=True, cloud_mode=False)
+
+        assert data[field.value] == CHANGED_PORTAL_VALUES[field]
+
+    @pytest.mark.parametrize('field', [CmdbUserKey.GROUP_IDS, CmdbUserKey.ACTIVE])
+    def test_an_administrator_changes_the_membership_and_active(self, field: CmdbUserKey) -> None:
+        """What the cloud administrator manages in the tenant"""
+        data = {**_as_sent_back(), field.value: CHANGED_VALUES[field]}
+
+        guard_user_update(_stored_user(), data, may_administer=True, cloud_mode=True)
+
+        assert data[field.value] == CHANGED_VALUES[field]
+
+    def test_a_self_edit_still_may_not_change_its_groups(self) -> None:
+        """Cloud mode lifts no administrative rule"""
+        data = {**_as_sent_back(), CmdbUserKey.GROUP_IDS.value: CHANGED_VALUES[CmdbUserKey.GROUP_IDS]}
+
+        refused = _refusal(data, may_administer=False, cloud_mode=True)
+
+        assert refused.code == 400
+        assert CmdbUserKey.GROUP_IDS.value in refused.description
+
+    @pytest.mark.parametrize('may_administer', [False, True])
+    def test_the_user_sent_back_unchanged_passes(self, may_administer: bool) -> None:
+        """The portal-owned values sent back as stored are no change"""
+        data = _as_sent_back()
+
+        guard_user_update(_stored_user(), data, may_administer=may_administer, cloud_mode=True)
+
+        assert data[CmdbUserKey.PASSWORD.value] == STORED_DIGEST
+
+    def test_a_body_leaving_them_out_passes(self) -> None:
+        """A PATCH carrying only the groups judges only the groups"""
+        data: dict[str, Any] = {CmdbUserKey.GROUP_IDS.value: [OTHER_GROUP_ID]}
+
+        guard_user_update(_stored_user(), data, may_administer=True, cloud_mode=True)
+
+        assert data[CmdbUserKey.GROUP_IDS.value] == [OTHER_GROUP_ID]
 
 
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -357,8 +430,7 @@ class TestCompleteUserUpdate:
         """The completion and the guard together: a self-edit sending one profile field passes"""
         data = complete_user_update({CmdbUserKey.FIRST_NAME.value: 'Alicia'}, _stored_user())
 
-        guard_user_update(_stored_user(), data, may_administer=False)
+        guard_user_update(_stored_user(), data, may_administer=False, cloud_mode=False)
 
         assert data[CmdbUserKey.FIRST_NAME.value] == 'Alicia'
         assert data[CmdbUserKey.PASSWORD.value] == STORED_DIGEST
-

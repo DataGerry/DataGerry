@@ -42,6 +42,7 @@ from cmdb.models.relation_model import CmdbRelation
 from cmdb.models.type_model import CmdbType
 
 from tests.utils.ipam_doc_builders import make_object_doc, make_type_doc
+from tests.utils.access_caller import AccessCaller, act_as, remove_access_caller, seed_access_caller
 from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -51,7 +52,7 @@ RELATION_ID: int = 97901
 PARENT_TYPE_ID: int = 97911
 CHILD_TYPE_ID: int = 97912
 OTHER_TYPE_ID: int = 97913
-# A child type the relation allows, restricted by access rules that grant the test user's group nothing
+# A child type the relation allows, granted by the access rules to another group only - not the caller's
 PROTECTED_TYPE_ID: int = 97914
 
 PARENT_ID: int = 97921
@@ -65,7 +66,7 @@ FORGED_TYPE_ID: int = 97998
 STORED_RELATION_INSTANCE_ID: int = 97931
 DECLARED_FIELD: str = 'cable'
 UNDECLARED_FIELD: str = 'colour'
-# A group the seeded role grants view on the protected type - not the test user's
+# A group the seeded role grants view on the protected type - not the caller's
 OTHER_GROUP_ID: int = 2
 
 ALL_TYPE_IDS: list[int] = [PARENT_TYPE_ID, CHILD_TYPE_ID, OTHER_TYPE_ID, PROTECTED_TYPE_ID]
@@ -76,10 +77,12 @@ ALL_OBJECTS: dict[int, int] = {
 
 
 @pytest.fixture(name='instances', autouse=True)
-def fixture_instances(database_manager: MongoDatabaseManager, database_name: str):
+def fixture_instances(database_manager: MongoDatabaseManager, database_name: str, rest_api,
+                      monkeypatch: pytest.MonkeyPatch):
     """
-    The relation, its types (the protected one restricted by access rules) and objects; the object relations the
-    tests write are purged after
+    The relation, its types (the protected one granted to another group only) and objects; the caller, outside the
+    administrator group, holds every operation on the other types and sends the test's requests; the object relations
+    the tests write are purged after
     """
     types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
     objects = database_manager.get_collection(CmdbObject.COLLECTION, database_name)
@@ -104,10 +107,16 @@ def fixture_instances(database_manager: MongoDatabaseManager, database_name: str
         'child_type_ids': [CHILD_TYPE_ID, PROTECTED_TYPE_ID],
         'fields': [{'type': 'text', 'name': DECLARED_FIELD, 'label': 'Cable'}],
     })
-    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], OTHER_GROUP_ID,
-                                            [PROTECTED_TYPE_ID], [ScopeOperation.VIEW])
+    database = database_manager.connector.client[database_name]
+    caller: AccessCaller = seed_access_caller(database)
+    access: SeededAccess = seed_type_access(database, OTHER_GROUP_ID, [PROTECTED_TYPE_ID],
+                                            [ScopeOperation.VIEW]).merged(
+        seed_type_access(database, caller.group_id, [PARENT_TYPE_ID, CHILD_TYPE_ID, OTHER_TYPE_ID],
+                         list(ScopeOperation)))
+    act_as(monkeypatch, rest_api, caller.user)
     yield instances
-    remove_type_access(database_manager.connector.client[database_name], access)
+    remove_type_access(database, access)
+    remove_access_caller(database)
     _purge()
 
 

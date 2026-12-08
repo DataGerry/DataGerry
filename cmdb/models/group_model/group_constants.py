@@ -35,8 +35,11 @@ ADMIN_GROUP_ID: int = 1
 # public_id of the bootstrap default user group
 USER_GROUP_ID: int = 2
 
-# Bootstrap groups which must not be deleted
-PROTECTED_GROUP_IDS: tuple[int, ...] = (ADMIN_GROUP_ID, USER_GROUP_ID)
+# Bootstrap groups which must not be deleted on premise - the administrator group only
+ON_PREMISE_PROTECTED_GROUP_IDS: tuple[int, ...] = (ADMIN_GROUP_ID,)
+
+# Bootstrap groups which must not be deleted in every cloud build - both
+CLOUD_PROTECTED_GROUP_IDS: tuple[int, ...] = (ADMIN_GROUP_ID, USER_GROUP_ID)
 
 # Name of the master right ('base.*'), which grants every right in the tree via
 # ``CmdbUserGroup.has_extended_right``. Removing it from the administrator group would leave nobody

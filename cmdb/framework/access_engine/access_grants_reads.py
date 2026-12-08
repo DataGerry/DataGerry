@@ -14,22 +14,23 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-The reads behind a user's access grants: the assignments of the user's groups, every assigned scope role - three small
-indexed reads - kept for the rest of the request under the tenant database and the user's group ids. Beside them,
-every assignment with its roles (``load_access_rules``) - what the explanations and the change history read - and the
-compiled scope evaluations kept in the same place, so ``forget_grants`` drops all of them. It drops nothing else: the
-fields' classes per Type (``field_class_lookup``) and the Field Rules (``field_rules.rule_reads``) have their own
-request caches
+The reads behind a user's access grants: the assignments of the user's groups and the scope roles they name - two small
+indexed reads, none for an administrator - kept for the rest of the request under the tenant database and the user's
+group ids. Beside them, every assignment with its roles (``load_access_rules``) - what the explanations and the change
+history read - and the compiled scope evaluations kept in the same place, so ``forget_grants`` drops all of them. It
+drops nothing else: the fields' classes per Type (``field_class_lookup``) and the Field Rules
+(``field_rules.rule_reads``) have their own request caches
 """
 from collections.abc import Collection
 from typing import Any
 
-from cmdb.utils import request_cache
+from cmdb.utils import is_strict_int, request_cache
 from cmdb.manager import AccessAssignmentsManager, ScopeRolesManager
 from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
 from cmdb.models.access_model import AccessAssignmentKey
+from cmdb.models.group_model import in_administrator_group
 from cmdb.models.user_model import CmdbUser
-from cmdb.framework.access_engine.access_grants import AccessGrants, build_grants
+from cmdb.framework.access_engine.access_grants import AccessGrants, administrator_grants, build_grants
 # -------------------------------------------------------------------------------------------------------------------- #
 
 # The request attribute holding the grants read in this request
@@ -47,8 +48,8 @@ def read_grants(assignments: AccessAssignmentsManager, roles: ScopeRolesManager,
     """
     Reads the assignments and scope roles and works out the grants of a user in the given groups
 
-    Three reads: the assignments of the groups (``group_id`` index), the role ids of every assignment (``role_id``
-    index) and those roles. Nothing is read twice; an assignment whose role vanished between the reads grants nothing
+    Two reads: the assignments of the groups (``group_id`` index) and the roles they name. An administrator holds
+    everything and reads nothing; an assignment whose role vanished between the reads grants nothing
 
     Args:
         assignments (AccessAssignmentsManager): The assignments of the user's database
@@ -60,13 +61,18 @@ def read_grants(assignments: AccessAssignmentsManager, roles: ScopeRolesManager,
         ScopeRolesManagerGetError: When the role read fails
 
     Returns:
-        AccessGrants: The restricted Types and the user's grants on them
+        AccessGrants: The user's grants
     """
     groups: list[int] = sorted(set(group_ids))
-    user_assignments: list[dict[str, Any]] = assignments.assignments_of_groups(groups)
-    assigned_roles: list[dict[str, Any]] = roles.roles_by_ids(assignments.assigned_role_ids())
 
-    return build_grants(user_assignments, assigned_roles, groups)
+    if in_administrator_group(groups):
+        return administrator_grants()
+
+    user_assignments: list[dict[str, Any]] = assignments.assignments_of_groups(groups)
+    role_ids: list[int] = sorted({assignment.get(AccessAssignmentKey.ROLE_ID.value) for assignment in user_assignments
+                                  if is_strict_int(assignment.get(AccessAssignmentKey.ROLE_ID.value))})
+
+    return build_grants(user_assignments, roles.roles_by_ids(role_ids), groups)
 
 
 def grants_cache_key(user: CmdbUser) -> tuple[str | None, tuple[int, ...]]:
@@ -98,7 +104,7 @@ def load_grants(user: CmdbUser) -> AccessGrants:
         ScopeRolesManagerGetError: When the role read fails
 
     Returns:
-        AccessGrants: The restricted Types and the user's grants on them
+        AccessGrants: The user's grants
     """
     cache: dict[Any, Any] | None = request_cache(GRANTS_CACHE_KEY)
     key: tuple[str | None, tuple[int, ...]] = grants_cache_key(user)

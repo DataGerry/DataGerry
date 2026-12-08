@@ -48,7 +48,7 @@ class MigrationReportKey(BaseStrEnum):
         COMPLETED_AT: When the last planned document was stored (UTC); absent while pending
         EXISTING_GROUP_IDS: The user groups that existed - an ACL entry of another group was dropped
         TYPES: One ``MigrationReportTypeKey`` entry per Type whose ACL was activated, ascending by Type
-        INACTIVE_TYPE_IDS: The Types whose ACL was absent or not activated - unrestricted before and after
+        INACTIVE_TYPE_IDS: The Types whose ACL was absent or not activated - open to everyone before the migration
         ROLES: The scope role documents made, as stored
         ASSIGNMENTS: The assignment documents made, as stored
     """

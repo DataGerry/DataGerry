@@ -14,7 +14,8 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-The access scope compiler: an assignment's scope as a list of conditions on the object, checked
+The access scope compiler: an assignment's scope as a list of conditions on the object - its fields and its own keys
+(author, last editor, creation and last edit time) - checked
 and cast against the scope role's Types, compiled into a MongoDB filter
 """
 from .scope_compiler_constants import (
@@ -23,7 +24,11 @@ from .scope_compiler_constants import (
     MAX_SCOPE_BLOCKS,
     MAX_TEXT_LENGTH,
     MULTIPLE_PERSON_KIND,
+    NOW_TOKEN,
+    OBJECT_KEY_KINDS,
+    OBJECT_KEY_LABELS,
     RELATION_FILTER_KEY,
+    ObjectScopeKey,
     RelativeDateKey,
     ScopeBlockKey,
     ScopeMessage,
@@ -42,7 +47,7 @@ from .scope_grammar import (
     scope_shape_problems,
     within_location_ids,
 )
-from .scope_fields import ScopeField, field_views, field_views_of_document, resolve_scope_fields
+from .scope_fields import ScopeField, field_views, field_views_of_document, is_object_key, resolve_scope_fields
 from .scope_casting import cast_scope, cast_value
 from .scope_matcher import document_matches
 from .scope_resolution import ScopeContext, ScopeReferences, ScopeResolver, scope_references
@@ -64,6 +69,11 @@ __all__: list[str] = [
     'MAX_SCOPE_BLOCKS',
     'MAX_TEXT_LENGTH',
     'MULTIPLE_PERSON_KIND',
+    'NOW_TOKEN',
+    'OBJECT_KEY_KINDS',
+    'OBJECT_KEY_LABELS',
+    'ObjectScopeKey',
+    'is_object_key',
     'RELATION_FILTER_KEY',
     'ScopeBlockKind',
     'UserToken',

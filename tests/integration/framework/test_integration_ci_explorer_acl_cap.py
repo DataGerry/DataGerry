@@ -39,23 +39,23 @@ from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
 from cmdb.errors.ci_explorer import CiExplorerTargetNotFoundError
 from tests.utils import ci_explorer_acl_cap_seed as seed
+from tests.utils.access_caller import AccessCaller, remove_access_caller, seed_access_caller
 from cmdb.models.object_model import CmdbObject
 # -------------------------------------------------------------------------------------------------------------------- #
 
-ADMIN_ID: int = 1
-
-
 @pytest.fixture(name='context')
 def fixture_context(rest_api, database_manager: MongoDatabaseManager, database_name: str):
-    """The seed, the request context the managers resolve in, and the suite's admin"""
-    seed.seed(database_manager, database_name)
-    admin = CmdbUser.from_data(
-        database_manager.get_collection(CmdbUser.COLLECTION, database_name).find_one({'public_id': ADMIN_ID}))
+    """The seed, the request context the managers resolve in, and a caller outside the administrator group granted
+    view on the open type"""
+    database = database_manager.connector.client[database_name]
+    caller: AccessCaller = seed_access_caller(database)
+    seed.seed(database_manager, database_name, caller.group_id)
 
     with rest_api.application.test_request_context():
-        yield admin
+        yield caller.user
 
     seed.purge(database_manager, database_name)
+    remove_access_caller(database)
 
 
 def _managers(database_manager: MongoDatabaseManager) -> CiExplorerManagers:
@@ -71,7 +71,7 @@ class TestTheUnreachedTypesQuery:
     """The Types reached on no object, the same rule as the per-object pass."""
 
     def test_it_denies_the_locked_type_and_not_the_open_one(self, context: CmdbUser) -> None:
-        """Even the admin: a Type restricted with no group granted denies every group"""
+        """A Type no role names is denied by default"""
         denied = frozenset(RecordReadScope(context).unreachable_type_ids)
 
         assert seed.LOCKED_TYPE_ID in denied and seed.OPEN_TYPE_ID not in denied

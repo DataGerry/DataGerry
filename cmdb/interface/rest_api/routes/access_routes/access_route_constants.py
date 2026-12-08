@@ -21,6 +21,7 @@ from typing import Any
 
 from cmdb.utils import BaseStrEnum
 from cmdb.class_schema.write_schema_helper import build_update_schema, build_write_schema
+from cmdb.class_schema.access_model.access_schema_helper import refuse_retired_field_class_label
 from cmdb.framework.access_rules import FieldProtectionKey, FieldSource
 from cmdb.models.access_model import (
     HISTORY_COMMENT_KEY,
@@ -36,6 +37,7 @@ from cmdb.models.access_model import (
     CmdbScopeRole,
     FieldClassKey,
     FieldRuleKey,
+    RETIRED_FIELD_CLASS_LABEL_KEY,
     ScopeFilterKey,
     ScopeRoleKey,
 )
@@ -73,9 +75,30 @@ HISTORY_SETTINGS_SCHEMA: dict[str, Any] = {
 }
 # The request bodies: a create sends the whole document but its public_id, an update what it changes - the stored
 # document fills what an update leaves out
-FIELD_CLASS_CREATE_SCHEMA: dict[str, Any] = {**build_write_schema(CmdbFieldClass.SCHEMA), **HISTORY_COMMENT_RULE}
+# A field class's retired label is refused, not dropped - a client still sending one learns it is gone
+RETIRED_FIELD_CLASS_LABEL_RULE: dict[str, Any] = {
+    RETIRED_FIELD_CLASS_LABEL_KEY: {'check_with': refuse_retired_field_class_label},
+}
+# The regular fields a field class create puts into the new class right away - each a Field Protection row key; only
+# their class is set. Never stored on the class itself
+FIELD_CLASS_FIELDS_KEY: str = 'fields'
+MAX_FIELD_CLASS_CREATE_FIELDS: int = 1000
+SELECTED_FIELD_SCHEMA: dict[str, Any] = {
+    FieldProtectionKey.SOURCE.value: {'type': 'string', 'required': True,
+                                      'allowed': [source.value for source in FieldSource]},
+    FieldProtectionKey.SOURCE_ID.value: {'type': 'integer', 'required': True, 'min': 1},
+    FieldProtectionKey.NAME.value: {'type': 'string', 'required': True, 'empty': False},
+}
+FIELD_CLASS_CREATE_SCHEMA: dict[str, Any] = {
+    **build_write_schema(CmdbFieldClass.SCHEMA),
+    **RETIRED_FIELD_CLASS_LABEL_RULE,
+    **HISTORY_COMMENT_RULE,
+    FIELD_CLASS_FIELDS_KEY: {'type': 'list', 'required': False, 'maxlength': MAX_FIELD_CLASS_CREATE_FIELDS,
+                             'schema': {'type': 'dict', 'schema': SELECTED_FIELD_SCHEMA}},
+}
 FIELD_CLASS_UPDATE_SCHEMA: dict[str, Any] = {
     **build_update_schema(CmdbFieldClass.SCHEMA, all_optional=True),
+    **RETIRED_FIELD_CLASS_LABEL_RULE,
     **HISTORY_COMMENT_RULE,
 }
 SCOPE_ROLE_CREATE_SCHEMA: dict[str, Any] = {**build_write_schema(CmdbScopeRole.SCHEMA), **HISTORY_COMMENT_RULE}
@@ -177,9 +200,7 @@ class AccessRuleAnswerKey(BaseStrEnum):
 
 
 # The columns each list's search box looks in
-FIELD_CLASS_SEARCHABLE_FIELDS: tuple[str, ...] = (
-    FieldClassKey.PUBLIC_ID.value, FieldClassKey.NAME.value, FieldClassKey.LABEL.value,
-)
+FIELD_CLASS_SEARCHABLE_FIELDS: tuple[str, ...] = (FieldClassKey.PUBLIC_ID.value, FieldClassKey.NAME.value)
 FIELD_RULE_SEARCHABLE_FIELDS: tuple[str, ...] = (
     FieldRuleKey.PUBLIC_ID.value, FieldRuleKey.NAME.value, FieldRuleKey.DESCRIPTION.value,
 )
@@ -209,8 +230,6 @@ class AccessUsageKey(BaseStrEnum):
     SCOPE_ROLES = 'scope_roles'
     FIELDS = 'fields'
     ASSIGNMENTS = 'assignments'
-    LOCKED_TYPE_IDS = 'locked_type_ids'
-    OPENED_TYPE_IDS = 'opened_type_ids'
 
 
 class TypeAssignmentsKey(BaseStrEnum):
@@ -226,8 +245,6 @@ class TypeAssignmentsKey(BaseStrEnum):
 # What a Type is called in the 404 of the routes about one Type
 TYPE_LABEL: str = 'Type'
 
-# The query flag confirming a change that opens Types to every user group
-UNRESTRICT_PARAM: str = 'unrestrict'
 
 # The scope role list's flag answering only the roles the caller may hand out
 WITHIN_REACH_PARAM: str = 'within_reach'

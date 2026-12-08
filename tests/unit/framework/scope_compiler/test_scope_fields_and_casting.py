@@ -36,6 +36,7 @@ from cmdb.framework.scope_compiler import (
     field_views_of_document,
     resolve_scope_fields,
 )
+from cmdb.framework.scope_compiler.scope_compiler_constants import Expected
 # -------------------------------------------------------------------------------------------------------------------- #
 
 FIELDS: list[dict[str, Any]] = [
@@ -185,7 +186,7 @@ class TestCastScope:
         (ScopeField('checkbox'), 'equals', 'true', ScopeMessage.VALUE_MISFIT.value.format(
             value='"true"', field='f', expected='true or false')),
         (DATE, 'gt', '01.02.2026', ScopeMessage.VALUE_MISFIT.value.format(
-            value='"01.02.2026"', field='f', expected='a date (YYYY-MM-DD) or {days_ago: n}')),
+            value='"01.02.2026"', field='f', expected=Expected.DATE.value)),
         (SELECT, 'equals', 'maybe', ScopeMessage.NOT_AN_OPTION.value.format(value='maybe', field='f')),
         (NUMBER, 'between', [5, 1], ScopeMessage.BETWEEN_ORDER.value.format(field='f')),
         (ScopeField('link'), 'gt', 'a',

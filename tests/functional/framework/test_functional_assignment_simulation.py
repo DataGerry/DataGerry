@@ -288,18 +288,19 @@ def test_each_condition_warning(rest_api, scope: list[dict[str, Any]], code: str
     assert code in _codes(_simulate(rest_api, scope).get_json()['result'])
 
 
-def test_a_first_assignment_on_a_type_newly_restricts_it(rest_api) -> None:
-    """The router Type is open (no assignment names it): assigning it restricts it for every other group"""
+def test_a_first_assignment_on_a_type_restricts_nobody_else(rest_api) -> None:
+    """No assignment names the router Type yet: every Type starts closed, so assigning it takes nothing from any
+    other group - it only opens the Type to this one"""
     answer: dict[str, Any] = _simulate(rest_api, '*', role_id=BOTH_ROLE_ID).get_json()['result']
 
-    assert answer['newly_restricted_types'] == [ROUTER_TYPE_ID]
-    assert 'newly_restricted' in _codes(answer)
+    assert 'newly_restricted_types' not in answer
+    assert 'newly_restricted' not in _codes(answer)
     assert answer['total'] == len(SERVERS) + len(ROUTERS)
 
 
 @pytest.mark.parametrize('body, status', [
     ({'group_id': GROUP_ID, 'role_id': ROLE_ID, 'scope': [{'field': 'gone', 'op': 'exists'}]}, HTTPStatus.BAD_REQUEST),
-    ({'group_id': 1, 'role_id': 99999, 'scope': '*'}, HTTPStatus.BAD_REQUEST),
+    ({'group_id': GROUP_ID, 'role_id': 99999, 'scope': '*'}, HTTPStatus.BAD_REQUEST),
     ({'group_id': 99999, 'role_id': ROLE_ID, 'scope': '*'}, HTTPStatus.BAD_REQUEST),
     ({'group_id': GROUP_ID, 'role_id': ROLE_ID, 'scope': '*', 'assignment_id': 99999}, HTTPStatus.NOT_FOUND),
     ({'role_id': ROLE_ID, 'scope': '*'}, HTTPStatus.BAD_REQUEST),

@@ -16,10 +16,11 @@
 """
 Functional tests: every render surface outside the own selector fields shows only the persons the reader may see
 
-Seeds a visible person type (Ada) and one only the admin group may VIEW (Eve), an asset type whose person field
-``owner`` is in its summary, in an external link and its CI Explorer label, two assets (owned by Ada / by Ada + Eve),
-and a ticket type referencing an asset with a nested summary line and pulling the asset's section in. An editor whose
-group holds the object and CI Explorer view rights reads them. Pinned, for the editor and for the admin:
+Seeds a visible person type (Ada) and one no role names (Eve - only the administrators view it), an asset type whose
+person field ``owner`` is in its summary, in an external link and its CI Explorer label, two assets (owned by Ada / by
+Ada + Eve), and a ticket type referencing an asset with a nested summary line and pulling the asset's section in. An
+editor whose group holds the object and CI Explorer view rights, and every operation on every seeded type but Eve's,
+reads them. Pinned, for the editor and for the admin:
 
   - the own summaries and summary line show the visible labels
   - an external link filled with a hidden person is left out
@@ -39,7 +40,6 @@ import pytest
 from cmdb.database import MongoDatabaseManager
 from cmdb.models.access_model import ScopeOperation
 from cmdb.models.group_model import CmdbUserGroup
-from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.right_model.right_constants import ObjectRightName
 from cmdb.models.type_model import CmdbType
@@ -167,8 +167,9 @@ def fixture_seeded(database_manager: MongoDatabaseManager, database_name: str) -
     })
     collections[CmdbUser].insert_one({'public_id': EDITOR, 'user_name': 'fn-surface-editor', 'active': True,
                                       'group_ids': [EDITOR_GROUP], 'registration_time': datetime.now(timezone.utc)})
-    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
-                                            [HIDDEN_TYPE], ALL_OPERATIONS)
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], EDITOR_GROUP,
+                                            [type_id for type_id in TYPE_IDS if type_id != HIDDEN_TYPE],
+                                            ALL_OPERATIONS)
     yield
     remove_type_access(database_manager.connector.client[database_name], access)
     _purge()

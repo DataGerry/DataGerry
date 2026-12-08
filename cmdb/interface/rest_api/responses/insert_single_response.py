@@ -35,7 +35,7 @@ class InsertSingleResponse(BaseAPIResponse):
     """
     API Response for insert call of a single resource
     """
-    def __init__(self, raw: dict[str, Any], result_id: int) -> None:
+    def __init__(self, raw: dict[str, Any], result_id: int, *, extra: dict[str, Any] | None = None) -> None:
         """
         Constructor of InsertSingleResponse
 
@@ -44,6 +44,8 @@ class InsertSingleResponse(BaseAPIResponse):
             result_id (int): The new resource's public_id - always an int, the id the frontend navigates to.
                 Required, and not coerced: anything else is a programming error in the route, reported here
                 rather than turned into some other value
+            extra (dict[str, Any] | None): Keys answered next to ``raw`` about what the create changed besides the
+                resource; None adds nothing
 
         Raises:
             TypeError: When ``result_id`` is not an int (a bool is refused too - ``True`` is an int to Python)
@@ -53,6 +55,7 @@ class InsertSingleResponse(BaseAPIResponse):
 
         self.raw: dict[str, Any] = raw
         self.result_id: int = result_id
+        self.extra: dict[str, Any] = dict(extra or {})
         super().__init__(operation_type=OperationType.INSERT)
 
 
@@ -79,10 +82,11 @@ class InsertSingleResponse(BaseAPIResponse):
             **kwargs (Any): Forwarded to the base envelope
 
         Returns:
-            dict[str, Any]: The new id under `result_id` and the stored document under `raw`, plus
+            dict[str, Any]: The new id under `result_id` and the stored document under `raw`, the extra keys, plus
                 the envelope keys
         """
         return {
+            **self.extra,
             ResponseKey.RESULT_ID.value: self.result_id,
             ResponseKey.RAW.value: self.raw,
             **super().export(*args, **kwargs),

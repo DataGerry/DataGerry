@@ -39,6 +39,8 @@ from tests.functional.framework.test_functional_port_connection_route import (  
     FRONT_PORT_ID,
     OTHER_CABLE_CI_ID,
     PEER_OBJECT_ID,
+    PLAIN_TYPE_ID,
+    PORT_TYPE_ID,
     ROUTE_URL,
     SERVER_PORT_ID,
     UNASSIGNED_ROUTE,
@@ -48,6 +50,7 @@ from tests.functional.framework.test_functional_port_connection_route import (  
     _ipam_licensed,
     fixture_seeded,
 )
+from tests.utils.access_caller import AccessCaller, act_as, remove_access_caller, seed_access_caller
 from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -57,8 +60,8 @@ CI_VALUE_KEYS: list[str] = [
     CableViewKey.NAME.value, CableViewKey.TYPE.value, CableViewKey.LENGTH.value,
     CableViewKey.COLOR.value, CableViewKey.DESCRIPTION.value,
 ]
-# The group the seeded role grants VIEW to - the requesting admin is not in it
-OTHER_GROUP_ID: int = 99
+# The Types the caller holds every operation on - all but the Cable type
+GRANTED_TYPE_IDS: list[int] = [PORT_TYPE_ID, PLAIN_TYPE_ID]
 
 # Every read route that renders the connection between SERVER_PORT_ID and FRONT_PORT_ID
 READ_URLS: dict[str, str] = {
@@ -102,14 +105,19 @@ def fixture_connection_id(rest_api, database_manager: MongoDatabaseManager, data
 
 
 @pytest.fixture(name='denied')
-def fixture_denied(database_manager: MongoDatabaseManager, database_name: str) -> Iterator[None]:
-    """The Cable type restricted, VIEW granted to another group only - denied to the requesting admin's group"""
-    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], OTHER_GROUP_ID,
-                                            [CABLE_TYPE_ID], [ScopeOperation.VIEW])
+def fixture_denied(database_manager: MongoDatabaseManager, database_name: str, rest_api,
+                   monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """From here on the caller is outside the administrator group, holding every right and every operation on the
+    seeded Types but the Cable type - which no role names"""
+    database = database_manager.connector.client[database_name]
+    caller: AccessCaller = seed_access_caller(database)
+    act_as(monkeypatch, rest_api, caller.user)
+    access: SeededAccess = seed_type_access(database, caller.group_id, GRANTED_TYPE_IDS, list(ScopeOperation))
 
     yield
 
-    remove_type_access(database_manager.connector.client[database_name], access)
+    remove_type_access(database, access)
+    remove_access_caller(database)
 
 
 def _url(name: str, connection_id: int) -> str:

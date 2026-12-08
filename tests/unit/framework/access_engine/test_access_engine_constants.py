@@ -90,5 +90,5 @@ class TestReadOnly:
 
 def test_the_decision_steps() -> None:
     """The values a trace answers"""
-    assert [step.value for step in AccessDecisionStep] == ['unrestricted', 'scope', 'field_class']
+    assert [step.value for step in AccessDecisionStep] == ['administrator', 'scope', 'field_class']
     assert [state.value for state in ObjectState] == ['before', 'after']

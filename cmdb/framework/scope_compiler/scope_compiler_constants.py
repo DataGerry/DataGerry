@@ -15,8 +15,9 @@
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
 Constants of the access scope compiler: the block keys, the comparison operators, which operators each field kind takes,
-the caps and the refusal messages
+the object's own keys a condition may compare, the caps and the refusal messages
 """
+from cmdb.models.object_model.cmdb_object_key_enum import CmdbObjectKey
 from cmdb.models.type_model import FieldType
 from cmdb.utils import BaseStrEnum
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -71,11 +72,20 @@ class UserTokenKey(BaseStrEnum):
 
 class UserToken(BaseStrEnum):
     """
-    What a user token stands for: the signed-in user's synced person, or the person groups the group sync links to the
-    user's user groups; unresolvable, it matches nothing
+    What a user token stands for: the signed-in user's synced person, the person groups the group sync links to the
+    user's user groups, or the signed-in user themself (on the author and the last editor); unresolvable, it matches
+    nothing
     """
     PERSON = 'person'
     GROUPS = 'groups'
+    ME = 'me'
+
+
+# The user tokens that stand for person objects - compared on person selectors
+PERSON_TOKENS: frozenset[str] = frozenset({UserToken.PERSON.value, UserToken.GROUPS.value})
+
+# The date value standing for the instant the scope is evaluated - the Field Rules' spelling
+NOW_TOKEN: str = '${now}'
 
 
 class RelativeDateKey(BaseStrEnum):
@@ -121,6 +131,35 @@ _ORDER: frozenset[ScopeOperator] = frozenset({ScopeOperator.LT, ScopeOperator.LT
 
 # A multi-value person selector: its value is a list of ids
 MULTIPLE_PERSON_KIND: str = 'person-multiple'
+# The kinds of the object's own keys: a user id, an exact instant
+USER_KIND: str = 'user'
+DATETIME_KIND: str = 'datetime'
+
+
+class ObjectScopeKey(BaseStrEnum):
+    """
+    The object's own keys a condition may compare - reserved names: a condition naming one compares the object's key,
+    never a Type field of that name
+    """
+    AUTHOR_ID = CmdbObjectKey.AUTHOR_ID.value
+    EDITOR_ID = CmdbObjectKey.EDITOR_ID.value
+    CREATION_TIME = CmdbObjectKey.CREATION_TIME.value
+    LAST_EDIT_TIME = CmdbObjectKey.LAST_EDIT_TIME.value
+
+
+# Each object key's kind, and the label the scope builder shows it under
+OBJECT_KEY_KINDS: dict[str, str] = {
+    ObjectScopeKey.AUTHOR_ID.value: USER_KIND,
+    ObjectScopeKey.EDITOR_ID.value: USER_KIND,
+    ObjectScopeKey.CREATION_TIME.value: DATETIME_KIND,
+    ObjectScopeKey.LAST_EDIT_TIME.value: DATETIME_KIND,
+}
+OBJECT_KEY_LABELS: dict[str, str] = {
+    ObjectScopeKey.AUTHOR_ID.value: 'Author',
+    ObjectScopeKey.EDITOR_ID.value: 'Last editor',
+    ObjectScopeKey.CREATION_TIME.value: 'Created',
+    ObjectScopeKey.LAST_EDIT_TIME.value: 'Last edited',
+}
 
 # Which operators each comparable field kind takes - a kind not listed cannot be compared: password (an
 # oracle), location (through 'within'), ref-section
@@ -136,10 +175,20 @@ KIND_OPERATORS: dict[str, frozenset[ScopeOperator]] = {
     FieldType.REFERENCE.value: _PRESENCE | _EQUALITY,
     FieldType.PERSON.value: _PRESENCE | _EQUALITY,
     MULTIPLE_PERSON_KIND: _PRESENCE | {ScopeOperator.CONTAINS},
+    USER_KIND: _PRESENCE | _EQUALITY,
+    DATETIME_KIND: _PRESENCE | {ScopeOperator.EQUALS, ScopeOperator.NOT_EQUALS} | _ORDER,
 }
 
+# The operators '${now}' stands in: an instant is compared by order only - "today" is {days_ago: 0}
+NOW_OPERATORS: frozenset[ScopeOperator] = _ORDER
+# The operators the token 'me' stands in
+ME_OPERATORS: frozenset[ScopeOperator] = frozenset({ScopeOperator.EQUALS, ScopeOperator.IN})
+# The kinds compared as dates: day-granular for a day, exact for '${now}'
+DATE_KINDS: frozenset[str] = frozenset({FieldType.DATE.value, DATETIME_KIND})
+
 # The kinds whose values are ids (whole numbers)
-ID_KINDS: frozenset[str] = frozenset({FieldType.REFERENCE.value, FieldType.PERSON.value, MULTIPLE_PERSON_KIND})
+ID_KINDS: frozenset[str] = frozenset({FieldType.REFERENCE.value, FieldType.PERSON.value, MULTIPLE_PERSON_KIND,
+                                      USER_KIND})
 # The kinds whose values are texts
 TEXT_KINDS: frozenset[str] = frozenset({FieldType.TEXT.value, FieldType.TEXTAREA.value, FieldType.LINK.value,
                                         FieldType.SELECT.value, FieldType.RADIO.value})
@@ -160,6 +209,8 @@ KIND_BSON_TYPES: dict[str, str] = {
     FieldType.REFERENCE.value: 'number',
     FieldType.PERSON.value: 'number',
     MULTIPLE_PERSON_KIND: 'array',
+    USER_KIND: 'number',
+    DATETIME_KIND: 'date',
 }
 
 # Date values are sent as days
@@ -210,8 +261,18 @@ class ScopeMessage(BaseStrEnum):
         "Condition {position}: 'in_network' names a subnet or supernet by its object id, or a CIDR range like "
         "'10.0.0.0/8' - not {value}!"
     )
-    BAD_TOKEN = "Condition {position}: a user token is {{user: person}} or {{user: groups}} - not {value}!"
+    BAD_TOKEN = (
+        "Condition {position}: a user token is {{user: person}}, {{user: groups}} or {{user: me}} - not {value}!"
+    )
     TOKEN_NOT_FOR_OPERATOR = "Condition {position}: a user token stands only in 'equals', 'in' or 'contains'!"
+    NOW_NOT_FOR_OPERATOR = (
+        "The field '{field}' is compared with '{token}' only by lt, lte, gt, gte or between - today is "
+        "{{days_ago: 0}}!"
+    )
+    ME_NOT_FOR_FIELD = (
+        "The field '{field}' cannot take the user token 'me' - it stands only on author_id and editor_id, in "
+        "'equals' or 'in'!"
+    )
     TOKEN_NOT_FOR_FIELD = (
         "The field '{field}' cannot take the user token '{token}' - it must be a person selector selecting {kind}!"
     )
@@ -229,4 +290,4 @@ class Expected(BaseStrEnum):
     NUMBER = 'a number'
     WHOLE_NUMBER = 'a whole number (an id)'
     BOOLEAN = 'true or false'
-    DATE = 'a date (YYYY-MM-DD) or {days_ago: n}'
+    DATE = "a date (YYYY-MM-DD), {days_ago: n} or '${now}'"

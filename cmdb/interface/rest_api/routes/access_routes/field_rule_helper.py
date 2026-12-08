@@ -42,7 +42,7 @@ from cmdb.models.type_model import TypeSchemaKey
 from cmdb.models.user_model import CmdbUser
 from cmdb.utils import keep_omitted_keys
 from cmdb.framework.access_engine import AccessGrants, load_grants
-from cmdb.framework.scope_compiler import scope_field_names
+from cmdb.framework.scope_compiler import is_object_key, scope_field_names
 from cmdb.framework.field_rules import (
     FieldRuleMessage,
     ScopeComparison,
@@ -293,7 +293,8 @@ def _class_names(classes: FieldClassesManager, rule: dict[str, Any]) -> set[str]
 
 def _scope_comparisons(request_user: CmdbUser) -> list[ScopeComparison]:
     """
-    What the stored conditional assignments compare, with their roles' Types
+    What the stored conditional assignments compare, with their roles' Types - the Type fields only: the object's own
+    keys are no field a rule sets
 
     Args:
         request_user (CmdbUser): The caller
@@ -318,4 +319,5 @@ def _scope_comparisons(request_user: CmdbUser) -> list[ScopeComparison]:
 
     return [ScopeComparison(assignment[AccessAssignmentKey.PUBLIC_ID.value],
                             role_types.get(assignment[AccessAssignmentKey.ROLE_ID.value], []),
-                            frozenset(scope_field_names(assignment))) for assignment in assignments]
+                            frozenset(name for name in scope_field_names(assignment) if not is_object_key(name)))
+            for assignment in assignments]

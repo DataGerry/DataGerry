@@ -16,18 +16,20 @@
 """
 Integration tests for the reads behind the access grants, against the test MongoDB
 
-Every assignment and the assignments of several groups in one read, ascending; the role ids of every assignment once
-each, ascending; the roles by id, a missing one left out; no groups / no ids read nothing; and read_grants on the
-stored documents: another group's role restricts, the user's grants
+Every assignment and the assignments of several groups in one read, ascending; the roles by id, a missing one left
+out; no groups / no ids read nothing; and read_grants on the stored documents: the user's grants, nothing of another
+group's role, everything for an administrator without a read
 """
 from typing import Any, Iterator
+from unittest.mock import MagicMock
 
 import pytest
 
 from cmdb.database import MongoDatabaseManager
-from cmdb.framework.access_engine import AccessGrants, TypeSet, read_grants
+from cmdb.framework.access_engine import AccessGrants, read_grants
 from cmdb.manager import AccessAssignmentsManager, ScopeRolesManager
 from cmdb.models.access_model import CmdbAccessAssignment, CmdbScopeRole, ScopeOperation
+from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
 # -------------------------------------------------------------------------------------------------------------------- #
 
 FIRST_GROUP_ID: int = 9621
@@ -99,10 +101,6 @@ class TestManagerReads:
         assert [assignment['public_id'] for assignment in stored] == [9651, 9652, 9653, 9654]
         assert '_id' not in stored[0]
 
-    def test_every_assigned_role_once(self, managers: dict[str, Any]) -> None:
-        """The view role is assigned twice"""
-        assert managers['assignments'].assigned_role_ids() == [VIEW_ROLE_ID, EDIT_ROLE_ID, OTHER_ROLE_ID]
-
     def test_the_roles_by_id(self, managers: dict[str, Any]) -> None:
         """Ascending, a missing id left out, no _id"""
         stored = managers['roles'].roles_by_ids([OTHER_ROLE_ID, MISSING_ROLE_ID, VIEW_ROLE_ID])
@@ -119,13 +117,25 @@ class TestReadGrants:
     """read_grants on the stored documents"""
 
     def test_the_grants_of_a_user_in_two_groups(self, managers: dict[str, Any]) -> None:
-        """View on servers and routers, edit on routers; switches restricted by the other group's role"""
+        """View on servers and routers, edit on routers; nothing on switches, which only the other group's role
+        names"""
         grants: AccessGrants = read_grants(managers['assignments'], managers['roles'],
                                            [FIRST_GROUP_ID, SECOND_GROUP_ID])
 
-        assert grants.restricted == TypeSet.of([SERVER_TYPE_ID, ROUTER_TYPE_ID, SWITCH_TYPE_ID])
+        assert not grants.administrator
         assert grants.allows(ScopeOperation.VIEW, SERVER_TYPE_ID)
         assert grants.allows(ScopeOperation.EDIT, ROUTER_TYPE_ID)
         assert not grants.allows(ScopeOperation.EDIT, SERVER_TYPE_ID)
         assert not grants.allows(ScopeOperation.VIEW, SWITCH_TYPE_ID)
         assert grants.granting_assignment_ids(ScopeOperation.VIEW, ROUTER_TYPE_ID) == [9652]
+
+    def test_an_administrator_holds_everything_without_a_read(self) -> None:
+        """Group 1 among the groups: every operation on every Type, no assignment or role read"""
+        assignments, roles = MagicMock(), MagicMock()
+
+        grants: AccessGrants = read_grants(assignments, roles, [FIRST_GROUP_ID, ADMIN_GROUP_ID])
+
+        assert grants.administrator
+        assert grants.allows(ScopeOperation.DELETE, SWITCH_TYPE_ID)
+        assignments.assignments_of_groups.assert_not_called()
+        roles.roles_by_ids.assert_not_called()

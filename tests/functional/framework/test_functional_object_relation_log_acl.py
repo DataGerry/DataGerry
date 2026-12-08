@@ -17,14 +17,15 @@
 Functional tests for the object-relation history read rule: a CmdbObjectRelationLog is as readable as the relation
 it records - readable while the caller may read the objects at both of its ends
 
-Seeded with ``tests/utils/location_acl_seed`` (a VISIBLE type, a PLAIN one, and a HIDDEN one only the admin group
-may read) and five logs: VISIBLE->PLAIN (readable), VISIBLE->HIDDEN, HIDDEN->VISIBLE, one whose types could not be
-recovered (null) and one written before the stamp (no keys). The seed's editor group is the caller, given both log
+Seeded with ``tests/utils/location_acl_seed`` (a VISIBLE type and a PLAIN one the editor group is granted, and a HIDDEN
+one no role names - only the administrators read it) and five logs: VISIBLE->PLAIN (readable), VISIBLE->HIDDEN,
+HIDDEN->VISIBLE, one whose types could not be recovered (null) and one written before the stamp (no keys). The seed's editor group is the caller, given both log
 rights. Pinned, for that caller:
 
-  - the list leaves the hidden logs out and counts only the readable ones - also under the frontend's pipeline
+  - the list leaves the hidden logs out and counts only the readable one - also under the frontend's pipeline
     filter, whose ``$addFields`` cannot forge the type ids because the rule runs ahead of it
-  - a single read of a hidden log is a 403 naming it; a null-stamped or unstamped log is readable
+  - a single read of a hidden log is a 403 naming it; so is one of a null-stamped or unstamped log - denied by
+    default, the access engine admits the granted Types only
   - a delete of a hidden log is a 403 and deletes nothing; a readable one is deleted and answered
   - a failed type-ACL read is a 400 on all three routes, never "nothing denied"
   - the admin, who may read every type, reads and lists every log as before
@@ -63,7 +64,8 @@ NULL_LOG_ID: int = 89864           # types not recoverable
 UNSTAMPED_LOG_ID: int = 89865      # written before the stamp
 ALL_LOG_IDS: list[int] = [READABLE_LOG_ID, HIDDEN_CHILD_LOG_ID, HIDDEN_PARENT_LOG_ID, NULL_LOG_ID, UNSTAMPED_LOG_ID]
 HIDDEN_LOG_IDS: list[int] = [HIDDEN_CHILD_LOG_ID, HIDDEN_PARENT_LOG_ID]
-READABLE_LOG_IDS: list[int] = [READABLE_LOG_ID, NULL_LOG_ID, UNSTAMPED_LOG_ID]
+READABLE_LOG_IDS: list[int] = [READABLE_LOG_ID]
+UNTYPED_LOG_IDS: list[int] = [NULL_LOG_ID, UNSTAMPED_LOG_ID]
 
 # The every-Type case: a role on every Type for another group, a view role on VISIBLE and PLAIN for the caller
 OTHER_GROUP_ID: int = 89871
@@ -142,8 +144,8 @@ class TestList:
     """GET /object_relation_logs/ lists only the logs the caller can see"""
 
     def test_hidden_logs_are_left_out_and_not_counted(self, rest_api) -> None:
-        """Hidden at either end is enough; null and unstamped stay readable"""
-        assert _listed(rest_api, {'public_id': {'$in': ALL_LOG_IDS}}, **_caller()) == (READABLE_LOG_IDS, 3)
+        """Hidden at either end is enough; null and unstamped are hidden too"""
+        assert _listed(rest_api, {'public_id': {'$in': ALL_LOG_IDS}}, **_caller()) == (READABLE_LOG_IDS, 1)
 
     def test_the_frontends_pipeline_cannot_forge_the_types(self, rest_api) -> None:
         """The rule runs ahead of the client's stages, so an $addFields overwriting the types changes nothing"""
@@ -155,7 +157,7 @@ class TestList:
             {'$match': {'public_id': {'$in': ALL_LOG_IDS}}},
         ]
 
-        assert _listed(rest_api, pipeline, **_caller()) == (READABLE_LOG_IDS, 3)
+        assert _listed(rest_api, pipeline, **_caller()) == (READABLE_LOG_IDS, 1)
 
     def test_the_admin_lists_every_log(self, rest_api) -> None:
         """Nothing is denied to the admin group"""
@@ -173,13 +175,17 @@ class TestSingleRead:
         assert response.status_code == HTTPStatus.FORBIDDEN
         assert response.get_json()['message'] == OBJECT_RELATION_LOG_ACCESS_DENIED_MESSAGE.format(public_id=public_id)
 
-    @pytest.mark.parametrize('public_id', READABLE_LOG_IDS, ids=['readable', 'null-stamped', 'unstamped'])
-    def test_a_readable_log_is_answered(self, rest_api, public_id: int) -> None:
-        """A type that is null or missing is not refused"""
-        response = rest_api.get(SINGLE_URL.format(public_id=public_id), **_caller())
+    def test_a_readable_log_is_answered(self, rest_api) -> None:
+        """Both ends' Types granted"""
+        response = rest_api.get(SINGLE_URL.format(public_id=READABLE_LOG_ID), **_caller())
 
         assert response.status_code == HTTPStatus.OK
-        assert response.get_json()['result']['public_id'] == public_id
+        assert response.get_json()['result']['public_id'] == READABLE_LOG_ID
+
+    @pytest.mark.parametrize('public_id', UNTYPED_LOG_IDS, ids=['null-stamped', 'unstamped'])
+    def test_a_log_of_no_type_is_a_403(self, rest_api, public_id: int) -> None:
+        """No granted Type admits it"""
+        assert rest_api.get(SINGLE_URL.format(public_id=public_id), **_caller()).status_code == HTTPStatus.FORBIDDEN
 
     def test_the_admin_reads_a_hidden_log(self, rest_api) -> None:
         """Nothing is denied to the admin group"""
@@ -244,8 +250,9 @@ def test_a_failed_type_acl_read_is_a_500_and_deletes_nothing(rest_api, logs, mon
 
 
 class TestEveryTypeRestricted:
-    """A role on every Type is assigned to another group; the caller views VISIBLE and PLAIN by its own role. The
-    access engine then admits only those two, so a log stamped with no Type - null or no key - is hidden too"""
+    """A role on every Type is assigned to another group; the caller views VISIBLE and PLAIN by its own role. The other
+    group's role changes nothing for the caller: the access engine admits only those two, so a log stamped with no
+    Type - null or no key - stays hidden"""
 
     @pytest.fixture(autouse=True)
     def _every_type_role(self, database_manager: MongoDatabaseManager, database_name: str):

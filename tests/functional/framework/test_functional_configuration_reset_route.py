@@ -309,7 +309,7 @@ class TestTheReset:
             {PUBLIC_ID_KEY: 1, 'name': 'listed', 'types': [LEFT_OVER_ID], 'operations': []},
             {PUBLIC_ID_KEY: 2, 'name': 'every', 'types': '*', 'operations': []},
         ])
-        database[CmdbFieldClass.COLLECTION].insert_one({PUBLIC_ID_KEY: 1, 'name': 'compliance', 'label': 'C'})
+        database[CmdbFieldClass.COLLECTION].insert_one({PUBLIC_ID_KEY: 1, 'name': 'compliance'})
         database[CmdbAccessAssignment.COLLECTION].insert_one({PUBLIC_ID_KEY: 1, 'group_id': ADMIN_GROUP_ID,
                                                               'role_id': 1, 'scope': '*'})
 

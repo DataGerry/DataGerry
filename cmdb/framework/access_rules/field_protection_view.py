@@ -179,12 +179,12 @@ def writes_field(grants: AccessGrants, type_id: Any, field_class: Any) -> bool:
         field_class (Any): The field's class; None for a regular field
 
     Returns:
-        bool: True on an open Type, or when a role granting a writing operation on the Type writes it
+        bool: True for an administrator group, or when a role granting a writing operation on the Type writes it
     """
     if field_class == SYSTEM_FIELD_CLASS:
         return False
 
-    return not grants.is_restricted(type_id) or _writes(grants, type_id, field_class)
+    return grants.administrator or _writes(grants, type_id, field_class)
 
 
 def _writes(grants: AccessGrants, type_id: int, field_class: Any) -> bool:

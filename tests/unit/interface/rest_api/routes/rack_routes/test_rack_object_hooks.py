@@ -61,7 +61,8 @@ app = Flask(__name__)
 
 @pytest.fixture(name='no_type_restricted', autouse=True)
 def fixture_no_type_restricted(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The access engine answers from no access rule - every Type unrestricted, no database read"""
+    """The access engine answers from no access rule - the stub lets everyone do everything on every Type, no
+    database read"""
     decide_by_type_access(monkeypatch, {})
 
 

@@ -31,6 +31,7 @@ from cmdb.framework.access_rules import (
     assignment_taken,
     canonical_scope,
     field_class_name_taken,
+    roles_left_without_field_choice,
     scope_role_name_taken,
     scope_role_reference_problems,
 )
@@ -49,6 +50,7 @@ from cmdb.models.access_model import (
     assignment_scope_key,
 )
 from cmdb.models.group_model import ADMIN_GROUP_ID
+from cmdb.models.group_model.group_constants import USER_GROUP_ID
 from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -84,7 +86,7 @@ def fixture_seeded(database_manager: MongoDatabaseManager, database_name: str) -
         {'public_id': HIDDEN_TYPE_ID, 'name': 'wr-hidden', 'label': 'hidden', 'fields': [],
          'acl': {'activated': True, 'groups': {'includes': {}}}},
     ])
-    field_class: dict[str, Any] = {'public_id': 1, 'name': CLASS_NAME, 'label': 'C', 'description': ''}
+    field_class: dict[str, Any] = {'public_id': 1, 'name': CLASS_NAME, 'description': ''}
     database[CmdbFieldClass.COLLECTION].insert_one(field_class)
     database[CmdbScopeRole.COLLECTION].insert_many([
         {'public_id': ROLE_ID, 'name': ROLE_NAME, 'types': [TYPE_ID], 'operations': ['view']},
@@ -119,6 +121,26 @@ def test_a_role_does_not_clash_with_itself(database_manager: MongoDatabaseManage
     assert scope_role_name_taken(manager, ROLE_NAME, own_id=ROLE_ID) is None
 
 
+def test_a_class_delete_names_the_stored_roles_left_without_a_field_choice(database_manager: MongoDatabaseManager,
+                                                                           database_name: str) -> None:
+    """Read as stored: the editing role granting the class alone is named; regular fields, a second class, viewing
+    only and a role without the key at all are not"""
+    database = database_manager.connector.client[database_name]
+    database[CmdbScopeRole.COLLECTION].insert_many([
+        {'public_id': 9413, 'name': 'wr-only', 'types': '*', 'operations': ['edit'], 'write_regular_fields': False,
+         'field_classes': [CLASS_NAME]},
+        {'public_id': 9414, 'name': 'wr-regular', 'types': '*', 'operations': ['create'],
+         'write_regular_fields': True, 'field_classes': [CLASS_NAME]},
+        {'public_id': 9415, 'name': 'wr-second', 'types': '*', 'operations': ['edit'],
+         'field_classes': [CLASS_NAME, 'wr-other-class']},
+        {'public_id': 9416, 'name': 'wr-viewer', 'types': '*', 'operations': ['view'], 'field_classes': [CLASS_NAME]},
+    ])
+    granting: list[dict[str, Any]] = ScopeRolesManager(database_manager).roles_granting_class(CLASS_NAME)
+
+    assert sorted(role['public_id'] for role in granting) == [9413, 9414, 9415, 9416]
+    assert roles_left_without_field_choice(granting, CLASS_NAME) == [9413]
+
+
 @pytest.mark.usefixtures('rest_api_app_context')
 def test_the_role_references(database_manager: MongoDatabaseManager) -> None:
     """A stored, readable Type and a stored class pass; a missing Type, a Type the caller may not read and a missing
@@ -139,11 +161,13 @@ def test_the_role_references(database_manager: MongoDatabaseManager) -> None:
 
 
 def test_the_assignment_references(database_manager: MongoDatabaseManager) -> None:
-    """The seeded admin group and a stored role pass; missing ones are named"""
+    """The seeded user group and a stored role pass; missing ones are named; the administrator group is refused"""
     groups_manager, roles_manager = GroupsManager(database_manager), ScopeRolesManager(database_manager)
 
-    assert not assignment_reference_problems({'group_id': ADMIN_GROUP_ID, 'role_id': ROLE_ID}, groups_manager,
+    assert not assignment_reference_problems({'group_id': USER_GROUP_ID, 'role_id': ROLE_ID}, groups_manager,
                                              roles_manager)
+    assert len(assignment_reference_problems({'group_id': ADMIN_GROUP_ID, 'role_id': ROLE_ID}, groups_manager,
+                                             roles_manager)) == 1
     assert len(assignment_reference_problems({'group_id': MISSING_GROUP_ID, 'role_id': MISSING_ROLE_ID},
                                              groups_manager, roles_manager)) == 2
 

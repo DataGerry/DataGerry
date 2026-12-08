@@ -520,15 +520,17 @@ def fixture_acl_on_subnet_type(database_manager: MongoDatabaseManager, database_
     Restricts the real SUBNET CmdbType by seeded access rules and seeds one more subnet assigned to SUPERNET_A
 
     The rules name the **type**, which is exactly what lets one check cover a whole batch of subnets: one seeded
-    role grants the reader group VIEW, another the editor group VIEW + EDIT. All of it is removed again afterwards
-    so the rest of the module keeps running against an unrestricted type and its own topology.
+    role grants the reader group VIEW, another the editor group VIEW + EDIT; both groups view the SUPERNET type. All
+    of it is removed again afterwards so the rest of the module keeps running against its own topology.
     """
     objects = database_manager.get_collection(CmdbObject.COLLECTION, database_name)
     database = database_manager.connector.client[database_name]
 
     objects.insert_one(_subnet_doc(ACL_SUBNET_ID, 'guard-sub-acl', ACL_SUBNET_RANGE, SUPERNET_A_ID))
     access: SeededAccess = seed_type_access(database, READER_GROUP_ID, [SUBNET_TYPE_ID], [ScopeOperation.VIEW]).merged(
-        seed_type_access(database, EDITOR_GROUP_ID, [SUBNET_TYPE_ID], [ScopeOperation.VIEW, ScopeOperation.EDIT]))
+        seed_type_access(database, EDITOR_GROUP_ID, [SUBNET_TYPE_ID], [ScopeOperation.VIEW, ScopeOperation.EDIT]),
+        *(seed_type_access(database, group_id, [SUPERNET_TYPE_ID], [ScopeOperation.VIEW])
+          for group_id in (READER_GROUP_ID, EDITOR_GROUP_ID)))
 
     yield
 

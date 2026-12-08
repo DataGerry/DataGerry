@@ -51,6 +51,7 @@ from cmdb.database import MongoDatabaseManager
 from cmdb.manager.port_connections_manager import PortConnectionsManager
 from cmdb.manager.port_interface_links_manager import PortInterfaceLinksManager
 from cmdb.manager.ports_manager import PortsManager
+from cmdb.models.user_model import CmdbUser
 from cmdb.models.port_model import CmdbPort, PortKey, PortSide
 from cmdb.framework.port.cascade import PortStoreManagers, delete_ports_with_dependents, port_ids_of_object
 from cmdb.framework.write_ledger import WriteLedger
@@ -972,24 +973,25 @@ def test_resolving_the_connection_releases_the_cable_for_deletion(
 # The CmdbType the module's Cable CIs are of - written by the test that needs real access rules on it
 CABLE_CI_TYPE_ID: int = 48001
 # How far above the user's highest group the group lies that alone may view the Cable CIs' type
-OTHER_GROUP_OFFSET: int = 1000
+# A user outside the administrator group, and the one group the seeded rule grants view on the Cable CIs' type
+DENIED_USER: CmdbUser = CmdbUser(public_id=97791, user_name='cable-denied', active=True, group_ids=[97792])
+CABLE_READER_GROUP_ID: int = 97793
 
 
 @pytest.fixture(name='cable_type_denied')
-def fixture_cable_type_denied(database_manager: MongoDatabaseManager, database_name: str, full_access_user):
+def fixture_cable_type_denied(database_manager: MongoDatabaseManager, database_name: str):
     """
-    The Cable CIs' type, restricted by the seeded access rules to a group the user is not in (it may view it);
+    The Cable CIs' type, granted by the seeded access rules to a group the yielded user is not in (it may view it);
     removed after
     """
     types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
     types.delete_many({'public_id': CABLE_CI_TYPE_ID})
     types.insert_one(make_type_doc(CABLE_CI_TYPE_ID, 'cable-acl-integration'))
 
-    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name],
-                                            max(full_access_user.group_ids) + OTHER_GROUP_OFFSET, [CABLE_CI_TYPE_ID],
-                                            [ScopeOperation.VIEW])
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], CABLE_READER_GROUP_ID,
+                                            [CABLE_CI_TYPE_ID], [ScopeOperation.VIEW])
 
-    yield full_access_user
+    yield DENIED_USER
 
     remove_type_access(database_manager.connector.client[database_name], access)
     types.delete_many({'public_id': CABLE_CI_TYPE_ID})
@@ -1023,7 +1025,7 @@ def test_a_cable_ci_of_a_type_the_user_may_not_read_is_withheld(
 @pytest.mark.usefixtures('rest_api_app_context')
 def test_the_same_cable_ci_is_shown_to_a_reader(
         connections, manager: PortConnectionsManager, database_manager, cable_assets, full_access_user) -> None:
-    """With the type unrestricted the user reads every value - the masking costs a reader nothing"""
+    """An administrator reads every value - the masking costs a reader nothing"""
     manager.insert_item(CmdbPortConnection.from_data(_connection_doc(
         CONNECTION_IDS[0], [SERVER_PORT, FRONT_PORT], **{PortConnectionKey.CABLE_CI_ID.value: CABLE_CI_ID},
     )))

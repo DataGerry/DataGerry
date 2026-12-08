@@ -379,24 +379,40 @@ class TestDeleteGroup:
         """Deleting an existing group returns True and a follow-up get returns None."""
         groups_manager.insert_group(_group_data(GROUP_ID_FOR_DELETE))
 
-        deleted = groups_manager.delete_group(GROUP_ID_FOR_DELETE)
+        deleted = groups_manager.delete_group(GROUP_ID_FOR_DELETE, cloud_mode=False)
 
         assert deleted is True
         assert groups_manager.get_group(GROUP_ID_FOR_DELETE) is None
         _delete_group_by_id(database_manager, database_name, GROUP_ID_FOR_DELETE)
 
-    @pytest.mark.parametrize('protected_id', [ADMIN_GROUP_ID, USER_GROUP_ID])
+    @pytest.mark.parametrize('protected_id, cloud_mode', [(ADMIN_GROUP_ID, False), (ADMIN_GROUP_ID, True),
+                                                          (USER_GROUP_ID, True)],
+                             ids=['admin-on-premise', 'admin-cloud', 'user-cloud'])
     def test_protected_bootstrap_ids_raise_delete_error(
         self,
         groups_manager: GroupsManager,
         protected_id: int,
+        cloud_mode: bool,
     ) -> None:
-        """Attempts to delete the bootstrap admin / user group raise ``GroupsManagerDeleteError``."""
+        """The administrator group everywhere, the default user group in the cloud: ``GroupsManagerDeleteError``"""
         with pytest.raises(GroupsManagerDeleteError):
-            groups_manager.delete_group(protected_id)
+            groups_manager.delete_group(protected_id, cloud_mode=cloud_mode)
 
         # The protected group must still be present after the failed call.
         assert groups_manager.get_group(protected_id) is not None
+
+    def test_the_user_group_is_deleted_on_premise(self, groups_manager: GroupsManager,
+                                                  database_manager: MongoDatabaseManager, database_name: str) -> None:
+        """An ordinary group there; the session's group put back after"""
+        collection = database_manager.connector.client[database_name][CmdbUserGroup.COLLECTION]
+        stored: dict[str, Any] = collection.find_one({'public_id': USER_GROUP_ID})
+
+        try:
+            assert groups_manager.delete_group(USER_GROUP_ID, cloud_mode=False) is True
+            assert groups_manager.get_group(USER_GROUP_ID) is None
+        finally:
+            if collection.find_one({'public_id': USER_GROUP_ID}) is None:
+                collection.insert_one(stored)
 
 
 # -------------------------------------------------------------------------------------------------------------------- #

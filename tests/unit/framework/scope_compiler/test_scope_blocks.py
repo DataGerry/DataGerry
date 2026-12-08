@@ -77,8 +77,8 @@ class TestShape:
         ({'in_network': '10.0.0.0/99'}, ScopeMessage.BAD_NETWORK.value.format(position=1, value='"10.0.0.0/99"')),
         ({'within': 1, 'in_network': 2}, ScopeMessage.UNKNOWN_KEYS.value.format(position=1,
                                                                                  keys=['in_network', 'within'])),
-        ({'field': 'o', 'op': 'equals', 'value': {'user': 'me'}},
-         ScopeMessage.BAD_TOKEN.value.format(position=1, value='{"user": "me"}')),
+        ({'field': 'o', 'op': 'equals', 'value': {'user': 'admin'}},
+         ScopeMessage.BAD_TOKEN.value.format(position=1, value='{"user": "admin"}')),
         ({'field': 'o', 'op': 'not_equals', 'value': PERSON},
          ScopeMessage.TOKEN_NOT_FOR_OPERATOR.value.format(position=1)),
         ({'field': 'o', 'op': 'in', 'value': [PERSON]},
@@ -228,10 +228,10 @@ class TestResolver:
         assert objects.find.call_count == 1
 
     def test_nothing_named_reads_nothing(self) -> None:
-        """No token, no read"""
+        """No token, no read - the user's own id is known without one (``{user: me}``)"""
         resolver, objects = _resolver([])
 
-        assert resolver.resolve(self.USER, ScopeReferences()) == ScopeContext()
+        assert resolver.resolve(self.USER, ScopeReferences()) == ScopeContext(user_id=self.USER.public_id)
         objects.find.assert_not_called()
 
     def test_a_failed_read_is_the_resolution_error(self) -> None:
@@ -254,7 +254,8 @@ class TestResolver:
 
         contexts = resolver.resolve_many([first, second, alone], ScopeReferences(person=True, groups=True))
 
-        assert contexts == {12: ScopeContext((50,), (60,)), 13: ScopeContext((51,), (60, 61)), 14: ScopeContext()}
+        assert contexts == {12: ScopeContext((50,), (60,), 12), 13: ScopeContext((51,), (60, 61), 13),
+                            14: ScopeContext(user_id=14)}
         assert objects.find.call_count == 2
         assert objects.find.call_args_list[0].kwargs['criteria']['system_ref.id'] == {'$in': [12, 13, 14]}
         assert objects.find.call_args_list[1].kwargs['criteria']['system_ref.id'] == {'$in': [2, 3]}

@@ -15,15 +15,15 @@
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
 Shared fixtures of these unit tests: the access engine's own reads (an object write's ``can()``, a Type answer's
-``allowed_operations``) see no assignment and need no database - access is not these tests' subject
+``allowed_operations``) read an administrator's grants and need no database - access is not these tests' subject
 """
 import pytest
 
-from tests.utils.type_acl_engine_stub import decide_without_assignments
+from tests.utils.type_acl_engine_stub import decide_as_administrator
 # -------------------------------------------------------------------------------------------------------------------- #
 
 
 @pytest.fixture(autouse=True)
-def fixture_no_assignments(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No assignment restricts a Type: every operation allowed, every field writable"""
-    decide_without_assignments(monkeypatch)
+def fixture_administrator_grants(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An administrator's grants: every operation allowed, every field writable, no assignment read"""
+    decide_as_administrator(monkeypatch)

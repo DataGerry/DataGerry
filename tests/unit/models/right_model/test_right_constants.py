@@ -45,6 +45,9 @@ OBJECT_RIGHT_LITERAL: re.Pattern = re.compile(rf"""['"]{re.escape(ObjectRight.PR
 
 # The one module allowed to spell them: the enum's own
 ENUM_MODULE: Path = CMDB_ROOT / 'models' / 'right_model' / 'right_constants.py'
+# The database updates freeze their literals: a stored right they rewrite must keep the spelling it had when the update
+# shipped, never follow a later rename of the enum
+UPDATER_ROOT: Path = CMDB_ROOT / 'database' / 'updater' / 'versions'
 
 
 def _declared_object_right_names() -> set[str]:
@@ -82,10 +85,10 @@ class TestNoModuleSpellsAnObjectRight:
     """The enum is the one spelling."""
 
     def test_no_module_writes_an_object_right_out(self) -> None:
-        """Every surface guarded by an object right names it through ObjectRightName"""
+        """Every surface guarded by an object right names it through ObjectRightName - the frozen updates aside"""
         offenders: list[str] = [
             f'{path.relative_to(CMDB_ROOT)}:{number}'
-            for path in sorted(CMDB_ROOT.rglob('*.py')) if path != ENUM_MODULE
+            for path in sorted(CMDB_ROOT.rglob('*.py')) if path != ENUM_MODULE and UPDATER_ROOT not in path.parents
             for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), start=1)
             if OBJECT_RIGHT_LITERAL.search(line)
         ]

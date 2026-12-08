@@ -40,19 +40,20 @@ from cmdb.errors.manager.objects_manager import ObjectsManagerGetError
 from cmdb.errors.manager.types_manager import TypesManagerGetError
 from cmdb.models.access_model import CmdbAccessAssignment, CmdbScopeRole, ScopeOperation
 from cmdb.models.group_model import CmdbUserGroup
-from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.right_model.right_constants import ObjectRightName
 from cmdb.models.type_model import CmdbType
 from cmdb.models.type_model.field_type_enum import FieldType
 from cmdb.models.type_model.section_type_enum import SectionType
 from cmdb.models.user_model import CmdbUser
-from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
+from tests.utils.type_access_seed import (
+    SeededAccess, remove_type_access, remove_type_access_of_types, seed_type_access,
+)
 # -------------------------------------------------------------------------------------------------------------------- #
 
 ROUTE_URL: str = '/objects'
 
-#: Readable by every group (unrestricted) and readable by the admin group only
+#: Granted to the viewer, and named by no role - readable by the administrators only
 OPEN_TYPE_ID: int = 86101
 GUARDED_TYPE_ID: int = 86102
 #: A Type id nothing carries
@@ -141,8 +142,8 @@ def _seed(database_manager: MongoDatabaseManager, database_name: str):
                        'rights': [ObjectRightName.VIEW.value]})
     users.insert_one({'public_id': VIEWER_ID, 'user_name': VIEWER_NAME, 'active': True, 'group_ids': [VIEWER_GROUP_ID],
                       'registration_time': datetime.now(timezone.utc)})
-    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
-                                            [GUARDED_TYPE_ID], [ScopeOperation.VIEW])
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], VIEWER_GROUP_ID,
+                                            [OPEN_TYPE_ID], [ScopeOperation.VIEW])
     yield
     remove_type_access(database_manager.connector.client[database_name], access)
     _purge()
@@ -158,15 +159,15 @@ class TestTheTypesReadRule:
         assert response.status_code == HTTPStatus.FORBIDDEN
         assert str(GUARDED_TYPE_ID) in response.get_json()['message']
 
-    def test_a_group_the_role_grants_gets_the_count(self, rest_api) -> None:
-        """The admin group reads the guarded Type"""
+    def test_an_administrator_gets_the_count(self, rest_api) -> None:
+        """The administrators read the guarded Type with no assignment"""
         response = _count(rest_api, GUARDED_TYPE_ID)
 
         assert response.status_code == HTTPStatus.OK
         assert response.get_json() == 1
 
-    def test_an_unrestricted_type_is_counted_for_the_viewer(self, rest_api) -> None:
-        """The same viewer, an open Type: both objects"""
+    def test_a_granted_type_is_counted_for_the_viewer(self, rest_api) -> None:
+        """The same viewer, a Type its role grants: both objects"""
         response = _count(rest_api, OPEN_TYPE_ID, user=_viewer())
 
         assert response.status_code == HTTPStatus.OK
@@ -189,8 +190,10 @@ class TestAConditionalGrant:
 
     @pytest.fixture(autouse=True)
     def _conditional(self, database_manager: MongoDatabaseManager, database_name: str):
-        """The viewer views the open Type's objects named 'object-8611...' only - the active one (86111)"""
+        """The viewer views the open Type's objects named 'object-8611...' only - the active one (86111); its
+        unconditional grant is withdrawn first"""
         database = database_manager.connector.client[database_name]
+        remove_type_access_of_types(database, [OPEN_TYPE_ID])
         database[CmdbScopeRole.COLLECTION].insert_one({
             'public_id': CONDITIONAL_ROLE_ID, 'name': 'object-count-conditional', 'description': '',
             'types': [OPEN_TYPE_ID], 'operations': ['view'], 'write_regular_fields': False, 'field_classes': []})

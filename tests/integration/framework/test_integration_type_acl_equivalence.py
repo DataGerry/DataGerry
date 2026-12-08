@@ -14,13 +14,16 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Integration tests: on the test MongoDB, the access engine fed by the translated type ACLs filters exactly as the type
-ACL does
+Integration tests: on the test MongoDB, the access engine fed by the translated type ACLs never lets a user outside the
+administrator group through more than the type ACL did - and an administrator through everything
 
 Per generated scenario the Types, an object of each and an object of a gone Type are stored, and the translated
 roles and assignments with them. For every membership and permission list, the type ACL's query (the denied Types read
 with ``build_denied_types_criteria``, the objects excluded by ``excluded_type_ids_criteria``) and the engine's
-(``scope_filter``, ``denied_type_ids``) answer the same objects and the same denied Types
+(``scope_filter``, ``denied_type_ids``) are compared: the engine denies by default, so it denies every Type the ACL
+denied (and the Types no translated role names, which the ACL left open) and answers no object the ACL hid. A membership
+holding the administrator group is denied nothing and answers every object, also of a gone Type. That the translation
+itself decides as the ACL is pinned by the unit twin, on the frozen reading the migration checks with
 """
 from typing import Any, Iterator
 
@@ -101,8 +104,8 @@ def _acl_denied_type_ids(database: Any, user: CmdbUser, permissions: list[Any]) 
 
 
 @pytest.mark.parametrize('number', range(SCENARIO_COUNT))
-def test_the_engine_filters_as_the_type_acl(database: Any, number: int) -> None:
-    """Same objects, same denied Types - for every membership and permission list"""
+def test_the_engine_is_never_looser_than_the_type_acl(database: Any, number: int) -> None:
+    """At least the ACL's denied Types, at most its objects - every object for an administrator"""
     _store(database, number)
     found: list[str] = []
 
@@ -117,7 +120,12 @@ def test_the_engine_filters_as_the_type_acl(database: Any, number: int) -> None:
             acl_objects: list[int] = _object_ids(database, excluded_type_ids_criteria(acl_denied))
             engine_objects: list[int] = _object_ids(database, scope_filter(user, operations))
 
-            if (acl_denied, acl_objects) != (engine_denied, engine_objects):
+            if ADMIN_GROUP_ID in group_ids:
+                holds: bool = not engine_denied and engine_objects == sorted(OBJECT_IDS)
+            else:
+                holds = set(acl_denied) <= set(engine_denied) and set(engine_objects) <= set(acl_objects)
+
+            if not holds:
                 found.append(f'groups {list(group_ids)} {[permission.value for permission in permissions]}: '
                              f'acl {acl_denied} {acl_objects} engine {engine_denied} {engine_objects}')
 

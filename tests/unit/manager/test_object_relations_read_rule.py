@@ -157,7 +157,7 @@ class TestTheList:
 
     @pytest.mark.parametrize('denied', [None, []], ids=['none', 'empty'])
     def test_nothing_denied_leaves_the_criteria_alone(self, denied: list[int] | None) -> None:
-        """Internal callers and unrestricted groups read as before"""
+        """Internal callers and callers denied no Type read as before"""
         mgr = _mock_manager()
         params = BuilderParameters(criteria=dict(CLIENT_FILTER))
 

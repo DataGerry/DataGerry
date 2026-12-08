@@ -48,8 +48,9 @@ TYPES_URL: str = '/types/'
 JOIN_ALIAS: str = 'joined'
 # A guess no seeded value starts with
 WRONG_GUESS: str = '^nothing-like-it'
-# The number of objects the editor may read in the seed - the rows a matching guess answers on the object list
-EDITOR_READABLE_OBJECT_COUNT: int = 6
+# The number of objects the editor may read in the seed - the rows a matching guess answers on the object list: those
+# of the Types its group is granted (an object of a deleted Type is admitted by none)
+EDITOR_READABLE_OBJECT_COUNT: int = 5
 
 
 def _prefix(value: str) -> str:
@@ -147,7 +148,7 @@ class TestReadableJoinsStillWork:
         assert _total(rest_api, OBJECTS_URL, pipeline, **_editor()) == EDITOR_READABLE_OBJECT_COUNT
 
     def test_the_admin_still_joins_the_hidden_type(self, rest_api) -> None:
-        """HIDDEN grants the admin group, so nothing is denied and the join is left as sent"""
+        """The administrators hold every Type, so nothing is denied and the join is left as sent"""
         assert _total(rest_api, OBJECTS_URL, _join_by_id(seed.HIDDEN_ID, _prefix(seed.HIDDEN_VALUE))) > 0
 
 

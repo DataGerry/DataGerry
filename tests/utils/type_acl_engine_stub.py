@@ -21,13 +21,13 @@ A unit test of a caller (a filter, a refusal) that works on Types without a data
 ``denied_type_ids``, ``scope_filter``, ``scope_match_stages``, ``permitted_types_criteria`` and ``can`` (each state
 judged by its Type), ``unreachable_type_ids`` and ``object_reach`` (no conditional assignment) - wherever a caller
 reaches them - then answer from those rules: a Type given
-is restricted, held by the union of the user's groups; a Type mapped to no group is granted nobody; a Type not given is
-unrestricted. Only the caller is under test, not the engine.
+is held by the union of the user's groups; a Type mapped to no group is granted nobody; a Type not given is allowed to
+everyone. Only the caller is under test, not the engine.
 
-``decide_without_assignments(monkeypatch)`` lets the engine's own reads - ``can()`` (the object write check) and
-``allowed_operation_values`` (a Type answer's ``allowed_operations``) - run without a database: no assignment exists, so
-every Type is unrestricted, every operation allowed and every field writable, and no Field Rule is stored. For unit
-tests whose subject is not access (the write funnels, the importer, the render, the Type routes)
+``decide_as_administrator(monkeypatch)`` lets the engine's own reads - ``can()`` (the object write check) and
+``allowed_operation_values`` (a Type answer's ``allowed_operations``) - run without a database with an administrator's
+grants: every operation allowed on every Type and every field writable, no assignment read and no Field Rule stored.
+For unit tests whose subject is not access (the write funnels, the importer, the render, the Type routes)
 
 ``no_field_rules(monkeypatch)`` stores no Field Rule and nothing else - for a write that runs the rules but whose test
 stubs its access judgement itself
@@ -48,7 +48,7 @@ from cmdb.framework.access_engine import (
     access_filters,
     access_grants_reads,
     access_reach,
-    build_grants,
+    administrator_grants,
     operation_list,
     scope_evaluation,
 )
@@ -69,9 +69,8 @@ RECORD_SCOPE_MODULE: str = 'cmdb.framework.access_engine.record_read_scope'
 def decide_by_type_access(monkeypatch: pytest.MonkeyPatch,
                           access: Mapping[int, Mapping[int, Iterable[ScopeOperation]]]) -> None:
     """
-    Makes the access engine answer from the given access rules for the rest of the test - per restricted Type, the
-    operations each group holds on it; a Type mapped to no group is restricted and granted nobody, a Type not given is
-    unrestricted
+    Makes the access engine answer from the given access rules for the rest of the test - per Type given, the
+    operations each group holds on it; a Type mapped to no group is granted nobody, a Type not given allows everyone
 
     Args:
         monkeypatch (pytest.MonkeyPatch): The test's monkeypatch
@@ -82,7 +81,7 @@ def decide_by_type_access(monkeypatch: pytest.MonkeyPatch,
         for type_id, groups in access.items()}
 
     def type_allows(user: Any, operations: Any, type_id: Any) -> bool:
-        """Open unless restricted; a restricted Type by the union of the user's groups"""
+        """Allowed unless given; a Type given by the union of the user's groups"""
         if type_id not in held:
             return True
 
@@ -102,7 +101,7 @@ def _install(monkeypatch: pytest.MonkeyPatch, type_allows: Callable[[Any, Any, A
     Args:
         monkeypatch (pytest.MonkeyPatch): The test's monkeypatch
         type_allows (Callable[[Any, Any, Any], bool]): The decision for one Type
-        type_ids (list[Any]): The Types the decision knows - the others are unrestricted
+        type_ids (list[Any]): The Types the decision knows - the others allow everyone
     """
     def denied_type_ids(user: Any, operations: Any) -> list[int]:
         """The registered Types denied"""
@@ -186,23 +185,23 @@ def _replace_everywhere(monkeypatch: pytest.MonkeyPatch, name: str, stand_in: An
     monkeypatch.setattr(access_engine, name, stand_in)
 
 
-def decide_without_assignments(monkeypatch: pytest.MonkeyPatch) -> None:
+def decide_as_administrator(monkeypatch: pytest.MonkeyPatch) -> None:
     """
-    Makes ``can()``, the operations answer and the reach by Type read grants without any assignment for the rest of the
-    test - every Type unrestricted
+    Makes ``can()``, the operations answer and the reach by Type read an administrator's grants for the rest of the
+    test - every operation on every Type, with no assignment read
 
     Args:
         monkeypatch (pytest.MonkeyPatch): The test's monkeypatch
     """
-    no_assignments: AccessGrants = build_grants([], [], [])
-    monkeypatch.setattr(access_decision, 'load_grants', lambda _user: no_assignments)
+    everything: AccessGrants = administrator_grants()
+    monkeypatch.setattr(access_decision, 'load_grants', lambda _user: everything)
     # No Type read for field classes either - the stubbed Types carry none
     monkeypatch.setattr(access_decision, 'type_field_classes', lambda _user, _type_id: {})
-    monkeypatch.setattr(access_filters, 'load_grants', lambda _user: no_assignments)
+    monkeypatch.setattr(access_filters, 'load_grants', lambda _user: everything)
     # The reach by Type too - a render keeps only the Type definitions the user reaches
-    monkeypatch.setattr(access_reach, 'load_grants', lambda _user: no_assignments)
+    monkeypatch.setattr(access_reach, 'load_grants', lambda _user: everything)
     # The scope blocks a render warms ahead of judging its page - none, without a conditional assignment
-    monkeypatch.setattr(scope_evaluation, 'load_grants', lambda _user: no_assignments)
+    monkeypatch.setattr(scope_evaluation, 'load_grants', lambda _user: everything)
     monkeypatch.setattr(access_grants_reads, 'load_access_rules', lambda _user: ([], []))
     # No Field Rule either - the write funnels and the importer run none
     no_field_rules(monkeypatch)

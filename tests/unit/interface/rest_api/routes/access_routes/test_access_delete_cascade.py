@@ -18,7 +18,7 @@ Unit tests for the confirmed, cascading deletes of the access rules
 
 Inside a request, past MagicMock managers and stubbed reads: the confirmation is the exact text, its message names the
 kind of text but never the name; a missing kind right is the 403 naming it; a scope role's cascade judges the
-assignment right and the lock guard before anything runs, then records the batch in the ledger before the one delete
+assignment right before anything runs, then records the batch in the ledger before the one delete
 and writes one entry per assignment; a field class's cascade asks the role and the field right only for what
 references it, takes the class off the fields before the roles and records every role first; nothing referencing a
 document is no cascade. And ``delete_response`` runs a cascade first, in its ledger, answering what it returns
@@ -32,8 +32,8 @@ from flask import Flask
 from werkzeug.exceptions import BadRequest, Forbidden
 
 from cmdb.models.access_model import HistoryAction, HistoryKind, HistorySource
+from cmdb.framework.access_rules import AccessRuleMessage
 from cmdb.interface.rest_api.routes.access_routes import access_delete_cascade, access_routes_helper
-from cmdb.interface.rest_api.routes.access_routes.access_change_guard import AssignmentRemovalEffect
 from cmdb.interface.rest_api.routes.access_routes.access_history_helper import ChangeContext
 from cmdb.interface.rest_api.routes.access_routes.access_route_constants import (
     ASSIGNMENT_CONFIRM_WORD,
@@ -63,7 +63,11 @@ ROLES: list[dict[str, Any]] = [
     {'public_id': 41, 'name': 'r1', 'field_classes': [CLASS_NAME, 'other']},
     {'public_id': 42, 'name': 'r2', 'field_classes': [CLASS_NAME]}]
 FIELDS: list[dict[str, Any]] = [{'source': 'type', 'source_id': 7, 'name': 'iso'}]
-CLASS_STORED: dict[str, Any] = {'public_id': 11, 'name': CLASS_NAME, 'label': 'Audit', 'description': ''}
+CLASS_STORED: dict[str, Any] = {'public_id': 11, 'name': CLASS_NAME, 'description': ''}
+# Editing through the class alone, and through it beside the regular fields
+ONLY_CHOICE_ROLE: dict[str, Any] = {'public_id': 43, 'name': 'r3', 'operations': ['view', 'edit'],
+                                    'write_regular_fields': False, 'field_classes': [CLASS_NAME]}
+REGULAR_TOO_ROLE: dict[str, Any] = {**ONLY_CHOICE_ROLE, 'public_id': 44, 'name': 'r4', 'write_regular_fields': True}
 
 
 def _request(**query: str) -> Any:
@@ -76,11 +80,10 @@ def fixture_recorded(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     """Every outside call of the cascade module, on one recorder: rights, guard, history, grants"""
     recorder = MagicMock()
     recorder.user_has_right.return_value = True
-    recorder.role_delete_effect.return_value = AssignmentRemovalEffect([31, 32], [], [])
     recorder.concerned_groups_each.side_effect = lambda _context, changes: [
         {before.get('group_id', 0)} for before, _after in changes]
 
-    for name in ('user_has_right', 'role_delete_effect', 'abort_if_effect_refused', 'record_changes',
+    for name in ('user_has_right', 'record_changes',
                  'concerned_groups_each', 'forget_grants', 'fields_carrying_class', 'strip_field_class'):
         monkeypatch.setattr(access_delete_cascade, name, getattr(recorder, name))
 
@@ -148,28 +151,23 @@ class TestTheScopeRoleCascade:
 
         assert scope_role_cascade(USER, PUBLIC_ID, COMMENT) is None
         recorded.user_has_right.assert_not_called()
-        recorded.role_delete_effect.assert_not_called()
 
     def test_judged_before_it_runs(self, recorded: MagicMock, managers: dict[str, MagicMock]) -> None:
-        """The assignment right, then the guard on the effect - the read keeps the Mongo ids"""
-        effect = AssignmentRemovalEffect([31, 32], [9], [8])
-        recorded.role_delete_effect.return_value = effect
-
+        """The assignment right - the read keeps the Mongo ids"""
         scope_role_cascade(USER, PUBLIC_ID, COMMENT)
 
         managers['ACCESS_ASSIGNMENTS'].assignments_of_role.assert_called_once_with(PUBLIC_ID, with_mongo_id=True)
         recorded.user_has_right.assert_called_once_with(AccessRightName.ASSIGNMENT_EDIT.value, USER)
-        recorded.abort_if_effect_refused.assert_called_once_with([9], [8])
 
     @pytest.mark.usefixtures('managers')
     def test_a_missing_assignment_right_runs_nothing(self, recorded: MagicMock) -> None:
-        """403 before the guard"""
+        """403 before any write"""
         recorded.user_has_right.return_value = False
 
         with pytest.raises(Forbidden):
             scope_role_cascade(USER, PUBLIC_ID, COMMENT)
 
-        recorded.role_delete_effect.assert_not_called()
+        recorded.record_changes.assert_not_called()
 
     def test_the_cascade_records_deletes_and_writes_an_entry_each(self, recorded: MagicMock,
                                                                   managers: dict[str, MagicMock]) -> None:
@@ -246,6 +244,29 @@ class TestTheFieldClassCascade:
         assert (context.kind, context.source) == (HistoryKind.SCOPE_ROLE, HistorySource.FIELD_CLASS_DELETE)
         assert [(document_id, after['field_classes']) for _action, document_id, _before, after, _groups
                 in changes] == [(41, ['other']), (42, [])]
+
+    def test_the_only_field_choice_of_a_writing_role_is_refused(self, recorded: MagicMock,
+                                                                managers: dict[str, MagicMock]) -> None:
+        """400 naming only the roles left without a choice; nothing to run"""
+        managers['SCOPE_ROLES'].roles_granting_class.return_value = [*ROLES, ONLY_CHOICE_ROLE, REGULAR_TOO_ROLE]
+        recorded.fields_carrying_class.return_value = FIELDS
+
+        with pytest.raises(BadRequest) as refused:
+            field_class_cascade(USER, CLASS_STORED, COMMENT)
+
+        assert refused.value.description == AccessRuleMessage.FIELD_CLASS_LAST_FIELD_CHOICE.value.format(
+            name=CLASS_NAME, ids=[ONLY_CHOICE_ROLE['public_id']])
+        recorded.strip_field_class.assert_not_called()
+
+    def test_a_missing_right_answers_before_the_field_choice(self, recorded: MagicMock,
+                                                             managers: dict[str, MagicMock]) -> None:
+        """403, not 400"""
+        managers['SCOPE_ROLES'].roles_granting_class.return_value = [ONLY_CHOICE_ROLE]
+        recorded.fields_carrying_class.return_value = []
+        recorded.user_has_right.return_value = False
+
+        with pytest.raises(Forbidden):
+            field_class_cascade(USER, CLASS_STORED, COMMENT)
 
     @pytest.mark.usefixtures('managers')
     def test_no_carrying_field_strips_nothing(self, recorded: MagicMock) -> None:

@@ -88,8 +88,8 @@ def test_a_file_is_hidden_when_none_of_its_existing_objects_is_visible(reference
     assert file_is_hidden(_objects(), MagicMock(), _file(reference)) is hidden
 
 
-def test_nothing_is_hidden_from_an_unrestricted_reader(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No Type restricted: no object read at all"""
+def test_nothing_is_hidden_from_a_reader_holding_every_type(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every Type held in full: no object read at all"""
     monkeypatch.setattr(media_file_access, 'hidden_types_of', lambda _user: _hidden(False))
     objects = _objects()
 
@@ -112,7 +112,7 @@ def test_a_restricted_reader_lists_through_the_visible_files_read(monkeypatch: p
     files.get_many_media_files.assert_not_called()
 
 
-def test_an_unrestricted_reader_lists_every_match(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_reader_holding_every_type_lists_every_match(monkeypatch: pytest.MonkeyPatch) -> None:
     """Nothing hidden - the plain read"""
     monkeypatch.setattr(media_file_access, 'hidden_types_of', lambda _user: _hidden(False))
     files = MagicMock()

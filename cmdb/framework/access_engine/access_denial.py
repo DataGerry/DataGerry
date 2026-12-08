@@ -16,10 +16,10 @@
 """
 Which CmdbTypes a user's grants deny for some operations, and the filters that keep them out - pure, no reads
 
-A Type is denied an operation when it is restricted and not granted it. When every Type is restricted (a role on
-every Type is assigned) and the user is not granted every Type, the denial is the complement of the granted Types:
-the filters then admit the granted Types (``$in``) instead of excluding the denied ones (``$nin``), so an object whose
-Type is gone is denied too. Several operations asked at once must all be granted - a Type denied any one is denied
+A Type is denied an operation unless it is granted it (deny by default). Unless the user is granted every Type, the
+denial is the complement of the granted Types: the filters admit the granted Types (``$in``) instead of excluding the
+denied ones (``$nin``), so an object whose Type is gone is denied too. Several operations asked at once must all be
+granted - a Type denied any one is denied
 """
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -32,7 +32,7 @@ from cmdb.framework.access_engine.access_grants import AccessGrants
 from cmdb.framework.access_engine.access_type_set import TypeSet
 # -------------------------------------------------------------------------------------------------------------------- #
 
-# The message of an empty operation list - it would deny every restricted Type rather than restrict nothing
+# The message of an empty operation list - it would deny every Type rather than restrict nothing
 NO_OPERATION_MESSAGE: str = 'At least one operation is required to decide access!'
 
 
@@ -102,7 +102,7 @@ def operation_list(operations: ScopeOperation | Iterable[ScopeOperation]) -> lis
         operations (ScopeOperation | Iterable[ScopeOperation]): The operation, or every operation that must be held
 
     Raises:
-        ValueError: When no operation is given - nothing asked would deny every restricted Type
+        ValueError: When no operation is given - nothing asked would deny every Type
 
     Returns:
         list[ScopeOperation]: The operations
@@ -152,7 +152,7 @@ def optional_permission_operations(permission: AccessControlPermission | None) -
 
 def denied_for(grants: AccessGrants, operation: ScopeOperation, reachable: bool = False) -> DeniedTypes:
     """
-    The Types the grants deny one operation on: restricted and not granted
+    The Types the grants deny one operation on: every Type not granted
 
     Args:
         grants (AccessGrants): The user's grants
@@ -168,10 +168,7 @@ def denied_for(grants: AccessGrants, operation: ScopeOperation, reachable: bool 
     if granted.every_type:
         return DeniedTypes()
 
-    if grants.restricted.every_type:
-        return DeniedTypes(admitted=granted.ids)
-
-    return DeniedTypes(ids=grants.restricted.ids - granted.ids)
+    return DeniedTypes(admitted=granted.ids)
 
 
 def denied_types_of(grants: AccessGrants, operations: ScopeOperation | Iterable[ScopeOperation],

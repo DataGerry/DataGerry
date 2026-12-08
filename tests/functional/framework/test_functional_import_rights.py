@@ -21,7 +21,7 @@ Who may import: the audience of the /import/object, /import/type and /import/ism
 is enough on its own. The importer does not also ask for the framework right a hand-made write would
 need (``base.framework.object.add``, ``base.framework.type.add`` / ``.edit``); an administrator grants
 import deliberately, and no seeded group holds it. What an object import DOES still check is the target
-type's ACL and its active flag, which ``test_functional_importer_object_route.py`` covers.
+type's access rules - the object importer's group is granted every operation on it - and its active flag, which ``test_functional_importer_object_route.py`` covers.
 
 Pinned from both sides, because either half could be "corrected" away on its own:
 
@@ -39,6 +39,7 @@ from typing import Any
 import pytest
 
 from cmdb.database import MongoDatabaseManager
+from cmdb.models.access_model import ScopeOperation
 from cmdb.manager.license_manager.license_service import LicenseService
 from cmdb.models.group_model import CmdbUserGroup
 from cmdb.models.group_model.group_constants import USER_GROUP_ID
@@ -48,6 +49,7 @@ from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
 from cmdb.interface.rest_api.routes.importer_routes.importer_constants import ImporterRight
 from tests.utils.ipam_doc_builders import make_type_doc
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 OBJECT_IMPORT_URL: str = '/import/object'
@@ -167,7 +169,8 @@ def _licensed(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def _seed_and_clean(database_manager: MongoDatabaseManager, database_name: str):
-    """Seeds the import target type; removes it, whatever was imported into it and its logs."""
+    """Seeds the import target type, granted in full to the object importer's group; removes it, the grant, whatever
+    was imported into it and its logs."""
     types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
     objects = database_manager.get_collection(CmdbObject.COLLECTION, database_name)
     logs = database_manager.get_collection(CmdbMetaLog.COLLECTION, database_name)
@@ -180,7 +183,10 @@ def _seed_and_clean(database_manager: MongoDatabaseManager, database_name: str):
 
     _purge()
     types.insert_one(make_type_doc(TARGET_TYPE_ID, 'import-rights-target'))
+    database = database_manager.connector.client[database_name]
+    access: SeededAccess = seed_type_access(database, OBJECT_IMPORTER_GROUP_ID, [TARGET_TYPE_ID], list(ScopeOperation))
     yield
+    remove_type_access(database, access)
     _purge()
 
 

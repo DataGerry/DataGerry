@@ -23,8 +23,9 @@ EVERY target first. What is pinned: a refused delete answers 403 and leaves the 
 node and its risk assessment in place; a bulk selection with one refused target deletes nothing; a
 permitted delete still deletes. Also the group-by route's field whitelist.
 
-The caller is the default test client, an administrator holding ``base.framework.object.delete`` - so
-the refusal can only come from the type. Two Types are restricted by seeded access rules
+The caller is outside the administrator group and holds every functional right - so the refusal can only come from
+the type: the seeded access rules grant it view on one Type, view and delete on another, everything on the deactivated
+one
 """
 from datetime import datetime, timezone
 from http import HTTPStatus
@@ -37,17 +38,17 @@ from cmdb.models.type_model import CmdbType
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.location_model.cmdb_location import CmdbLocation
 from cmdb.models.isms_model import IsmsRiskAssessment
-from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
 from cmdb.models.location_model.location_constants import RootLocationDefault
 from cmdb.models.access_model import ScopeOperation
+from tests.utils.access_caller import AccessCaller, act_as, remove_access_caller, seed_access_caller
 from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 ROUTE_URL: str = '/objects'
 
-DENYING_TYPE_ID: int = 96810      # the seeded role grants the admin group VIEW only
+DENYING_TYPE_ID: int = 96810      # the seeded role grants the caller's group VIEW only
 PERMITTING_TYPE_ID: int = 96811   # the seeded role grants VIEW and DELETE
-DEACTIVATED_TYPE_ID: int = 96812  # no access rule, but deactivated
+DEACTIVATED_TYPE_ID: int = 96812  # every operation granted, but deactivated
 TYPE_IDS: list[int] = [DENYING_TYPE_ID, PERMITTING_TYPE_ID, DEACTIVATED_TYPE_ID]
 
 DENIED_OBJECT_ID: int = 96813
@@ -99,7 +100,8 @@ def _seed_object(database_manager: MongoDatabaseManager, database_name: str, obj
 
 
 @pytest.fixture(name='seeded', autouse=True)
-def fixture_seeded(database_manager: MongoDatabaseManager, database_name: str):
+def fixture_seeded(database_manager: MongoDatabaseManager, database_name: str, rest_api,
+                   monkeypatch: pytest.MonkeyPatch):
     """Seeds the three types and one located, risk-assessed object of each; removes all of it afterwards."""
     def collection(name: str) -> Any:
         return database_manager.get_collection(name, database_name)
@@ -114,11 +116,15 @@ def fixture_seeded(database_manager: MongoDatabaseManager, database_name: str):
     _seed_object(database_manager, database_name, PERMITTED_OBJECT_ID, PERMITTING_TYPE_ID)
     _seed_object(database_manager, database_name, DEACTIVATED_OBJECT_ID, DEACTIVATED_TYPE_ID)
     database = database_manager.connector.client[database_name]
-    access: SeededAccess = seed_type_access(database, ADMIN_GROUP_ID, [DENYING_TYPE_ID], [ScopeOperation.VIEW]).merged(
-        seed_type_access(database, ADMIN_GROUP_ID, [PERMITTING_TYPE_ID],
-                         [ScopeOperation.VIEW, ScopeOperation.DELETE]))
+    caller: AccessCaller = seed_access_caller(database)
+    act_as(monkeypatch, rest_api, caller.user)
+    access: SeededAccess = seed_type_access(database, caller.group_id, [DENYING_TYPE_ID], [ScopeOperation.VIEW]).merged(
+        seed_type_access(database, caller.group_id, [PERMITTING_TYPE_ID],
+                         [ScopeOperation.VIEW, ScopeOperation.DELETE]),
+        seed_type_access(database, caller.group_id, [DEACTIVATED_TYPE_ID], list(ScopeOperation)))
     yield collection
     remove_type_access(database, access)
+    remove_access_caller(database)
     _clean(collection)
 
 

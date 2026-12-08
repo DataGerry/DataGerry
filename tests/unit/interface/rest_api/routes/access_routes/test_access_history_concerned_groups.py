@@ -30,6 +30,8 @@ from cmdb.interface.rest_api.routes.access_routes.access_history_helper import (
     ChangeContext,
     concerned_groups,
     concerned_groups_each,
+    field_concerned_groups,
+    field_concerned_groups_each,
 )
 from cmdb.models.access_model import HistoryKind
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -113,3 +115,27 @@ def test_one_change_is_the_batch_of_one(managers: dict[str, MagicMock]) -> None:
 
     assert concerned_groups(_context(HistoryKind.SCOPE_ROLE), before, None) == \
         concerned_groups_each(_context(HistoryKind.SCOPE_ROLE), [(before, None)])[0] == {GROUP_A, GROUP_B}
+
+
+def test_fields_read_the_grants_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Several fields' protection changes: one read of every group's grants, each field judged on its own - the same
+    answer field_concerned_groups gives for one"""
+    grants_reads: list[Any] = []
+    monkeypatch.setattr(access_history_helper, '_grants_by_group',
+                        lambda _user: grants_reads.append(1) or {GROUP_A: CLASS_ONE, GROUP_B: CLASS_TWO})
+    monkeypatch.setattr(access_history_helper, 'groups_writing_field', lambda grants, classes, _types: {
+        group_id for group_id, held in grants.items() if held in classes})
+    changes = [([None, CLASS_ONE], [7]), ([None, CLASS_TWO], [7])]
+
+    assert field_concerned_groups_each(MagicMock(), changes) == [{GROUP_A}, {GROUP_B}]
+    assert len(grants_reads) == 1
+    assert field_concerned_groups(MagicMock(), *changes[1]) == {GROUP_B}
+
+
+def test_no_fields_read_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Nothing to judge"""
+    read = MagicMock()
+    monkeypatch.setattr(access_history_helper, '_grants_by_group', read)
+
+    assert not field_concerned_groups_each(MagicMock(), [])
+    read.assert_not_called()

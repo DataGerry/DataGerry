@@ -33,7 +33,6 @@ import pytest
 
 from cmdb.database import MongoDatabaseManager
 from cmdb.models.access_model import ScopeOperation
-from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.type_model import CmdbType
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects import objects_routes
@@ -303,7 +302,8 @@ class TestTheReferencedObjectsAcl:
 
     @pytest.fixture(name='viewer')
     def fixture_viewer(self, database_manager: MongoDatabaseManager, database_name: str):
-        """A hidden type only the admin group may read, an open object pointing into it, and a view-only user."""
+        """A hidden type no role names, an object of a type the viewer may read pointing into it, and a view-only
+        user."""
         types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
         objects = database_manager.get_collection(CmdbObject.COLLECTION, database_name)
         groups = database_manager.get_collection('management.groups', database_name)
@@ -320,8 +320,8 @@ class TestTheReferencedObjectsAcl:
         users.insert_one({'public_id': VIEWER_USER_ID, 'user_name': 'search-viewer', 'active': True,
                           'group_ids': [VIEWER_GROUP_ID], 'password': 'hashed-stub',
                           'registration_time': datetime.now(timezone.utc)})
-        access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
-                                                [HIDDEN_TYPE_ID], [ScopeOperation.VIEW])
+        access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], VIEWER_GROUP_ID,
+                                                [REF_TYPE_ID], [ScopeOperation.VIEW])
 
         yield SimpleNamespace(public_id=VIEWER_USER_ID)
 

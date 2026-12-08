@@ -16,11 +16,12 @@
 """
 Functional tests: a person selector in an object's summary line shows only the persons the reader may see
 
-Seeds a visible person type (Ada) and one only the admin group may VIEW (Eve), an asset type whose summary is
-``[name, owner]`` with ``owner`` a multiple person selector, two assets (owned by Ada + Eve / by Eve only) each with
-one IPAM interface row in a seeded subnet, a port on each asset, a rack holding both, ISMS assessments and
+Seeds a visible person type (Ada) and one no role names (Eve - only the administrators view it), an asset type whose
+summary is ``[name, owner]`` with ``owner`` a multiple person selector, two assets (owned by Ada + Eve / by Eve only)
+each with one IPAM interface row in a seeded subnet, a port on each asset, a rack holding both, ISMS assessments and
 assignments of both, and a ticket type whose ``ref`` field points at an asset. A reader whose group holds the view
-rights of every area reads them, and so does the admin. Pinned on every surface, for both readers:
+rights of every area, and every operation on every seeded type but Eve's, reads them, and so does the admin. Pinned on
+every surface, for both readers:
 
   - the shared asset's line ends ``srv-x | Ada`` for the reader and ``srv-x | Ada, Eve`` for the admin
   - the Eve-only asset's line ends ``srv-y`` for the reader - no separator, no text - and ``srv-y | Eve`` for the admin
@@ -42,7 +43,6 @@ from cmdb.database import MongoDatabaseManager
 from cmdb.manager.license_manager.license_service import LicenseService
 from cmdb.models.access_model import ScopeOperation
 from cmdb.models.group_model import CmdbUserGroup
-from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
 from cmdb.models.isms_model import IsmsControlMeasureAssignment, IsmsRisk, IsmsRiskAssessment
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.port_model import CmdbPort, PortKey, PortSide
@@ -291,8 +291,9 @@ def _seeded(database_manager: MongoDatabaseManager, database_name: str) -> Itera
     _purge()
     for name, docs in seeds.items():
         collection(name).insert_many(docs)
-    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
-                                            [HIDDEN_TYPE], ALL_OPERATIONS)
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], READER_GROUP,
+                                            [type_id for type_id in TYPE_IDS if type_id != HIDDEN_TYPE],
+                                            ALL_OPERATIONS)
 
     yield
 

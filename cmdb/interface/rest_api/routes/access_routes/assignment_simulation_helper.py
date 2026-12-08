@@ -49,6 +49,7 @@ from cmdb.framework.access_rules import (
     SimulationFacet,
     SimulationKey,
     SimulationWarning,
+    administrator_group_problems,
     all_of,
     any_of,
     canonical_scope,
@@ -60,7 +61,6 @@ from cmdb.framework.access_rules import (
     judge_scope,
     member_facet,
     members_truncated_warnings,
-    newly_restricted,
     role_clause,
     role_type_documents,
     simulation_pipeline,
@@ -79,7 +79,6 @@ from cmdb.framework.scope_compiler import (
 )
 from cmdb.interface.route_utils import user_has_right
 from cmdb.interface.rest_api.routes.routes_helper import abort_on_problems
-from cmdb.interface.rest_api.routes.access_routes.access_change_guard import assignment_change, change_states
 from cmdb.interface.rest_api.routes.access_routes.access_payloads import scope_location_problems
 from cmdb.interface.rest_api.routes.access_routes.access_route_constants import SIMULATION_ASSIGNMENT_ID
 from cmdb.interface.rest_api.routes.user_management_routes.users_constants import UserAccessRight
@@ -146,22 +145,6 @@ class _Simulated:
         self.type_documents: list[dict[str, Any]] = type_documents
         self.stored: dict[str, Any] | None = stored
 
-    def written(self) -> dict[str, Any]:
-        """
-        The assignment as it would be stored - what the lock guard's states judge
-
-        Returns:
-            dict[str, Any]: ``{group_id, role_id, scope}`` and the stored id for a change
-        """
-        written: dict[str, Any] = {AccessAssignmentKey.GROUP_ID.value: self.granted_group,
-                                   AccessAssignmentKey.ROLE_ID.value: self.role[ScopeRoleKey.PUBLIC_ID.value],
-                                   AccessAssignmentKey.SCOPE.value: self.scope}
-
-        if self.stored is not None:
-            written[AccessAssignmentKey.PUBLIC_ID.value] = self.stored[AccessAssignmentKey.PUBLIC_ID.value]
-
-        return written
-
 
 def simulate_assignment(request_user: CmdbUser, data: dict[str, Any],
                         roles: ScopeRolesManager | None = None) -> dict[str, Any]:
@@ -200,10 +183,7 @@ def simulate_assignment(request_user: CmdbUser, data: dict[str, Any],
     result: dict[str, Any] = objects.aggregate_within_time_limit(
         simulation_pipeline(scope_filter(request_user, ScopeOperation.VIEW), role_clauses, reach.union, stored_reach,
                             reach.members), QUERY_TIME_LIMIT_MS)[0]
-    restricted: list[int] = newly_restricted(*change_states(
-        request_user, *assignment_change(request_user, simulated.stored, simulated.written(), roles)))
-
-    answer: dict[str, Any] = _answer(request_user, objects, result, simulated, fields, reach, members, restricted)
+    answer: dict[str, Any] = _answer(request_user, objects, result, simulated, fields, reach, members)
 
     if stale_problems:
         answer[SimulationKey.WARNINGS.value].append(simulation_warning(
@@ -309,7 +289,7 @@ def _stored_assignment(request_user: CmdbUser, assignment_id: Any) -> dict[str, 
 
 def _group_problems(request_user: CmdbUser, group_id: int) -> list[str]:
     """
-    Whether the assignment's user group exists
+    Whether the assignment's user group exists and is not the administrator group
 
     Args:
         request_user (CmdbUser): The caller
@@ -318,6 +298,11 @@ def _group_problems(request_user: CmdbUser, group_id: int) -> list[str]:
     Returns:
         list[str]: The problem, or none
     """
+    refused: list[str] = administrator_group_problems(group_id)
+
+    if refused:
+        return refused
+
     groups: GroupsManager = ManagerProvider.get_manager(ManagerType.GROUPS, request_user)
 
     return [] if groups.get_group(group_id) else [AccessRuleMessage.UNKNOWN_GROUP.value.format(group_id=group_id)]
@@ -437,8 +422,7 @@ def _unresolved(scope: Any, contexts: dict[int, ScopeContext]) -> list[int]:
 
 
 def _answer(request_user: CmdbUser, objects: ObjectsManager, result: dict[str, Any], simulated: _Simulated,
-            fields: dict[str, ScopeField], reach: _Reach, members: list[dict[str, Any]],
-            restricted: list[int]) -> dict[str, Any]:
+            fields: dict[str, ScopeField], reach: _Reach, members: list[dict[str, Any]]) -> dict[str, Any]:
     """
     The simulation answer
 
@@ -450,7 +434,6 @@ def _answer(request_user: CmdbUser, objects: ObjectsManager, result: dict[str, A
         fields (dict[str, ScopeField]): Its scope's fields
         reach (_Reach): Its reach
         members (list[dict[str, Any]]): The group's members
-        restricted (list[int]): The Types the assignment newly restricts
 
     Returns:
         dict[str, Any]: The answer
@@ -474,11 +457,10 @@ def _answer(request_user: CmdbUser, objects: ObjectsManager, result: dict[str, A
         SimulationKey.BY_TYPE.value: facet_by_type(result),
         SimulationKey.SAMPLES.value: samples[SimulationFacet.SAMPLES.value],
         SimulationKey.MEMBERS.value: _members_answer(members, reach, result, named),
-        SimulationKey.NEWLY_RESTRICTED_TYPES.value: restricted,
         SimulationKey.WARNINGS.value: [
             *condition_warnings(simulated.scope, fields),
             *count_warnings(simulated.scope, total, facet_count(result, SimulationFacet.ROLE_TOTAL.value),
-                            _unresolved(simulated.scope, reach.contexts), restricted, named=named),
+                            _unresolved(simulated.scope, reach.contexts), named=named),
             *members_truncated_warnings(reach.truncated, len(members))],
     }
 

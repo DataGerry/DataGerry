@@ -20,7 +20,7 @@ A record of another collection - a location node, an object relation, a rack mou
 row - names an object (its ``public_id``) and stamps its Type. Such a path cannot put ``scope_filter`` on its own query,
 and judging every object through ``can()`` costs a scope block per object. So it splits by Type first:
 
-- a Type the user holds **in full** (or an unrestricted one): every record of it is visible - no object is read
+- a Type the user holds **in full**: every record of it is visible - no object is read
 - a Type the user holds **on no object at all**: every record of it is hidden - no object is read
 - a Type held **only through conditional assignments**: the record is visible when its object is admitted - the objects
   of those records are read once, through ``scope_filter`` (``admitted_object_ids``)
@@ -88,7 +88,7 @@ class ObjectReach:
 
     def admits_type(self, type_id: Any) -> bool:
         """
-        Whether every object of a Type is reached - held in full, or unrestricted
+        Whether every object of a Type is reached - held in full
 
         Args:
             type_id (Any): The Type's public_id as a record stamps it
@@ -149,8 +149,7 @@ def reachable_records_filter(user: CmdbUser, operations: ScopeOperation | Iterab
     is as visible as its Type is reachable (a report, the definition of something on a Type), or the first, Type-level
     pass over records whose conditionally held objects are judged afterwards
 
-    No database read: when every Type is restricted it is an ``$in`` of the reached Types (a record of a gone Type is
-    out), otherwise a ``$nin`` of the unreached ones
+    No database read: an ``$in`` of the reached Types (a record of a gone Type is out); empty when every Type is reached
 
     Args:
         user (CmdbUser): The user the request is made for

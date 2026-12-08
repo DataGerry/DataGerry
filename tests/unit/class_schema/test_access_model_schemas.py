@@ -31,13 +31,15 @@ from cmdb.class_schema.access_model.cmdb_scope_role_schema import get_cmdb_scope
 from cmdb.models.access_model import (
     ACCESS_SLUG_PATTERN,
     DESCRIPTION_MAX_LENGTH,
-    FIELD_CLASS_NAME_PATTERN,
     FIELD_RULE_NAME_PATTERN,
-    LABEL_MAX_LENGTH,
     MAX_ROLE_FIELD_CLASSES,
     MAX_ROLE_TYPES,
     NAME_MAX_LENGTH,
     NOT_BLANK_MSG,
+    RESERVED_FIELD_CLASS_MSG,
+    SURROUNDING_WHITESPACE_MSG,
+    SYSTEM_FIELD_CLASS,
+    TOO_LONG_MSG,
     SCOPE_SHAPE_MSG,
     UNCONDITIONAL_SCOPE,
     AccessAssignmentKey,
@@ -48,13 +50,12 @@ from cmdb.models.access_model import (
 # -------------------------------------------------------------------------------------------------------------------- #
 
 CLASS_NAME: str = 'compliance'
-CLASS_LABEL: str = 'Compliance'
 ROLE_NAME: str = 'Operator'
 TYPE_IDS: list[int] = [3, 7]
 GROUP_ID: int = 4
 ROLE_ID: int = 9
 
-FIELD_CLASS: dict[str, Any] = {FieldClassKey.NAME.value: CLASS_NAME, FieldClassKey.LABEL.value: CLASS_LABEL}
+FIELD_CLASS: dict[str, Any] = {FieldClassKey.NAME.value: CLASS_NAME}
 SCOPE_ROLE: dict[str, Any] = {ScopeRoleKey.NAME.value: ROLE_NAME, ScopeRoleKey.TYPES.value: TYPE_IDS,
                               ScopeRoleKey.OPERATIONS.value: ['view', 'create']}
 ASSIGNMENT: dict[str, Any] = {AccessAssignmentKey.GROUP_ID.value: GROUP_ID, AccessAssignmentKey.ROLE_ID.value: ROLE_ID,
@@ -75,34 +76,56 @@ def _errors(schema: dict[str, Any], document: dict[str, Any], key: str) -> str:
 
 
 class TestFieldClass:
-    """A slug name, never 'system'; a non-blank label; an optional description."""
+    """A free-text name, never 'system' in any casing; no label; an optional description."""
 
     def test_the_minimal_class_and_its_default(self) -> None:
-        """Name + label; the description defaults to ''"""
+        """A name alone; the description defaults to ''"""
         validator = _validator(get_cmdb_field_class_schema(), FIELD_CLASS)
 
         assert validator.errors == {}
         assert validator.document[FieldClassKey.DESCRIPTION.value] == ''
 
-    @pytest.mark.parametrize('name', ['Compliance', '1st', 'two words', '', None])
-    def test_a_name_that_is_no_slug_is_refused(self, name: Any) -> None:
-        """Upper case, a leading digit, a space, empty, null"""
-        assert _validator(get_cmdb_field_class_schema(), {**FIELD_CLASS, FieldClassKey.NAME.value: name}).errors
+    @pytest.mark.parametrize('name', ['Finance data', '1st class', 'ISO 27001 / Annex A', 'Prüfung',
+                                      'x' * NAME_MAX_LENGTH],
+                             ids=['words', 'leading-digit', 'punctuation', 'umlaut', 'longest'])
+    def test_a_free_text_name_is_accepted(self, name: str) -> None:
+        """Upper case, spaces, digits first, punctuation and non-ASCII letters - what a user types"""
+        assert _validator(get_cmdb_field_class_schema(), {FieldClassKey.NAME.value: name}).errors == {}
 
-    def test_the_built_in_class_is_reserved(self) -> None:
-        """'system' fits the pattern but is refused by name"""
-        assert 'reserved' in _errors(get_cmdb_field_class_schema(), {**FIELD_CLASS, FieldClassKey.NAME.value: 'system'},
-                                     FieldClassKey.NAME.value)
+    @pytest.mark.parametrize('name, reason', [
+        ('', NOT_BLANK_MSG),
+        ('   ', NOT_BLANK_MSG),
+        (' Finance', SURROUNDING_WHITESPACE_MSG),
+        ('Finance\t', SURROUNDING_WHITESPACE_MSG),
+        ('x' * (NAME_MAX_LENGTH + 1), TOO_LONG_MSG.format(limit=NAME_MAX_LENGTH)),
+    ], ids=['empty', 'blank', 'leading-space', 'trailing-tab', 'too-long'])
+    def test_an_unusable_name_names_the_reason(self, name: str, reason: str) -> None:
+        """Each refusal carries its own message"""
+        assert reason in _errors(get_cmdb_field_class_schema(), {FieldClassKey.NAME.value: name},
+                                 FieldClassKey.NAME.value)
 
-    @pytest.mark.parametrize('label', ['', '   ', 'x' * (LABEL_MAX_LENGTH + 1), None])
-    def test_an_unusable_label_is_refused(self, label: Any) -> None:
-        """Empty, blank, too long, null"""
-        assert _validator(get_cmdb_field_class_schema(), {**FIELD_CLASS, FieldClassKey.LABEL.value: label}).errors
+    @pytest.mark.parametrize('name', [None, 7, ['compliance']], ids=['null', 'number', 'list'])
+    def test_a_name_that_is_no_string_is_refused(self, name: Any) -> None:
+        """The type rule"""
+        assert _validator(get_cmdb_field_class_schema(), {FieldClassKey.NAME.value: name}).errors
 
-    def test_a_blank_label_names_the_reason(self) -> None:
-        """The own rule's message"""
-        assert NOT_BLANK_MSG in _errors(get_cmdb_field_class_schema(), {**FIELD_CLASS, FieldClassKey.LABEL.value: ' '},
-                                        FieldClassKey.LABEL.value)
+    def test_the_name_is_required(self) -> None:
+        """No default - a class is known by its name"""
+        assert _validator(get_cmdb_field_class_schema(), {}).errors
+
+    @pytest.mark.parametrize('name', ['system', 'System', 'SYSTEM', 'sYsTeM'])
+    def test_the_built_in_class_is_reserved_in_any_casing(self, name: str) -> None:
+        """Refused by name, the message naming the built-in class"""
+        assert RESERVED_FIELD_CLASS_MSG.format(name=SYSTEM_FIELD_CLASS) in _errors(
+            get_cmdb_field_class_schema(), {FieldClassKey.NAME.value: name}, FieldClassKey.NAME.value)
+
+    def test_a_name_containing_the_reserved_word_is_accepted(self) -> None:
+        """Only the whole name is reserved"""
+        assert _validator(get_cmdb_field_class_schema(), {FieldClassKey.NAME.value: 'System owner'}).errors == {}
+
+    def test_a_label_is_no_key_of_the_class(self) -> None:
+        """The schema knows no label - a write schema built from it refuses one as an unknown key"""
+        assert 'label' not in get_cmdb_field_class_schema()
 
     def test_the_description_is_capped(self) -> None:
         """At most DESCRIPTION_MAX_LENGTH characters"""
@@ -169,13 +192,20 @@ class TestScopeRoleRest:
         """Non-blank, at most NAME_MAX_LENGTH"""
         assert _validator(get_cmdb_scope_role_schema(), {**SCOPE_ROLE, ScopeRoleKey.NAME.value: name}).errors
 
-    @pytest.mark.parametrize('classes', [['system'], ['Compliance'], ['a', 'a'], ['a'] * (MAX_ROLE_FIELD_CLASSES + 1)],
-                             ids=['reserved', 'no-slug', 'repeated', 'too-many'])
+    @pytest.mark.parametrize('classes', [['system'], ['System'], [' a'], [''], ['a', 'a'],
+                                         ['a'] * (MAX_ROLE_FIELD_CLASSES + 1)],
+                             ids=['reserved', 'reserved-casing', 'surrounding-space', 'blank', 'repeated', 'too-many'])
     def test_unusable_field_classes_are_refused(self, classes: list[str]) -> None:
-        """Slug names, never the built-in class, each once, capped"""
+        """Field class names, never the built-in class in any casing, each once, capped"""
         document: dict[str, Any] = {**SCOPE_ROLE, ScopeRoleKey.FIELD_CLASSES.value: classes}
 
         assert _validator(get_cmdb_scope_role_schema(), document).errors
+
+    def test_a_free_text_class_name_is_granted(self) -> None:
+        """The role names a class by its free-text name"""
+        document: dict[str, Any] = {**SCOPE_ROLE, ScopeRoleKey.FIELD_CLASSES.value: ['Finance data']}
+
+        assert _validator(get_cmdb_scope_role_schema(), document).errors == {}
 
     def test_the_write_keys_are_kept(self) -> None:
         """Regular fields on, one class"""
@@ -228,11 +258,11 @@ class TestAssignment:
 
 
 class TestFieldRuleName:
-    """A Field Rule name is an access slug under its own name - not the field-class pattern borrowed"""
+    """A Field Rule name is an access slug under its own name"""
 
-    def test_both_names_are_the_access_slug(self) -> None:
-        """One pattern, two names"""
-        assert FIELD_CLASS_NAME_PATTERN == FIELD_RULE_NAME_PATTERN == ACCESS_SLUG_PATTERN
+    def test_the_rule_name_is_the_access_slug(self) -> None:
+        """The slug pattern stays the Field Rule's"""
+        assert FIELD_RULE_NAME_PATTERN == ACCESS_SLUG_PATTERN
 
     def test_the_schema_reads_the_rule_name_pattern(self) -> None:
         """The rule schema's name rule"""

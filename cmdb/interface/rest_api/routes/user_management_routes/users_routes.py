@@ -362,7 +362,9 @@ def update_cmdb_user(public_id: int, data: dict[str, Any], request_user: CmdbUse
     ``base.user-management.user.edit``, and a user editing their OWN record without that right (the
     ``excepted`` carve-out on the decorator). `guard_user_update` decides which fields each may change:
     a self-edit may change only the profile fields (names, email, image); nobody changes the tenant
-    ``database``, the ``config_items_limit`` or the ``password`` here, and the stored digest is kept.
+    ``database``, the ``config_items_limit`` or the ``password`` here, and the stored digest is kept. In cloud mode
+    the ``email`` and the ``user_name`` are the Service Portal's and nobody changes them here either; the groups and
+    ``active`` stay editable by a holder of the right, under the same guards as on premise.
     A body that sends the user back unchanged apart from what the caller may edit is accepted
 
     Args:
@@ -371,7 +373,8 @@ def update_cmdb_user(public_id: int, data: dict[str, Any], request_user: CmdbUse
         request_user (CmdbUser): The user issuing the request
 
     Raises:
-        HTTPException: 400 when the body changes a field the caller may not change, carries a password,
+        HTTPException: 400 when the body changes a field the caller may not change (in cloud mode also the email or
+            the user_name), carries a password,
             names a group id no UserGroup carries (the stored ones included - a user left in a deleted group
             is refused on every save until an administrator picks existing groups),
             or renames the user onto a user_name another user holds (by the pre-check or, under a
@@ -403,6 +406,7 @@ def update_cmdb_user(public_id: int, data: dict[str, Any], request_user: CmdbUse
         data,
         # The question protect asked before its carve-out - answered from the group it already read
         may_administer=user_has_right(UserAccessRight.EDIT.value, request_user),
+        cloud_mode=current_app.cloud_mode,
     )
     # The administrator group is administered by administrators, never left by the bootstrap administrator, and
     # never left without an active member

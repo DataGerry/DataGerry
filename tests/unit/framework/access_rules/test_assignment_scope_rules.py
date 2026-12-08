@@ -65,4 +65,4 @@ def test_the_catalogue_answers_from_the_code() -> None:
     assert set(catalogue['kind_operators']) == set(KIND_OPERATORS)
     assert catalogue['limits']['conditions'] == MAX_SCOPE_BLOCKS
     assert catalogue['blocks'] == ['within', 'in_network', 'related_to'] and catalogue['related_to_filter'] == 'relation'
-    assert catalogue['tokens'] == ['person', 'groups']
+    assert catalogue['tokens'] == ['person', 'groups', 'me'] and catalogue['person_tokens'] == ['person', 'groups']

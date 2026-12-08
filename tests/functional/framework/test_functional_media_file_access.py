@@ -16,7 +16,7 @@
 """
 Functional tests: a media file attached to objects is as readable as any of them
 
-Seeds an open Type and a Type nobody may read, an object of each, and four files: attached to the hidden object only,
+Seeds an open Type and a Type the caller (outside the administrator group) may not read, an object of each, and four files: attached to the hidden object only,
 to both objects, to the open one, and to an object that no longer exists. Pinned over the real routes: the list leaves
 out only the file attached to the hidden object alone (the total too); reading, downloading, updating and deleting it
 answer 403, as does deleting the folder holding it; an update that leaves the hidden reference out keeps it; attaching a
@@ -31,6 +31,7 @@ from typing import Any, Iterator
 import pytest
 
 from cmdb.database import MongoDatabaseManager
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.type_model import CmdbType
 from cmdb.framework.media_library import MediaFile
@@ -39,7 +40,8 @@ from cmdb.framework.media_library.media_library_constants import (
     MEDIA_FILE_REFERENCE_UNKNOWN_MSG,
 )
 from tests.utils.ipam_doc_builders import make_type_doc
-from tests.utils.type_access_seed import lock_types, remove_type_access
+from tests.utils.access_caller import AccessCaller, act_as, remove_access_caller, seed_access_caller
+from tests.utils.type_access_seed import remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 BASE_URL: str = '/media_file/'
@@ -73,8 +75,10 @@ def _attached(reference: Any, parent: int | None = None) -> dict[str, Any]:
 
 
 @pytest.fixture(name='library')
-def fixture_library(rest_api, database_manager: MongoDatabaseManager, database_name: str) -> Iterator[dict[str, Any]]:
-    """The Types, the objects and the files - uploaded while nothing is locked; then the hidden Type is locked"""
+def fixture_library(rest_api, database_manager: MongoDatabaseManager, database_name: str,
+                    monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
+    """The Types, the objects and the files - uploaded by the administrator; then the caller, holding every operation
+    on the open Type only, sends the test's requests"""
     database = database_manager.connector.client.get_database(database_name)
     files, chunks = database[FILES_COLLECTION], database[CHUNKS_COLLECTION]
     types, objects = database[CmdbType.COLLECTION], database[CmdbObject.COLLECTION]
@@ -103,11 +107,14 @@ def fixture_library(rest_api, database_manager: MongoDatabaseManager, database_n
         FOLDER: folder_id, 'files': files,
     }
     objects.delete_many({'public_id': GONE_OBJECT})
-    seeded = lock_types(database, [HIDDEN_TYPE])
+    caller: AccessCaller = seed_access_caller(database)
+    seeded = seed_type_access(database, caller.group_id, [OPEN_TYPE], list(ScopeOperation))
+    act_as(monkeypatch, rest_api, caller.user)
 
     yield ids
 
     remove_type_access(database, seeded)
+    remove_access_caller(database)
     _purge()
 
 

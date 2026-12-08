@@ -16,8 +16,9 @@
 """
 Functional tests: every Type answer carries the caller's ``allowed_operations``, through the real REST app
 
-A Type the caller's role grants view only answers ``['view']``, a Type no role restricts all four - on
-``GET /types/<id>``, ``GET /types/``, the category tree and an object's render (``type_information``)
+A Type the caller's role grants view only answers ``['view']``, a Type a role grants in full all four - on
+``GET /types/<id>``, ``GET /types/``, the category tree and an object's render (``type_information``). An
+administrator holds all four with no assignment
 """
 from datetime import datetime, timezone
 from http import HTTPStatus
@@ -38,14 +39,16 @@ from cmdb.models.user_model import CmdbUser
 # -------------------------------------------------------------------------------------------------------------------- #
 
 VIEW_TYPE_ID: int = 97561
-FREE_TYPE_ID: int = 97562
-TYPE_IDS: list[int] = [VIEW_TYPE_ID, FREE_TYPE_ID]
+FULL_TYPE_ID: int = 97562
+TYPE_IDS: list[int] = [VIEW_TYPE_ID, FULL_TYPE_ID]
 OBJECT_ID: int = 97563
 CATEGORY_ID: int = 97564
 GROUP_ID: int = 97565
 USER_ID: int = 97566
 ROLE_ID: int = 97567
 ASSIGNMENT_ID: int = 97568
+FULL_ROLE_ID: int = 97569
+FULL_ASSIGNMENT_ID: int = 97570
 ALLOWED: str = 'allowed_operations'
 VIEW_ONLY: list[str] = ['view']
 EVERYTHING: list[str] = ['view', 'create', 'edit', 'delete']
@@ -66,7 +69,8 @@ def _type_doc(public_id: int) -> dict[str, Any]:
 
 @pytest.fixture(autouse=True)
 def fixture_seed(database_manager: MongoDatabaseManager, database_name: str) -> Iterator[None]:
-    """Two types (one granted view only), an object of it, a category holding both, the caller"""
+    """Two types (one granted view only, one in full), an object of the first, a category holding both, the
+    caller"""
     database = database_manager.connector.client[database_name]
     database[CmdbType.COLLECTION].insert_many([_type_doc(type_id) for type_id in TYPE_IDS])
     database[CmdbObject.COLLECTION].insert_one({
@@ -80,11 +84,14 @@ def fixture_seed(database_manager: MongoDatabaseManager, database_name: str) -> 
     database[CmdbUser.COLLECTION].insert_one({'public_id': USER_ID, 'user_name': CALLER.user_name, 'active': True,
                                               'group_ids': [GROUP_ID],
                                               'registration_time': datetime.now(timezone.utc)})
-    database[CmdbScopeRole.COLLECTION].insert_one({
-        'public_id': ROLE_ID, 'name': 'allowed-operations', 'description': '', 'types': [VIEW_TYPE_ID],
-        'operations': ['view'], 'write_regular_fields': True, 'field_classes': []})
-    database[CmdbAccessAssignment.COLLECTION].insert_one({'public_id': ASSIGNMENT_ID, 'group_id': GROUP_ID,
-                                                          'role_id': ROLE_ID, 'scope': '*'})
+    database[CmdbScopeRole.COLLECTION].insert_many([
+        {'public_id': role_id, 'name': f'allowed-operations-{role_id}', 'description': '', 'types': [type_id],
+         'operations': operations, 'write_regular_fields': True, 'field_classes': []}
+        for role_id, type_id, operations in ((ROLE_ID, VIEW_TYPE_ID, VIEW_ONLY), (FULL_ROLE_ID, FULL_TYPE_ID,
+                                                                                 EVERYTHING))])
+    database[CmdbAccessAssignment.COLLECTION].insert_many([
+        {'public_id': assignment_id, 'group_id': GROUP_ID, 'role_id': role_id, 'scope': '*'}
+        for assignment_id, role_id in ((ASSIGNMENT_ID, ROLE_ID), (FULL_ASSIGNMENT_ID, FULL_ROLE_ID))])
 
     yield
 
@@ -97,8 +104,8 @@ def fixture_seed(database_manager: MongoDatabaseManager, database_name: str) -> 
     database[CmdbAccessAssignment.COLLECTION].delete_many({})
 
 
-@pytest.mark.parametrize('type_id, expected', [(VIEW_TYPE_ID, VIEW_ONLY), (FREE_TYPE_ID, EVERYTHING)],
-                         ids=['view-only', 'unrestricted'])
+@pytest.mark.parametrize('type_id, expected', [(VIEW_TYPE_ID, VIEW_ONLY), (FULL_TYPE_ID, EVERYTHING)],
+                         ids=['view-only', 'full'])
 def test_a_single_type(rest_api, type_id: int, expected: list[str]) -> None:
     """GET /types/<id>"""
     response = rest_api.get(f'/types/{type_id}', user=CALLER)
@@ -113,7 +120,7 @@ def test_the_type_list(rest_api) -> None:
         'filter': f'{{"public_id": {{"$in": {TYPE_IDS}}}}}', 'limit': 0})
     allowed: dict[int, list[str]] = {item['public_id']: item[ALLOWED] for item in response.get_json()['results']}
 
-    assert allowed == {VIEW_TYPE_ID: VIEW_ONLY, FREE_TYPE_ID: EVERYTHING}
+    assert allowed == {VIEW_TYPE_ID: VIEW_ONLY, FULL_TYPE_ID: EVERYTHING}
 
 
 def test_the_category_tree(rest_api) -> None:
@@ -123,7 +130,7 @@ def test_the_category_tree(rest_api) -> None:
                                    if node['category']['public_id'] == CATEGORY_ID]
     allowed: dict[int, list[str]] = {item['public_id']: item[ALLOWED] for item in nodes[0]['types']}
 
-    assert allowed == {VIEW_TYPE_ID: VIEW_ONLY, FREE_TYPE_ID: EVERYTHING}
+    assert allowed == {VIEW_TYPE_ID: VIEW_ONLY, FULL_TYPE_ID: EVERYTHING}
 
 
 def test_an_object_render(rest_api) -> None:
@@ -132,3 +139,11 @@ def test_an_object_render(rest_api) -> None:
 
     assert response.status_code == HTTPStatus.OK
     assert response.get_json()['type_information'][ALLOWED] == VIEW_ONLY
+
+
+def test_an_administrator_holds_every_operation(rest_api) -> None:
+    """GET /types/<id> as the suite's administrator - no assignment names the group"""
+    response = rest_api.get(f'/types/{VIEW_TYPE_ID}')
+
+    assert response.status_code == HTTPStatus.OK
+    assert response.get_json()['result'][ALLOWED] == EVERYTHING
