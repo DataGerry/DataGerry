@@ -18,8 +18,8 @@
 import { FieldKindEntry } from '../../../models/field-kind-change';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
-/** A change to or from a link empties the field on every object, so it is warned about. */
-const RESET_WARNED_KINDS: ReadonlySet<string> = new Set(['link']);
+/** A change to or from these kinds empties the field on every object, so it is warned about. */
+const RESET_WARNED_KINDS: ReadonlySet<string> = new Set(['link', 'icon']);
 
 
 /** Copies the field kinds of a Type, so later edits of its fields leave the copy untouched. */
@@ -35,7 +35,7 @@ export function snapshotFieldKinds(fields: ReadonlyArray<unknown> | null | undef
 }
 
 
-/** Fields kept by name whose kind changes to or from a link; the server empties them on every object. */
+/** Fields kept by name whose kind changes to or from a warned kind; the server empties them on every object. */
 export function findResettingKindChanges(
     stored: ReadonlyArray<FieldKindEntry>,
     fields: ReadonlyArray<unknown> | null | undefined

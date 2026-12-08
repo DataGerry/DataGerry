@@ -113,6 +113,7 @@ export class MultiDataSectionComponent extends BaseSectionComponent implements O
     @ViewChild('refTemplate', { static: true }) refTemplate: TemplateRef<any>;
     @ViewChild('personTemplate', { static: true }) personTemplate: TemplateRef<any>;
     @ViewChild('linkTemplate', { static: true }) linkTemplate: TemplateRef<any>;
+    @ViewChild('iconTemplate', { static: true }) iconTemplate: TemplateRef<any>;
 
     private readonly personSelectorService = inject(PersonSelectorService);
     private readonly loaderService = inject(LoaderService);
@@ -372,6 +373,10 @@ export class MultiDataSectionComponent extends BaseSectionComponent implements O
 
             if (aField.type === 'link' && this.linkTemplate) {
                 fieldColumn.template = this.linkTemplate;
+            }
+
+            if (aField.type === 'icon' && this.iconTemplate) {
+                fieldColumn.template = this.iconTemplate;
             }
 
             this.multiDataColumns.push(fieldColumn);

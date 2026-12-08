@@ -36,6 +36,7 @@ import {
 import { AllTypes } from '../models/scope-role.model';
 import { isAllTypes } from './scope-role.utils';
 import { webLinkProblem } from 'src/app/core/utils/web-link.util';
+import { ICON_FIELD_KIND } from 'src/app/core/utils/icon-value.util';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 const NOW_KINDS: ReadonlySet<string> = new Set(['date', 'text', 'textarea']);
@@ -70,6 +71,12 @@ export function commonFields(rows: readonly FieldProtectionRow[], typeIds: reado
         .filter(entry => typeIds.every(typeId => entry.types.has(typeId)))
         .map(entry => entry.option)
         .sort((left, right) => left.label.localeCompare(right.label));
+}
+
+
+/** Fields a rule may fill; an icon is only ever uploaded. */
+export function fillableFields(options: readonly FieldRuleFieldOption[]): FieldRuleFieldOption[] {
+    return options.filter(option => option.kind !== ICON_FIELD_KIND);
 }
 
 

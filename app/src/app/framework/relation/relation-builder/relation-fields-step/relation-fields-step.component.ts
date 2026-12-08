@@ -24,7 +24,7 @@ import { CmdbMode } from 'src/app/framework/modes.enum';
 import { BuilderSchemaAdapter } from 'src/app/framework/builder/schema/builder-schema.adapter';
 import { RelationSchemaAdapter } from 'src/app/framework/builder/schema/relation-schema.adapter';
 import { SectionControl } from 'src/app/framework/builder/controls/section.control';
-import { BASIC_CONTROLS } from 'src/app/framework/builder/controls/basic-controls';
+import { RELATION_BASIC_CONTROLS } from 'src/app/framework/builder/controls/basic-controls';
 import {
   BuilderPaletteGroup,
   paletteItemsFromControls
@@ -57,7 +57,7 @@ export class RelationFieldsStepComponent extends RelationBuilderStepComponent im
   public initialFieldsPresent: boolean = false;
 
   private readonly structureItems = paletteItemsFromControls([new SectionControl()]);
-  private readonly basicItems = paletteItemsFromControls(BASIC_CONTROLS);
+  private readonly basicItems = paletteItemsFromControls(RELATION_BASIC_CONTROLS);
 
   /** Relations offer a plain section plus the basic controls - no templates, no special controls. */
   public readonly paletteGroups: Array<BuilderPaletteGroup> = [
