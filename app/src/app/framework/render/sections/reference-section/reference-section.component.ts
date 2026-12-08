@@ -68,11 +68,14 @@ export class ReferenceSectionComponent extends BaseSectionComponent implements O
   }
 
   public get referenceField(): any {
-    return this.fields.find(f => f.name === `${ this.section.name }-field`);
+    return this.fields?.find(f => f.name === `${ this.section.name }-field`);
   }
 
   public getFieldByName(name: string) {
-    const field: any = this.fields?.find(s => s?.name === `${ this.section?.name }-field`).references?.fields.find(f => f?.name === name);
+    const field: any = this.referencedFields.find(f => f?.name === name);
+    if (!field) {
+      return null;
+    }
     switch (field.type) {
       case 'ref': {
         field.default = parseInt(field.default, 10);
@@ -87,12 +90,17 @@ export class ReferenceSectionComponent extends BaseSectionComponent implements O
   }
 
   public getValueByName(name: string) {
-    const fieldFound = this.fields.find(s => s.name === `${ this.section.name }-field`)
-      .references.fields.find(field => field.name === name);
+    const fieldFound = this.referencedFields.find(field => field?.name === name);
     if (fieldFound === undefined) {
       return {};
     }
     return fieldFound.value;
+  }
+
+
+  /** A change log entry may leave out the referenced object's fields. */
+  private get referencedFields(): any[] {
+    return this.referenceField?.references?.fields ?? [];
   }
 
 

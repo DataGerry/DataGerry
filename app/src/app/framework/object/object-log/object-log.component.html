@@ -3,10 +3,14 @@
     <div class="card">
       <div class="card-header d-flex justify-content-between">
         <div>
+          @if (renderResult) {
           <cmdb-active-badge [activeStatus]="$safeNavigationMigration(renderResult?.object_information?.active)"></cmdb-active-badge>
+          }
         </div>
         <div id="object-view-title">
+          @if (renderResult) {
           {{renderResult?.type_information?.type_label}} #{{renderResult?.object_information?.object_id}}
+          }
         </div>
         <div id="object-view-version">Version: {{log?.version}}</div>
       </div>
@@ -29,19 +33,23 @@
   </div>
 </div>
 <div id="log-content" class="row mt-3">
-  <div class="col-6">
+  <div class="col-12 col-xl-6 mb-3 mb-xl-0">
     <div class="card">
       <div class="card-header d-flex">
         <span class="p-2">Object log state</span>
       </div>
       <div class="card-body">
+        @if (renderUnavailable) {
+        <app-warning-alert title="Not available:" message="This version cannot be shown."></app-warning-alert>
+        } @else {
         <form [formGroup]="renderForm" class="renderForm needs-validation" novalidate autocomplete="off">
           <cmdb-render [mode]="0" [renderForm]="renderForm" [renderResult]="$safeNavigationMigration(this?.renderResult)"></cmdb-render>
         </form>
+        }
       </div>
     </div>
   </div>
-  <div class="col-6">
+  <div class="col-12 col-xl-6 mb-3 mb-xl-0">
     <div class="card">
       <div class="card-header d-flex">
         <label class="p-2 mb-0" for="object-log-compare">Compare: </label>
@@ -53,9 +61,13 @@
         </select>
       </div>
       <div class="card-body">
+        @if (compareUnavailable) {
+        <app-warning-alert title="Not available:" message="This version cannot be shown."></app-warning-alert>
+        } @else {
         <form [formGroup]="compareForm" class="renderForm needs-validation" novalidate autocomplete="off">
           <cmdb-render [mode]="0" [renderForm]="compareForm" [renderResult]="$safeNavigationMigration(this?.compareResult)"></cmdb-render>
         </form>
+        }
       </div>
     </div>
   </div>
