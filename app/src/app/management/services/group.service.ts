@@ -174,19 +174,14 @@ export class GroupService<T = Group> implements ApiServicePrefix {
    * @param publicID
    * @param action MOVE or DELETE for the sole members; leave it out when there are none.
    * @param groupID MOVE target
-   * @param unrestrict Confirms that the delete may open restricted Types to every group.
    */
-  public deleteGroup(publicID: number, action: string = null, groupID?: number,
-                     unrestrict = false): Observable<GroupDeleteResponse> {
+  public deleteGroup(publicID: number, action: string = null, groupID?: number): Observable<GroupDeleteResponse> {
     let params = new HttpParams();
     if (action) {
       params = params.append('action', action);
     }
     if (groupID) {
       params = params.append('group_id', JSON.stringify(groupID));
-    }
-    if (unrestrict) {
-      params = params.append('unrestrict', 'true');
     }
 
     const options = { ...this.post, params };

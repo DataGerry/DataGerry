@@ -43,6 +43,7 @@ import { CoreWarningModalComponent } from 'src/app/core/components/dialog/core-w
 import { CoreConfirmationModalComponent } from 'src/app/core/components/dialog/confirmation/core-confirmation-modal.component';
 import { findResettingKindChanges, snapshotFieldKinds } from './utils/field-kind-change.util';
 import { FieldKindEntry } from '../../models/field-kind-change';
+import { isAdministrator } from 'src/app/core/utils/administrator.util';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Component({
@@ -245,6 +246,10 @@ export class TypeBuilderComponent implements OnInit, OnDestroy {
                     this.router.navigate(['/framework/type/'], { queryParams: { typeAddSuccess: newTypeID } });
                     this.sidebarService?.loadCategoryTree();
                     this.toast.success(`Type was successfully created: TypeID: ${newTypeID}`);
+
+                    if (!isAdministrator(this.userService?.getCurrentUser()?.group_ids)) {
+                        this.toast.info('Only administrators see a new Type until an assignment names it.');
+                    }
                 },
                 error: (e) => {
                     this.toast.error(e?.error?.message);
