@@ -16,7 +16,7 @@
 """
 Constants used by the CmdbLog REST routes
 
-Centralises the ACL rights each endpoint guards on, the document keys the route queries read, and
+Centralises the rights each endpoint guards on, the document keys the route queries read, and
 the MongoDB operator literals used when assembling those queries - so the routes and helper carry
 no bare string literals.
 """
@@ -25,7 +25,7 @@ from cmdb.utils import BaseStrEnum
 
 
 class LogRight(BaseStrEnum):
-    """Per-endpoint ACL rights checked by the CmdbLog route ``protect`` decorators."""
+    """Per-endpoint rights checked by the CmdbLog route ``protect`` decorators."""
     VIEW = 'base.framework.log.view'
     DELETE = 'base.framework.log.delete'
 
@@ -72,7 +72,7 @@ MAX_DELETED_OBJECT_IDS: int = 100_000
 INCLUDE_USERS_PARAM: str = 'include_users'
 
 
-# Refusals (HTTP 403) of a log read or delete the caller's type ACL does not grant: a single log, and the logs of
+# Refusals (HTTP 403) of a log read or delete the caller's access rules do not grant: a single log, and the logs of
 # one object the caller may not read
 LOG_ACCESS_DENIED_MSG: str = "The Log with ID:{public_id} belongs to an Object you may not read!"
 OBJECT_LOGS_ACCESS_DENIED_MSG: str = "You may not read the logs of the Object with ID:{object_id}!"

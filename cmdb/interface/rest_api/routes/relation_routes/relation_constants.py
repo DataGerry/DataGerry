@@ -16,7 +16,7 @@
 """
 Shared constants for the CmdbRelation, CmdbObjectRelation and CmdbObjectRelationLog REST routes
 
-Names the ACL rights guarding the routes - one enum per entity, the three of them together because
+Names the rights guarding the routes - one enum per entity, the three of them together because
 they are one family: a relation, the object relations that instantiate it, and the audit trail of
 those - plus the request / response keys that belong to a route rather than to the document: the
 relation-tab pagination parameters and the keys of the relation-tab instances body.
@@ -158,7 +158,7 @@ OBJECT_RELATION_PAIR_TAKEN_MESSAGE: str = (
 
 class RelationRight(BaseStrEnum):
     """
-    ACL right identifiers guarding the CmdbRelation REST routes
+    Right identifiers guarding the CmdbRelation REST routes
     """
     ADD = 'base.framework.relation.add'
     VIEW = 'base.framework.relation.view'
@@ -168,7 +168,7 @@ class RelationRight(BaseStrEnum):
 
 class ObjectRelationRight(BaseStrEnum):
     """
-    ACL right identifiers guarding the CmdbObjectRelation REST routes
+    Right identifiers guarding the CmdbObjectRelation REST routes
     """
     ADD = 'base.framework.objectRelation.add'
     VIEW = 'base.framework.objectRelation.view'
@@ -178,7 +178,7 @@ class ObjectRelationRight(BaseStrEnum):
 
 class ObjectRelationLogRight(BaseStrEnum):
     """
-    ACL right identifiers guarding the CmdbObjectRelationLog REST routes
+    Right identifiers guarding the CmdbObjectRelationLog REST routes
 
     Two, not four: the logs are written internally by `ObjectRelationLogsManager` whenever an
     ObjectRelation changes, so there is no route to add or edit one

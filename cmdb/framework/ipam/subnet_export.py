@@ -144,7 +144,7 @@ def build_supernet_subnets_csv(
         types_manager (TypesManager): db interface for CmdbTypes
         supernet_public_id (int): public_id of the SUPERNET whose subnets are exported
         request_user (CmdbUser | None): The caller; subnets of CmdbTypes it may not read are left out,
-            and a supernet it may not read is not found. None reads without an ACL scope
+            and a supernet it may not read is not found. None reads without an access scope
 
     Raises:
         HTTPException: 404 when the supernet does not exist (or is not readable), 400 when the

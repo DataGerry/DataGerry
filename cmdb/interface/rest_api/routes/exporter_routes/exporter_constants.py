@@ -55,7 +55,7 @@ class ExporterQueryParam(BaseStrEnum):
 
 class ExporterRight(BaseStrEnum):
     """
-    ACL right identifiers guarding the export REST routes
+    Right identifiers guarding the export REST routes
 
     Both surfaces are guarded by their family's wildcard ('*' = every right below that prefix), neither
     splitting further. The values mirror ExportObjectRight / ExportTypeRight in the right model - a

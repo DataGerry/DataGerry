@@ -20,7 +20,8 @@ Every cloud entry point - the login (`auth_helper.cloud_login`) and an x-api-key
 (`route_utils.verify_api_access`) - asks the Service Portal through `check_user_in_service_portal`, which answers
 from the process-wide user cache when it can (`get_cached_user_manager`) and keeps that cache in step with the portal.
 The rest is what a login of a tenant needs: its database set up when it carries no stamp (`ensure_tenant_database`, one
-setup at a time per tenant), its subscription's admin stored (`set_admin_user`), and the stored user read back
+setup at a time per tenant), its user stored (`ensure_tenant_user` - a new one in the group the subscription's
+`is_admin` flag names, `new_user_group_ids`), and the stored user read back
 (`retrieve_user`). In local mode (`--cloud --local`) the portal is replaced by a JSON file of test users.
 
 The portal's answer is a user dict with a `subscriptions` list - the shape the user cache stores - so its keys are read
@@ -51,12 +52,13 @@ from cmdb.manager import (
 from cmdb.security.auth.login_name import normalize_login_email
 
 from cmdb.models.cached_user_model import CachedSubscriptionKey, CachedUserKey
-from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
+from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID, USER_GROUP_ID
 from cmdb.models.user_model import CmdbUser, CmdbUserKey
 
 from cmdb.errors.security import (
     InvalidCloudUserError,
     NoAccessTokenError,
+    PortalAdminFlagMissingError,
     MissingApiKeyError,
     RequestTimeoutError,
     RequestError,
@@ -121,7 +123,7 @@ def check_user_in_service_portal(
     Returns:
         dict | None: A dictionary representing the user if authentication is successful, otherwise None. Its
             ``password`` is always the password's HMAC, never the plaintext - in both modes - so a caller that
-            stores it (``set_admin_user``) stores a digest the user's password can be verified against
+            stores it (``ensure_tenant_user``) stores a digest the user's password can be verified against
     """
     # Every cloud entry point funnels through here, so the portal and the user cache always see the
     # same spelling of one address - see cmdb.security.auth.login_name
@@ -157,7 +159,8 @@ def check_user_in_service_portal(
                                                                 api_key_required
                                                             )
 
-        if cached_user:
+        # An entry cached before the portal sent `is_admin` would refuse a new tenant user - ask the portal instead
+        if cached_user and carries_admin_flags(cached_user):
             return cached_user
 
     # 2. Not cached or invalid data → validate against portal, then sync the cache
@@ -402,13 +405,63 @@ def ensure_tenant_database(db_name: str, user_id: Any) -> None:
             bring_database_up_to_date(database_manager, db_name)
 
 
-def set_admin_user(user_data: dict[str, Any], subscription: dict[str, Any]) -> None:
+def carries_admin_flags(user_data: dict[str, Any]) -> bool:
     """
-    Ensures an admin user exists for a subscription's database (cloud mode)
+    Whether every subscription of a portal answer carries the boolean `is_admin` flag
 
-    Creates the admin user in the subscription's database when it is missing - a member of the administrator group
-    (``ADMIN_GROUP_ID``) - otherwise updates the existing user's database, api_level and config_items_limit from the
-    subscription. The user is looked up by email, and mirrored into its person afterwards
+    A cached answer stored before the portal sent the flag lacks it; such an entry is not used, so the portal is asked
+    again (``check_user_in_service_portal``)
+
+    Args:
+        user_data (dict[str, Any]): A portal answer or its cached copy
+
+    Returns:
+        bool: True when each entry of its subscriptions holds a boolean ``is_admin``
+    """
+    subscriptions: Any = user_data.get(CachedUserKey.SUBSCRIPTIONS.value)
+
+    if not isinstance(subscriptions, list):
+        return False
+
+    return all(
+        isinstance(subscription, dict) and isinstance(subscription.get(CachedSubscriptionKey.IS_ADMIN.value), bool)
+        for subscription in subscriptions
+    )
+
+
+def new_user_group_ids(subscription: dict[str, Any]) -> list[int]:
+    """
+    The groups of a user the tenant does not hold yet, from the portal's `is_admin` flag of the subscription
+
+    Args:
+        subscription (dict[str, Any]): The subscription the user logs into
+
+    Raises:
+        PortalAdminFlagMissingError: When the subscription carries no ``is_admin``, or one that is not a boolean
+
+    Returns:
+        list[int]: The administrator group when the flag is true, the default user group when it is false
+    """
+    is_admin: Any = subscription.get(CachedSubscriptionKey.IS_ADMIN.value)
+
+    if not isinstance(is_admin, bool):
+        raise PortalAdminFlagMissingError(
+            f"The subscription '{subscription.get(CachedSubscriptionKey.DATABASE.value)}' carries no boolean "
+            f"'{CachedSubscriptionKey.IS_ADMIN.value}': {is_admin!r}"
+        )
+
+    return [ADMIN_GROUP_ID] if is_admin else [USER_GROUP_ID]
+
+
+def ensure_tenant_user(user_data: dict[str, Any], subscription: dict[str, Any]) -> None:
+    """
+    Ensures the portal user exists in a subscription's database (cloud mode)
+
+    A user the tenant does not hold yet is created in the groups the subscription's ``is_admin`` flag names
+    (``new_user_group_ids``: the administrator group when true, the default user group when false); without a boolean
+    flag nothing is created and ``PortalAdminFlagMissingError`` is raised. A stored user keeps their groups - the flag
+    is not read for them, the groups are the tenant's to manage - and only gets the database, api_level and
+    config_items_limit from the subscription. The user is looked up by email, and mirrored into its person afterwards
     (``sync_user_outside_request``, which never fails the login). A created user stores
     ``user_data['password']`` AS GIVEN: it is already the password's HMAC (``check_user_in_service_portal``
     answers it so), and hashing it again stored a digest no password could ever match. Both numbers
@@ -416,16 +469,17 @@ def set_admin_user(user_data: dict[str, Any], subscription: dict[str, Any]) -> N
     same type - a string limit on the user would make every later limit check fail with a TypeError
 
     **A failed read of the existing user is not "no such user".** It propagates as itself, so nothing is created:
-    reading the failure as absence stored a second admin with the same email. A database outage or lock timeout
+    reading the failure as absence stored a second user with the same email. A database outage or lock timeout
     propagates as itself too (the app answers 503 / 423); only the write's own failures are the insert error
 
     Args:
         user_data (dict[str, Any]): The portal user data (email, user_name, and password as its HMAC)
-        subscription (dict[str, Any]): The subscription providing database, api_level and config_item_limit
+        subscription (dict[str, Any]): The subscription providing database, api_level, config_item_limit and is_admin
 
     Raises:
+        PortalAdminFlagMissingError: If the user is new and the subscription carries no boolean is_admin
         UsersManagerGetError: If reading the existing user fails
-        UsersManagerInsertError: If creating/updating the admin user fails, including a subscription
+        UsersManagerInsertError: If creating/updating the user fails, including a subscription
             whose api_level or config_item_limit is not a number and portal data without a user_name
         DocumentNetworkError: When the database server was lost
         DocumentLockTimeoutError: When a lock timed out
@@ -438,13 +492,15 @@ def set_admin_user(user_data: dict[str, Any], subscription: dict[str, Any]) -> N
     except (KeyError, TypeError, ValueError) as err:
         raise UsersManagerInsertError(err) from err
 
-    admin_user_from_db: CmdbUser | None = users_manager.get_user_by(
+    tenant_user: CmdbUser | None = users_manager.get_user_by(
         {CmdbUserKey.EMAIL.value: user_data[CmdbUserKey.EMAIL.value]}
     )
+    # Decided before the write's try: a missing flag is the portal's, never an insert failure
+    group_ids: list[int] | None = None if tenant_user else new_user_group_ids(subscription)
 
     try:
-        if not admin_user_from_db:
-            admin_user_from_db = CmdbUser(
+        if not tenant_user:
+            tenant_user = CmdbUser(
                 public_id=users_manager.get_next_public_id(inc_id=True),
                 user_name=user_data[CmdbUserKey.USER_NAME.value],
                 email=user_data[CmdbUserKey.EMAIL.value],
@@ -452,24 +508,24 @@ def set_admin_user(user_data: dict[str, Any], subscription: dict[str, Any]) -> N
                 active=True,
                 api_level=api_level,
                 config_items_limit=config_items_limit,
-                group_ids=[ADMIN_GROUP_ID],
+                group_ids=group_ids,
                 registration_time=datetime.now(timezone.utc),
                 password=user_data[CmdbUserKey.PASSWORD.value],
             )
-            users_manager.insert_user(admin_user_from_db, id_from_counter=True)
+            users_manager.insert_user(tenant_user, id_from_counter=True)
         else:  # Update the database, api-level and config_items_limit of user
-            admin_user_from_db.api_level = api_level
-            admin_user_from_db.database = subscription[CachedSubscriptionKey.DATABASE.value]
-            admin_user_from_db.config_items_limit = config_items_limit
+            tenant_user.api_level = api_level
+            tenant_user.database = subscription[CachedSubscriptionKey.DATABASE.value]
+            tenant_user.config_items_limit = config_items_limit
 
-            users_manager.update_user(admin_user_from_db.get_public_id(), admin_user_from_db)
+            users_manager.update_user(tenant_user.get_public_id(), tenant_user)
     except (UsersManagerInsertError, UsersManagerUpdateError, BaseManagerGetError, KeyError) as err:
-        LOGGER.error("[set_admin_user] %s: %s", type(err).__name__, err)
+        LOGGER.error("[ensure_tenant_user] %s: %s", type(err).__name__, err)
         raise UsersManagerInsertError(err) from err
 
-    # The admin is mirrored into its person - never failing the login
+    # The user is mirrored into its person - never failing the login
     sync_user_outside_request(current_app.database_manager, subscription[CachedSubscriptionKey.DATABASE.value],
-                              admin_user_from_db)
+                              tenant_user)
 
 
 def retrieve_user(user_data: dict[str, Any], database: str) -> CmdbUser | None:

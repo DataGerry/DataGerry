@@ -26,7 +26,7 @@ row on the next overview load
 This module is intentionally read/write-split from supernet_overview.py: the overview module
 only shapes payloads, while every mutation against the membership relation lives here. The
 helpers are decomposed so each step (input coercion, batch-size cap, supernet identity check,
-ACL check, candidate membership query, batch field clear) is unit-testable in isolation.
+access check, candidate membership query, batch field clear) is unit-testable in isolation.
 ``unassign_subnets_from_supernet`` is the single orchestrator the route layer calls
 
 **The detach is a user's direct edit of the SUBNETs it names**, so it records what every object edit
@@ -35,8 +35,8 @@ reference, and every SUBNET it detached is handed to the orchestrator's ``on_wri
 afterwards, which the route turns into the change-log entry and the UPDATE webhook. The write itself
 is one unordered bulk write whose statements re-assert the current supernet reference, so a SUBNET a
 concurrent writer reassigned in between is skipped rather than clobbered - and is not reported as
-detached. The ACL is ``verify_subnet_write_access``, asked once before the write because an ACL lives
-on the CmdbType and every target is a SUBNET
+detached. The access check runs before the write: ``verify_subnet_write_access`` refuses a caller the SUBNET Type
+grants edit on no object, then ``verify_subnet_detaches_allowed`` judges every target SUBNET itself
 """
 from typing import Any
 
@@ -269,8 +269,8 @@ def verify_subnet_write_access(
     next (``verify_subnet_detaches_allowed``), before the single write
 
     ``clear_supernet_ref`` writes the SUBNETs directly instead of through
-    ``ObjectsManager.update_object``, so this is the ACL that method would apply, asked at the one
-    place a batch write can ask it
+    ``ObjectsManager.update_object``, so this is the access check that method would apply, asked at
+    the one place a batch write can ask it
 
     Args:
         types_manager (TypesManager): db interface for CmdbTypes
@@ -566,9 +566,9 @@ def unassign_subnets_from_supernet(
         types_manager (TypesManager): db interface for CmdbTypes
         supernet_public_id (int): public_id of the SUPERNET to detach from
         raw_subnet_ids (Any): The raw value read off the JSON body for the 'subnet_ids' key
-        request_user (CmdbUser | None): The CmdbUser performing the detach, whose group decides
-            whether the SUBNET type's ACL permits the write and who is stamped as editor; None skips
-            the ACL and stamps only the time
+        request_user (CmdbUser | None): The CmdbUser performing the detach, whose access rules
+            decide whether the write is permitted and who is stamped as editor; None skips the access
+            check and stamps only the time
         on_write (ObjectWriteCallback | None): Receives every detached SUBNET after the write - the
             route writes its change log and webhook from it. None skips the read-back
 

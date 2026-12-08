@@ -315,6 +315,21 @@ class TestFieldProtection:
         assert [rows[name]['group'][0]['access'] for name in ('host', 'iso', 'iso_at')] == ['write', 'read',
                                                                                             'system']
 
+    def test_a_type_the_group_cannot_view_answers_none(self, rest_api) -> None:
+        """No role names the audited Type: the operators see none of its fields - deny by default"""
+        response = rest_api.get(FIELD_PROTECTION, query_string={'type_id': AUDITED, 'group_id': OPERATORS})
+
+        assert response.status_code == HTTPStatus.OK, response.get_json()
+        assert {row['name']: [entry['access'] for entry in row['group']] for row in response.get_json()['results']} \
+            == {'audit_note': ['none'], 'host': ['none']}
+
+    def test_the_administrator_group_writes_on_every_type(self, rest_api) -> None:
+        """Group 1 holds every access without an assignment naming the audited Type"""
+        response = rest_api.get(FIELD_PROTECTION, query_string={'type_id': AUDITED, 'group_id': ADMIN_GROUP_ID})
+
+        assert response.status_code == HTTPStatus.OK, response.get_json()
+        assert {entry['access'] for row in response.get_json()['results'] for entry in row['group']} == {'write'}
+
     def test_one_type_s_list_keeps_a_template_s_whole_reach(self, rest_api, db) -> None:
         """Listed for the audited Type, its template's field still reaches the server claiming the template too; the
         server's own fields are not listed"""

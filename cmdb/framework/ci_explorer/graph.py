@@ -35,14 +35,14 @@ involved, so a degraded graph can be recognised as one instead of being read as 
 object's own type is the exception: without it there is no node to draw the neighbours around, so that
 is a ``CiExplorerGraphBuildError``.
 
-**Nothing the requesting user may not read is in the payload - nor counts against the cap.** The object ACL
-lives on the CmdbType, so the types the user may not read are resolved once, before any source reads
-(``access.load_denied_type_ids``): a denied focal object raises the same ``CiExplorerTargetNotFoundError`` as a
-missing one before anything else is loaded, and every source keeps denied neighbours out of its own Mongo read
-(``type_scope.NeighbourTypeScope``), so they spend none of the ``item_limit`` budget. A denied neighbour is
+**Nothing the requesting user may not read is in the payload - nor counts against the cap.** The caller's access
+rules are resolved once, before any source reads, into one read scope (``resolve_type_scope``): a denied focal
+object raises the same ``CiExplorerTargetNotFoundError`` as a missing one before anything else is loaded, and every
+source keeps denied neighbours out of its own Mongo read (the Types reached on no object plus the engine's object
+filter, ``type_scope.NeighbourTypeScope``), so they spend none of the ``item_limit`` budget. A denied neighbour is
 omitted silently - no placeholder, and no capped graph emptier than an uncapped one - because either would
-confirm the existence of exactly what the ACL hides. The per-object pass over the loaded types still runs last,
-as a safety net that costs no query. Passing no user disables the filter, the convention every manager here
+confirm the existence of exactly what the access rules hide. The per-object pass over the loaded objects still
+runs last, as a safety net. Passing no user disables the filter, the convention every manager here
 follows.
 
 **The neighbour cap is deterministic.** The linked-object read is sorted by public_id before the limit
@@ -66,7 +66,7 @@ Pipeline:
   5a. When ``with_port_connections``, walk the physical chain out of every cabled port of the focal
      object and collect the CIs its cables reach, patch panels included (see ``connections.py``)
   6. Bulk-fetch the CmdbType documents for every object in scope (single $in)
-  6a. Re-check those types against the user's ACL and drop any object of a denied one from all four sources -
+  6a. Re-check the loaded objects against the user's access rules and drop any hidden one from all four sources -
      the safety net behind the per-source exclusion of step 2-5a
   7. Run the batched enrichment once across the whole union: collect ref-field + dg_location ids, one
      $in lookup each, then flatten every object's fields
@@ -562,11 +562,11 @@ def drop_denied_neighbours(
         ipam_neighbours: list[IpamNeighbour],
         denied_type_ids: set[int]) -> list[IpamNeighbour]:
     """
-    Removes every neighbour of an ACL-denied CmdbType from all three sources - the safety net
+    Removes every neighbour the user may not read from all three sources - the safety net
 
     The sources already kept denied neighbours out of their reads (``type_scope.NeighbourTypeScope``), so on an
-    ordinary request this removes nothing. It re-checks the types actually loaded, before the enrichment, so an
-    ACL changed between the two reads still never puts a denied neighbour in the payload. The relation edges are
+    ordinary request this removes nothing. It re-checks the objects actually loaded, before the enrichment, so an
+    access change between the two reads still never puts a denied neighbour in the payload. The relation edges are
     dropped alongside their objects: an edge whose far end is not in the payload would draw a line to nothing.
 
     The two neighbourhoods are dataclasses owned by this module and are filtered **in place**, while
@@ -577,7 +577,7 @@ def drop_denied_neighbours(
         relation_neighbourhood (RelationNeighbourhood): The object-relation branch, filtered in place
         location_neighbourhood (LocationNeighbourhood): The dg_location branch, filtered in place
         ipam_neighbours (list[IpamNeighbour]): The IPAM branch
-        denied_type_ids (set[int]): public_ids of the CmdbTypes the user may not read
+        denied_type_ids (set[int]): public_ids of the CmdbObjects the user may not read
 
     Returns:
         list[IpamNeighbour]: The IPAM neighbours that survived the filter
@@ -878,12 +878,12 @@ def build_ci_explorer_graph(
     Args:
         request (CiExplorerGraphRequest): What the caller asked for
         managers (CiExplorerManagers): The managers to read through
-        user (CmdbUser | None): The CmdbUser the graph is built for, whose group's ACL decides which
-            objects may appear. None disables access control, matching ``access_engine.verify_type_reachable``
+        user (CmdbUser | None): The CmdbUser the graph is built for, whose groups' access rules decide
+            which objects may appear. None disables access control, matching ``access_engine.verify_type_reachable``
 
     Raises:
         CiExplorerTargetNotFoundError: If no CmdbObject carries the requested target_id, or if the
-            user's ACL denies the focal object - the two are deliberately indistinguishable
+            user's access rules deny the focal object - the two are deliberately indistinguishable
         CiExplorerGraphBuildError: If the focal object's CmdbType is missing, leaving no root node
 
     Returns:

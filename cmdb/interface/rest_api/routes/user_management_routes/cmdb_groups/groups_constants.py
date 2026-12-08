@@ -16,7 +16,7 @@
 """
 Constants used by the CmdbUserGroup REST routes
 
-Centralises the ACL right strings each endpoint guards on and the URL segments the blueprint
+Centralises the right strings each endpoint guards on and the URL segments the blueprint
 registers, so the route module carries no magic strings (matching the per-section folder convention
 used by cmdb_categories / cmdb_section_templates / cmdb_license). The right values must match the
 ``base.user-management.group.*`` rights registered in the right tree
@@ -24,10 +24,10 @@ used by cmdb_categories / cmdb_section_templates / cmdb_license). The right valu
 from cmdb.utils import BaseStrEnum
 # -------------------------------------------------------------------------------------------------------------------- #
 
-# Base prefix of the CmdbUserGroup ACL rights (as registered in the right tree)
+# Base prefix of the CmdbUserGroup rights (as registered in the right tree)
 GROUP_RIGHT_PREFIX: str = 'base.user-management.group'
 
-# Per-endpoint ACL rights checked by the route ``protect`` decorators
+# Per-endpoint rights checked by the route ``protect`` decorators
 GROUP_ADD_RIGHT: str = f'{GROUP_RIGHT_PREFIX}.add'
 GROUP_VIEW_RIGHT: str = f'{GROUP_RIGHT_PREFIX}.view'
 GROUP_EDIT_RIGHT: str = f'{GROUP_RIGHT_PREFIX}.edit'

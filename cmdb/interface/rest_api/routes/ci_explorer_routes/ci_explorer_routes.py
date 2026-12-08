@@ -268,8 +268,8 @@ def get_ci_explorer_nodes_edges(request_user: CmdbUser) -> Response:  # pylint: 
     actual payload construction to ``cmdb.framework.ci_explorer.graph.build_ci_explorer_graph``.
     See that function's docstring for the full response shape
 
-    The right is not the only check: the graph is filtered against the requesting user's **object
-    ACL** as well, so a neighbour of a CmdbType the user's groups may not read is omitted from the
+    The right is not the only check: the graph is filtered against the requesting user's **access
+    rules** as well, so a neighbour object the user's groups may not read is omitted from the
     payload without any trace, and a focal object they may not read answers **404** - the same answer
     a target that does not exist gets, because a 403 would confirm that it does
 
@@ -296,8 +296,8 @@ def get_ci_explorer_nodes_edges(request_user: CmdbUser) -> Response:  # pylint: 
         relations_filter (JSON list of int, optional): allowed CmdbRelation public_ids
 
     Args:
-        request_user (CmdbUser): User requesting this data; their group's ACL decides which objects
-            the graph may contain
+        request_user (CmdbUser): User requesting this data; their groups' access rules decide which
+            objects the graph may contain
 
     Returns:
         DefaultResponse: The CI Explorer node/edge payload
@@ -400,7 +400,7 @@ def update_type_label_field(public_id: int, data: dict[str, Any], request_user: 
     gives "db-01", "web-02", … rather than one string repeated on every node. Sending ``null``
     clears it, and the nodes fall back to "no label selected".
 
-    Requires the ``base.framework.ciExplorer.edit`` right, and READ on the Type's ACL - like every route on
+    Requires the ``base.framework.ciExplorer.edit`` right, and view access to the Type - like every route on
     one Type, since the answer names the Type's fields. The body is ``{'ci_explorer_label':
     <field name | null>}``. A name the Type does not offer is refused with 400 rather than stored -
     an unresolvable nomination is invisible in the UI except as unlabelled nodes. Multi-data-section

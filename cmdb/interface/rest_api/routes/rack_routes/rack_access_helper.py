@@ -14,13 +14,13 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-The object ACL on the Rack routes - the Rack itself, and the member a membership write moves
+The access rules on the Rack routes - the Rack itself, and the member a membership write moves
 
-The rack rights (``RackRight``) say who may use the Rack view at all; the object ACL then says which Racks and
+The rack rights (``RackRight``) say who may use the Rack view at all; the access rules then say which Racks and
 which members a caller may touch, the same way it does everywhere else an object is read or written:
 
 * **every rack read** - the overview, the mounts, the height conflicts, the dry run, the picker, the mount of an
-  object - asks READ on the Rack's type
+  object - asks VIEW on the Rack itself, its scope conditions judged
 * **every membership write** - mount (a cross-rack move included, for the rack it leaves as well), re-place,
   unmount - asks READ and UPDATE on the Rack's type, and READ and UPDATE on the member's: joining or leaving a
   rack moves the member in the location tree, which is a placement write (``location_helper.object_write_blocker``,
@@ -51,7 +51,7 @@ from cmdb.interface.rest_api.routes.rack_routes.rack_route_constants import Rack
 
 # -------------------------------------------------------------------------------------------------------------------- #
 
-#: The HTTP status of an ACL refusal - the one GET /objects/<id> answers
+#: The HTTP status of an access refusal - the one GET /objects/<id> answers
 ACCESS_DENIED_STATUS: int = 403
 
 
@@ -83,7 +83,7 @@ def object_scope_blocker(
 
     Args:
         cmdb_object (dict[str, Any]): The CmdbObject document
-        request_user (CmdbUser | None): The caller; None is an internal caller, which no ACL applies to
+        request_user (CmdbUser | None): The caller; None is an internal caller, which no access rule applies to
         read_denied_message (str): The reason when READ is refused; ``{object_id}`` is filled in
         update_denied_message (str): The reason when UPDATE is refused; ``{object_id}`` is filled in
 
@@ -114,7 +114,7 @@ def rack_access_blocker(
     Args:
         rack (dict[str, Any]): The Rack CmdbObject document
         objects_manager (ObjectsManager): db interface for CmdbObjects
-        request_user (CmdbUser | None): The caller; None is an internal caller, which no ACL applies to
+        request_user (CmdbUser | None): The caller; None is an internal caller, which no access rule applies to
         write (bool): Whether the route writes a membership (READ and UPDATE) or only reads (READ)
 
     Returns:
@@ -152,7 +152,7 @@ def authorize_rack_or_abort(
     Args:
         rack (dict[str, Any]): The Rack CmdbObject document
         objects_manager (ObjectsManager): db interface for CmdbObjects
-        request_user (CmdbUser | None): The caller; None is an internal caller, which no ACL applies to
+        request_user (CmdbUser | None): The caller; None is an internal caller, which no access rule applies to
         write (bool): Whether the route writes a membership
 
     Raises:
@@ -174,7 +174,7 @@ def member_access_blocker(
     Args:
         member (dict[str, Any]): The member CmdbObject document
         objects_manager (ObjectsManager): db interface for CmdbObjects
-        request_user (CmdbUser | None): The caller; None is an internal caller, which no ACL applies to
+        request_user (CmdbUser | None): The caller; None is an internal caller, which no access rule applies to
 
     Returns:
         str | None: The reason (not readable, not changeable, type deactivated), or None when allowed. A member
@@ -201,7 +201,7 @@ def authorize_member_or_abort(
     Args:
         member_id (Any): The mount's object_id; None for an occupant, which names no object
         objects_manager (ObjectsManager): db interface for CmdbObjects
-        request_user (CmdbUser | None): The caller; None is an internal caller, which no ACL applies to
+        request_user (CmdbUser | None): The caller; None is an internal caller, which no access rule applies to
 
     Raises:
         HTTPException: 403 naming the member
@@ -233,7 +233,7 @@ def authorize_move_source_or_abort(
     Args:
         move_source (dict[str, Any] | None): The object's current mount in another Rack; None when it is in none
         objects_manager (ObjectsManager): db interface for CmdbObjects
-        request_user (CmdbUser | None): The caller; None is an internal caller, which no ACL applies to
+        request_user (CmdbUser | None): The caller; None is an internal caller, which no access rule applies to
 
     Raises:
         HTTPException: 403 naming the Rack the object would leave
@@ -257,7 +257,7 @@ def authorize_object_read_or_abort(
     Args:
         object_id (int): public_id of the CmdbObject
         objects_manager (ObjectsManager): db interface for CmdbObjects
-        request_user (CmdbUser | None): The caller; None is an internal caller, which no ACL applies to
+        request_user (CmdbUser | None): The caller; None is an internal caller, which no access rule applies to
 
     Raises:
         HTTPException: 403 when the object exists and the caller may not read it

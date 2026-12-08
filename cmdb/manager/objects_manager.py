@@ -20,19 +20,19 @@ The persistence layer of ``framework.objects`` - every object read, write, delet
 in the product goes through it. Three rules govern the methods here:
 
 **Every write is guarded by the object's CmdbType, and the guard runs first.** ``guard_writable_type``
-is the one place that checks the type exists, is active, and that the caller's ACL grants the
-permission; insert, update and delete all call it, and ``delete_with_follow_up`` calls it *before* the
-ISMS cascade so a refused delete cannot destroy the object's risk assessments. It is public because a
-caller with side effects of its own must ask it too: the object delete routes remove the location node,
-the rack and port state and - in bulk - the risk assessments before the manager deletes, so they run
-the guard for every target first, and a refused delete answers 403 with nothing touched.
+is the one place that checks the type exists, is active, and that the caller's access rules grant the
+operation (on the object's stored state and on the state it is written to); insert, update and delete all call it,
+and ``delete_with_follow_up`` calls it *before* the ISMS cascade so a refused delete cannot destroy the object's risk
+assessments. It is public because a caller with side effects of its own must ask it too: the object delete routes
+remove the location node, the rack and port state and - in bulk - the risk assessments before the manager deletes, so
+they run the guard for every target first, and a refused delete answers 403 with nothing touched.
 
 **A read may skip what the caller cannot see, a write may not.** ``get_objects_by`` and
-``count_objects_by_type`` drop the objects whose type ACL denies the user and return the rest, so a
+``count_objects_by_type`` drop the objects the caller's access rules do not grant and return the rest, so a
 list is filtered rather than refused - the counts they produce are therefore the caller's counts, not
 the collection's. Every other method raises ``AccessDeniedError``.
 
-**The ACL is only applied when a user and a permission are passed.** Several internal callers pass
+**The access rules are only applied when a user and a permission are passed.** Several internal callers pass
 neither on purpose (a cascade cleaning up after a delete, the CI Explorer's neighbour reads); a route
 that omits them is a bug
 
@@ -120,7 +120,7 @@ SUMMARY_PROJECTION: dict[str, int] = {
     '_id': 0,
 }
 
-# The failed read of an object whose CmdbType no longer exists, when a caller's ACL has to be judged by that type
+# The failed read of an object whose CmdbType no longer exists, when a caller's access has to be judged by that type
 MISSING_OBJECT_TYPE_MESSAGE: str = "The CmdbType (ID: {type_id}) of the CmdbObject (ID: {public_id}) does not exist!"
 
 
@@ -183,14 +183,14 @@ class ObjectsManager(BaseManager):
         Resolves an object's CmdbType and refuses the write when it may not be performed
 
         The three checks every write shares, in one place: the type has to exist, it has to be
-        active, and the user's ACL has to grant the permission. Every write method calls it; a caller
+        active, and the user's access rules have to grant the permission. Every write method calls it; a caller
         that has side effects of its own before the write calls it first as well, so a refused write
         changes nothing. With the stored ``document`` the object itself is judged too - its scope conditions
         (``verify_object_allowed``): a delete passes the object it removes, which no later ``can()`` judges
 
         Args:
             type_id (int): public_id of the object's CmdbType
-            user (CmdbUser | None): The CmdbUser performing the write, or None to skip the ACL
+            user (CmdbUser | None): The CmdbUser performing the write, or None to skip the access check
             permission (AccessControlPermission | None): The permission required, or None
             missing_type_error (type[Exception]): The error to raise when the type is gone - each
                                                   caller reports its own operation
@@ -200,7 +200,7 @@ class ObjectsManager(BaseManager):
             document (dict[str, Any] | None): The stored object, judged with its conditions; None judges the Type only
 
         Raises:
-            AccessDeniedError: If the type is deactivated, the ACL denies the permission, or the object is outside the
+            AccessDeniedError: If the type is deactivated, the access rules deny it, or the object is outside the
                                user's scope for it
             Exception: 'missing_type_error' when no CmdbType carries the type_id
 
@@ -242,7 +242,7 @@ class ObjectsManager(BaseManager):
         Args:
             data (dict): New CmdbObject data as a dict
             user (CmdbUser | None): CmdbUser requesting the action
-            permission (AccessControlPermission | None): Extended CmdbUser ACL rights
+            permission (AccessControlPermission | None): The permission the user must hold
             id_from_counter (bool): The public_id was reserved from the counter (``get_new_*``) - not raised again.
                 Defaults to False
             object_type (CmdbType | None): The object's already-resolved CmdbType; when given, the type is not
@@ -284,7 +284,7 @@ class ObjectsManager(BaseManager):
 
         What carries a CmdbType's field changes into its objects (see `objects_propagation_helper`): each
         statement is applied inside MongoDB, so no object is read and none is written back from memory.
-        No ACL is applied - the statements are a consequence of a type or section-template write the
+        No access check is applied - the statements are a consequence of a type or section-template write the
         caller already authorised, and they must reach every object of the type
 
         Args:
@@ -334,7 +334,7 @@ class ObjectsManager(BaseManager):
         Args:
             public_id (int): public_id of the CmdbObject
             user (CmdbUser | None): CmdbUser requesting the CmdbObject or None
-            permission (AccessControlPermission | None): Extended CmdbUser ACL rights or None
+            permission (AccessControlPermission | None): The permission the user must hold, or None
             as_dict (bool): If true the CmdbObject is returned as dictionary else as an CmdbObject
             
         Raises:
@@ -374,7 +374,7 @@ class ObjectsManager(BaseManager):
         Args:
             builder_params (BuilderParameters): Filter for which CmdbObjects should be retrieved
             user (CmdbUser | None): CmdbUser requesting the action
-            permission (AccessControlPermission | None): Extended CmdbUser ACL rights
+            permission (AccessControlPermission | None): The permission the user must hold
 
         Raises:
             ObjectsManagerIterationError: When the iteration failed
@@ -411,7 +411,7 @@ class ObjectsManager(BaseManager):
         Args:
             builder_params (BuilderParameters): Filter for which CmdbObjects should be retrieved
             user (CmdbUser | None): CmdbUser requesting the action
-            permission (AccessControlPermission | None): Extended CmdbUser ACL rights
+            permission (AccessControlPermission | None): The permission the user must hold
 
         Raises:
             ObjectsManagerIterationError: When the iteration failed
@@ -508,8 +508,8 @@ class ObjectsManager(BaseManager):
                 cur_type = types_lookup.get(cur_object.type_id)
 
                 if cur_type is None and user and permission:
-                    # No type to judge the ACL by: refused as a failed read, as it was when the type check
-                    # failed on the missing type inside the catch-all
+                    # No type to judge access by: refused as a failed read, like any read whose type check finds
+                    # no type
                     raise ObjectsManagerGetError(missing_type_message(cur_object))
 
                 try:
@@ -534,8 +534,8 @@ class ObjectsManager(BaseManager):
         """
         Counts the CmdbObjects per type_id, the largest group first
 
-        One aggregation: the match narrowed to the types the caller's groups may access (``apply_acl_to_criteria`` -
-        the denied types' ``$nin``, applied only when a user and a permission are given), one ``$group`` per
+        One aggregation: the match narrowed to the objects the caller's access rules grant (``apply_acl_to_criteria`` -
+        the engine's scope filter, applied only when a user and a permission are given), one ``$group`` per
         type_id carrying the count alone, sorted by count. A group whose type no longer exists is returned like any
         other - its id names no type; the caller decides what to show for it
 
@@ -603,12 +603,12 @@ class ObjectsManager(BaseManager):
             user: CmdbUser | None,
             permission: AccessControlPermission | None) -> dict[str, Any]:
         """
-        Narrows a find criteria to the CmdbTypes the user's groups may access
+        Narrows a find criteria to the CmdbObjects the user's access rules grant
 
-        An ACL lives on the CmdbType, so the filter is an exclusion of denied `type_id`s (see
-        `access_engine.excluded_type_ids_criteria`). It is combined with `$and` rather than merged: most callers
-        already filter on `type_id` themselves, and a merge would silently replace their filter with
-        this one.
+        The filter is the access engine's `scope_filter` for the permission's operations: the Types the user's groups
+        hold the operation on (an `$in` of their ids), each with its scope conditions where an assignment carries any;
+        an administrator gets no filter. It is combined with `$and` rather than merged: most callers already filter on
+        `type_id` themselves, and a merge would silently replace their filter with this one.
 
         Args:
             criteria (dict[str, Any]): The caller's filter
@@ -638,13 +638,13 @@ class ObjectsManager(BaseManager):
         """
         Get a list of CmdbObjects by a filter
 
-        **The ACL is opt-in here, unlike `get_object` and `iterate_items` where it is a positional
-        part of the read.** Passing `user` and `permission` narrows the result to the types the
-        caller's groups may access; omitting them reads unscoped.
+        **The access check is opt-in here, unlike `get_object` and `iterate_items` where it is a positional
+        part of the read.** Passing `user` and `permission` narrows the result to the objects the
+        caller's access rules grant; omitting them reads unscoped.
 
         That default is deliberate rather than lazy: some readers MUST be unscoped. The IPAM
         validators check a candidate against every existing object, not only the visible ones,
-        because the invariant they enforce is global - an ACL-filtered check would report an
+        because the invariant they enforce is global - a check scoped by the caller would report an
         overlapping CIDR as valid and the write would then accept it.
         A reader that presents data to a user should pass both; a reader that enforces an invariant
         must not.
@@ -655,7 +655,7 @@ class ObjectsManager(BaseManager):
             projection (dict[str, Any] | None): Optional Mongo projection limiting the returned
                 fields. Only valid together with as_dict=True - a partial document cannot be
                 deserialized into a CmdbObject
-            user (CmdbUser | None): The requesting user, when the read should be ACL-scoped
+            user (CmdbUser | None): The requesting user, when the read should be scoped by their access rules
             permission (AccessControlPermission | None): The permission the user's groups must hold;
                 scoping happens only when both this and `user` are given
             skip (int): Matching documents passed over first; page with a ``sort``, natural order is not stable
@@ -765,11 +765,11 @@ class ObjectsManager(BaseManager):
             permission: AccessControlPermission | None = None,
         ) -> int:
         """
-        Counts the CmdbObjects matching a filter, ACL-scoped exactly as ``find_objects`` is - the total of a page
+        Counts the CmdbObjects matching a filter, scoped exactly as ``find_objects`` is - the total of a page
 
         Args:
             criteria (dict[str, Any]): Filter which should be applied
-            user (CmdbUser | None): The requesting user, when the count should be ACL-scoped
+            user (CmdbUser | None): The requesting user, when the count should be scoped by their access rules
             permission (AccessControlPermission | None): The permission the group must hold; scoping needs both
 
         Raises:
@@ -999,7 +999,7 @@ class ObjectsManager(BaseManager):
         """
         Batch-loads the CmdbObjects for the given public_ids and returns them keyed by public_id
 
-        Issues a single query over all ids instead of one lookup per id. The ACL is opt-in, as in `find_objects`,
+        Issues a single query over all ids instead of one lookup per id. Access is opt-in, as in `find_objects`,
         and takes the caller's object filter already worked out once (``scope_filter``)
 
         Args:
@@ -1037,7 +1037,7 @@ class ObjectsManager(BaseManager):
             public_id (int): public_id of the CmdbObject which should be updated
             data: (CmdbObject | dict[str, Any]): The new data for the CmdbObject
             user (CmdbUser): Request user
-            permission (AccessControlPermission): ACL permission
+            permission (AccessControlPermission): The permission the update requires
             partial (bool): If True, `data` holds only the top-level keys to set - a targeted $set
                 instead of a full-document write, so a concurrent edit of another field survives. The
                 type_id then comes from the stored object, both guards below still apply, and the
@@ -1122,7 +1122,7 @@ class ObjectsManager(BaseManager):
             object_type (CmdbType | None): The object's already-resolved CmdbType. When given, the
                 internal type lookup is skipped - lets bulk callers that already hold a type map
                 avoid one ``get_object_type`` query per object (the same type is used for the
-                deactivated-check and the ACL verification)
+                deactivated-check and the access check)
             stored_object (dict[str, Any] | None): The stored object as the caller already read it; when given,
                 it is not read again
 

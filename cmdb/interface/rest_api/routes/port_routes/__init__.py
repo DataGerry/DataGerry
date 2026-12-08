@@ -20,7 +20,7 @@ Gathers everything backing the ``/rest/ports`` endpoints in one place, mirroring
 package:
 
     port_routes.py                    ``port_blueprint`` - the CmdbPort CRUD endpoints
-    port_route_constants.py           ACL rights, request-body keys and the refusal messages
+    port_route_constants.py           rights, request-body keys and the refusal messages
     port_route_helper.py              the write guards and lookups every port route shares
     port_object_hooks.py              what the /objects routes call when an object with ports is deleted
     port_interface_link_routes.py     ``port_interface_link_blueprint`` - the port <-> IPAM interface

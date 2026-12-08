@@ -675,6 +675,10 @@ class TestToNormalizedCmdbObject:
 # -------------------------------------------------------------------------------------------------------------------- #
 #                                                build_new_object_data                                                 #
 # -------------------------------------------------------------------------------------------------------------------- #
+AUTHOR_ID: int = 7
+FOREIGN_AUTHOR_ID: int = 4242
+
+
 def _a_type() -> MagicMock:
     """A CmdbType declaring no sections"""
     a_type = MagicMock()
@@ -702,14 +706,28 @@ class TestBuildNewObjectData:
         manager = self._manager(new_id=111, object_type=a_type)
 
         with patch(f'{HELPER_PATH}.validate_and_fill_object_fields') as validate:
-            new_data, object_type = build_new_object_data(manager, {'type_id': 5, 'fields': []})
+            new_data, object_type = build_new_object_data(manager, {'type_id': 5, 'fields': []}, AUTHOR_ID)
 
         assert new_data['public_id'] == 111
         assert new_data['active'] is True
         assert new_data['version'] == '1.0.0'
         assert 'creation_time' in new_data
+        assert (new_data['author_id'], new_data['last_edit_time'], new_data['editor_id']) == (AUTHOR_ID, None, None)
         assert object_type is a_type
         validate.assert_called_once_with(manager, new_data, a_type)
+
+    def test_the_body_cannot_claim_an_author_or_an_edit_stamp(self) -> None:
+        """The creator is the request user; a sent edit stamp, time and version are replaced"""
+        body: dict[str, Any] = {'type_id': 5, 'fields': [], 'author_id': FOREIGN_AUTHOR_ID,
+                                'editor_id': FOREIGN_AUTHOR_ID, 'last_edit_time': {'$date': 0},
+                                'creation_time': {'$date': 0}, 'version': '9.9.9'}
+
+        with patch(f'{HELPER_PATH}.validate_and_fill_object_fields'):
+            new_data, _ = build_new_object_data(self._manager(), body, AUTHOR_ID)
+
+        assert (new_data['author_id'], new_data['editor_id'], new_data['last_edit_time'], new_data['version']) == (
+            AUTHOR_ID, None, None, '1.0.0')
+        assert new_data['creation_time'].year > 1970
 
     @pytest.mark.parametrize('type_marker, sent, stored', [
         ('SUPERNET', None, 'SUPERNET'),
@@ -727,7 +745,7 @@ class TestBuildNewObjectData:
             body['special_type'] = sent
 
         with patch(f'{HELPER_PATH}.validate_and_fill_object_fields'):
-            new_data, _ = build_new_object_data(self._manager(object_type=a_type), body)
+            new_data, _ = build_new_object_data(self._manager(object_type=a_type), body, AUTHOR_ID)
 
         assert new_data['special_type'] == stored
 
@@ -738,7 +756,7 @@ class TestBuildNewObjectData:
         with patch(f'{HELPER_PATH}.guard_object_structure') as guard, \
              patch(f'{HELPER_PATH}.declared_sections_of', return_value={'nics': {'nic'}}), \
              patch(f'{HELPER_PATH}.validate_and_fill_object_fields'):
-            new_data, _ = build_new_object_data(manager, {'type_id': 5, 'fields': []})
+            new_data, _ = build_new_object_data(manager, {'type_id': 5, 'fields': []}, AUTHOR_ID)
 
         guard.assert_called_once_with(new_data, {'nics': {'nic'}}, None)
 
@@ -748,7 +766,8 @@ class TestBuildNewObjectData:
 
         with patch(f'{HELPER_PATH}.validate_and_fill_object_fields') as validate:
             with pytest.raises(HTTPException) as exc_info:
-                build_new_object_data(manager, {'type_id': 5, 'fields': [], 'multi_data_sections': ['oops']})
+                build_new_object_data(manager, {'type_id': 5, 'fields': [], 'multi_data_sections': ['oops']},
+                                      AUTHOR_ID)
 
         assert exc_info.value.code == HTTPStatus.BAD_REQUEST
         validate.assert_not_called()
@@ -759,7 +778,7 @@ class TestBuildNewObjectData:
 
         with patch(f'{HELPER_PATH}.validate_and_fill_object_fields'):
             with pytest.raises(HTTPException) as exc_info:
-                build_new_object_data(manager, {'public_id': 9, 'type_id': 5, 'fields': []})
+                build_new_object_data(manager, {'public_id': 9, 'type_id': 5, 'fields': []}, AUTHOR_ID)
 
         assert exc_info.value.code == 400
 
@@ -769,7 +788,7 @@ class TestBuildNewObjectData:
 
         with patch(f'{HELPER_PATH}.validate_and_fill_object_fields'):
             with pytest.raises(HTTPException) as exc_info:
-                build_new_object_data(manager, {'type_id': 5, 'fields': []})
+                build_new_object_data(manager, {'type_id': 5, 'fields': []}, AUTHOR_ID)
 
         assert exc_info.value.code == 404
 
@@ -778,7 +797,7 @@ class TestBuildNewObjectData:
         manager = self._manager()
 
         with patch(f'{HELPER_PATH}.validate_and_fill_object_fields'):
-            new_data, _ = build_new_object_data(manager, {'type_id': 5, 'active': False, 'fields': []})
+            new_data, _ = build_new_object_data(manager, {'type_id': 5, 'active': False, 'fields': []}, AUTHOR_ID)
 
         assert new_data['active'] is False
 

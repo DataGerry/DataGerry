@@ -75,6 +75,7 @@ def _portal_answer() -> dict[str, Any]:
             CachedSubscriptionKey.DATABASE.value: TENANT_DB,
             CachedSubscriptionKey.API_LEVEL.value: API_LEVEL,
             CachedSubscriptionKey.IS_VALID.value: True,
+            CachedSubscriptionKey.IS_ADMIN.value: True,
         }],
     }
 

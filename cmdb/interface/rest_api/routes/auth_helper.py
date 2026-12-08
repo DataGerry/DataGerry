@@ -36,7 +36,7 @@ from cmdb.database import MongoDatabaseManager
 from cmdb.manager import GroupsManager, SettingsManager
 
 from cmdb.models.user_model import CmdbUser, CmdbUserKey
-from cmdb.models.cached_user_model import CachedSubscriptionKey, CachedUserKey
+from cmdb.models.cached_user_model import PORTAL_ADMIN_FLAG_MISSING_MESSAGE, CachedSubscriptionKey, CachedUserKey
 from cmdb.security.auth.auth_module import AuthModule
 from cmdb.models.security_models.auth_settings_constants import (
     AUTH_SETTINGS_ID,
@@ -57,7 +57,7 @@ from cmdb.interface.route_utils import (
 )
 from cmdb.interface.cloud_user_helper import (
     ensure_tenant_database,
-    set_admin_user,
+    ensure_tenant_user,
     retrieve_user,
     check_user_in_service_portal,
 )
@@ -74,6 +74,7 @@ from cmdb.errors.provider import AuthenticationError
 from cmdb.errors.security.security_errors import (
     InvalidCloudUserError,
     NoAccessTokenError,
+    PortalAdminFlagMissingError,
     RequestTimeoutError,
     RequestError,
 )
@@ -283,7 +284,7 @@ def prepare_cloud_login_user(user_data: dict[str, Any], subscription: dict[str, 
 
     The tenant is checked first (503 when it failed its startup update), its database set up while it carries no
     update stamp (``ensure_tenant_database`` - 503 while another login of the same tenant is still setting it up), the
-    tenant's copy of the user created or brought up to date (``set_admin_user``) and read (``retrieve_user``). A
+    tenant's copy of the user created or brought up to date (``ensure_tenant_user``) and read (``retrieve_user``). A
     tenant user that cannot be read or stored is a 500; a tenant without the user a 401, a deactivated one a 401
     (``refuse_inactive_user``). A database outage or lock timeout passes through as itself (503 / 423), as does the
     connector's ``DatabaseConnectionError`` (the app's handler decides 503 or 500)
@@ -295,7 +296,7 @@ def prepare_cloud_login_user(user_data: dict[str, Any], subscription: dict[str, 
     Raises:
         HTTPException: 401 for a subscription naming no database, an unknown or a deactivated user; 503 for an
             unavailable tenant or one whose setup another login holds; 413 / 500 when the tenant user cannot be
-            stored or read
+            stored or read; 500 when the user is new and the portal's subscription carries no boolean is_admin
 
     Returns:
         CmdbUser: The user, as the tenant stores it
@@ -313,8 +314,11 @@ def prepare_cloud_login_user(user_data: dict[str, Any], subscription: dict[str, 
         abort(503, CloudLoginMessage.TENANT_SETUP_IN_PROGRESS.value)
 
     try:
-        set_admin_user(user_data, subscription)
+        ensure_tenant_user(user_data, subscription)
         user: CmdbUser | None = retrieve_user(user_data, user_database)
+    except PortalAdminFlagMissingError as err:
+        LOGGER.error("[prepare_cloud_login_user] PortalAdminFlagMissingError: %s", err)
+        abort(500, PORTAL_ADMIN_FLAG_MISSING_MESSAGE)
     except UsersManagerGetError as err:
         LOGGER.error("[prepare_cloud_login_user] UsersManagerGetError: %s", err, exc_info=True)
         abort(500, CloudLoginMessage.USER_UNREADABLE.value)

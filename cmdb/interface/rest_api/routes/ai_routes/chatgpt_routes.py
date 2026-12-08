@@ -97,7 +97,7 @@ def get_chatgpt_status(request_user: CmdbUser) -> Response:
     """
     HTTP `GET` route reporting whether ChatGPT is configured
 
-    **Authenticated, but carries no ACL right**, like the OpenCelium config-status route it mirrors:
+    **Authenticated, but carries no right**, like the OpenCelium config-status route it mirrors:
     the answer is one boolean about the installation, so there is nothing to withhold from a user who
     may already reach the feature
 

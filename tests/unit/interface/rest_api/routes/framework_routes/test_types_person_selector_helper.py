@@ -123,6 +123,65 @@ def test_the_usage_pipeline_shape() -> None:
     assert types[3]['$lookup']['from'] == CmdbObject.COLLECTION
 
 
+def test_the_usage_pipeline_with_a_view_filter() -> None:
+    """The documents kept whole for the filter; the listed ids and one count narrowed, the total not"""
+    visible: dict[str, Any] = {'author_id': 7}
+    pipeline = build_person_field_usage_pipeline(TYPE_ID, NAME, visible)
+
+    assert [next(iter(stage)) for stage in pipeline] == ['$match', '$addFields', '$facet']
+    facets = pipeline[2]['$facet']
+    assert facets['several'][0] == {'$match': visible}
+    assert facets['several_count'] == [facets['several_count'][0], {'$count': 'count'}]
+    assert facets['visible_several_count'][0] == {'$match': visible}
+    assert 'visible_several_count' not in build_person_field_usage_pipeline(TYPE_ID, NAME)[2]['$facet']
+
+
+def _scoped(visible: dict[str, Any]) -> Any:
+    """The caller's view filter on the Type"""
+    scope = patch.object(module, 'RecordReadScope')
+    started = scope.start()
+    started.return_value.object_filter.return_value = visible
+
+    return scope
+
+
+class TestHiddenObjects:
+    """A caller who sees only some Objects of the Type"""
+
+    @staticmethod
+    def _usage(listed: list[int], total: int, seen: int) -> list[dict[str, Any]]:
+        """The aggregation's answer"""
+        return [{'several': [{'public_id': i} for i in listed], 'several_count': [{'count': total}] if total else [],
+                 'visible_several_count': [{'count': seen}] if seen else [], 'selected_types': []}]
+
+    def test_the_rest_is_counted(self) -> None:
+        """The visible ones listed, the hidden ones and the visible ones past the list counted"""
+        scope = _scoped({'author_id': 7})
+
+        try:
+            with _provided(_managers(self._usage([501], total=5, seen=2))):
+                usage = read_person_field_usage(MagicMock(), TYPE_ID, NAME)
+        finally:
+            scope.stop()
+
+        assert usage == PersonFieldUsage([501], [], more_count=1, hidden_count=3)
+
+    def test_hidden_holders_alone_still_refuse_and_are_not_named(self) -> None:
+        """The rule is judged over every Object; the 400 only counts what the caller may not see"""
+        scope = _scoped({'author_id': 7})
+
+        try:
+            with _provided(_managers(self._usage([], total=3, seen=0))):
+                refusal = person_selector_narrowing_blocker(
+                    MagicMock(), _type(_selector(multiple=True)), _type(_selector()))
+                payload = build_person_field_usage_payload(MagicMock(), _type(_selector()), NAME)
+        finally:
+            scope.stop()
+
+        assert refusal == PERSON_SELECTOR_SINGLE_MESSAGE.format(name=NAME, object_ids='3 object(s) you cannot see')
+        assert payload == {'objects_with_several': [], 'hidden_count': 3, 'kinds_used': []}
+
+
 class TestReadUsage:
     """read_person_field_usage"""
 
@@ -167,7 +226,7 @@ class TestBlocker:
         with _provided(_managers([{'several': [{'public_id': i} for i in SEVERAL_IDS], 'selected_types': []}])):
             assert person_selector_narrowing_blocker(
                 MagicMock(), _type(_selector(multiple=True)), _type(_selector()),
-            ) == PERSON_SELECTOR_SINGLE_MESSAGE.format(name=NAME, object_ids=SEVERAL_IDS)
+            ) == PERSON_SELECTOR_SINGLE_MESSAGE.format(name=NAME, object_ids='501, 502')
 
     def test_a_dropped_kind_objects_hold_is_refused(self) -> None:
         """Only the dropped kinds that are held"""
@@ -208,7 +267,7 @@ class TestPayload:
 
         with _provided(managers):
             assert build_person_field_usage_payload(MagicMock(), _type(_selector()), NAME) == {
-                'objects_with_several': [501], 'kinds_used': ['PERSON'],
+                'objects_with_several': [501], 'hidden_count': 0, 'kinds_used': ['PERSON'],
             }
 
     @pytest.mark.parametrize('fields', [[], [{'type': 'text', 'name': NAME}]], ids=['undeclared', 'another-kind'])

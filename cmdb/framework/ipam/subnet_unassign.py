@@ -25,8 +25,8 @@ detached IP becomes 'free' on the next subnet-overview load because the overview
 filters rows by their subnet reference
 
 Per-owner write semantics: one ``objects_manager.update_object`` per affected owner, which applies
-the ACL (the caller must have UPDATE permission on each owner's CmdbType, read once per type for the
-request). Every owner's edit is judged before the first write, so a refused owner writes nothing; the
+the caller's access rules (the caller must be allowed to edit each owner, whose CmdbType is read once per type
+for the request). Every owner's edit is judged before the first write, so a refused owner writes nothing; the
 subnet itself is read through the caller's VIEW filter, so a hidden subnet answers like a missing one.
 ``update_object`` itself writes nothing else, so the rest of what an object edit records is
 built here: the version bump and edit stamp travel in the same write, and every written owner is handed
@@ -794,7 +794,7 @@ def write_owner_unassign(
         mutate (Callable[...]): The mode's per-owner mutator (see ``_OWNER_MUTATORS``)
         subnet_id (int): public_id of the subnet whose interface rows are unassigned
         target_ips (set[str]): Canonical IP strings flagged for unassigning
-        request_user (CmdbUser): User making the request (ACL and editor stamp)
+        request_user (CmdbUser): User making the request (access check and editor stamp)
         edit_stamp (dict[str, Any]): ``last_edit_time`` / ``editor_id`` for the write
         type_cache (dict[int, CmdbType | None]): The types read so far in this request
 
@@ -864,7 +864,7 @@ def apply_unassign_to_owners(
     ``multi_data_sections``, and a partial, compare-and-swap ``update_object`` writes them with the version bump and
     the edit stamp - only while the owner still holds the sections and version the plan was made from, re-planned
     from a fresh read after a concurrent edit. An owner with nothing left to unassign incurs no write.
-    ``update_object`` applies the ACL with the owner's type, read once per type for the request.
+    ``update_object`` applies the access check with the owner's type, read once per type for the request.
 
     **Every owner's access is judged before the first write** (``abort_unless_every_owner_edit_allowed``), so a
     caller who may not edit one owner gets the 403 with nothing written. **The per-owner writes themselves are
@@ -878,8 +878,8 @@ def apply_unassign_to_owners(
         owner_docs (list[dict[str, Any]]): Candidate owners (typically from ``load_interface_owners``)
         subnet_id (int): public_id of the subnet whose interface rows are unassigned
         target_ips (set[str]): Canonical IP strings flagged for unassigning
-        request_user (CmdbUser): User making the request; forwarded to update_object for ACL and
-            stamped as editor
+        request_user (CmdbUser): User making the request; forwarded to update_object for the access
+            check and stamped as editor
         mode (str): An IpamUnassignMode value selecting the per-owner mutation
         on_write (ObjectWriteCallback | None): Receives every written owner after the writes. None
             skips the read-back
@@ -935,7 +935,7 @@ def clear_subnet_ref_in_owners(
         owner_docs (list[dict[str, Any]]): Candidate owners (typically from ``load_interface_owners``)
         subnet_id (int): public_id of the subnet whose interface rows should have their ref cleared
         target_ips (set[str]): Canonical IP strings flagged for clearing
-        request_user (CmdbUser): User making the request; forwarded to update_object for ACL
+        request_user (CmdbUser): User making the request; forwarded to update_object for the access check
         on_write (ObjectWriteCallback | None): Receives every written owner. Defaults to None
 
     Returns:
@@ -1001,7 +1001,7 @@ def unassign_ips_from_subnet(
          apply the mode via ``apply_unassign_to_owners``: REFERENCE flips each matching
          row's ``dg-interface-subnet`` value to None (the row, IP and MAC are kept); ROW deletes
          the whole matching row. Each owner is written via a partial ``update_object`` (the
-         ACL) carrying its version bump and edit stamp - and the values the owner's Field Rules set, an
+         access check) carrying its version bump and edit stamp - and the values the owner's Field Rules set, an
          invalid one aborting 400 before that owner is written - and handed to ``on_write`` afterwards. The
          mode applies to every IP, not per row
 
@@ -1010,7 +1010,7 @@ def unassign_ips_from_subnet(
         types_manager (TypesManager): db interface for CmdbTypes
         subnet_public_id (int): public_id of the SUBNET to unassign rows from
         raw_ips (Any): The raw value read off the JSON body for the 'ips' key
-        request_user (CmdbUser): User making the request; forwarded to update_object for ACL
+        request_user (CmdbUser): User making the request; forwarded to update_object for the access check
         raw_mode (Any): The raw value read off the JSON body for the 'mode' key (default REFERENCE)
         on_write (ObjectWriteCallback | None): Receives every written owner after the writes - the
             route writes its change log and webhook from it. None skips the read-back

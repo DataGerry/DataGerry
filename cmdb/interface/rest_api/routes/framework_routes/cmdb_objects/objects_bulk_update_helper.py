@@ -129,7 +129,7 @@ def guard_put_keeps_type(payload: dict[str, Any], current_object: CmdbObject) ->
     """
     Refuses a full-object payload that names another type than the stored object's
 
-    The stored fields, the ACL and every type-bound value belong to the object's type, and the update is validated
+    The stored fields and every type-bound value belong to the object's type, and the update is validated
     and authorised against the type it names - so a different ``type_id`` would re-type the object past both
 
     Args:

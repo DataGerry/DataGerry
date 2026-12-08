@@ -16,7 +16,7 @@
 """
 Shared constants for the CmdbWebhook and CmdbWebhookEvent REST routes
 
-Besides the ACL rights this module owns the delivery constants used by ``webhook_helper``: the
+Besides the rights this module owns the delivery constants used by ``webhook_helper``: the
 outbound request timeout, the response-code range that counts as delivered, the placeholder code
 recorded when there was no HTTP response at all, and the URL schemes a CmdbWebhook may target
 """
@@ -150,7 +150,7 @@ WEBHOOK_EVENT_TYPES_UNKNOWN_MSG: str = "Unknown Webhook event types: {unknown}! 
 
 class WebhookRight(BaseStrEnum):
     """
-    ACL right identifiers guarding the CmdbWebhook and CmdbWebhookEvent REST routes
+    Right identifiers guarding the CmdbWebhook and CmdbWebhookEvent REST routes
 
     The four rights come from ``WebhookRight`` in cmdb.models.right_model.framework_rights, which puts
     them under ``base.framework.webhook``. There is no separate right for a CmdbWebhookEvent: an event

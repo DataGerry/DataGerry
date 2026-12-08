@@ -213,7 +213,7 @@ class RelationResult:
         if not cmdb_objects:
             return AggregatedFields([])
 
-        # References resolved through the caller's READ ACL, as for the root object
+        # References resolved through the caller's access rules, as for the root object
         renders: list[RenderResult] = self.reference_resolver.render_objects(cmdb_objects)
         self.reference_resolver.prepare(
             renders, DEFAULT_REFERENCE_DEPTH, self.template_type == DocapiTemplateType.DEFAULT,

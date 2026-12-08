@@ -21,15 +21,16 @@ from cmdb.utils import BaseStrEnum
 
 class RackRight(BaseStrEnum):
     """
-    ACL right identifiers guarding the Rack REST routes
+    Right identifiers guarding the Rack REST routes
 
     Every membership and placement write is guarded by EDIT: the requirement lists "add or remove an
     object" separately from "edit the values of the Rack", but both are the same right - there is no
-    dedicated mount right. These guard the RACK ROUTES. The object ACL is applied on top, to both objects a route
-    touches (``rack_access_helper``): every read asks READ on the Rack's type, every membership write READ and
-    UPDATE on the Rack's type AND on the member's (a membership write moves the member's location), and the
-    picker and the overview show only what the caller may read of the members. A Rack is an ordinary CmdbObject,
-    created and deleted through the object routes behind the object rights - so the family has no add or delete right
+    dedicated mount right. These guard the RACK ROUTES. The caller's access rules apply on top, to both objects a
+    route touches (``rack_access_helper``): every read asks view on the Rack, every membership write view and edit
+    on the Rack AND on the member (a membership write moves the member's location), each object judged with its
+    scope conditions, and the picker and the overview show only what the caller may read of the members. A Rack is
+    an ordinary CmdbObject, created and deleted through the object routes behind the object rights - so the family
+    has no add or delete right
     """
     VIEW = 'base.framework.rack.view'
     EDIT = 'base.framework.rack.edit'
@@ -130,7 +131,7 @@ class RackAssignableError(BaseStrEnum):
 
 class RackAccessError(BaseStrEnum):
     """
-    Messages of the object-ACL refusals on the Rack itself (HTTP 403)
+    Messages of the access refusals on the Rack itself (HTTP 403)
 
     The member's refusals are the location writes' (``location_constants.LINKED_OBJECT_*``) - a membership write
     is a placement write. ``{object_id}`` is filled in

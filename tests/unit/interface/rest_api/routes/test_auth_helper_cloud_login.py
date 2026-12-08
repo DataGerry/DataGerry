@@ -68,7 +68,7 @@ def _login(portal_answer: dict[str, Any] | None,
     with app.test_request_context(), \
          patch(f'{PATH}.check_user_in_service_portal', return_value=portal_answer), \
          patch(f'{PATH}.ensure_tenant_database'), \
-         patch(f'{PATH}.set_admin_user'), \
+         patch(f'{PATH}.ensure_tenant_user'), \
          patch(f'{PATH}.retrieve_user', return_value=stored_user) as retrieve, \
          patch(f'{PATH}.generate_token_with_params', return_value=('t', 1, 2)) as token, \
          patch(f'{PATH}.LoginResponse'), \

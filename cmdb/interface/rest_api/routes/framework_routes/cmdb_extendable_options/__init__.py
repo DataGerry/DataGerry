@@ -20,7 +20,7 @@ Gathers everything backing the ``/rest/extendable_options`` endpoints in one pla
 ``cmdb_categories`` / ``cmdb_types`` route packages:
 
     extendable_option_routes.py     ``extendable_option_blueprint`` - the CmdbExtendableOption CRUD endpoints
-    extendable_options_constants.py ACL rights + request/document keys + referencing-collection field names
+    extendable_options_constants.py rights + request/document keys + referencing-collection field names
     extendable_options_helper.py    ``is_extendable_option_used`` - the in-use guard run before deletion
 
 The CRUD handlers delegate their domain logic to ``ExtendableOptionsManager``; the deletion in-use

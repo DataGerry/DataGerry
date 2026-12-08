@@ -118,7 +118,7 @@ def operation_list(operations: ScopeOperation | Iterable[ScopeOperation]) -> lis
 def permission_operations(permissions: AccessControlPermission | Iterable[AccessControlPermission]
                           ) -> list[ScopeOperation]:
     """
-    Reads type ACL permissions as the scope operations they are - what a caller asking in ACL terms hands the engine
+    Reads access permissions as the scope operations they are - what a caller asking with a permission hands the engine
 
     Args:
         permissions (AccessControlPermission | Iterable[AccessControlPermission]): One permission or several

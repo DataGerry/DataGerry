@@ -116,7 +116,7 @@ def create_webhook(params: dict[str, Any], request_user: CmdbUser) -> Response:
     webhooks_manager: WebhooksManager = ManagerProvider.get_manager(ManagerType.WEBHOOKS, request_user)
 
     payload: dict[str, Any] = read_write_payload(params, WEBHOOK_ENTITY_LABEL)
-    # Server-owned: the user saving the webhook decides where its data goes, so its deliveries follow their ACL
+    # Server-owned: the user saving the webhook decides where its data goes, so its deliveries follow their access
     payload[WebhookKey.OWNER_ID.value] = request_user.get_public_id()
     parse_webhook_params(payload)
 

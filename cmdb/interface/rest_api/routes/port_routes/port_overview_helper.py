@@ -151,8 +151,8 @@ class PeerEnds:
     Holds what the peer reads produced: the port documents the cables land on, the summary lines of the
     objects owning them, and which of those objects the requesting user may read. A user names a
     connection port first and device second, so both halves are answered - and an object outside
-    ACCESSIBLE_IDS was filtered out by the ACL-scoped read, which is what makes it reportable as
-    restricted rather than by a label composed from a document the user has no access to
+    ACCESSIBLE_IDS was filtered out by the read scoped by the caller's access rules, which is what makes it
+    reportable as restricted rather than by a label composed from a document the user has no access to
     """
     ports_by_id: dict[int, dict[str, Any]] = field(default_factory=dict)
     summary_lines: dict[int, str] = field(default_factory=dict)
@@ -387,9 +387,9 @@ def load_peer_objects(
     Resolves the CIs the object's cables end on, for the whole page at once
 
     Three batched reads at most, and none at all when nothing is cabled outwards: the peer ports, the
-    objects owning them, and the summary lines of those objects. The object read is ACL-scoped, so an
-    object the user may not read simply does not come back - which is what makes it reportable as
-    restricted rather than by a label composed from a document they have no access to
+    objects owning them, and the summary lines of those objects. The object read is scoped by the caller's
+    access rules, so an object the user may not read simply does not come back - which is what makes it
+    reportable as restricted rather than by a label composed from a document they have no access to
 
     Args:
         ports_manager (PortsManager): db interface for CmdbPorts

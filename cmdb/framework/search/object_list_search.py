@@ -39,7 +39,7 @@ cannot disagree:
   field whose value happens to equal an object's id is a number, and a legacy row without a `type` is
   not followed either
 * **only readable referenced objects count** - the referenced objects are collected with the caller's
-  ACL stages, so an object is never found by the contents of an object the caller may not read
+  access stages, so an object is never found by the contents of an object the caller may not read
 * **nothing is joined per document** - the referenced objects matching the term are collected first, in
   one query answering their ids, and a candidate is then kept if its own values match or one of its
   reference rows carries one of those ids. Past `MAX_REFERENCED_MATCH_IDS` the same rule runs as a join

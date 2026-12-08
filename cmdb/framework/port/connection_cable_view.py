@@ -42,9 +42,10 @@ cable does not delete the link, because the two ports are still patched together
 
 A cable CI the caller may not READ is WITHHELD: the block keeps the id, carries ``restricted: true`` and holds no
 values. The connection rights govern the link itself (that two ports are cabled, and by which CI), but a Cable CI's
-values are an object's contents, and those follow the object's own ACL - as the ports overview's far end and the
-cabling view's neighbours do. The CIs are still read unscoped, in the one batched read: only then can a hidden CI be
-told from a gone one. The caller's denied types are read once per page, and only when the page names a CI that exists.
+values are an object's contents, and those follow the caller's access rules for that object - as the ports overview's
+far end and the cabling view's neighbours do. The CIs are still read unscoped, in the one batched read: only then can a
+hidden CI be told from a gone one. The caller's hidden objects are worked out once per page, and only when the page
+names a CI that exists.
 """
 from collections.abc import Collection
 from logging import Logger, getLogger
@@ -173,7 +174,7 @@ def load_cable_cis(objects_manager: ObjectsManager, cable_ci_ids: list[int]) -> 
     not name a CABLE SpecialType object, so a stored reference has already been judged, and a read of
     a link is not the place to re-litigate it.
 
-    Read without the caller's ACL on purpose: a CI the caller may not read must still be told from one that is
+    Read without the caller's access rules on purpose: a CI the caller may not read must still be told from one that is
     gone. Whether its values may be shown is decided afterwards (``denied_cable_ci_ids``)
 
     Args:

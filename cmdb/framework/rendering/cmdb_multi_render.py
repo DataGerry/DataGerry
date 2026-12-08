@@ -39,13 +39,16 @@ Three things about this module decide how a change here behaves:
   without its block. A reference cycle therefore terminates by depth rather than by cycle detection.
   Everything a chain needs is loaded before the render starts (`ReferencePrefetch`), so the merge reads
   nothing: an object that is not cached - unreadable, gone or past the depth - renders like an unset one
-* **A referenced object is read through the render user's READ ACL.** The render's `ReferenceReadScope`
-  narrows the prefetch: an object of a type the user may not read is never loaded, so it is never cached
+* **A referenced object is read through the render user's access rules.** The render's `ReferenceReadScope`
+  narrows the prefetch: an object the user may not view is never loaded, so it is never cached
   and renders exactly like an UNSET reference - an empty `reference`, a reference section without
   values - and is no render problem: a marker would tell the caller that something is there. The stored
   id stays the field's `value`, because a client saves the whole object back and must not lose a
   reference it cannot see. The rendered objects themselves are the caller's choice and are read by the
   route, under its own check
+* **An internal render judges nobody** (`internal=True`): every Type, field and reference, no `allowed_operations`
+  or `field_access`, and no person pass - its person surfaces stay raw, for whoever reads the stored record. The
+  render user only selects the tenant database. The object change log renders this way, and its reads mask it
 * **The caches are live.** `objects_cache` / `types_cache` / `users_cache` are filled once, in the
   constructor; anything copied out of them (`get_field`, `get_summary`) must be copied before it is
   mutated, which is why several methods build a `dict(...)` first
@@ -122,7 +125,7 @@ from cmdb.framework.rendering.render_constants import (
 )
 from cmdb.framework.rendering.render_result import RenderResult
 from cmdb.framework.person_sync.sync_settings import read_sync_settings
-from cmdb.framework.ipam.reference_disclosure import hidden_types_of
+from cmdb.framework.ipam.reference_disclosure import HiddenObjects, hidden_types_of
 from cmdb.framework.person_selector.selector_render import (
     apply_person_selector_reference,
     apply_person_selector_render,
@@ -157,12 +160,14 @@ class CmdbMultiRender:
         render_user: CmdbUser,
         ref_render: bool = False,
         shared_lookups: RenderLookups | None = None,
+        *,
+        internal: bool = False,
     ) -> None:
         """
         Initializes CmdbMultiRender
 
         Loads, once, everything the render will read: the objects the rendered ones reference and the
-        reference-section chains behind them (through the render user's READ ACL), their types and the
+        reference-section chains behind them (through the render user's access rules), their types and the
         users the objects name. Given ``shared_lookups``, the type and user caches ARE those lookups: the
         render reads only the ids they do not hold yet and adds what it reads, for the next render of the
         request. The referenced objects are never shared
@@ -173,9 +178,16 @@ class CmdbMultiRender:
             ref_render (bool, optional): Flag to enable reference rendering. Defaults to False
             shared_lookups (RenderLookups | None): The types and users earlier renders of the request read,
                 extended in place. Defaults to None (this render's own caches)
+            internal (bool): Render as an internal caller (no access judged; the render user selects the database).
+                It shares the lookups of the request's internal renders (``for_internal_renders``). Defaults to False
         """
         self.to_render_objects: list[CmdbObject] = to_render_objects
         self.render_user: CmdbUser = render_user
+        # Whose access the render judges - None for an internal render, which no access rule applies to
+        self.internal: bool = internal
+        self.access_user: CmdbUser | None = None if internal else render_user
+
+        shared_lookups = shared_lookups.for_internal_renders() if internal and shared_lookups else shared_lookups
 
         self.objects_manager: ObjectsManager = ManagerProvider.get_manager(ManagerType.OBJECTS, self.render_user)
         self.types_manager: TypesManager = ManagerProvider.get_manager(ManagerType.TYPES, self.render_user)
@@ -196,8 +208,8 @@ class CmdbMultiRender:
         # objects are loaded here
         self.problems: RenderProblemLog = RenderProblemLog(LOGGER)
 
-        # What render_user may read among the referenced objects; the constructor already loads through it
-        self.read_scope: ReferenceReadScope = ReferenceReadScope(render_user)
+        # What the access user may read among the referenced objects; the constructor already loads through it
+        self.read_scope: ReferenceReadScope = ReferenceReadScope(self.access_user)
 
         # The group sync's switch, read at the first synced object rendered - never for a render without one
         self.group_sync_active: bool | None = None
@@ -221,7 +233,7 @@ class CmdbMultiRender:
         per-result values are deep-copied so the shared type/object caches are never mutated by callers.
         Whatever the render of an object lost is listed in its ``render_problems``. Last, every surface showing a
         person selection - selectors, summaries, reference lines, links - keeps only what the render user may read
-        (``apply_person_selector_render``, one pass for all results)
+        (``apply_person_selector_render``, one pass for all results) - not in an internal render, which leaves them raw
 
         Args:
             level (int): Reference-resolution depth for nested references. Defaults to DEFAULT_RENDER_LEVEL
@@ -235,7 +247,8 @@ class CmdbMultiRender:
         rendered_types: list[CmdbType] = []
         # The page's scope blocks computed at once - each object's judgement below reads none of its own
         documents: list[dict[str, Any]] = [CmdbObject.to_json(obj) for obj in self.to_render_objects]
-        warm_scope_blocks(self.render_user, documents)
+        if self.access_user is not None:
+            warm_scope_blocks(self.access_user, documents)
 
         for obj, document in zip(self.to_render_objects, documents, strict=True):
             obj_type: CmdbType | None = self.types_cache.get(obj.get_type_id())
@@ -250,11 +263,12 @@ class CmdbMultiRender:
                 # during merge (copy-on-write off the cache), so none of these need an extra deep copy
                 result.object_information = self._generate_object_information(obj)
                 result.type_information = self._generate_type_information(obj_type)
-                # For the object itself: its scope conditions decide view / edit / delete; per field write / read /
-                # system - judged together, the object's conditions evaluated once
-                operations, field_access = object_render_access(self.render_user, document, obj_type.get_fields())
-                result.type_information[RenderTypeInfoKey.ALLOWED_OPERATIONS.value] = operations
-                result.type_information[RenderTypeInfoKey.FIELD_ACCESS.value] = field_access
+                # The object's own operations and per field write / read / system; an internal render judges nobody
+                if self.access_user is not None:
+                    operations, field_access = object_render_access(self.access_user, document,
+                                                                    obj_type.get_fields())
+                    result.type_information[RenderTypeInfoKey.ALLOWED_OPERATIONS.value] = operations
+                    result.type_information[RenderTypeInfoKey.FIELD_ACCESS.value] = field_access
                 result.fields = self._set_fields(obj, obj_type, level)
                 # sections/externals/mds still serialise structures that share lists with the cache/object
                 result.sections = deepcopy(self._get_type_sections(obj_type))
@@ -266,8 +280,9 @@ class CmdbMultiRender:
             render_results.append(result)
             rendered_types.append(obj_type)
 
-        apply_person_selector_render(list(zip(render_results, rendered_types)), self.objects_manager,
-                                     self.types_manager, hidden_types_of(self.render_user), self.selections_cache)
+        if not self.internal:
+            apply_person_selector_render(list(zip(render_results, rendered_types)), self.objects_manager,
+                                         self.types_manager, self._hidden_objects(), self.selections_cache)
 
         if single_object:
             return render_results[0] if render_results else None
@@ -354,10 +369,7 @@ class CmdbMultiRender:
             RenderTypeInfoKey.ICON.value: icon,
             RenderTypeInfoKey.ACTIVE.value: type_instance.active,
             RenderTypeInfoKey.VERSION.value: type_instance.version,
-            RenderTypeInfoKey.ALLOWED_OPERATIONS.value: allowed_operation_values(
-                self.render_user, [type_instance.public_id])[type_instance.public_id],
-            # Answered per object by the render (object_field_access) - none on the Type alone
-            RenderTypeInfoKey.FIELD_ACCESS.value: {},
+            **self._type_access_information(type_instance.public_id),
             # TYPE-level presentation state a client needs while rendering an object: whether the
             # object may be picked as a location parent, whether it may carry ports (which is what
             # decides if the ports panel renders at all) and, when it does, where that panel sits
@@ -375,6 +387,28 @@ class CmdbMultiRender:
         }
 
         return type_info
+
+
+    def _type_access_information(self, type_id: int) -> dict[str, Any]:
+        """
+        The Type-level ``allowed_operations`` and the empty ``field_access`` (answered per object) - none internally
+
+        Args:
+            type_id (int): The rendered object's Type
+
+        Returns:
+            dict[str, Any]: The two keys, or no key for an internal render
+        """
+        if self.access_user is None:
+            return {}
+
+        allowed: list[str] = allowed_operation_values(self.access_user, [type_id])[type_id]
+        return {RenderTypeInfoKey.ALLOWED_OPERATIONS.value: allowed, RenderTypeInfoKey.FIELD_ACCESS.value: {}}
+
+
+    def _hidden_objects(self) -> HiddenObjects:
+        """The objects the person labels may not name - the access user's hidden ones, none for an internal render"""
+        return hidden_types_of(self.access_user) if self.access_user is not None else HiddenObjects()
 
 
     def _get_type_sections(self, type_instance: CmdbType) -> list[dict[str, Any]]:
@@ -647,10 +681,10 @@ class CmdbMultiRender:
         Returns:
             dict[int, CmdbType]: The readable ones
         """
-        if self.render_user is None or not types:
+        if self.access_user is None or not types:
             return types
 
-        reach: ObjectReach = object_reach(self.render_user, ScopeOperation.VIEW)
+        reach: ObjectReach = object_reach(self.access_user, ScopeOperation.VIEW)
         self.hidden_type_ids.update(type_id for type_id in types if reach.hides_type(type_id))
 
         return {type_id: type_ for type_id, type_ in types.items() if type_id not in self.hidden_type_ids}
@@ -683,9 +717,9 @@ class CmdbMultiRender:
         Collect every object the render will reference and return them as a lookup
 
         The rendered objects' own references plus the reference-section chains behind them, one query
-        per hop - see ``ReferencePrefetch``. Only objects ``render_user`` may read are loaded. A load
-        that fails is reported on every object that references anything, and the render continues
-        without the expansions
+        per hop - see ``ReferencePrefetch``. Only objects the access user may read are loaded (every one for an
+        internal render). A load that fails is reported on every object that references anything, and the render
+        continues without the expansions
 
         Returns:
             dict[int, CmdbObject]: Lookup of object_id -> CmdbObject (empty without ref_render)
@@ -844,8 +878,7 @@ class CmdbMultiRender:
             reference.prefix = ref_type.has_nested_prefix(nested_summaries)
             reference.summaries = summaries
 
-            # Only evaluate the line when one is configured: a reference field without a custom
-            # line has nothing to fill, and its summary FIELDS are what the frontend shows instead
+            # Only evaluate a configured line: without one there is nothing to fill, the summary FIELDS are shown
             reference.line = nested_summary_line
             line_template: str | None = None
 
@@ -917,12 +950,11 @@ class CmdbMultiRender:
             (x for x in object_instance.fields if x[FieldKey.NAME] == t_field[FieldKey.NAME]), None
         )
 
-        # The object may not carry this field yet (e.g. a type field added after its last save, or a
-        # create that sent only some of the Type's fields); leave the type's default value in place
-        # rather than raising. `setdefault` is what keeps the rendered entry a name+value+type
-        # TRIPLE: a type field without a configured default has no 'value' key at all, so returning
-        # it unchanged answers a field a consumer cannot read a value off - `undefined` rather than
-        # null on the frontend, for every field an object has no entry for
+        # The object may not carry this field yet (e.g. a type field added after its last save, or a create that sent
+        # only some of the Type's fields); leave the type's default value in place rather than raising. `setdefault`
+        # is what keeps the rendered entry a name+value+type TRIPLE: a type field without a configured default has no
+        # 'value' key at all, so returning it unchanged answers a field a consumer cannot read a value off -
+        # `undefined` rather than null on the frontend, for every field an object has no entry for
         if obj_field is None:
             t_field.setdefault(FieldKey.VALUE, None)
 
@@ -1448,7 +1480,7 @@ class CmdbMultiRender:
         The id is resolved among the rendered objects first, then in the objects cache: the MDS
         reference routes render the REFERENCED object itself and ask for its own reference, and a render
         caches only what its objects reference, never the objects themselves. A rendered object needs no
-        ACL check here - the caller chose to render it and read it under its own check
+        access check here - the caller chose to render it and read it under its own check
 
         Args:
             field_value (int): The field value to generate the reference for
@@ -1463,7 +1495,6 @@ class CmdbMultiRender:
         )
 
         reference: dict[str, Any] = self._merge_references({FieldKey.VALUE: field_value}, rendered_object)
-        apply_person_selector_reference(reference, self.objects_manager, self.types_manager,
-                                        hidden_types_of(self.render_user))
+        apply_person_selector_reference(reference, self.objects_manager, self.types_manager, self._hidden_objects())
 
         return reference

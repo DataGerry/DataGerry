@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Integration tests for `cloud_user_helper.set_admin_user` / `retrieve_user` against a real MongoDB
+Integration tests for `cloud_user_helper.ensure_tenant_user` / `retrieve_user` against a real MongoDB
 
 A failed read of the existing user is no longer "no such user": nothing is inserted, so the tenant keeps ONE user
 with the email - the old swallow stored a second admin when the portal answered a renamed user_name. A subscription
@@ -29,7 +29,7 @@ import pytest
 
 from cmdb.database import MongoDatabaseManager
 from cmdb.errors.manager.users_manager import UsersManagerGetError, UsersManagerInsertError
-from cmdb.interface.cloud_user_helper import retrieve_user, set_admin_user
+from cmdb.interface.cloud_user_helper import retrieve_user, ensure_tenant_user
 from cmdb.manager.users_manager import UsersManager
 from cmdb.models.user_model import CmdbUser
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -55,7 +55,7 @@ def fixture_users(rest_api, database_manager: MongoDatabaseManager, database_nam
 
 def _subscription(database_name: str, api_level: Any = 1) -> dict[str, Any]:
     """A subscription of the test tenant"""
-    return {'database': database_name, 'api_level': api_level, 'config_item_limit': 5}
+    return {'database': database_name, 'api_level': api_level, 'config_item_limit': 5, 'is_admin': True}
 
 
 def test_a_failed_read_leaves_one_user(users, database_name: str) -> None:
@@ -64,14 +64,14 @@ def test_a_failed_read_leaves_one_user(users, database_name: str) -> None:
 
     with patch.object(UsersManager, 'get_user_by', side_effect=UsersManagerGetError('read failed')):
         with pytest.raises(UsersManagerGetError):
-            set_admin_user(portal, _subscription(database_name))
+            ensure_tenant_user(portal, _subscription(database_name))
 
     assert users.count_documents({'email': EMAIL}) == 1
 
 
 def test_a_successful_sync_updates_the_one_user(users, database_name: str) -> None:
     """The control: the stored user takes the subscription's level, no insert"""
-    set_admin_user({'email': EMAIL, 'user_name': 'set-admin-old', 'password': 'h'}, _subscription(database_name, 3))
+    ensure_tenant_user({'email': EMAIL, 'user_name': 'set-admin-old', 'password': 'h'}, _subscription(database_name, 3))
 
     assert users.count_documents({'email': EMAIL}) == 1
     assert users.find_one({'email': EMAIL})['api_level'] == 3
@@ -80,7 +80,7 @@ def test_a_successful_sync_updates_the_one_user(users, database_name: str) -> No
 def test_a_level_that_is_no_number_writes_nothing(users, database_name: str) -> None:
     """The typed insert error, before any read or write"""
     with pytest.raises(UsersManagerInsertError):
-        set_admin_user({'email': EMAIL, 'user_name': 'x', 'password': 'h'}, _subscription(database_name, 'high'))
+        ensure_tenant_user({'email': EMAIL, 'user_name': 'x', 'password': 'h'}, _subscription(database_name, 'high'))
 
     assert users.find_one({'email': EMAIL}).get('api_level') is None
 

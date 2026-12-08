@@ -32,7 +32,7 @@ LDAP_PATH: str = 'cmdb.security.auth.providers.ldap_auth_provider'
 CLOUD_PATH: str = 'cmdb.interface.cloud_user_helper'
 USER: CmdbUser = CmdbUser(public_id=7, user_name='ann', active=True, group_ids=[2])
 TENANT: str = 'tenant-db'
-SUBSCRIPTION: dict[str, Any] = {'database': TENANT, 'api_level': 1, 'config_item_limit': 10}
+SUBSCRIPTION: dict[str, Any] = {'database': TENANT, 'api_level': 1, 'config_item_limit': 10, 'is_admin': True}
 USER_DATA: dict[str, Any] = {'email': 'a@test.com', 'user_name': 'admin', 'password': 'digest'}
 
 
@@ -77,7 +77,7 @@ def test_the_cloud_admin_create_and_update_sync_the_admin() -> None:
 
         with patch(f'{CLOUD_PATH}.UsersManager', return_value=users_manager), \
              patch(f'{CLOUD_PATH}.sync_user_outside_request') as sync, app.test_request_context():
-            cloud_user_helper.set_admin_user(USER_DATA, SUBSCRIPTION)
+            cloud_user_helper.ensure_tenant_user(USER_DATA, SUBSCRIPTION)
 
         database_manager, tenant, admin = sync.call_args.args
         assert (database_manager, tenant, admin.public_id) == (app.database_manager, TENANT, 41)

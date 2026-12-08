@@ -23,7 +23,7 @@ Membership is stored on the group side only (a group's base field ``members``), 
   - **the change** names groups to join and to leave. Every group named is judged before anything is written - a
     group object (400), one the writer may READ (403) and whose Type it may UPDATE (403). A group already as asked is
     left alone; every other one is written through the object update pipeline - its rules (the person selector rule,
-    the user sync's lock), its ACL, its edit log and webhook - all of them or none (``apply_object_updates``)
+    the user sync's lock), its access check, its edit log and webhook - all of them or none (``apply_object_updates``)
 
 The person itself is read (404 for an id naming no person, 403 for one the caller may not read) and never written
 """

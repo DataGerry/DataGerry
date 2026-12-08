@@ -19,7 +19,7 @@ The Types that carry PERSON or PERSON_GROUP, on top of the person selector
   - default_person_types: the two default system Types - one per marker, created by the system and never deleted -
       built, planned and seeded insert-if-missing - only by the migration of the old person records
   - person_object_references: what an id of a person or a group names, its display name, and the reports' join - read
-      through the caller's READ ACL
+      through the caller's access rules
   - person_isms_cleanup: deleting a person or group object - the risk-owner refusal and the ISMS references cleared
   - person_memberships: a person joining or leaving groups from its own side - the groups written, their new members
   - person_types_constants: the system author, the default Types' presentation and the wording

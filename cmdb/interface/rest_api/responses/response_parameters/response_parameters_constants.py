@@ -68,7 +68,7 @@ class LookupKey(BaseStrEnum):
 
     FROM names the target collection, which is allow-listed; PIPELINE and LET are the two places a
     ``$lookup`` can nest further client-supplied expressions, so both are walked rather than trusted.
-    The type-ACL scoping (``lookup_scope``) puts its ``$match`` at the start of PIPELINE, which MongoDB
+    The access scoping (``lookup_scope``) puts its ``$match`` at the start of PIPELINE, which MongoDB
     5.0+ also runs for the LOCAL_FIELD / FOREIGN_FIELD form
     """
     FROM = 'from'

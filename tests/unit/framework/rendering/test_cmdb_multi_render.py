@@ -697,7 +697,7 @@ class TestLinkedLookups:
     def test_a_render_without_a_user_keeps_every_type(self, managers) -> None:
         """An internal render judges nothing"""
         render = _render(managers, [])
-        render.render_user = None
+        render.access_user = None
         types = {MAIN_TYPE_ID: _main_type()}
 
         assert render._readable_types(types) is types
@@ -2596,3 +2596,81 @@ class TestPersonValuesInTheRender:
         person_pass.assert_called_once_with(reference, render.objects_manager, render.types_manager,
                                             hidden.return_value)
         hidden.assert_called_once_with(render.render_user)
+
+
+# -------------------------------------------------------------------------------------------------------------------- #
+#                                                   internal render                                                    #
+# -------------------------------------------------------------------------------------------------------------------- #
+class TestInternalRender:
+    """internal=True - every Type and field, no access judged; the render user only selects the tenant database"""
+
+    @staticmethod
+    def _plain() -> CmdbObject:
+        """An object of the main type without references"""
+        return _obj(MAIN_OBJ_ID, MAIN_TYPE_ID, [{'name': NAME_FIELD, 'value': 'x'}])
+
+    @staticmethod
+    def _refused(*_args: Any, **_kwargs: Any) -> Any:
+        """An access judgement an internal render must not ask for"""
+        raise AssertionError('an internal render judges nobody')
+
+    def test_a_type_the_user_may_not_view_is_rendered(self, managers, monkeypatch) -> None:
+        """The judged render leaves the hidden Type out; the internal one keeps it"""
+        managers.types.get_types_lookup.return_value = {MAIN_TYPE_ID: _main_type()}
+        monkeypatch.setattr(mr_module, 'object_reach', lambda *_args: Mock(hides_type=lambda _type_id: True))
+
+        assert CmdbMultiRender([self._plain()], Mock(name='render_user')).result(single_object=True) is None
+
+        monkeypatch.setattr(mr_module, 'object_reach', self._refused)
+        result = CmdbMultiRender([self._plain()], Mock(name='render_user'), internal=True).result(single_object=True)
+
+        assert result.object_information['object_id'] == MAIN_OBJ_ID
+
+    def test_no_access_is_judged_or_answered(self, managers, monkeypatch) -> None:
+        """Neither allowed_operations nor field_access - on the Type or on the object"""
+        for judgement in ('object_render_access', 'allowed_operation_values', 'warm_scope_blocks', 'hidden_types_of'):
+            monkeypatch.setattr(mr_module, judgement, self._refused)
+
+        render = CmdbMultiRender([self._plain()], Mock(name='render_user'), internal=True)
+        render.types_cache = {MAIN_TYPE_ID: _main_type()}
+        result = render.result(single_object=True)
+
+        assert RenderTypeInfoKey.ALLOWED_OPERATIONS.value not in result.type_information
+        assert RenderTypeInfoKey.FIELD_ACCESS.value not in result.type_information
+        assert render.read_scope.user is None
+
+    def test_the_person_surfaces_stay_raw(self, managers, monkeypatch) -> None:
+        """No person pass: whoever reads the stored record gets their own"""
+        monkeypatch.setattr(mr_module, 'apply_person_selector_render', self._refused)
+        render = CmdbMultiRender([self._plain()], Mock(name='render_user'), internal=True)
+        render.types_cache = {MAIN_TYPE_ID: _main_type()}
+
+        assert render.result(single_object=True).object_information['object_id'] == MAIN_OBJ_ID
+
+    def test_internal_renders_share_lookups_of_their_own(self, managers) -> None:
+        """A Type an internal render loads may be one the user's renders must not hold; its selections hide nothing"""
+        managers.types.get_types_lookup.return_value = {MAIN_TYPE_ID: _main_type()}
+        lookups = RenderLookups(types={REF_TYPE_ID: _ref_type()}, selections={})
+
+        render = CmdbMultiRender([self._plain()], Mock(name='render_user'), shared_lookups=lookups, internal=True)
+        second = CmdbMultiRender([self._plain()], Mock(name='render_user'), shared_lookups=lookups, internal=True)
+
+        assert set(render.types_cache) == {REF_TYPE_ID, MAIN_TYPE_ID}
+        assert set(lookups.types) == {REF_TYPE_ID}
+        assert render.selections_cache is not lookups.selections and render.selections_cache == {}
+        assert render.users_cache is lookups.users
+        assert second.types_cache is render.types_cache
+        managers.types.get_types_lookup.assert_called_once()
+
+    def test_the_managers_are_the_render_users(self, managers, monkeypatch) -> None:
+        """The tenant database comes from the render user also when nobody's access is judged"""
+        asked: list[Any] = []
+        mapping = {ManagerType.OBJECTS: managers.objects, ManagerType.TYPES: managers.types,
+                   ManagerType.USERS: managers.users}
+        monkeypatch.setattr(mr_module.ManagerProvider, 'get_manager', staticmethod(
+            lambda manager_type, request_user: asked.append(request_user) or mapping[manager_type]))
+        user = Mock(name='render_user')
+
+        CmdbMultiRender([self._plain()], user, internal=True)
+
+        assert asked and all(requester is user for requester in asked)

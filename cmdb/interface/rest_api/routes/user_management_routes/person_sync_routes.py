@@ -18,8 +18,8 @@ The routes of the user -> person sync: its settings, the user group mappings, a 
 
 Every ``/person_sync`` route checks ``base.user-management.sync.edit`` - one right for both syncs and the mappings.
 The reads answer at the ADMIN level, the writes at SUPER_ADMIN (the tenant's setup). ``GET /users/<user_id>/person``
-belongs to the users: ``base.user-management.user.view``, a user reaching its own; the person's Type ACL decides
-whether its id is answered. What each write does is ``person_sync_routes_helper``'s
+belongs to the users: ``base.user-management.user.view``, a user reaching its own; the caller's access rules on
+the person decide whether its id is answered. What each write does is ``person_sync_routes_helper``'s
 """
 from typing import Any
 

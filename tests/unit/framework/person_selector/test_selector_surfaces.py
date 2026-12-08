@@ -33,6 +33,7 @@ from cmdb.framework.person_selector.selector_surfaces import (
     PersonSurfaces,
     apply_to_reference,
     collect_render_surfaces,
+    collect_surfaces,
     mark_link_person_ids,
     mark_reference_line,
     reference_person_ids,
@@ -115,12 +116,22 @@ def test_the_ids_of_every_surface_are_collected() -> None:
     assert surfaces.ids() == {ADA, EVE, BOB}
 
 
+def test_a_snapshot_names_its_own_selectors_by_its_rendered_fields() -> None:
+    """No Type at hand: the rendered fields carry the definitions; the same surfaces, the same default line"""
+    result: RenderResult = _result()
+    surfaces: PersonSurfaces = collect_surfaces(result, result.fields, TYPE_LABEL)
+
+    assert surfaces.ids() == {ADA, EVE, BOB}
+    assert surfaces.default_line == collect_render_surfaces(_result(), OBJECT_TYPE).default_line
+    assert [entry['name'] for entry, _ in surfaces.expanded][0] == OWNER
+
+
 def test_a_type_without_person_summaries_builds_no_default_line() -> None:
     """The default line is only needed - and only built - for a person summary"""
     result = RenderResult()
     result.fields, result.summaries = [], [{'name': 'n', 'type': 'text', 'value': 'n1'}]
 
-    assert collect_render_surfaces(result, SimpleNamespace(fields=[])).default_line == ''
+    assert collect_render_surfaces(result, SimpleNamespace(fields=[], label='T')).default_line == ''
 
 
 def test_the_own_selector_and_its_row_keep_the_visible_ids() -> None:

@@ -29,17 +29,19 @@ Two properties of the underlying collection shape these routes:
       ``LogsManager.get_object_log``, so a document of another kind is a 404 there - and a handler must
       still not assume an object-log field (such as ``object_id``) is present on what it read
     - every route answers a log in the model's shape (``logs_helper.serialize_object_log``), the single
-      reads included, so a log looks the same wherever it is read
+      reads included, so a log looks the same wherever it is read - its snapshot masked for the caller
+      (``logs_snapshot_helper.mask_log_snapshots``): what it shows of other objects as a live render would
     - it only ever grows - one document per object create / edit / delete, each carrying a rendered
       snapshot of the object - so the read paths depend on the indexes ``CmdbMetaLog`` declares
       (``object_id`` + ``log_time`` + ``public_id``, and ``log_type`` + ``action`` + ``log_time`` + ``public_id``)
       rather than on a scan, and a page in date order is read off the index instead of sorted in memory
 
-**Every route reads through the type ACL of the logged object.** A log carries the ``type_id`` of the object it
-records (stamped by the writer, backfilled by ``updater_20261005``); the lists hand the caller's READ ACL to
-the manager, whose ACL stage matches that ``type_id`` ahead of the paging, so a hidden log is neither listed nor
-counted. A single read, ``/corresponding`` and the delete answer 403 for a log of a type the caller may not read,
-and ``/object/<id>`` answers 403 for an existing object the caller may not read (see ``logs_helper``).
+**Every route reads through the caller's access rules for the logged object's type.** A log carries the ``type_id``
+of the object it records (stamped by the writer, backfilled by ``updater_20261005``); the lists hand the caller's
+view permission to the manager, whose access stage matches that ``type_id`` ahead of the paging, so a hidden log is
+neither listed nor counted. A single read, ``/corresponding`` and the delete answer 403 for a log of a type the
+caller may not read, and ``/object/<id>`` answers 403 for an existing object the caller may not read
+(see ``logs_helper``).
 
 Every list route accepts the standard collection parameters. NOTE that ``filter`` is currently parsed
 but NOT applied to the query: the frontend's log-table search therefore has
@@ -81,6 +83,7 @@ from cmdb.interface.rest_api.routes.framework_routes.cmdb_logs.logs_helper impor
     build_object_logs_response,
     serialize_object_log,
 )
+from cmdb.interface.rest_api.routes.framework_routes.cmdb_logs.logs_snapshot_helper import mask_log_snapshots
 from cmdb.models.access_model import AccessControlPermission
 
 from cmdb.errors.manager import BaseManagerIterationError, BaseManagerGetError, BaseManagerDeleteError
@@ -126,7 +129,10 @@ def get_log(public_id: int, request_user: CmdbUser) -> Response:
 
         abort_unless_log_readable(requested_log, request_user)
 
-        return DefaultResponse(serialize_object_log(requested_log)).make_response()
+        answered: dict[str, Any] = serialize_object_log(requested_log)
+        mask_log_snapshots([answered], request_user)
+
+        return DefaultResponse(answered).make_response()
     except BaseManagerGetError as err:
         LOGGER.error("[get_log] BaseManagerGetError: %s", err, exc_info=True)
         abort_on_manager_error(err, "Failed to retrieve the requested log from database!")
@@ -142,7 +148,7 @@ def get_logs_with_existing_objects(params: CollectionParameters, request_user: C
     """
     HTTP `GET`/`HEAD` route for object logs whose referenced object still exists
 
-    Read through the caller's READ ACL: a log of a type the caller may not read is neither listed nor counted.
+    Read through the caller's access rules: a log of a type the caller may not view is neither listed nor counted.
     Existence is decided once per object, then the page is a plain filter (``build_object_log_existence_query``)
 
     Args:
@@ -178,7 +184,7 @@ def get_logs_with_deleted_objects(params: CollectionParameters, request_user: Cm
     """
     HTTP `GET`/`HEAD` route for object logs whose referenced object has been deleted
 
-    Read through the caller's READ ACL: a log of a type the caller may not read is neither listed nor counted.
+    Read through the caller's access rules: a log of a type the caller may not view is neither listed nor counted.
     Existence is decided once per object, then the page is a plain filter (``build_object_log_existence_query``)
 
     Args:
@@ -214,7 +220,7 @@ def get_object_delete_logs(params: CollectionParameters, request_user: CmdbUser)
     """
     HTTP `GET`/`HEAD` route for logs recording an object deletion (action DELETE)
 
-    Read through the caller's READ ACL: a log of a type the caller may not read is neither listed nor counted
+    Read through the caller's access rules: a log of a type the caller may not view is neither listed nor counted
 
     Args:
         params (CollectionParameters): Pagination/sort parameters for the query
@@ -299,7 +305,7 @@ def get_corresponding_object_log(public_id: int, request_user: CmdbUser) -> Resp
 
     Looks up the source log, then returns every other EDIT log for that object (excluding the
     source log itself via the ``$nor`` clause). The source log is read and judged like a single read (404 for no
-    object log with the id, 403), and the siblings are read through the caller's READ ACL like every list.
+    object log with the id, 403), and the siblings are read through the caller's access rules like every list.
 
     Args:
         public_id (int): public_id of the source log whose siblings are requested
@@ -343,6 +349,7 @@ def get_corresponding_object_log(public_id: int, request_user: CmdbUser) -> Resp
 
         logs = logs_manager.iterate(builder_params, request_user, AccessControlPermission.READ)
         corresponding_logs = [serialize_object_log(log) for log in logs.results]
+        mask_log_snapshots(corresponding_logs, request_user)
 
         return DefaultResponse(corresponding_logs).make_response()
     except BaseManagerGetError as err:

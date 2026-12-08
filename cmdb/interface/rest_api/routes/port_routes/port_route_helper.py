@@ -16,7 +16,7 @@
 """
 The write guards and lookups shared by the Port REST routes
 
-Every one of them lives here rather than inline in the routes, for one reason: the owner-object ACL
+Every one of them lives here rather than inline in the routes, for one reason: the owner-object access
 check has to run on EVERY route, and a guard that is inlined five times is a guard that will be
 forgotten on the sixth. A port is stored outside its owner's document, so nothing about it inherits
 the object's access control - reading or writing a port has to ask about the object explicitly
@@ -117,11 +117,11 @@ def get_accessible_owner_or_abort(
     permission: AccessControlPermission,
 ) -> dict[str, Any]:
     """
-    Reads the owner CmdbObject with its ACL applied, or aborts
+    Reads the owner CmdbObject through the caller's access rules, or aborts
 
-    This is the check nothing else performs for a port. `objects_manager.get_object` runs
-    `verify_access` against the object's CmdbType, so an object the caller may not see raises
-    AccessDeniedError (mapped to 403 by the routes) instead of quietly handing its ports over.
+    This is the check nothing else performs for a port. `objects_manager.get_object` has the access
+    engine judge the object itself, its scope conditions included, so an object the caller may not see
+    raises AccessDeniedError (mapped to 403 by the routes) instead of quietly handing its ports over.
 
     READ is the permission for reading ports, UPDATE for creating, editing and deleting one: a port
     write does not change the object document, but it does change what that object IS, so it is the
@@ -134,7 +134,7 @@ def get_accessible_owner_or_abort(
         permission (AccessControlPermission): The permission required on the owner object
 
     Raises:
-        AccessDeniedError: When the user's ACL does not grant the permission on the owner's type
+        AccessDeniedError: When the caller's access rules do not grant the permission on the owner object
         HTTPException: 400 when the object_id is not an integer, 404 when the object does not exist
 
     Returns:
@@ -431,7 +431,7 @@ def refuse_owner_change(stored_port: dict[str, Any], payload: dict[str, Any]) ->
     """
     Aborts 400 when an update payload would move the port to another object or another face
 
-    Both are immutable. Moving the owner would need the target object's ACL and its type flag checked
+    Both are immutable. Moving the owner would need the target object's access and its type flag checked
     as well - a different operation from editing a port. Moving the side would move the port into
     another face's name space, where its name may already be taken, so the unique index would refuse
     the write with a duplicate-key error rather than this readable message.

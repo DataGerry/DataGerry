@@ -237,7 +237,7 @@ def abort_on_unknown_person_references(
 
 def check_person_references(references: list[PersonReference], request_user: CmdbUser) -> None:
     """
-    ``abort_on_unknown_person_references`` against the request user's tenant and READ ACL
+    ``abort_on_unknown_person_references`` against the request user's tenant and access rules (view)
 
     The manager is only built when there is something to resolve
 

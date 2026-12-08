@@ -17,7 +17,7 @@
 Helper methods for CmdbType API routes
 
 Holds the licence and SpecialType guards, the lookups a route performs before it writes, the payload
-normalisations a write applies in place (the ACL block, the ports section index, the CI Explorer label field),
+normalisations a write applies in place (the ports section index, the CI Explorer label field),
 the list and overview builders, and the persistence side effects an update or a delete owes the rest of the
 database.
 
@@ -386,9 +386,9 @@ def get_type_instance_or_404(types_manager: TypesManager, public_id: int) -> Cmd
 
 def is_type_readable(target_type: CmdbType | dict[str, Any], request_user: CmdbUser) -> bool:
     """
-    Decides whether the caller's groups may READ a CmdbType under its access control list
+    Decides whether the caller may view a CmdbType under the access rules
 
-    The one reading of a type ACL for the type definition itself: a type a group may not read objects of is a type
+    The one reading of the access rules for the type definition itself: a type a caller may view no object of is a type
     whose definition, pre-checks, update, delete, export and import that group is refused as well - the same rule
     the type listings apply, so a type is either visible everywhere or nowhere
 
@@ -655,7 +655,7 @@ def build_type_list_projection(projection: dict[str, Any] | list[str] | None) ->
     """
     The `$project` a type list page is read with, for a client's keep-only `?projection=`
 
-    The type list loads whole CmdbTypes - fields, render metadata, ACL - although most callers ask for three or four
+    The type list loads whole CmdbTypes - fields, render metadata - although most callers ask for three or four
     top-level keys. For a keep-only projection the page is read with just the top-level keys it reaches
     (`APIProjection.include_roots`) plus the keys `CmdbType.from_data` cannot do without
     (`CmdbType.FROM_DATA_REQUIRED_KEYS`), and `_id` left out. Every type is still built and serialised by the model,

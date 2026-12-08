@@ -22,13 +22,14 @@ requires ApiLevel.ADMIN access and the matching ``ReportRight`` (reads and the r
 ADD, update EDIT, delete DELETE).
 
 **A report is as visible as the objects of its type.** A report has exactly one CmdbType (its compiled query is
-AND-ed with that ``type_id``), so the caller's READ on that type decides every route at once: the run, the
-single read, the update and the delete answer 403 for a report over a type the caller may not read, the list reads
-through the type ACL, and a create or update refuses to build a report over such a type. The run reads its rows
-through the caller's READ ACL as well (see ``report_helper.abort_unless_report_readable``). A create or update
-judges READ on the type it names as soon as it has loaded it, before anything looks at the type's fields - the
-Ref-Section-Field guard names fields and the query builder judges each condition value by its field's type, so
-either one, run first, would describe a type to a caller who may not read it (``report_helper.resolve_report_type``).
+AND-ed with that ``type_id``), so the caller's view of that type decides every route at once: the run, the
+single read, the update and the delete answer 403 for a report over a type the caller may not read, the list leaves
+such reports out, and a create or update refuses to build a report over such a type. The run reads its rows
+through the caller's access rules as well, object by object (see ``report_helper.abort_unless_report_readable``).
+A create or update judges READ on the type it names as soon as it has loaded it, before anything looks at the
+type's fields - the Ref-Section-Field guard names fields and the query builder judges each condition value by its
+field's type, so either one, run first, would describe a type to a caller who may not read it
+(``report_helper.resolve_report_type``).
 
 The handlers stay thin orchestrators: the domain logic - payload sanitising / normalisation, the
 foreign-key and Ref-Section-Field guards, building the persisted report query and the safe evaluation
@@ -325,7 +326,7 @@ def run_cmdb_report_query(public_id: int, request_user: CmdbUser) -> Response:
 
     A report has exactly one CmdbType (its query is AND-ed with that ``type_id``), so whether the caller may run
     it is one decision: a report over a type the caller may not read is a 403, never a silently empty result.
-    The rows are read through the caller's READ ACL too - the same reading the DocAPI report table applies
+    The rows are read through the caller's access rules too - the same reading the DocAPI report table applies
 
     Args:
         public_id (int): public_id of the CmdbReport to run
@@ -358,7 +359,8 @@ def run_cmdb_report_query(public_id: int, request_user: CmdbUser) -> Response:
             limit: int = PREVIEW_LIMIT if preview_mode else 0
             builder_params: BuilderParameters = BuilderParameters(criteria=report_query, limit=limit)
 
-            # Read through the caller's ACL as well: the type was judged above, and the stored query cannot widen it
+            # Read through the caller's access rules as well: the type was judged above, and the stored query cannot
+            # widen it
             matched_objects: list[CmdbObject] = objects_manager.iterate_results(
                 builder_params, request_user, AccessControlPermission.READ,
             )

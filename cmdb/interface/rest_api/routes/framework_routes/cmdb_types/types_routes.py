@@ -37,10 +37,10 @@ the ``types_*_helper`` modules - the update's three steps in ``types_update_help
 to HTTP 400 (business rules, failed writes, a malformed client query) or HTTP 500 (a failed read, unexpected),
 following the codebase convention - 409 is not used.
 
-**Access control**: the two listing routes are additionally filtered by the type ACL. ``GET /types/``
-filters to the types the caller's groups hold the requested permissions on (``?acl=``, default READ);
-``/types/overview`` always uses READ. Every route naming one type by public_id - the read, the
-pre-checks, the update and the delete - answers 403 unless the caller's groups may READ the STORED type
+**Access control**: the two listing routes are additionally filtered by the caller's access rules. ``GET /types/``
+filters to the types the caller may perform the requested operations on (``?operations=``, default view);
+``/types/overview`` always uses view. Every route naming one type by public_id - the read, the
+pre-checks, the update and the delete - answers 403 unless the caller may view some object of the STORED type
 (``abort_unless_type_readable``), so a type the listing hides is refused by id as well.
 """
 from logging import Logger, getLogger
@@ -212,8 +212,8 @@ def insert_cmdb_type(data: dict[str, Any], request_user: CmdbUser) -> Response:
 
     Requires the ``base.framework.type.add`` right and ApiLevel.ADMIN. The author and the creation
     time are stamped server-side and the edit half left empty (``stamp_type_create_audit``; a body's audit keys
-    are dropped by the schema), the ``acl`` block is completed to the shape every other write path
-    stores, a duplicate type name is refused, and for a SpecialType the IPAM license is checked and
+    are dropped by the schema), a payload sending an ``acl`` is refused (access is managed through the
+    access rules), a duplicate type name is refused, and for a SpecialType the IPAM license is checked and
     the SpecialType wiring (ref_types cross-wiring, predefined sections) runs before the response is
     built. The payload's copy of each global section template it claims is put back in line with the stored
     template first (``reconcile_global_template_copies``), so every guard judges what will be stored
@@ -232,7 +232,7 @@ def insert_cmdb_type(data: dict[str, Any], request_user: CmdbUser) -> Response:
         HTTPException: 403 when the user lacks the right or the IPAM license; 400 when the schema refuses the
             payload (a missing or malformed name included), the name or the singleton SpecialType is already taken,
             the SpecialType is not creatable, or the read deciding it fails, a claimed global template's section
-            holds a field the template does not own, the ``acl`` names a UserGroup that does not exist, or the
+            holds a field the template does not own, the payload sends an ``acl``, or the
             insert fails; 404
             when the created Type cannot be read back; 500 on an unexpected error
 
@@ -254,8 +254,8 @@ def insert_cmdb_type(data: dict[str, Any], request_user: CmdbUser) -> Response:
         # The copy of each claimed global section template is the template's - before any guard judges the payload
         reconcile_global_template_copies(data, request_user)
 
-        # Where the frontend draws the ports section. Completed here for the same reason the ACL is:
-        # the insert stores the payload as given, so an absent key would stay absent
+        # Where the frontend draws the ports section. Completed here because the insert stores the payload as
+        # given, so an absent key would stay absent
         normalize_port_section_index(data)
 
         # 'ci_explorer_label' names one of the Type's own fields - the one whose value the CI
@@ -363,7 +363,7 @@ def get_cmdb_types(params: TypeIterationParameters, request_user: CmdbUser) -> R
 
     Args:
         params (TypeIterationParameters): Filter, sort, pagination, the 'active' flag, the category
-            filters and the requested ACL permissions for the requested CmdbTypes
+            filters and the requested operations for the requested CmdbTypes
         request_user (CmdbUser): CmdbUser requesting this data
 
     Raises:
@@ -415,7 +415,7 @@ def get_cmdb_types_overview(params: TypeIterationParameters, request_user: CmdbU
     Returns the filtered CmdbTypes each bundled with its resolved author/editor display block, so
     the overview renders author/editor names without a per-type user lookup (they are resolved in a
     single bulk query). Requires the ``base.framework.type.view`` right and ApiLevel.ADMIN, and is
-    restricted to the CmdbTypes the requesting user's groups may READ under the type ACL - the same
+    restricted to the CmdbTypes the requesting user may view under the access rules - the same
     rule the plain listing applies, so the two never disagree about what exists.
 
     Unlike ``GET /types/`` this route does **not** take ``?acl=``: it is the type administration
@@ -488,7 +488,7 @@ def get_cmdb_type(public_id: int, request_user: CmdbUser) -> Response:
     """
     HTTP `GET`/`HEAD` route to retrieve a single CmdbType
 
-    Requires the ``base.framework.type.view`` right and ApiLevel.ADMIN, and READ on the Type's ACL - the
+    Requires the ``base.framework.type.view`` right and ApiLevel.ADMIN, and view under the access rules - the
     same rule the listings apply, so a Type the listing hides cannot be fetched by its public_id either
 
     Args:
@@ -530,8 +530,8 @@ def count_objects_of_cmdb_type(public_id: int, request_user: CmdbUser) -> Respon
     CmdbObject of the Type, active or not. A missing Type is not an error - it simply has no objects, so
     the count is 0
 
-    A Type the caller's groups may not READ is refused (403), like every route on one Type. The count of a
-    readable Type is the total: an ACL lives on the Type, so its CmdbObjects are readable all or none
+    A Type the caller may view no object of is refused (403), like every route on one Type. The count is the total -
+    also for a caller who sees only some of the objects (a conditional assignment): it is what the delete acts on
 
     Args:
         public_id (int): The public_id of the CmdbType to count CmdbObjects for
@@ -576,7 +576,8 @@ def get_location_field_usage_of_cmdb_type(public_id: int, request_user: CmdbUser
     **both** location guards on update, because both ask whether any object of the Type is placed in
     the location tree: removing the location field (guard_location_field_removal - the frontend's
     ``type.service.ts`` calls this route for it) and turning 'selectable_as_parent' off
-    (guard_selectable_as_parent_change). A Type the caller's groups may not READ is refused
+    (guard_selectable_as_parent_change). A Type the caller may view no object of is refused. ``in_use`` and
+    ``count`` are over every placed object; ``object_public_ids`` names only the ones the caller may see
 
     Args:
         public_id (int): public_id of the CmdbType to inspect
@@ -709,8 +710,9 @@ def get_person_field_usage_of_cmdb_type(public_id: int, field_name: str, request
     Requires the ``base.framework.type.view`` right and ApiLevel.ADMIN. A person selector may only be narrowed - to
     one object, or by a kind it no longer selects - while no Object holds what it would no longer allow; the same
     check is enforced server-side on update by ``guard_person_selector_narrowing``. ``objects_with_several`` empty
-    means it may hold only one object (else the first Objects holding several); a kind missing from ``kinds_used``
-    may leave ``selectable``. A Type the caller's groups may not READ is refused
+    and ``hidden_count`` 0 mean it may hold only one object (else the first Objects holding several the caller may
+    see, and how many they may not); a kind missing from ``kinds_used`` may leave ``selectable``. A Type the caller may
+    view no object of is refused
 
     Args:
         public_id (int): public_id of the CmdbType to inspect
@@ -723,7 +725,7 @@ def get_person_field_usage_of_cmdb_type(public_id: int, field_name: str, request
             an unexpected error
 
     Returns:
-        DefaultResponse: { objects_with_several: [int], kinds_used: [str] }
+        DefaultResponse: { objects_with_several: [int], hidden_count: int, kinds_used: [str] }
     """
     try:
         types_manager: TypesManager = ManagerProvider.get_manager(ManagerType.TYPES, request_user)
@@ -758,8 +760,8 @@ def update_cmdb_type(public_id: int, data: dict[str, Any], request_user: CmdbUse
     """
     HTTP `PUT`/`PATCH` route to update a single CmdbType
 
-    Requires the ``base.framework.type.edit`` right and ApiLevel.ADMIN, and READ on the STORED Type's ACL:
-    a group the ACL hides a Type from may not edit it - nor rewrite that ACL to let itself in. The write is
+    Requires the ``base.framework.type.edit`` right and ApiLevel.ADMIN, and view on the STORED Type under
+    the access rules: a caller the rules hide a Type from may not edit it. The write is
     always a full document (there is no partial update), except that ``active`` and ``selectable_as_parent`` keep the
     stored value when the body leaves them out: the editor and the edit time are stamped server-side, the
     identity is pinned to the URL public_id, and several changes are refused outright - changing the
@@ -785,12 +787,11 @@ def update_cmdb_type(public_id: int, data: dict[str, Any], request_user: CmdbUse
         request_user (CmdbUser): CmdbUser requesting this data
 
     Raises:
-        HTTPException: 403 when the user lacks the right or the IPAM license, or the caller's groups may not
-            READ the stored Type; 404 when the Type does not exist, disappeared before the write, or cannot be
+        HTTPException: 403 when the user lacks the right or the IPAM license, or the caller may not
+            view the stored Type; 404 when the Type does not exist, disappeared before the write, or cannot be
             read back afterwards; 400 when a guard refuses the change (a claimed global template's section
-            holding a field the template does not own, or an ``acl`` naming a UserGroup that does not exist and
-            the stored list does not already name, among them), the Type or the Objects a guard judges cannot be
-            read, or the Type write fails; 500 when a step
+            holding a field the template does not own, or a payload sending an ``acl``, among them), the Type or
+            the Objects a guard judges cannot be read, or the Type write fails; 500 when a step
             after the write fails (the Type IS saved and carries ``alignment_pending``; the message names the
             step) or on an unexpected error
 
@@ -802,7 +803,7 @@ def update_cmdb_type(public_id: int, data: dict[str, Any], request_user: CmdbUse
 
         old_type: CmdbType = get_type_instance_or_404(types_manager, public_id)
 
-        # Judged on the stored ACL, never the payload's: the payload may carry a rewritten one
+        # Judged on the stored Type, never the payload's
         abort_unless_type_readable(old_type, request_user)
 
         dropped_claims: list[str] = prepare_type_update_payload(data, old_type, request_user)
@@ -845,8 +846,8 @@ def delete_cmdb_type(public_id: int, request_user: CmdbUser) -> Response:
     """
     HTTP `DELETE` route to delete a single CmdbType
 
-    Requires the ``base.framework.type.delete`` right and ApiLevel.ADMIN, and READ on the Type's ACL. A CmdbType may
-    only be deleted while nothing depends on it: the deletion is refused when CmdbObjects of the Type exist, a
+    Requires the ``base.framework.type.delete`` right and ApiLevel.ADMIN, and view under the access rules. A CmdbType
+    may only be deleted while nothing depends on it: the deletion is refused when CmdbObjects of the Type exist, a
     CmdbReport uses it, another Type's reference section points at it, or it is the only parent or child type of a
     CmdbRelation (the follow-up would leave that relation side empty). Afterwards the follow-up removes the Type from
     the relations, the CI Explorer profiles, the categories, the object groups and (for a SpecialType) its IPAM wiring

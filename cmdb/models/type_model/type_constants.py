@@ -16,7 +16,7 @@
 """
 Shared constants for CmdbTypes
 
-Names the ACL rights guarding the CmdbType REST routes so the routes and any other consumer
+Names the rights guarding the CmdbType REST routes so the routes and any other consumer
 stay aligned on the literal strings instead of repeating them. Mirrors the SectionTemplateRight
 convention in ``section_template_constants``.
 
@@ -86,7 +86,7 @@ FIELD_VALUE_MAX_LENGTHS: dict[FieldType, int] = {
 
 class TypeRight(BaseStrEnum):
     """
-    ACL right identifiers guarding the CmdbType REST routes
+    Right identifiers guarding the CmdbType REST routes
     """
     ADD = 'base.framework.type.add'
     VIEW = 'base.framework.type.view'

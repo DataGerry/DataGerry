@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Constants of the access engine: how a type ACL permission reads as a scope operation, which state of an object each
+Constants of the access engine: how an access permission reads as a scope operation, which state of an object each
 operation is judged on, and the steps a decision names
 """
 from types import MappingProxyType
@@ -52,7 +52,7 @@ class AccessDecisionStep(BaseStrEnum):
     FIELD_CLASS = 'field_class'
 
 
-# The scope operation each type ACL permission reads as - the type ACL's READ is the engine's view, its UPDATE edit
+# The scope operation each access permission reads as - READ is the engine's view, UPDATE its edit
 PERMISSION_OPERATIONS: Mapping[AccessControlPermission, ScopeOperation] = MappingProxyType({
     AccessControlPermission.READ: ScopeOperation.VIEW,
     AccessControlPermission.CREATE: ScopeOperation.CREATE,
@@ -60,7 +60,7 @@ PERMISSION_OPERATIONS: Mapping[AccessControlPermission, ScopeOperation] = Mappin
     AccessControlPermission.DELETE: ScopeOperation.DELETE,
 })
 
-# The type ACL permission each scope operation was - the reverse of PERMISSION_OPERATIONS
+# The access permission each scope operation answers to - the reverse of PERMISSION_OPERATIONS
 OPERATION_PERMISSIONS: Mapping[ScopeOperation, AccessControlPermission] = MappingProxyType(
     {operation: permission for permission, operation in PERMISSION_OPERATIONS.items()}
 )
@@ -107,10 +107,20 @@ ALLOWED_OPERATIONS_KEY: str = 'allowed_operations'
 
 
 class FieldAccess(BaseStrEnum):
-    """What a user may do with one field of an object in an edit"""
+    """
+    What a user may do with one field of an object in an edit
+
+    Values:
+        WRITE: The field may be written
+        READ: The field is shown but not written
+        SYSTEM: Nobody writes the field
+        NONE: The field is not seen at all - the Type grants no view (only the Field Protection group view answers it;
+            an object edit is refused before any field is judged)
+    """
     WRITE = 'write'
     READ = 'read'
     SYSTEM = 'system'
+    NONE = 'none'
 
 
 class ExplainStep(BaseStrEnum):

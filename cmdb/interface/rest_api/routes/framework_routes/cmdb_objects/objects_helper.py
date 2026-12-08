@@ -382,7 +382,7 @@ def render_mds_reference(referenced_object: CmdbObject, request_user: CmdbUser) 
     so loading what the object itself references would only cost queries
 
     Args:
-        referenced_object (CmdbObject): The object the row references, already read under the caller's ACL
+        referenced_object (CmdbObject): The object the row references, already read under the caller's access rules
         request_user (CmdbUser): The CmdbUser the reference is built for
 
     Returns:
@@ -849,18 +849,20 @@ def to_normalized_cmdb_object(object_data: dict[str, Any]) -> CmdbObject:
 def build_new_object_data(
         objects_manager: ObjectsManager,
         request_data: dict[str, Any],
+        author_id: int,
     ) -> tuple[dict[str, Any], CmdbType]:
     """
     Normalises a raw insert payload into a ready-to-store CmdbObject document
 
     Applies the BSON object_hook, assigns a fresh public_id (or verifies a supplied one is unused),
     resolves and returns the target CmdbType, defaults the active flag, takes ``special_type`` from the type (a
-    value the body sends is ignored), stamps creation_time and the initial version, and validates/backfills the
-    field types
+    value the body sends is ignored), stamps the creator, creation_time, an empty edit stamp and the initial version
+    whatever the body sends (a scope condition may compare them), and validates/backfills the field types
 
     Args:
         objects_manager (ObjectsManager): Manager used to resolve ids/types and check existence
         request_data (dict[str, Any]): The raw request body of the new CmdbObject
+        author_id (int): public_id of the CmdbUser creating the object
 
     Returns:
         tuple[dict[str, Any], CmdbType]: The prepared object document and its resolved CmdbType
@@ -874,13 +876,8 @@ def build_new_object_data(
 
     if "public_id" not in new_object_data:
         new_object_data[CmdbObjectKey.PUBLIC_ID.value] = objects_manager.get_new_object_public_id()
-    else:
-        existing_object: dict[str, Any] | None = objects_manager.get_object(
-            new_object_data[CmdbObjectKey.PUBLIC_ID.value]
-        )
-
-        if existing_object:
-            abort(400, f'Object with ID: {new_object_data[CmdbObjectKey.PUBLIC_ID.value]} already exists!')
+    elif objects_manager.get_object(new_object_data[CmdbObjectKey.PUBLIC_ID.value]):
+        abort(400, f'Object with ID: {new_object_data[CmdbObjectKey.PUBLIC_ID.value]} already exists!')
 
     object_type: CmdbType | None = objects_manager.get_object_type(new_object_data[CmdbObjectKey.TYPE_ID.value])
 
@@ -892,8 +889,10 @@ def build_new_object_data(
 
     # The marker is the type's, whatever the body sends: it never changes after the create (is_special_type_changed)
     new_object_data[CmdbObjectKey.SPECIAL_TYPE.value] = object_type.special_type or None
-    new_object_data[CmdbObjectKey.CREATION_TIME.value] = datetime.now(timezone.utc)
-    new_object_data[CmdbObjectKey.VERSION.value] = CmdbObject.DEFAULT_VERSION
+    new_object_data.update({CmdbObjectKey.AUTHOR_ID.value: author_id, CmdbObjectKey.EDITOR_ID.value: None,
+                            CmdbObjectKey.CREATION_TIME.value: datetime.now(timezone.utc),
+                            CmdbObjectKey.LAST_EDIT_TIME.value: None,
+                            CmdbObjectKey.VERSION.value: CmdbObject.DEFAULT_VERSION})
     # Transient location name: never stored (the POST route reads it from the raw body for the sync)
     new_object_data.pop('location_name', None)
 
@@ -973,8 +972,8 @@ def apply_object_insert(
     # An id the payload leaves out is reserved from the counter below - the insert then has nothing to raise
     id_from_counter: bool = CmdbObjectKey.PUBLIC_ID.value not in (payload or {})
 
-    # Normalise the payload: assign/verify public_id, resolve the type, stamp defaults + version
-    new_object_data, object_type = build_new_object_data(objects_manager, payload)
+    # Normalise the payload: assign/verify public_id, resolve the type, stamp the creator, defaults + version
+    new_object_data, object_type = build_new_object_data(objects_manager, payload, request_user.public_id)
 
     # The defaults, the write check, then the server's writes - the final state is validated after
     rule_changes: list[dict[str, Any]] = _check_new_object(request_user, new_object_data, object_type)

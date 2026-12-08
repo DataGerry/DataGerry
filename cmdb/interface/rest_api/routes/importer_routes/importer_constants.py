@@ -63,7 +63,7 @@ class ImporterConfigKey(BaseStrEnum):
 
 class ImporterRight(BaseStrEnum):
     """
-    ACL right identifiers guarding the import REST routes
+    Right identifiers guarding the import REST routes
 
     One member per import surface. The object and type imports are guarded by their family's wildcard
     ('*' = every right below that prefix) because neither splits its surface further; the ISMS import
@@ -76,7 +76,7 @@ class ImporterRight(BaseStrEnum):
     right and nothing else, never also for the framework right a hand-made write would need
     (``base.framework.object.add``, ``base.framework.type.add`` / ``.edit``). An administrator grants
     import deliberately, and no default group holds it. What an object import checks beyond the right is
-    the target type's ACL and its active flag
+    the caller's access rules on the target type and each object, and the type's active flag
     """
     OBJECT = 'base.import.object.*'
     TYPE = 'base.import.type.*'

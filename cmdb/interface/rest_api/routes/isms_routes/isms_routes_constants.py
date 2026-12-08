@@ -244,11 +244,11 @@ OWNED_ASSIGNMENTS_READ_MSG: str = (
 # body's risk_id or every target of a risk-mode duplicate
 UNKNOWN_RISKS_MSG: str = "Unknown Risk(s) referenced: {unknown}!"
 
-# The 400 of a RiskAssessment write whose assessed CmdbObject does not exist OR is of a type the caller may not READ -
+# The 400 of a RiskAssessment write whose assessed CmdbObject does not exist OR is one the caller may not view -
 # one answer for both, so it says nothing about objects the caller cannot see. The object of a create / of an update
 # that changes it, the payload's object of a risk-mode duplicate, every target of an object-mode duplicate
 UNKNOWN_ASSESSED_OBJECTS_MSG: str = "Unknown Object(s) referenced: {unknown}!"
-# The same for an assessed CmdbObjectGroup, which carries no ACL: existence alone is judged
+# The same for an assessed CmdbObjectGroup, which the access rules do not govern: existence alone is judged
 UNKNOWN_ASSESSED_OBJECT_GROUPS_MSG: str = "Unknown ObjectGroup(s) referenced: {unknown}!"
 # The 500 of that check when the assessed objects / groups or the caller's readable types could not be read
 ASSESSED_OBJECT_LOOKUP_FAILED_MSG: str = "Failed to check the assessed Objects or ObjectGroups in the database!"

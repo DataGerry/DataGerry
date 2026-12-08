@@ -183,7 +183,7 @@ class LogsManager(BaseManager):
 
         Args:
             builder_params (BuilderParameters): Match filter / aggregation pipeline plus pagination
-            user (CmdbUser | None): User requesting this action, used for ACL-aware querying
+            user (CmdbUser | None): User requesting this action, whose access rules scope the query
             permission (AccessControlPermission | None): Permission checked for the user when set
 
         Raises:

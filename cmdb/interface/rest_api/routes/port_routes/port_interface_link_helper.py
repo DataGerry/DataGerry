@@ -118,13 +118,13 @@ def get_accessible_port_or_abort(
         request_user: CmdbUser,
         permission: AccessControlPermission) -> dict[str, Any]:
     """
-    Reads a CmdbPort with its OWNER object's ACL applied, or aborts
+    Reads a CmdbPort through the caller's access to its OWNER object, or aborts
 
     The same check every /ports route performs, for the same reason: a link is an attribute of a port,
     so reading or writing one is reading or writing part of the port's owner object.
 
-    The INTERFACE object's ACL is deliberately NOT checked, following the connection routes' Q13
-    decision for a row that spans two objects. That is recorded rather than hidden: a caller who may
+    The caller's access to the INTERFACE object is deliberately NOT checked, following the connection
+    routes' rule for a row that spans two objects. That is recorded rather than hidden: a caller who may
     edit a port can link it to an interface on an object they cannot open, and a link read tells them
     that interface row exists
 
@@ -136,7 +136,7 @@ def get_accessible_port_or_abort(
         permission (AccessControlPermission): The permission required on the port's owner object
 
     Raises:
-        AccessDeniedError: When the user's ACL does not grant the permission on the owner's type
+        AccessDeniedError: When the caller's access rules do not grant the permission on the owner object
         HTTPException: 404 when the port or its owner does not exist
 
     Returns:
@@ -393,7 +393,7 @@ def with_interface_rows(
         known_objects (dict[int, dict[str, Any]] | None): CmdbObjects the caller has already read,
             keyed by public_id. A link pointing at one of them costs no read at all - which is the
             whole saving on the object-level port read, where every link points at the owner object
-            the route loaded for the ACL check (an interface must live on the port's own object)
+            the route loaded for the access check (an interface must live on the port's own object)
 
     Returns:
         list[dict[str, Any]]: The same link documents, each carrying its interface row when resolvable
@@ -434,7 +434,7 @@ def with_interface_links(
     **One batched query for the whole page**, the same shape the connected flag uses: the links of
     every port on the page come back in a single indexed `$in`. Resolving their rows normally costs
     nothing on top, because an interface has to live on the port's OWN object and the caller passes
-    that object in - it was already read for the ACL check.
+    that object in - it was already read for the access check.
 
     A port with no links carries an empty list, never a missing key: "this port is linked to nothing"
     is the common state and the client should not have to tell it apart from "the server did not
@@ -558,7 +558,7 @@ def read_assignable_candidate_objects(
 
     **Exactly one document: the port's own object.** A port may only be linked to its own object's
     interfaces, so there is no scope to widen and no candidate set to filter - the caller already
-    passed that object's ACL to reach this route at all, and an object with no interface rows simply
+    passed the access check on that object to reach this route at all, and an object with no interface rows simply
     contributes none.
 
     It still returns a LIST because the row builder shapes rows per object and orders by

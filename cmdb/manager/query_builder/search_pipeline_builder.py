@@ -28,7 +28,7 @@ Turns the search bar's parameters into the aggregation that answers `GET|POST /r
    one `$match` each, which is AND;
 5. the CATEGORY parameters, resolved BY ID into the union of their categories' type ids (one query);
 6. the PUBLIC_ID parameters;
-7. **the ACL stages last** (`access_engine.scope_match_stages`) - they must be part of the pipeline BEFORE the
+7. **the access stages last** (`access_engine.scope_match_stages`) - they must be part of the pipeline BEFORE the
    caller appends its `$facet`, or the page and the counts would be taken from unfiltered documents.
 
 `SearcherFramework` appends that `$facet` and runs the result; it also reads the `$regex` values back
@@ -141,14 +141,14 @@ class SearchPipelineBuilder(PipelineBuilder):
 
         Args:
             params (list[SearchParam]): The search parameters, as the search bar sent them
-            user (CmdbUser | None): The user the search runs for; required for the ACL stages.
+            user (CmdbUser | None): The user the search runs for; required for the access stages.
                                     Defaults to None
-            permission (AccessControlPermission | None): The permission the ACL stages check.
+            permission (AccessControlPermission | None): The permission the access stages check.
                                     Defaults to None
             active_flag (bool): Whether to restrict the search to active objects. Defaults to False
 
         Returns:
-            list[dict[str, Any]]: The aggregation stages, ACL filtering included when a user and a permission
+            list[dict[str, Any]]: The aggregation stages, access filtering included when a user and a permission
                 were given
         """
         # Imported lazily to avoid a circular import at module load (see the TYPE_CHECKING note above)
@@ -173,7 +173,7 @@ class SearchPipelineBuilder(PipelineBuilder):
         self._add_category_stages(params, categories_manager)
         self._add_public_id_stages(params)
 
-        # LAST: the ACL filter has to be in the pipeline before the caller appends its facet
+        # LAST: the access filter has to be in the pipeline before the caller appends its facet
         self.pipeline = [*self.pipeline, *acl_stages]
 
         return self.pipeline

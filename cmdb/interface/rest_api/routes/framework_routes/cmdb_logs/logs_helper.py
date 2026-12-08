@@ -26,14 +26,14 @@ logs name that no object carries any more (`read_deleted_object_ids`), and the p
 ``MAX_DELETED_OBJECT_IDS`` ids it falls back to joining every log to its object (`build_object_log_existence_join`).
 
 Every route answers a log in one shape, the model's (`serialize_object_log`), whether it was bound by a list or
-read as a stored document.
+read as a stored document, its snapshot masked for the caller (`logs_snapshot_helper.mask_log_snapshots`).
 
-It also holds the read rule every log route applies: **a log is read through the type ACL of the object it
-records**, by the `type_id` the writer stamps on it - which is what still judges a log once its object is gone.
-The lists pass the caller's READ to the manager (the access engine's filter then matches `type_id`), a single log is
-judged by `is_log_readable` / `abort_unless_log_readable` with the same denial (a gone or absent type denied unless
-the caller holds every Type), and the logs of an existing object the caller may not read are refused like the
-object itself (`objects_access_helper.read_object_or_abort`).
+It also holds the read rule every log route applies: **a log is read through the caller's access rules for the
+type of the object it records**, by the `type_id` the writer stamps on it - which is what still judges a log once its
+object is gone. The lists pass the caller's READ to the manager (the access engine's filter then matches `type_id`),
+a single log is judged by `is_log_readable` / `abort_unless_log_readable` with the same denial (a gone or absent type
+denied unless the caller holds every Type), and the logs of an existing object the caller may not read are refused
+like the object itself (`objects_access_helper.read_object_or_abort`).
 
 NOTE the caller's ``filter`` collection parameter is NOT merged into the query here - it is parsed by
 the route decorator and then ignored, which is a known gap, not a decision this helper makes on
@@ -61,6 +61,7 @@ from cmdb.models.access_model import AccessControlPermission, ScopeOperation
 from cmdb.interface.rest_api.responses import GetMultiResponse
 from cmdb.interface.rest_api.routes.routes_helper import read_boolean_value, request_wants_body
 from cmdb.interface.rest_api.responses.response_parameters import CollectionParameters
+from cmdb.interface.rest_api.routes.framework_routes.cmdb_logs.logs_snapshot_helper import mask_log_snapshots
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_logs.logs_constants import (
     LogKey,
     LogQueryOperator,
@@ -315,7 +316,7 @@ def build_object_logs_response(logs_manager: LogsManager,
 
     Shared by every CmdbLog list endpoint: each only differs by the ``query`` it passes, so the
     iterate -> serialize -> GetMultiResponse assembly lives here once. Every list is read through the
-    caller's READ ACL: a log whose stamped type the caller may not read is neither returned nor counted.
+    caller's access rules: a log whose stamped type the caller may not view is neither returned nor counted.
     When the request sets ``?include_users=true`` the ``results`` payload becomes ``{logs, users}`` - the same paginated
     envelope (total/count/pager) with the referenced users resolved server-side under ``users`` so the
     frontend does not fetch each log's user separately. Without the flag the payload stays the plain
@@ -326,7 +327,7 @@ def build_object_logs_response(logs_manager: LogsManager,
         query (dict[str, Any] | list[dict[str, Any]]): Match filter or aggregation pipeline
         params (CollectionParameters): Pagination/sort parameters from the request
         request (Request): Active request, used for the response URL and the include_users flag
-        request_user (CmdbUser): User making the request - its READ ACL filters the logs, and it resolves the
+        request_user (CmdbUser): User making the request - its access rules filter the logs, and it resolves the
             UsersManager
 
     Returns:
@@ -334,9 +335,11 @@ def build_object_logs_response(logs_manager: LogsManager,
     """
     builder_params = BuilderParameters(query, params.limit, params.skip, params.sort, params.order)
 
-    # The type ACL stage matches the type each log is stamped with, ahead of the paging
+    # The access stage matches the type each log is stamped with, ahead of the paging
     iteration_result = logs_manager.iterate(builder_params, request_user, AccessControlPermission.READ)
     logs = [serialize_object_log(log) for log in iteration_result.results]
+    # What each snapshot shows of other objects, judged for the caller
+    mask_log_snapshots(logs, request_user)
 
     api_response = GetMultiResponse(logs,
                                     iteration_result.total,
