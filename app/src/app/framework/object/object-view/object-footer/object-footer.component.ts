@@ -21,6 +21,10 @@ import { Component, inject, Input, OnChanges, ChangeDetectorRef, ChangeDetection
 import { RenderResult } from '../../../models/cmdb-render';
 import { LicenseFeature } from 'src/app/settings/license-management/models/license.model';
 import { PremiumFeatureService } from 'src/app/settings/license-management/premium-feature/premium-feature.service';
+import { PermissionService } from 'src/app/modules/auth/services/permission.service';
+
+const LOG_VIEW_RIGHT = 'base.framework.log.view';
+const RELATION_LOG_VIEW_RIGHT = 'base.framework.objectRelationLog.view';
 
 /** The tabs the footer card can show. */
 type ObjectFooterTab =
@@ -52,6 +56,10 @@ export class ObjectFooterComponent implements OnChanges {
   private rr: RenderResult;
 
   private readonly premiumFeatureService = inject(PremiumFeatureService);
+  private readonly permissionService = inject(PermissionService);
+
+  public readonly canViewLogs = this.hasRight(LOG_VIEW_RIGHT);
+  public readonly canViewRelationLogs = this.hasRight(RELATION_LOG_VIEW_RIGHT);
 
   /** Risk Assessments belong to ISMS; locked editions see a "Pro" placeholder instead of the list. */
   public get ismsAvailable(): boolean {
@@ -91,6 +99,10 @@ export class ObjectFooterComponent implements OnChanges {
   }
 
   /* ------------------------------------------------ PRIVATE FUNCTIONS ----------------------------------------------- */
+
+  private hasRight(right: string): boolean {
+    return this.permissionService.hasRight(right) || this.permissionService.hasExtendedRight(right);
+  }
 
   /** A different object invalidates what the previously opened tabs loaded. */
   private setObjectID(objectID: number): void {
