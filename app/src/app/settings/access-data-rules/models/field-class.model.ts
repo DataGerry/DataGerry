@@ -17,29 +17,51 @@
 */
 import { FormControl, FormGroup } from '@angular/forms';
 
+import { APIInsertSingleResponse } from 'src/app/services/models/api-response';
 import { FieldSource } from './field-protection.model';
 import { ScopeRole } from './scope-role.model';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
-export const FIELD_CLASS_NAME_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/;
-export const RESERVED_FIELD_CLASS_NAME = 'system';
-export const FIELD_CLASS_LABEL_MAX_LENGTH = 255;
+export const FIELD_CLASS_NAME_MAX_LENGTH = 255;
+
+/** The backend's limit for the fields picked in one create. */
+export const FIELD_CLASS_MAX_PICKED_FIELDS = 1000;
 
 export interface FieldClass {
     public_id: number;
-    /** Lowercase slug, fixed after create. */
+    /** Free text, unique regardless of case; cannot change after creation. */
     name: string;
-    label: string;
     description: string;
 }
-
-export type FieldClassPayload = Omit<FieldClass, 'public_id'>;
 
 /** A field carrying the class, named at its source. */
 export interface FieldClassFieldRef {
     source: FieldSource;
     source_id: number;
     name: string;
+}
+
+export interface FieldClassPayload {
+    name: string;
+    description: string;
+    /** Regular fields that get the class with the create; not accepted on update. */
+    fields?: FieldClassFieldRef[];
+}
+
+export type FieldClassUpdate = Pick<FieldClassPayload, 'description'>;
+
+export interface FieldClassCreateResponse extends APIInsertSingleResponse<FieldClass> {
+    changed_fields: FieldClassFieldRef[];
+}
+
+/** A regular field the create dialog offers. */
+export interface FieldClassFieldOption {
+    /** `source:source_id:name`, unique per field. */
+    key: string;
+    label: string;
+    /** Where the field is defined, and for a template the Types it reaches. */
+    detail: string;
+    ref: FieldClassFieldRef;
 }
 
 export interface FieldClassUsage {
@@ -49,7 +71,7 @@ export interface FieldClassUsage {
 
 export type FieldClassForm = FormGroup<{
     name: FormControl<string>;
-    label: FormControl<string>;
     description: FormControl<string>;
+    fields: FormControl<string[]>;
     comment: FormControl<string>;
 }>;

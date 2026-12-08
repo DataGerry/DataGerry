@@ -24,10 +24,13 @@ import { CheckboxControl } from './choice/checkbox.control';
 import { RadioControl } from './choice/radio.control';
 import { SelectControl } from './choice/select.control';
 import { DateControl } from './date-time/date.control';
+import { LinkControl } from './text/link.control';
+import { IconControl } from './image/icon.control';
+import { ICON_FIELD_KIND } from 'src/app/core/utils/icon-value.util';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 /**
- * The basic control set, identical for the type, relation and section template builders.
+ * The basic control set of the type and section template builders.
  * Order is significant - it is the order the palette renders.
  */
 export const BASIC_CONTROLS: ReadonlyArray<ControlsCommon> = Object.freeze([
@@ -38,5 +41,13 @@ export const BASIC_CONTROLS: ReadonlyArray<ControlsCommon> = Object.freeze([
     new CheckboxControl(),
     new RadioControl(),
     new SelectControl(),
-    new DateControl()
+    new DateControl(),
+    new LinkControl(),
+    new IconControl()
 ]);
+
+
+/** Relations cannot declare an icon field. */
+export const RELATION_BASIC_CONTROLS: ReadonlyArray<ControlsCommon> = Object.freeze(
+    BASIC_CONTROLS.filter(control => control.name !== ICON_FIELD_KIND)
+);

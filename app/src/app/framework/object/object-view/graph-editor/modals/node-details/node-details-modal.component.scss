@@ -31,6 +31,10 @@
     padding: 24px;
     overflow-y: auto;
     background: white;
+    &:focus-visible {
+      outline: 2px solid var(--dg-brand);
+      outline-offset: -2px;
+    }
   }
   
   .node-configuration {
@@ -314,3 +318,11 @@
 
 
   
+
+.node-details__icon {
+    display: flex;
+    align-items: center;
+    height: auto;
+    min-height: calc(1.5em + 0.75rem + 2px);
+    background-color: var(--bs-secondary-bg, #e9ecef);
+}

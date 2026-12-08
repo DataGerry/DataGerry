@@ -4,13 +4,6 @@
   (dismiss)="activeModal.dismiss()">
 
   @if (explanation(); as result) {
-    @if (!result.restricted) {
-      <p class="explain-note">
-        <i class="fas fa-circle-info" aria-hidden="true"></i>
-        No assignment restricts this Type: every user group whose rights allow an action may take it.
-      </p>
-    }
-
     <div class="explain-split">
       <div class="explain-list">
         <fieldset class="explain-groups">

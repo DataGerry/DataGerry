@@ -90,6 +90,15 @@ describe('FailedImportTableComponent (object import - rejected objects)', () => 
             expect(component.items[0].values).toEqual([{ label: 'Host name', value: 'srv-01' }]);
         });
 
+        it('shows an uploaded icon as a placeholder instead of its image data', () => {
+            applyFailedImports(
+                [{ failed_object: { fields: [{ name: 'logo', value: 'data:image/jpeg;base64,/9j/4AAQ' }] }, errors: [] }],
+                buildType({ fields: [{ name: 'logo', label: 'Logo', type: 'icon' }] })
+            );
+
+            expect(component.items[0].values).toEqual([{ label: 'Logo', value: '[icon]' }]);
+        });
+
         it('falls back to the technical field name for fields the type does not know', () => {
             applyFailedImports([{ failed_object: { fields: [{ name: 'unknown_field', value: 'x' }] }, errors: [] }], buildType());
 

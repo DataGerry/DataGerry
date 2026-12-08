@@ -61,6 +61,7 @@ import {
 } from '../../utils/access-comment.utils';
 import {
     commonFields,
+    fillableFields,
     getFieldRuleChanges,
     ruleValueToRow,
     rowToRuleValue,
@@ -137,6 +138,8 @@ export class FieldRuleModalComponent implements OnInit {
 
         return [...options, ...missing];
     });
+
+    public readonly fillOptions = computed(() => fillableFields(this.fieldOptions()));
 
     private readonly fieldKinds = computed(() => new Map(this.fieldOptions().map(option => [option.name, option.kind])));
 

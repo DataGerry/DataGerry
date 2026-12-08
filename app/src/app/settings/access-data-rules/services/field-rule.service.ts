@@ -41,7 +41,7 @@ export class FieldRuleService extends AccessResourceService<FieldRule, FieldRule
 /* ---------------------------------------------------- FUNCTIONS --------------------------------------------------- */
 
     public postFieldRule(payload: FieldRulePayload, comment = ''): Observable<FieldRule> {
-        return this.createItem(payload, false, comment);
+        return this.createItem(payload, comment);
     }
 
 
@@ -51,12 +51,12 @@ export class FieldRuleService extends AccessResourceService<FieldRule, FieldRule
         changes: Partial<Omit<FieldRulePayload, 'name'>>,
         comment = ''
     ): Observable<FieldRule> {
-        return this.updateItem(publicId, changes, false, comment);
+        return this.updateItem(publicId, changes, comment);
     }
 
 
     public deleteFieldRule(publicId: number, comment = ''): Observable<FieldRule> {
-        return this.deleteItem(publicId, false, comment);
+        return this.deleteItem(publicId, comment);
     }
 
 

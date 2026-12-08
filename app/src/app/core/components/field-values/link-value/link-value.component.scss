@@ -1,0 +1,37 @@
+:host {
+    display: inline-block;
+    max-width: 100%;
+    min-width: 0;
+    vertical-align: bottom;
+}
+
+.link-value {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.375rem;
+    max-width: 100%;
+}
+
+.link-value__text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.link-value__text--plain {
+    display: inline-block;
+    max-width: 100%;
+}
+
+.link-value__icon {
+    flex-shrink: 0;
+    font-size: 0.75em;
+}
+
+@media (pointer: coarse) {
+    .link-value {
+        min-height: 2.75rem;
+        align-items: center;
+    }
+}

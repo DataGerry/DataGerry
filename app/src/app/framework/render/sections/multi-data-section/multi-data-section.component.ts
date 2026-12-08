@@ -112,6 +112,8 @@ export class MultiDataSectionComponent extends BaseSectionComponent implements O
     // Table Template: Reference cell rendered as a navigable link (view mode)
     @ViewChild('refTemplate', { static: true }) refTemplate: TemplateRef<any>;
     @ViewChild('personTemplate', { static: true }) personTemplate: TemplateRef<any>;
+    @ViewChild('linkTemplate', { static: true }) linkTemplate: TemplateRef<any>;
+    @ViewChild('iconTemplate', { static: true }) iconTemplate: TemplateRef<any>;
 
     private readonly personSelectorService = inject(PersonSelectorService);
     private readonly loaderService = inject(LoaderService);
@@ -369,6 +371,14 @@ export class MultiDataSectionComponent extends BaseSectionComponent implements O
                 fieldColumn.template = this.personTemplate;
             }
 
+            if (aField.type === 'link' && this.linkTemplate) {
+                fieldColumn.template = this.linkTemplate;
+            }
+
+            if (aField.type === 'icon' && this.iconTemplate) {
+                fieldColumn.template = this.iconTemplate;
+            }
+
             this.multiDataColumns.push(fieldColumn);
         }
 
@@ -607,6 +617,7 @@ export class MultiDataSectionComponent extends BaseSectionComponent implements O
             this.fullscreenModalService.withFullscreenContainer({
                 scrollable: true,
                 size: 'lg',
+                ariaLabelledBy: 'preview-modal-title',
                 windowClass: 'dg-modal-window',
                 backdropClass: 'dg-modal-window-backdrop'
             })
@@ -837,6 +848,12 @@ export class MultiDataSectionComponent extends BaseSectionComponent implements O
         const rowId = row?.['dg-multiDataRowIndex'];
         const rawValue = getRawValueForFieldFromMds(this.formatedDataSection, rowId, fieldName);
         return rawValue ? rawValue : undefined;
+    }
+
+
+    /** The value a row stores for a field, before any display formatting. */
+    getRawCellValue(row: any, fieldName: string): unknown {
+        return getRawValueForFieldFromMds(this.formatedDataSection, row?.['dg-multiDataRowIndex'], fieldName);
     }
 
 

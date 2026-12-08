@@ -15,17 +15,44 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { AbstractControl, ValidationErrors, ValidatorFn } from '@angular/forms';
+import { AbstractControl, ValidationErrors } from '@angular/forms';
+
+import { AccessOperation } from 'src/app/core/models/access-operation.model';
+import { SYSTEM_FIELD_CLASS } from 'src/app/core/models/field-access.model';
+import { hasFieldChoice, needsFieldChoice } from './scope-role.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
-
-export function reservedValueValidator(reserved: string): ValidatorFn {
-    return (control: AbstractControl): ValidationErrors | null =>
-        control.value === reserved ? { reserved: true } : null;
-}
-
 
 export function notBlankValidator(control: AbstractControl): ValidationErrors | null {
     return typeof control.value === 'string' && control.value.length > 0 && !control.value.trim()
         ? { blank: true }
         : null;
+}
+
+
+
+/** The backend refuses a name with spaces at either end, not trimming it, and `system` in any casing. */
+export function fieldClassNameValidator(control: AbstractControl): ValidationErrors | null {
+    const value: unknown = control.value;
+
+    if (typeof value !== 'string' || !value.trim()) {
+        return null;
+    }
+
+    if (value !== value.trim()) {
+        return { edgeWhitespace: true };
+    }
+
+    return value.toLowerCase() === SYSTEM_FIELD_CLASS ? { reservedName: true } : null;
+}
+
+
+/** A scope role granting create or edit must write regular fields, at least one field class, or both. */
+export function fieldAccessRequiredValidator(group: AbstractControl): ValidationErrors | null {
+    const operations: AccessOperation[] = group.get('operations')?.value ?? [];
+    const writeRegularFields = group.get('write_regular_fields')?.value === true;
+    const fieldClasses: string[] = group.get('field_classes')?.value ?? [];
+
+    return !needsFieldChoice(operations) || hasFieldChoice(writeRegularFields, fieldClasses)
+        ? null
+        : { fieldAccessRequired: true };
 }

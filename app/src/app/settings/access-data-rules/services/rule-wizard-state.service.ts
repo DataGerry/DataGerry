@@ -21,10 +21,12 @@ import { FormArray } from '@angular/forms';
 import { merge, startWith } from 'rxjs';
 
 import { ACCESS_OPERATIONS, ACCESS_OPERATION_LABELS, AccessOperation } from 'src/app/core/models/access-operation.model';
+import { ADMIN_GROUP_ID } from 'src/app/core/models/user-group.model';
 import { ALL_OBJECTS_SCOPE, AssignmentScope } from '../models/assignment.model';
 import { FieldClass } from '../models/field-class.model';
 import {
     AccessRuleRequest,
+    RULE_WIZARD_FIELD_CHOICE_PROBLEM,
     RULE_WIZARD_STEP_ORDER,
     RuleWizardForm,
     RuleWizardGroupOption,
@@ -45,7 +47,10 @@ import {
     describeRuleTypes
 } from '../utils/rule-wizard-form.utils';
 import { buildRailSteps, suggestRoleName, toGroupOption } from '../utils/rule-wizard.utils';
-import { buildScopeFieldOptions, describeScope, rowsToScope } from '../utils/scope-condition.utils';
+import { rowsToScope } from '../utils/scope-condition.utils';
+import { describeScope } from '../utils/scope-describe.utils';
+import { buildScopeFieldOptions } from '../utils/scope-field-options.utils';
+import { hasFieldChoice, needsFieldChoice } from '../utils/scope-role.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 const NO_CONDITIONS = 'Add a condition or pick every object.';
@@ -120,7 +125,7 @@ export class RuleWizardStateService {
         this.typeLabels = new Map(options.typeOptions.map(option => [option.public_id, option.label]));
         this.typeOptions.set(options.typeOptions);
         this.scopeRoles.set(options.scopeRoles);
-        this.groupOptions.set(options.groups.map(toGroupOption));
+        this.groupOptions.set(options.groups.filter(group => group.public_id !== ADMIN_GROUP_ID).map(toGroupOption));
         this.permissions.set(permissions);
 
         const { group_id, allTypes, types, operations } = this.form.controls;
@@ -186,6 +191,8 @@ export class RuleWizardStateService {
                 return (value.allTypes || value.types.length > 0) && value.operations.length > 0;
             case RuleWizardStep.Objects:
                 return this.buildScope() !== null;
+            case RuleWizardStep.Fields:
+                return !this.missesFieldChoice();
             default:
                 return true;
         }
@@ -263,12 +270,20 @@ export class RuleWizardStateService {
     public fieldsText(): string {
         const { write_regular_fields, field_classes } = this.form.getRawValue();
 
-        return describeFields(write_regular_fields, field_classes, this.fieldClasses());
+        return describeFields(write_regular_fields, field_classes);
     }
 
 
+    /** Null while the rule is incomplete, so the check waits for it. */
     public buildRequest(): AccessRuleRequest | null {
-        return buildRuleRequest(this.form.getRawValue(), this.buildScope());
+        return this.missesFieldChoice() ? null : buildRuleRequest(this.form.getRawValue(), this.buildScope());
+    }
+
+
+    public missesFieldChoice(): boolean {
+        const { operations, write_regular_fields, field_classes } = this.form.getRawValue();
+
+        return needsFieldChoice(operations) && !hasFieldChoice(write_regular_fields, field_classes);
     }
 
 /* ------------------------------------------------ PRIVATE FUNCTIONS ----------------------------------------------- */
@@ -301,6 +316,8 @@ export class RuleWizardStateService {
                 return this.form.controls.operations.value.length ? 'Select at least one Type.' : 'Select at least one operation.';
             case RuleWizardStep.Objects:
                 return this.describeScopeProblem();
+            case RuleWizardStep.Fields:
+                return RULE_WIZARD_FIELD_CHOICE_PROBLEM;
             default:
                 return '';
         }

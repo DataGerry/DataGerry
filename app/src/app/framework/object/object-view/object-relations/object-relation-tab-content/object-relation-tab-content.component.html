@@ -82,6 +82,9 @@
         <span>••••••</span>
         <span class="visually-hidden">Hidden value</span>
       }
+      @case ('link') {
+        <app-link-value [value]="data.value"></app-link-value>
+      }
       @default {
         {{ displayValue(data.field, data.value) }}
       }

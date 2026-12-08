@@ -90,12 +90,16 @@ export class ObjectLogComponent implements OnInit {
         const changedInField = this.renderResult.fields.filter(this.comparer(this.compareResult.fields));
 
         Object.keys(this.renderForm.controls).forEach(key => {
-            const currentSelector = `input[name='${key}']`;
-            document.querySelector(currentSelector).classList.remove('bg-success');
-            document.querySelector(currentSelector).classList.remove('text-white');
+            // Only input-based fields can be marked; a link or person field shows no input.
+            const input = document.querySelector(`input[name='${key}']`);
+
+            if (!input) {
+                return;
+            }
+
+            input.classList.remove('bg-success', 'text-white');
             if (changedInField.some((item) => item.name === key)) {
-                document.querySelector(currentSelector).classList.add('bg-success');
-                document.querySelector(currentSelector).classList.add('text-white');
+                input.classList.add('bg-success', 'text-white');
             }
         });
     }

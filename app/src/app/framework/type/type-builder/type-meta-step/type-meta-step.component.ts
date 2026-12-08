@@ -32,6 +32,9 @@ import { takeUntil } from 'rxjs/operators';
 
 import { TypeBuilderStepComponent } from '../type-builder-step.component';
 import { CmdbType } from '../../../models/cmdb-type';
+import { externalHrefValidator } from 'src/app/core/utils/web-link-validator';
+import { externalHrefProblem } from 'src/app/core/utils/web-link.util';
+import { withoutIconFields } from 'src/app/core/utils/icon-value.util';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Component({
@@ -62,8 +65,8 @@ export class TypeMetaStepComponent extends TypeBuilderStepComponent implements D
     public set TypeInstance(instance: CmdbType) {
         if (instance) {
             this.typeInstance = instance;
-            this.summaries = [...this.typeInstance.fields];
-            this.fields = [{ label: 'Object ID', name: 'object_id' }, ...this.typeInstance.fields];
+            this.summaries = withoutIconFields(this.typeInstance.fields);
+            this.fields = [{ label: 'Object ID', name: 'object_id' }, ...withoutIconFields(this.typeInstance.fields)];
             this.summaryForm.patchValue({
                 fields: instance.render_meta.summary?.fields ?? [],
                 ci_explorer_label: instance.ci_explorer_label ?? ''
@@ -87,7 +90,7 @@ export class TypeMetaStepComponent extends TypeBuilderStepComponent implements D
             name: new UntypedFormControl('', [Validators.required]),
             label: new UntypedFormControl('', Validators.required),
             icon: new UntypedFormControl(''),
-            href: new UntypedFormControl('', [Validators.required]),
+            href: new UntypedFormControl('', [Validators.required, externalHrefValidator]),
             fields: new UntypedFormControl([])
         });
     }
@@ -122,6 +125,17 @@ export class TypeMetaStepComponent extends TypeBuilderStepComponent implements D
 
     public get external_label() {
         return this.externalsForm.get('label');
+    }
+
+
+    public get external_href() {
+        return this.externalsForm.get('href');
+    }
+
+
+    /** Why the server refuses a stored external link on the next save; null when it accepts it. */
+    public hrefProblem(href: unknown): string | null {
+        return externalHrefProblem(href);
     }
 
 
@@ -172,7 +186,7 @@ export class TypeMetaStepComponent extends TypeBuilderStepComponent implements D
                 filteredFieldNames = filteredFieldNames.map(field => field.name);
             }
 
-            this.filteredFields = this.typeInstance.fields.filter(field =>
+            this.filteredFields = withoutIconFields(this.typeInstance.fields).filter(field =>
                 filteredFieldNames.includes(field.name)
             );
 
@@ -188,7 +202,7 @@ export class TypeMetaStepComponent extends TypeBuilderStepComponent implements D
             });
 
             this.summaries = [...this.filteredFields];
-            this.fields = [{ label: 'Object ID', name: 'object_id' }, ...this.typeInstance.fields];
+            this.fields = [{ label: 'Object ID', name: 'object_id' }, ...withoutIconFields(this.typeInstance.fields)];
             this.typeInstance.render_meta.summary.fields = summaries;
             this.summaryFields.patchValue(summaries);
         }

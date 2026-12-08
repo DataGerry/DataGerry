@@ -15,11 +15,15 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { ReactiveFormsModule } from '@angular/forms';
 
 import { CoreModule } from 'src/app/core/core.module';
-import { RULE_WIZARD_DROPDOWN_HOST } from '../../models/rule-wizard.model';
+import {
+    RULE_WIZARD_DROPDOWN_HOST,
+    RULE_WIZARD_FIELD_CHOICE_PROBLEM,
+    RuleWizardStep
+} from '../../models/rule-wizard.model';
 import { RuleWizardStateService } from '../../services/rule-wizard-state.service';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
@@ -37,4 +41,12 @@ export class RuleWizardFieldsStepComponent {
     public readonly form = this.state.form;
     public readonly fieldClasses = this.state.fieldClasses;
     public readonly dropdownHost = RULE_WIZARD_DROPDOWN_HOST;
+
+    public readonly fieldChoiceError = computed(() => {
+        this.state.formVersion();
+
+        return this.state.wasAttempted(RuleWizardStep.Fields) && this.state.missesFieldChoice()
+            ? RULE_WIZARD_FIELD_CHOICE_PROBLEM
+            : '';
+    });
 }

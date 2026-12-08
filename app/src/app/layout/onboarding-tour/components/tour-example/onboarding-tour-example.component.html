@@ -1,0 +1,25 @@
+<figure class="example" [attr.aria-label]="'Example: ' + example().title">
+  <figcaption class="example__caption" aria-hidden="true">
+    <i [class]="example().icon" aria-hidden="true"></i>
+    <span>{{ example().title }}</span>
+  </figcaption>
+
+  <dl class="example__rows">
+    @for (row of example().rows; track row.label; let index = $index) {
+    <div class="example__row" [style.--tour-stagger]="index">
+      <dt class="example__field">
+        <span class="example__label">{{ row.label }}</span>
+        @if (row.hint) {
+        <span class="example__hint">{{ row.hint }}</span>
+        }
+      </dt>
+      <dd class="example__value" [class]="row.tone ? 'example__value--' + row.tone : ''">
+        @if (row.icon) {
+        <i [class]="row.icon" aria-hidden="true"></i>
+        }
+        <span>{{ row.value }}</span>
+      </dd>
+    </div>
+    }
+  </dl>
+</figure>

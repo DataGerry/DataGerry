@@ -38,7 +38,7 @@ import { ScopeRole } from '../../models/scope-role.model';
 import { AccessExplainService } from '../../services/access-explain.service';
 import { ScopeRoleService } from '../../services/scope-role.service';
 import { buildExplainDetail, buildGroupItems, initialsOf } from '../../utils/access-explain.utils';
-import { describeScope } from '../../utils/scope-condition.utils';
+import { describeScope } from '../../utils/scope-describe.utils';
 import { isTouchScreen } from 'src/app/core/utils/touch-screen.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
 

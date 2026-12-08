@@ -87,10 +87,17 @@
             [inputDescription]="'Symbol for the external link label'"></cmdb-icon-picker>
           <!-- END: Icon picker -->
           <div class="mb-3">
-            <label>Link</label>
-            <input type="text" formControlName="href" class="form-control">
+            <label for="external-link-href">Link</label>
+            <input id="external-link-href" type="text" formControlName="href" class="form-control"
+              [class.is-invalid]="external_href.errors?.externalHref && (external_href.dirty || external_href.touched)"
+              [attr.aria-describedby]="external_href.errors?.externalHref ? 'external-link-href-error' : null">
+            @if (external_href.errors?.externalHref && (external_href.dirty || external_href.touched)) {
+            <div class="invalid-feedback" id="external-link-href-error">
+              <div class="text-end">The link {{ external_href.errors.externalHref }}.</div>
+            </div>
+            }
             <small class="form-text text-muted">enter curved brackets for field interpolation <br />
-              example: <b>http://example.org/{{"{}"}}/example/</b>
+              example: <b>https://example.org/{{"{}"}}/example/</b>
             </small>
           </div>
           <div class="mb-3">
@@ -127,6 +134,12 @@
           </span>
         </div>
         <small class="mb-1">Link structure: {{external.href}}</small>
+        @if (hrefProblem(external.href); as problem) {
+        <small class="d-block text-danger external-link__problem">
+          <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
+          Saving the type is refused until this link is fixed: it {{ problem }}.
+        </small>
+        }
       </div>
 }
     </div>

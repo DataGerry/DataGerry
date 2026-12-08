@@ -13,16 +13,22 @@
     }
   </div>
 
-  @if (canOpenWizard() || menuPages.length) {
+  @if (ruleTabs.length || menuPages.length) {
     <div class="rules-header__actions">
       @if (canOpenWizard()) {
-        <app-button variant="outline" tone="neutral" [size]="headerButtonSize" icon="fas fa-wand-magic-sparkles"
-          label="Rule wizard" ariaHasPopup="dialog" (clicked)="onOpenWizard()">
+        <app-button data-tour="access-rules-wizard" variant="outline" tone="neutral" [size]="headerButtonSize"
+          icon="fas fa-wand-magic-sparkles" label="Rule wizard" ariaHasPopup="dialog" (clicked)="onOpenWizard()">
         </app-button>
       }
       @if (menuPages.length) {
-        <app-button variant="outline" tone="neutral" [size]="headerButtonSize" icon="fas fa-table-columns"
-          label="Info &amp; settings" ariaHasPopup="dialog" [ariaExpanded]="isMenuOpen()" (clicked)="onOpenMenu()">
+        <app-button data-tour="access-rules-info" variant="outline" tone="neutral" [size]="headerButtonSize"
+          icon="fas fa-table-columns" label="Info &amp; settings" ariaHasPopup="dialog" [ariaExpanded]="isMenuOpen()"
+          (clicked)="onOpenMenu()">
+        </app-button>
+      }
+      @if (ruleTabs.length) {
+        <app-button variant="outline" tone="neutral" [size]="headerButtonSize" icon="fas fa-circle-question"
+          label="Help" title="A step-by-step guide with an example" ariaHasPopup="dialog" (clicked)="onStartGuide()">
         </app-button>
       }
     </div>
@@ -30,17 +36,27 @@
 </div>
 
 @if (!currentMenuPage() && ruleTabs.length) {
-  <nav class="rules-tabs" aria-label="Access rules">
-    @for (tab of ruleTabs; track tab.path) {
-      <a class="rules-tabs__link" [routerLink]="tab.path" routerLinkActive="rules-tabs__link--active"
-        ariaCurrentWhenActive="page">
-        @if (tab.step) {
-          <span class="rules-tabs__step"><span class="visually-hidden">Step </span>{{ tab.step }}</span>
+  <div class="rules-tabs-bar">
+    <div class="rules-tabs-bar__row">
+      <nav #tabBar class="rules-tabs" aria-label="Access rules" data-tour="access-rules-tabs">
+        @for (tab of ruleTabs; track tab.path) {
+          <a class="rules-tabs__link" [attr.data-tour]="'access-tab-' + tab.path" [routerLink]="tab.path"
+            routerLinkActive="rules-tabs__link--active" ariaCurrentWhenActive="page">
+            @if (tab.step) {
+              <span class="rules-tabs__step"><span class="visually-hidden">Step </span>{{ tab.step }}</span>
+            }
+            {{ tab.label }}
+          </a>
         }
-        {{ tab.label }}
-      </a>
-    }
-  </nav>
+      </nav>
+
+      @if (canFilterByGroup) {
+        <app-form-select class="rules-tabs-bar__filter" ariaLabel="User group" [items]="groupOptions()"
+          bindLabel="label" bindValue="public_id" placeholder="All user groups" [formControl]="groupControl">
+        </app-form-select>
+      }
+    </div>
+  </div>
 }
 
 <router-outlet />

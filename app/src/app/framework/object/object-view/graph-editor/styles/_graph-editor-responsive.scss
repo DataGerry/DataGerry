@@ -48,6 +48,40 @@
   }
 }
 
+// Small screens wrap the toolbar so every tool stays reachable; scoped to outrank the base toolbar rules.
+@media (max-width: 768px) {
+  .ci-explorer-container .top-toolbar {
+    height: auto;
+    min-height: 56px;
+    padding: 8px 12px;
+
+    .toolbar-left:empty {
+      display: none;
+    }
+
+    .toolbar-right {
+      flex: 1 1 auto;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .view-controls,
+    .toggle-controls {
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+  }
+}
+
+@media (pointer: coarse) {
+  .ci-explorer-container .top-toolbar .graph-toolbar__tool .dg-button {
+    width: 44px;
+    height: 44px;
+  }
+}
+
 
 
 // Print Styles

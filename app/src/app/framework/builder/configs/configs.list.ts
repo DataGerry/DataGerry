@@ -26,6 +26,7 @@ import { DateFieldEditComponent } from './date-time/date-field-edit.component';
 import { SectionRefFieldEditComponent } from './section/section-ref-field-edit.component';
 import { NumberFieldEditComponent } from './number/number-field-edit.component';
 import { PersonFieldEditComponent } from './special/person-field-edit.component';
+import { IconFieldEditComponent } from './image/icon-field-edit.component';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 export const configComponents: { [type: string]: any } = {
@@ -41,6 +42,8 @@ export const configComponents: { [type: string]: any } = {
     'radio': ChoiceFieldEditComponent,
     'select': ChoiceFieldEditComponent,
     'date': DateFieldEditComponent,
+    'link': TextFieldEditComponent,
+    'icon': IconFieldEditComponent,
     'ref-section': SectionRefFieldEditComponent,
     'multi-data-section': SectionFieldEditComponent
 };

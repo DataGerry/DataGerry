@@ -3,6 +3,7 @@
     [title]="isEditMode ? 'Edit assignment' : 'New assignment'" [dismissDisabled]="isSaving()"
     subtitle="Give a group of users a role: every member gets what the role allows." [scrollBody]="false"
     (dismiss)="activeModal.dismiss()">
+    <dg-modal-maximize dgModalHeaderAction></dg-modal-maximize>
 
     <div class="assignment-grid">
       <div class="assignment-main">
@@ -99,23 +100,19 @@
               <p class="assignment-error" role="alert">{{ scopeError() }}</p>
             }
           }
-
-          @if (saveHint()) {
-            <p class="assignment-error" role="alert">{{ saveHint() }}</p>
-          }
         </section>
       </div>
-
-      <aside class="assignment-preview" aria-labelledby="assignment-preview-title">
-        <app-assignment-simulation [state]="simulation()" [typeLabels]="typeLabels" [idleMessage]="idleMessage()">
-        </app-assignment-simulation>
-      </aside>
     </div>
 
     <app-button dgModalFooter variant="outline" tone="neutral" label="Cancel" type="button" [disabled]="isSaving()"
       (clicked)="activeModal.dismiss()">
     </app-button>
-    <app-button dgModalFooter variant="solid" tone="brand" type="submit" [label]="isEditMode ? 'Save' : 'Create'">
+    <app-button dgModalFooter variant="outline" tone="neutral" icon="fas fa-chart-pie"
+      label="Preview" type="button" [disabled]="isSaving() || !!previewBlockedReason()"
+      [title]="previewBlockedReason()" (clicked)="onPreview()">
+    </app-button>
+    <app-button dgModalFooter variant="solid" tone="brand" type="submit" [label]="isEditMode ? 'Save' : 'Create'"
+      [disabled]="!!submitBlockedReason()" [title]="submitBlockedReason()">
     </app-button>
   </dg-modal>
 </form>

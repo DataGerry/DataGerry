@@ -27,6 +27,8 @@ import { PersonComponent } from './special/person.component';
 import { DateComponent } from './date/date.component';
 import { NumberComponent } from './math/number.component';
 import { RefSectionComponent } from './section/ref-section.component';
+import { LinkComponent } from './text/link.component';
+import { IconComponent } from './special/icon.component';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 export const fieldComponents: { [type: string]: any } = {
@@ -41,5 +43,7 @@ export const fieldComponents: { [type: string]: any } = {
     'location': LocationComponent,
     'person': PersonComponent,
     'date': DateComponent,
-    'ref-section-field': RefSectionComponent
+    'ref-section-field': RefSectionComponent,
+    'link': LinkComponent,
+    'icon': IconComponent
 };

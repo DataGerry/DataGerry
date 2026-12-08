@@ -35,7 +35,12 @@ import { PORT_VIEW_RIGHT } from '../object-view/ports-overview/models/ports-over
 import { finalize } from 'rxjs';
 import { buildObjectPatchPayload } from './object-patch.util';
 import { applySyncLocks, isSyncedPerson, syncLockNote } from '../../utils/synced-object.util';
-import { isFieldRefusedError, isOutsideAccessError, objectWriteErrorMessage } from '../../utils/object-write-error.util';
+import {
+    isFieldRefusedError,
+    isOutsideAccessError,
+    markRefusedValues,
+    objectWriteErrorMessage
+} from '../../utils/object-write-error.util';
 import { applyFieldAccessLocks, fieldAccessNote } from '../../utils/field-access.util';
 import { parseFieldWarnings } from '../../utils/field-warnings.util';
 import { PERSON_INACTIVE_ERROR } from '../../models/person-selector';
@@ -222,8 +227,9 @@ export class ObjectEditComponent implements OnInit {
                 error: e => {
                     this.toastService.error(objectWriteErrorMessage(e, 'The object could not be updated.'));
 
-                    // A refused field or a state outside the user's access keeps the form, so it can be corrected.
-                    if (!isOutsideAccessError(e) && !isFieldRefusedError(e) && !this.markInactiveSelection(e?.error?.message)) {
+                    // A refused field or value, or a state outside the user's access, keeps the form to correct it.
+                    if (!isOutsideAccessError(e) && !isFieldRefusedError(e) && !markRefusedValues(this.renderForm, e)
+                        && !this.markInactiveSelection(e?.error?.message)) {
                         this.router.navigate(['/framework/object/type/' + this.objectInstance.type_id]);
                     }
                 }

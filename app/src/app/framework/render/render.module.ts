@@ -68,6 +68,13 @@ import { SupernetNetworkRangeValidatorDirective } from './special-types/supernet
 import { IPAM_INTERFACE_PROVIDERS } from './special-types/ipam-interface/ipam-interface.providers';
 import { IpamSubnetSelectComponent } from './special-types/ipam-interface/components/ipam-subnet-select/ipam-subnet-select.component';
 import { CoreModule } from '../../core/core.module';
+import { LinkComponent } from './fields/text/link.component';
+import { LinkSimpleComponent } from './simple/text/link-simple.component';
+import { LinkValueComponent } from '../../core/components/field-values/link-value/link-value.component';
+import { IconComponent } from './fields/special/icon.component';
+import { IconSimpleComponent } from './simple/special/icon-simple.component';
+import { IconValueComponent } from '../../core/components/field-values/icon-value/icon-value.component';
+import { IconUploadComponent } from '../../core/components/base/icon-upload/icon-upload.component';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @NgModule({
@@ -81,7 +88,10 @@ import { CoreModule } from '../../core/core.module';
         FontAwesomeModule,
         TableModule,
         CoreModule,
-        PersonLinksComponent
+        PersonLinksComponent,
+        LinkValueComponent,
+        IconValueComponent,
+        IconUploadComponent
     ],
     declarations: [
         RenderComponent,
@@ -123,7 +133,11 @@ import { CoreModule } from '../../core/core.module';
         MultiDataActionsComponent,
         SubnetNetworkRangeValidatorDirective,
         SupernetNetworkRangeValidatorDirective,
-        IpamSubnetSelectComponent
+        IpamSubnetSelectComponent,
+        LinkComponent,
+        LinkSimpleComponent,
+        IconComponent,
+        IconSimpleComponent
     ],
     exports: [
         RenderElementComponent,

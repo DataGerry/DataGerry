@@ -18,7 +18,6 @@
 import { NgModule } from '@angular/core';
 import { Routes, RouterModule } from '@angular/router';
 
-import { PermissionGuard } from '../../modules/auth/guards/permission.guard';
 import { GroupResolver, GroupsResolver } from '../resolvers/group-resolver.service';
 import { RightsResolver } from '../resolvers/rights-resolver.service';
 import { UserSettingsResolver } from '../user-settings/resolvers/user-settings-resolver.service';
@@ -27,8 +26,6 @@ import { GroupsComponent } from './groups.component';
 import { GroupAddComponent } from './group-add/group-add.component';
 import { GroupEditComponent } from './group-edit/group-edit.component';
 import { GroupDeleteComponent } from './group-delete/group-delete.component';
-import { GroupAclComponent } from './group-acl/group-acl.component';
-import { ACCESS_VIEW_RIGHT } from 'src/app/settings/access-data-rules/models/access-rights.model';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 const routes: Routes = [
@@ -78,15 +75,6 @@ const routes: Routes = [
             groups: GroupsResolver
         },
         component: GroupDeleteComponent
-    },
-    {
-        path: 'acl',
-        canActivateChild: [PermissionGuard],
-        data: {
-            breadcrumb: 'Group Assignments',
-            right: ACCESS_VIEW_RIGHT
-        },
-        component: GroupAclComponent
     }
 ];
 

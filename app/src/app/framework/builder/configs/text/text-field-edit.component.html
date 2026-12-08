@@ -111,8 +111,17 @@
     </div>
     <div class="mb-3 col-md-12">
         <label class="mb-1">Default value:</label>
-        <input [formControl]="valueControl" type="text" class="form-control" placeholder="Always be..." [ngClass]="{'is-valid': valueControl.valid && (valueControl.dirty || valueControl.touched),
+        <input [formControl]="valueControl" type="text" class="form-control"
+            [placeholder]="isLinkField ? 'https://wiki.example.com/start' : 'Always be...'"
+            [attr.aria-invalid]="valueControl.invalid || null" [ngClass]="{'is-valid': valueControl.valid && (valueControl.dirty || valueControl.touched),
                         'is-invalid': valueControl.invalid && (valueControl.dirty || valueControl.touched)}" />
+        @if (valueControl.errors?.webLink && (valueControl.dirty || valueControl.touched)) {
+        <div class="invalid-feedback">
+            <div class="text-end">
+                The default value {{ valueControl.errors.webLink }}
+            </div>
+        </div>
+        }
         <small class="form-text text-muted">Default value of this field</small>
     </div>
     <div class="mb-3 col-md-12">
