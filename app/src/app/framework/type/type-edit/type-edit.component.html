@@ -3,8 +3,9 @@
   @if (allowedOperations) {
     <cmdb-type-access-status
       [allowedOperations]="allowedOperations"
-      [canManageAssignments]="canViewAccess"
-      [typeAccess]="typeAccess()"
+      [typeId]="typeInstance.public_id"
+      [typeLabel]="typeInstance.label"
+      [typeActive]="typeInstance.active"
     ></cmdb-type-access-status>
   }
 </div>
