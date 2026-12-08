@@ -16,8 +16,8 @@
 """
 Functional tests: a render never brings the definition of a Type the reader may not read
 
-Seeds a readable Type with a reference section targeting a hidden Type (restricted, granted to nobody), and an object of
-the readable Type. Pinned over the real routes: a client stage rewriting ``type_id`` to the hidden Type renders nothing
+Seeds a readable Type with a reference section targeting a hidden Type (named by no role), and an object of the readable
+Type; the reader is a caller outside the administrator group, granted view on the readable Type only. Pinned over the real routes: a client stage rewriting ``type_id`` to the hidden Type renders nothing
 of it; the reference section renders without the hidden Type's definition; the readable object renders as before
 """
 import json
@@ -28,9 +28,11 @@ from typing import Any, Iterator
 import pytest
 
 from cmdb.database import MongoDatabaseManager
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.type_model import CmdbType
-from tests.utils.type_access_seed import lock_types, remove_type_access
+from tests.utils.access_caller import AccessCaller, act_as, remove_access_caller, seed_access_caller
+from tests.utils.type_access_seed import remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 OBJECTS_URL: str = '/objects/'
@@ -54,8 +56,9 @@ def _type(public_id: int, label: str, fields: list[dict[str, Any]], sections: li
 
 
 @pytest.fixture(autouse=True)
-def _seed(database_manager: MongoDatabaseManager, database_name: str) -> Iterator[None]:
-    """The readable Type (with a reference section on the hidden one), the hidden Type locked, one object"""
+def _seed(database_manager: MongoDatabaseManager, database_name: str, rest_api,
+          monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """The readable Type (with a reference section on the hidden one), the hidden Type, one object, the caller"""
     database = database_manager.connector.client.get_database(database_name)
     types = database[CmdbType.COLLECTION]
     objects = database[CmdbObject.COLLECTION]
@@ -77,11 +80,14 @@ def _seed(database_manager: MongoDatabaseManager, database_name: str) -> Iterato
                         'version': '1.0.0', 'creation_time': datetime.now(timezone.utc),
                         'fields': [{'name': NAME_FIELD, 'value': 'visible', 'type': 'text'},
                                    {'name': f'{REF_SECTION}-field', 'value': None, 'type': 'ref'}]})
-    seeded = lock_types(database, [HIDDEN_TYPE])
+    caller: AccessCaller = seed_access_caller(database)
+    seeded = seed_type_access(database, caller.group_id, [READABLE_TYPE], [ScopeOperation.VIEW])
+    act_as(monkeypatch, rest_api, caller.user)
 
     yield
 
     remove_type_access(database, seeded)
+    remove_access_caller(database)
     objects.delete_many({'public_id': OBJECT_ID})
     types.delete_many({'public_id': {'$in': [READABLE_TYPE, HIDDEN_TYPE]}})
 

@@ -18,7 +18,7 @@ Functional tests: no answer carrying a Type carries an ``acl`` - a CmdbType has 
 
 Each answer - ``GET /types/<id>``, ``GET /types/``, ``/types/overview``, the category tree, an object's render and a
 rendered list - shows the Type without an ``acl``; what the caller may do is its ``allowed_operations``, decided by the
-access rules (the restricted Type: view for the caller's group)
+access rules (both Types: view for the caller's group)
 """
 import json
 from datetime import datetime, timezone
@@ -40,8 +40,8 @@ from cmdb.models.user_model import CmdbUser
 # -------------------------------------------------------------------------------------------------------------------- #
 
 RESTRICTED_TYPE_ID: int = 97571
-FREE_TYPE_ID: int = 97572
-TYPE_IDS: list[int] = [RESTRICTED_TYPE_ID, FREE_TYPE_ID]
+SECOND_TYPE_ID: int = 97572
+TYPE_IDS: list[int] = [RESTRICTED_TYPE_ID, SECOND_TYPE_ID]
 OBJECT_ID: int = 97573
 CATEGORY_ID: int = 97574
 GROUP_ID: int = 97575
@@ -49,7 +49,7 @@ USER_ID: int = 97576
 ROLE_ID: int = 97577
 ASSIGNMENT_ID: int = 97578
 CALLER: CmdbUser = CmdbUser(public_id=USER_ID, user_name='answers-without-acl', active=True, group_ids=[GROUP_ID])
-# What the caller may do on each Type: view the restricted one (its role), everything on the free one
+# What the caller may do on each Type: view (its role)
 VIEW_ONLY: list[str] = ['view']
 
 
@@ -66,7 +66,7 @@ def _type_doc(public_id: int) -> dict[str, Any]:
 
 @pytest.fixture(name='database', autouse=True)
 def fixture_seed(database_manager: MongoDatabaseManager, database_name: str) -> Iterator[Any]:
-    """Two types (one restricted, the caller's group viewing it), an object of it, a category holding both"""
+    """Two types (the caller's group viewing both), an object of the first, a category holding both"""
     database = database_manager.connector.client[database_name]
     database[CmdbType.COLLECTION].insert_many([_type_doc(type_id) for type_id in TYPE_IDS])
     database[CmdbObject.COLLECTION].insert_one({
@@ -81,7 +81,7 @@ def fixture_seed(database_manager: MongoDatabaseManager, database_name: str) -> 
                                               'group_ids': [GROUP_ID],
                                               'registration_time': datetime.now(timezone.utc)})
     database[CmdbScopeRole.COLLECTION].insert_one({
-        'public_id': ROLE_ID, 'name': 'answers-without-acl', 'description': '', 'types': [RESTRICTED_TYPE_ID],
+        'public_id': ROLE_ID, 'name': 'answers-without-acl', 'description': '', 'types': TYPE_IDS,
         'operations': ['view'], 'write_regular_fields': True, 'field_classes': []})
     database[CmdbAccessAssignment.COLLECTION].insert_one({'public_id': ASSIGNMENT_ID, 'group_id': GROUP_ID,
                                                           'role_id': ROLE_ID, 'scope': '*'})
@@ -97,7 +97,7 @@ def fixture_seed(database_manager: MongoDatabaseManager, database_name: str) -> 
     database[CmdbAccessAssignment.COLLECTION].delete_many({})
 
 
-@pytest.mark.parametrize('type_id', TYPE_IDS, ids=['restricted', 'free'])
+@pytest.mark.parametrize('type_id', TYPE_IDS, ids=['first', 'second'])
 def test_a_single_type(rest_api, type_id: int) -> None:
     """GET /types/<id>"""
     response = rest_api.get(f'/types/{type_id}', user=CALLER)

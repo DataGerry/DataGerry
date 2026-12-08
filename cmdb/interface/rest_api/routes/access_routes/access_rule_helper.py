@@ -38,7 +38,7 @@ from cmdb.manager import (
     TypesManager,
 )
 from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
-from cmdb.framework.access_rules import AccessRuleMessage, RoleReader
+from cmdb.framework.access_rules import AccessRuleMessage, RoleReader, scope_role_field_choice_problem
 from cmdb.models.access_model import (
     AccessAssignmentKey,
     CmdbAccessAssignment,
@@ -51,8 +51,7 @@ from cmdb.models.access_model import (
 from cmdb.models.cmdb_dao import CmdbDAO
 from cmdb.models.user_model import CmdbUser
 from cmdb.framework.access_engine import forget_grants
-from cmdb.interface.rest_api.routes.routes_helper import undone_on_failure
-from cmdb.interface.rest_api.routes.access_routes.access_change_guard import guard_assignment_write
+from cmdb.interface.rest_api.routes.routes_helper import abort_on_problems, undone_on_failure
 from cmdb.interface.rest_api.routes.access_routes.access_delegation import (
     DelegatedRole,
     abort_if_assignment_beyond_caller,
@@ -126,8 +125,8 @@ def judge_rule(request_user: CmdbUser, body: dict[str, Any], enforce_rights: boo
             reach and a delegate's; the dry run judges the 400s only. Defaults to True
 
     Raises:
-        HTTPException: 400 naming every problem of a half (the role first), or a Type the assignment locks or opens
-            (unless ``?unrestrict=true``); 403 for a missing right or a role beyond the caller's own access
+        HTTPException: 400 for a role granting create or edit without a field choice (reused or new), naming every
+            problem of a half (the role first); 403 for a missing right or a role beyond the caller's own access
         BaseManagerGetError: When a read fails
 
     Returns:
@@ -141,6 +140,9 @@ def judge_rule(request_user: CmdbUser, body: dict[str, Any], enforce_rights: boo
     if identical is None and enforce_rights:
         abort_unless_right(request_user, AccessRightName.SCOPE_ROLE_EDIT)
         abort_unless_right(request_user, AccessRightName.ASSIGNMENT_EDIT)
+
+    # Judged on the sent role, a reused one too: a stored role lacking a field choice is not handed out again
+    abort_on_problems([scope_role_field_choice_problem(sent_role)])
 
     judged: JudgedRule = _with_assignment(request_user, body, types, identical if identical is not None else
                                           _new_role(request_user, roles, types, sent_role), identical is not None)
@@ -229,8 +231,8 @@ def _abort_if_beyond_caller(request_user: CmdbUser, judged: JudgedRule) -> None:
 
 def write_rule(request_user: CmdbUser, judged: JudgedRule, comment: str | None) -> dict[str, Any]:
     """
-    Stores a judged rule - the lock / open guard first, then the role (unless reused), the assignment and their
-    history entries in one ledger: a failure anywhere leaves nothing written
+    Stores a judged rule - the role (unless reused), the assignment and their history entries in one ledger: a failure
+    anywhere leaves nothing written
 
     Args:
         request_user (CmdbUser): The caller
@@ -238,14 +240,13 @@ def write_rule(request_user: CmdbUser, judged: JudgedRule, comment: str | None) 
         comment (str | None): The writer's comment, on both history entries
 
     Raises:
-        HTTPException: 400 for a Type locked or opened (unless ``?unrestrict=true``), or a unique index refusing a
-            half (a race on the role's name, or on the group / role / scope); 500 when the undo could not finish
+        HTTPException: 400 for a unique index refusing a half (a race on the role's name, or on the group / role /
+            scope); 500 when the undo could not finish
         BaseManagerInsertError: The manager's error for any other failed write
 
     Returns:
         dict[str, Any]: The answer - the role's and the assignment's ids, whether the role was reused, both as stored
     """
-    guard_assignment_write(request_user, None, judged.assignment, judged.roles)
     roles: ScopeRolesManager = ManagerProvider.get_manager(ManagerType.SCOPE_ROLES, request_user)
     assignments: AccessAssignmentsManager = ManagerProvider.get_manager(ManagerType.ACCESS_ASSIGNMENTS, request_user)
     group_ids: set[int] = {judged.assignment[AccessAssignmentKey.GROUP_ID.value]}

@@ -14,14 +14,16 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Stores the access rules a test's Types are restricted by - scope roles and assignments, as an administrator would
+Stores the access rules that grant a test's Types - scope roles and assignments, as an administrator would
 
-``seed_type_access(database, group_id, type_ids, operations)`` stores one role over the Types with the operations
-and assigns it to the group (unconditional scope): the Types are restricted from then on, and the group holds the
-operations on them; ``lock_types(database, type_ids)`` restricts Types nobody holds anything on (a role without
-operations, held by the administrator group). Each answers a ``SeededAccess``; ``SeededAccess.merged`` joins several,
-and ``remove_type_access`` removes them in the clean-up - ``remove_type_access_of_types`` removes every seeded role
-naming the given Types instead, for a clean-up that keeps no ``SeededAccess``.
+Every Type is denied by default to a user outside the administrator group. ``seed_type_access(database, group_id,
+type_ids, operations)`` stores one role over the Types with the operations and assigns it to the group (unconditional
+scope): the group holds the operations on them from then on; ``lock_types(database, type_ids)`` stores a role without
+operations on Types, assigned to the administrator group - it grants nothing and changes no decision, it only names the
+Types in a role (what a test of the access-rule writes may need). Each answers a ``SeededAccess``;
+``SeededAccess.merged`` joins several, and ``remove_type_access`` removes them in the clean-up -
+``remove_type_access_of_types`` removes every seeded role naming the given Types instead, for a clean-up that keeps no
+``SeededAccess``.
 
 ``store_translated_type_access`` is for the tests whose subject is the type ACL translation itself: such a test seeds
 Types with an activated ``acl``, calls ``store_translated_type_access`` after storing them and
@@ -102,8 +104,8 @@ def _next_id(collection: Any) -> int:
 def seed_type_access(database: Database, group_id: int, type_ids: Iterable[int],
                      operations: Iterable[ScopeOperation]) -> SeededAccess:
     """
-    Stores one scope role over the Types with the operations, assigned to the group without a condition - the Types
-    are restricted from then on; no operations restrict them and grant the group nothing
+    Stores one scope role over the Types with the operations, assigned to the group without a condition - the group
+    holds them on the Types from then on; no operations grant the group nothing
 
     Args:
         database (Database): The test database
@@ -139,7 +141,8 @@ def seed_type_access(database: Database, group_id: int, type_ids: Iterable[int],
 
 def lock_types(database: Database, type_ids: Iterable[int]) -> SeededAccess:
     """
-    Restricts Types nobody holds anything on - a role without operations, held by the administrator group
+    Names Types in a role that grants nothing - a role without operations, assigned to the administrator group, which
+    holds every access anyway
 
     Args:
         database (Database): The test database

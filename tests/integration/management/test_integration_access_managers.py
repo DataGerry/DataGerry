@@ -70,8 +70,8 @@ ASSIGNMENTS: list[dict[str, Any]] = [
     _assignment(ASSIGNMENT_OTHER, OTHER_GROUP_ID, ROLE_BOTH_TYPES),
 ]
 CLASSES: list[dict[str, Any]] = [
-    {'public_id': CLASS_ID, 'name': CLASS_NAME, 'label': 'Compliance', 'description': ''},
-    {'public_id': OTHER_CLASS_ID, 'name': OTHER_CLASS_NAME, 'label': 'Audit', 'description': ''},
+    {'public_id': CLASS_ID, 'name': CLASS_NAME, 'description': 'Compliance'},
+    {'public_id': OTHER_CLASS_ID, 'name': OTHER_CLASS_NAME, 'description': 'Audit'},
 ]
 SEEDED: list[tuple[str, list[dict[str, Any]]]] = [
     (CmdbFieldClass.COLLECTION, CLASSES),
@@ -135,7 +135,14 @@ class TestCrud:
         field_class: CmdbFieldClass = FieldClassesManager(database_manager).get_item(CLASS_ID)
 
         assert (stored.group_id, stored.role_id, stored.scope) == (GROUP_ID, ROLE_BOTH_TYPES, '*')
-        assert (field_class.name, field_class.label) == (CLASS_NAME, 'Compliance')
+        assert (field_class.name, field_class.description) == (CLASS_NAME, 'Compliance')
+
+
+@pytest.mark.parametrize('name, taken', [(CLASS_NAME, True), (CLASS_NAME.upper(), True), (CLASS_NAME.title(), True),
+                                         ('unknown', False)], ids=['same', 'upper', 'title', 'free'])
+def test_a_name_is_taken_in_any_casing(database_manager: MongoDatabaseManager, name: str, taken: bool) -> None:
+    """The read under the name index's collation"""
+    assert FieldClassesManager(database_manager).name_taken(name) is taken
 
 
 def test_the_stored_class_names(database_manager: MongoDatabaseManager) -> None:

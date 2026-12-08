@@ -107,8 +107,8 @@ def fixture_flask_app() -> Flask:
 
 @pytest.fixture(autouse=True)
 def fixture_no_type_restricted(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The access engine answers from no access rule at all - every Type unrestricted, no database read; the reader
-    sees every node"""
+    """The access engine answers from no access rule at all - the stub lets everyone do everything on every Type, no
+    database read; the reader sees every node"""
     decide_by_type_access(monkeypatch, {})
     monkeypatch.setattr(f'{ROUTE_PATH}.read_location_scope', lambda _user: NO_DENIAL)
     monkeypatch.setattr('cmdb.interface.rest_api.routes.framework_routes.cmdb_locations.location_helper.'

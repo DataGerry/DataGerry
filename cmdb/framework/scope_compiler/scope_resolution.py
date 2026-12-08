@@ -17,7 +17,8 @@
 Resolves the user tokens of a scope's conditions to object ids, for one user and one request
 
 * ``{user: person}``: the person the user sync links to the user (``system_ref {kind: user}``),
-* ``{user: groups}``: the person groups the group sync links to the user's user groups (``kind: user_group``) -
+* ``{user: groups}``: the person groups the group sync links to the user's user groups (``kind: user_group``),
+* ``{user: me}``: the user's own id - nothing read -
 
 none when unresolvable, so the condition matches nothing. ``{within: L}`` and ``{in_network: N}`` need nothing
 resolved: they are answered by the objects' materialised scope block (``_scope``)
@@ -61,20 +62,25 @@ class ScopeContext:
     Attributes:
         person_ids (tuple[int, ...]): ``{user: person}`` - the user's person, or none
         group_ids (tuple[int, ...]): ``{user: groups}`` - the person groups of the user's user groups
+        user_id (int | None): ``{user: me}`` - the user's public_id; None when no user is judged
     """
     person_ids: tuple[int, ...] = ()
     group_ids: tuple[int, ...] = ()
+    user_id: int | None = None
 
     def token_ids(self, token: dict[str, Any]) -> list[int]:
         """
         The ids a user token stands for
 
         Args:
-            token (dict[str, Any]): ``{user: person}`` or ``{user: groups}``
+            token (dict[str, Any]): ``{user: person}``, ``{user: groups}`` or ``{user: me}``
 
         Returns:
             list[int]: The ids; empty when unresolvable
         """
+        if token[UserTokenKey.USER.value] == UserToken.ME.value:
+            return [self.user_id] if self.user_id is not None else []
+
         if token[UserTokenKey.USER.value] == UserToken.PERSON.value:
             return list(self.person_ids)
 
@@ -167,6 +173,7 @@ class ScopeResolver:
             person_ids=tuple(sorted(persons.get(user.public_id, ()))),
             group_ids=tuple(sorted({object_id for group_id in user.group_ids
                                     for object_id in groups.get(group_id, ())})),
+            user_id=user.public_id,
         ) for user in users}
 
 

@@ -86,8 +86,8 @@ def _object_doc(public_id: int, type_id: int, **extra: Any) -> dict[str, Any]:
 @pytest.fixture(autouse=True)
 def _seed(database_manager: MongoDatabaseManager, database_name: str):
     """
-    Only this module's IPAM-capable types (the hidden one restricted by a seeded role granting the admin group VIEW)
-    and candidates, in a clean slate
+    Only this module's IPAM-capable types (the open one granted to the default user group VIEW, the hidden one named
+    by no role) and candidates, in a clean slate
     """
     types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
     objects = database_manager.get_collection(CmdbObject.COLLECTION, database_name)
@@ -114,8 +114,8 @@ def _seed(database_manager: MongoDatabaseManager, database_name: str):
         *[_object_doc(public_id, OPEN_TYPE_ID) for public_id in OPEN_OBJECT_IDS[1:]],
         *[_object_doc(public_id, HIDDEN_TYPE_ID) for public_id in HIDDEN_OBJECT_IDS],
     ])))
-    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
-                                            [HIDDEN_TYPE_ID], [ScopeOperation.VIEW])
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], USER_GROUP_ID,
+                                            [OPEN_TYPE_ID], [ScopeOperation.VIEW])
     yield
     remove_type_access(database_manager.connector.client[database_name], access)
     _purge()

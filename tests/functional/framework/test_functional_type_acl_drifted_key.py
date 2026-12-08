@@ -17,7 +17,8 @@
 Functional tests: a stored type ACL carrying a key that is no user group id, through the real REST app
 
 Such a key fails no read: the Type and its object are read by id (200) through the group keys beside it, and a Type
-whose activated ACL names only such a key grants nobody (403) - the reading the type listing already had
+whose activated ACL names only such a key grants no user group (403) - the reading the type listing already had. The
+caller is outside the administrator group; an administrator reads every Type regardless
 """
 from datetime import datetime, timezone
 from http import HTTPStatus
@@ -26,10 +27,10 @@ from typing import Any, Iterator
 import pytest
 
 from cmdb.database import MongoDatabaseManager
-from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.type_model import CmdbType
 from cmdb.models.access_model import AccessControlPermission
+from tests.utils.access_caller import CALLER_GROUP_ID, act_as, remove_access_caller, seed_access_caller
 from tests.utils.type_access_seed import SeededAccess, remove_type_access, store_translated_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -52,25 +53,29 @@ def _type_doc(public_id: int, includes: dict[str, list[str]]) -> dict[str, Any]:
 
 
 @pytest.fixture(autouse=True)
-def fixture_seeded(database_manager: MongoDatabaseManager, database_name: str) -> Iterator[None]:
+def fixture_seeded(database_manager: MongoDatabaseManager, database_name: str, rest_api,
+                   monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """
-    A Type granting the administrators beside a drifted key, one naming only the drifted key (both also as the access
-    rules they translate to), an object
+    A Type granting the caller's group beside a drifted key, one naming only the drifted key (both also as the access
+    rules they translate to), an object; the caller sends the test's requests
     """
     types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
     objects = database_manager.get_collection(CmdbObject.COLLECTION, database_name)
     types.insert_many([
-        _type_doc(GRANTED_TYPE_ID, {NO_GROUP_KEY: [READ], str(ADMIN_GROUP_ID): [READ]}),
+        _type_doc(GRANTED_TYPE_ID, {NO_GROUP_KEY: [READ], str(CALLER_GROUP_ID): [READ]}),
         _type_doc(NOBODY_TYPE_ID, {NO_GROUP_KEY: [READ]}),
     ])
     objects.insert_one({'public_id': OBJECT_ID, 'type_id': GRANTED_TYPE_ID, 'active': True, 'author_id': 1,
                         'version': '1.0.0', 'creation_time': datetime.now(timezone.utc), 'fields': []})
 
-    access: SeededAccess = store_translated_type_access(database_manager.connector.client[database_name], TYPE_IDS)
+    database = database_manager.connector.client[database_name]
+    access: SeededAccess = store_translated_type_access(database, TYPE_IDS)
+    act_as(monkeypatch, rest_api, seed_access_caller(database).user)
 
     yield
 
-    remove_type_access(database_manager.connector.client[database_name], access)
+    remove_type_access(database, access)
+    remove_access_caller(database)
     types.delete_many({'public_id': {'$in': TYPE_IDS}})
     objects.delete_many({'public_id': OBJECT_ID})
 
@@ -85,6 +90,11 @@ def test_its_object_is_read(rest_api) -> None:
     assert rest_api.get(f'/objects/{OBJECT_ID}').status_code == HTTPStatus.OK
 
 
-def test_a_type_naming_only_the_drifted_key_grants_nobody(rest_api) -> None:
-    """403 - administrators are not exempt"""
+def test_a_type_naming_only_the_drifted_key_grants_no_group(rest_api) -> None:
+    """403 for the caller"""
     assert rest_api.get(f'/types/{NOBODY_TYPE_ID}').status_code == HTTPStatus.FORBIDDEN
+
+
+def test_an_administrator_reads_it_all_the_same(rest_api, full_access_user) -> None:
+    """200 - the administrators need no grant"""
+    assert rest_api.get(f'/types/{NOBODY_TYPE_ID}', user=full_access_user).status_code == HTTPStatus.OK

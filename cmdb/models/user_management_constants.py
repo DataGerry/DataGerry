@@ -53,18 +53,28 @@ __ADMIN_GROUP_RIGHTS__: list[BaseRight] = [
     rights_manager.get_right(MASTER_RIGHT_NAME)
 ]
 
-__USER_GROUP_RIGHTS__: list[BaseRight] = [
-    rights_manager.get_right(ObjectRightName.ALL.value),
-    rights_manager.get_right('base.framework.type.view'),
-    rights_manager.get_right('base.framework.category.view'),
-    rights_manager.get_right('base.framework.log.view'),
-    rights_manager.get_right('base.framework.rack.view'),
-    rights_manager.get_right('base.framework.relation.view'),
-    rights_manager.get_right('base.framework.objectRelation.view'),
-    rights_manager.get_right('base.user-management.user.view'),
-    rights_manager.get_right('base.user-management.group.view'),
-    rights_manager.get_right('base.docapi.template.view')
+# What a new user of the default group may do: work with objects (view, add, edit - never delete or deactivate), see
+# their types, categories, relations and locations, the racks, the cabling and the CI Explorer, pick values of
+# extendable options and render documents. No change history, no user or group administration. The access rules
+# still decide per Type and object
+USER_GROUP_RIGHT_NAMES: list[str] = [
+    ObjectRightName.VIEW.value,
+    ObjectRightName.ADD.value,
+    ObjectRightName.EDIT.value,
+    'base.framework.type.view',
+    'base.framework.category.view',
+    'base.framework.relation.view',
+    'base.framework.objectRelation.view',
+    'base.framework.location.view',
+    'base.framework.rack.view',
+    'base.framework.port.view',
+    'base.framework.connection.view',
+    'base.framework.ciExplorer.view',
+    'base.framework.extendableOption.view',
+    'base.docapi.template.view',
 ]
+
+__USER_GROUP_RIGHTS__: list[BaseRight] = [rights_manager.get_right(name) for name in USER_GROUP_RIGHT_NAMES]
 
 __FIXED_GROUPS__: list[CmdbUserGroup] = [
     CmdbUserGroup(public_id=ADMIN_GROUP_ID, name='admin', label='Administrator', rights=__ADMIN_GROUP_RIGHTS__),

@@ -54,6 +54,7 @@ DOCUMENT: dict[str, Any] = {'public_id': 1, 'name': 'server', 'label': 'Server'}
 SECOND_DOCUMENT: dict[str, Any] = {'public_id': 2, 'name': 'switch', 'label': 'Switch'}
 TOTAL: int = 137
 UPDATE_EXTRA_KEY: str = 'deleted_things'
+INSERT_EXTRA_KEY: str = 'changed_fields'
 UPDATE_EXTRA_VALUE: int = 4
 
 
@@ -244,6 +245,19 @@ class TestInsertSingleResponse:
         response = InsertSingleResponse(raw=DOCUMENT, result_id=42)
 
         assert loads(response.make_response().get_data())[ResponseKey.RESULT_ID.value] == 42
+
+    def test_extra_keys_are_answered_next_to_the_document(self) -> None:
+        """What the create changed besides the resource - the envelope keys are not overwritten by them"""
+        response = InsertSingleResponse(DOCUMENT, 1, extra={INSERT_EXTRA_KEY: [SECOND_DOCUMENT]})
+        payload = loads(response.make_response().get_data())
+
+        assert payload[INSERT_EXTRA_KEY] == [SECOND_DOCUMENT]
+        assert payload[ResponseKey.RAW.value] == DOCUMENT
+        assert payload[ResponseKey.RESULT_ID.value] == 1
+
+    def test_no_extra_adds_nothing(self) -> None:
+        """The answer of every other create"""
+        assert INSERT_EXTRA_KEY not in loads(InsertSingleResponse(DOCUMENT, 1).make_response().get_data())
 
 
 class TestUpdateSingleResponse:

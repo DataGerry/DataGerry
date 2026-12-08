@@ -19,8 +19,8 @@ ids stamped on it
 
 History outlives what it records - a log may name a Type that no longer exists, or none at all. The caller's denial is
 read as the access engine holds it (``view_denial_answer.view_denial_or_abort``), so such a log is judged like an
-object of a gone Type: readable while not every Type is restricted, denied when every Type is (a role on every Type
-assigned). The list
+object of a gone Type: denied unless the caller holds every Type (an administrator, or a role on every Type). The
+list
 narrows by ``readable_log_condition`` (``access_engine.id_criteria`` on both stamped keys), a single read and the
 delete by ``read_object_relation_log_or_abort`` - one rule for both, no Type or object read
 """

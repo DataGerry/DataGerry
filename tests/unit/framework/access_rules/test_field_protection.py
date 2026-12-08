@@ -19,8 +19,8 @@ and a group's view of it, and the escalation rule over field classes
 
 Pinned: a write sends class and flag only as stored - a new field none, a changed one refused, an omitted one kept, a
 template-owned one passed over; the list answers a template's field under the template with its Types as reach and a
-Type's own fields under the Type; a group writes a field on an open Type, by its role on a restricted one, never a
-``system`` field; a role granting a class the caller cannot write is beyond reach
+Type's own fields under the Type; a group writes a field only by its role on the Type (none on a Type no role names),
+never a ``system`` field; a role granting a class the caller cannot write is beyond reach
 """
 from typing import Any
 
@@ -35,7 +35,7 @@ from cmdb.framework.access_rules.field_protection_rules import (
 from cmdb.framework.access_rules.field_protection_view import field_rows, group_field_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
-SERVER, OPEN = 11, 12
+SERVER, UNNAMED = 11, 12
 TYPE_DOC: dict[str, Any] = {
     'public_id': SERVER, 'name': 'server', 'global_template_ids': ['iso-audit'],
     'fields': [{'name': 'host', 'type': 'text', 'required': True},
@@ -88,7 +88,7 @@ def test_a_template_owned_field_is_not_judged() -> None:
 
 def test_the_list_answers_each_field_where_it_is_defined() -> None:
     """The template's field once with its reach; the Type's own field under the Type"""
-    rows = field_rows([TYPE_DOC, {'public_id': OPEN, 'name': 'open', 'fields': []}], [TEMPLATE_DOC])
+    rows = field_rows([TYPE_DOC, {'public_id': UNNAMED, 'name': 'open', 'fields': []}], [TEMPLATE_DOC])
 
     assert [(row['source'], row['source_id'], row['name'], row['reach']) for row in rows] == [
         ('template', 3, 'iso', [SERVER]), ('type', SERVER, 'host', [SERVER])]
@@ -97,13 +97,13 @@ def test_the_list_answers_each_field_where_it_is_defined() -> None:
 
 def test_a_template_s_reach_is_read_from_the_reach_types() -> None:
     """Only the given Types' own fields are rows; the template reaches every reach Type naming it"""
-    reach_types = [{'public_id': OPEN, 'global_template_ids': ['iso-audit']},
+    reach_types = [{'public_id': UNNAMED, 'global_template_ids': ['iso-audit']},
                    {'public_id': SERVER, 'global_template_ids': ['iso-audit']}, {'public_id': 13}]
 
     rows = field_rows([TYPE_DOC], [TEMPLATE_DOC], reach_types)
 
     assert [(row['source'], row['name'], row['reach']) for row in rows] == [
-        ('template', 'iso', [SERVER, OPEN]), ('type', 'host', [SERVER])]
+        ('template', 'iso', [SERVER, UNNAMED]), ('type', 'host', [SERVER])]
 
 
 def _grants(classes: list[str], regular: bool = True) -> Any:
@@ -114,12 +114,14 @@ def _grants(classes: list[str], regular: bool = True) -> Any:
 
 
 def test_a_group_s_view() -> None:
-    """Write by the role on a restricted Type, write on an open Type, system never; required only when written"""
-    row = {'protection': 'compliance', 'required': True, 'reach': [SERVER, OPEN]}
+    """Write by the role writing the class, not on a Type no role names, system never; required only when written"""
+    row = {'protection': 'compliance', 'required': True, 'reach': [SERVER, UNNAMED]}
 
     assert group_field_access(_grants([]), row) == [{'type_id': SERVER, 'access': 'read', 'required': False},
-                                                    {'type_id': OPEN, 'access': 'write', 'required': True}]
-    assert group_field_access(_grants(['compliance']), row)[0]['access'] == 'write'
+                                                    {'type_id': UNNAMED, 'access': 'read', 'required': False}]
+    assert group_field_access(_grants(['compliance']), row) == [
+        {'type_id': SERVER, 'access': 'write', 'required': True},
+        {'type_id': UNNAMED, 'access': 'read', 'required': False}]
     assert group_field_access(_grants(['system']), {**row, 'protection': 'system'})[0]['access'] == 'system'
 
 

@@ -30,12 +30,15 @@ from tests.load.load_constants import TIERS, LoadTier, LoadTierName
 from tests.load.load_generator import (
     CONDITIONAL_ASSIGNMENTS,
     DEVICE_TYPE_IDS,
+    FIRST_LOAD_GROUP_ID,
     INTERFACE_SECTION,
     LOAD_GROUP_COUNT,
     LOCATION_DEPTH,
     ROOT_NODE_ID,
+    ROLE_IDS,
     TOTAL_ASSIGNMENTS,
     DeviceField,
+    LoadRole,
     ProbeKind,
     assignment_documents,
     assignment_slots,
@@ -205,12 +208,24 @@ def test_the_assignment_totals() -> None:
     assert len(keys) == len(slots)
 
 
-def test_every_probe_group_holds_one_assignment() -> None:
-    """So a probe measures its kind alone"""
-    documents = assignment_documents(plan_layout(SMOKE))
+def test_every_probe_group_holds_one_assignment_on_the_device_types() -> None:
+    """So a probe measures its kind alone - the support view beside it names no device Type"""
+    documents = [document for document in assignment_documents(plan_layout(SMOKE))
+                 if document['role_id'] != ROLE_IDS[LoadRole.SUPPORT_VIEW]]
 
     for group_id in probe_group_ids().values():
         assert sum(1 for document in documents if document['group_id'] == group_id) == 1
+
+
+def test_every_group_views_the_support_types() -> None:
+    """One unconditional support view per load group, after the device Types' assignments"""
+    documents = assignment_documents(plan_layout(SMOKE))
+    support = [document for document in documents if document['role_id'] == ROLE_IDS[LoadRole.SUPPORT_VIEW]]
+
+    assert sorted(document['group_id'] for document in support) == list(
+        range(FIRST_LOAD_GROUP_ID, FIRST_LOAD_GROUP_ID + LOAD_GROUP_COUNT))
+    assert all(document['scope'] == '*' for document in support)
+    assert len(documents) == TOTAL_ASSIGNMENTS + LOAD_GROUP_COUNT
 
 
 def test_the_groups_and_users() -> None:

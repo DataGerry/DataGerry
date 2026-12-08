@@ -122,7 +122,8 @@ class TestMigration:
     """One run over the seeded database"""
 
     def test_the_stored_rules_decide_as_the_acls_did(self, database_manager, scratch) -> None:
-        """Operators view + edit servers, auditors view routers, the locked Type nobody, the free ones everybody"""
+        """Operators view + edit servers, auditors view routers; the locked Type and the free ones get no role - only
+        the administrators hold them"""
         name, database = scratch
 
         _run(database_manager, name)
@@ -134,9 +135,11 @@ class TestMigration:
         assert not operators.allows(ScopeOperation.DELETE, SERVER_TYPE_ID)
         assert not operators.allows(ScopeOperation.VIEW, ROUTER_TYPE_ID)
         assert auditors.allows(ScopeOperation.VIEW, ROUTER_TYPE_ID)
-        assert not _grants(database, (ADMIN_GROUP_ID,)).allows(ScopeOperation.VIEW, LOCKED_TYPE_ID)
-        assert nobody.allows(ScopeOperation.DELETE, FREE_TYPE_ID)
-        assert nobody.allows(ScopeOperation.DELETE, PLAIN_TYPE_ID)
+        assert not operators.allows(ScopeOperation.VIEW, LOCKED_TYPE_ID)
+        assert not auditors.allows(ScopeOperation.VIEW, LOCKED_TYPE_ID)
+        assert _grants(database, (ADMIN_GROUP_ID,)).allows(ScopeOperation.VIEW, LOCKED_TYPE_ID)
+        assert not nobody.allows(ScopeOperation.VIEW, FREE_TYPE_ID)
+        assert not nobody.allows(ScopeOperation.VIEW, PLAIN_TYPE_ID)
 
     def test_the_taken_name_is_skipped_and_ids_follow_the_counter(self, database_manager, scratch) -> None:
         """The view role numbers on; every new role id after the stored one"""

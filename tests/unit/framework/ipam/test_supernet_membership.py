@@ -905,11 +905,11 @@ def test_verify_subnet_write_access_aborts_403_when_the_acl_denies_update(monkey
     assert exc_info.value.code == 403
 
 
-def test_verify_subnet_write_access_permits_an_unrestricted_type(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Most installations restrict few types or none - no access rule names the SUBNET type."""
+def test_verify_subnet_write_access_permits_a_group_granted_every_write(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The caller's group holds every operation on the SUBNET type."""
     types_manager = MagicMock()
     doc = _subnet_type_doc()
-    decide_by_type_access(monkeypatch, {})
+    decide_by_type_access(monkeypatch, _granted(list(ScopeOperation)))
 
     with patch(f'{PATH}.resolve_special_type_document', return_value=doc):
         verify_subnet_write_access(types_manager, _user())

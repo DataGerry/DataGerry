@@ -31,8 +31,8 @@ read as a stored document.
 It also holds the read rule every log route applies: **a log is read through the type ACL of the object it
 records**, by the `type_id` the writer stamps on it - which is what still judges a log once its object is gone.
 The lists pass the caller's READ to the manager (the access engine's filter then matches `type_id`), a single log is
-judged by `is_log_readable` / `abort_unless_log_readable` with the same denial (a gone or absent type denied exactly
-when every Type is restricted), and the logs of an existing object the caller may not read are refused like the
+judged by `is_log_readable` / `abort_unless_log_readable` with the same denial (a gone or absent type denied unless
+the caller holds every Type), and the logs of an existing object the caller may not read are refused like the
 object itself (`objects_access_helper.read_object_or_abort`).
 
 NOTE the caller's ``filter`` collection parameter is NOT merged into the query here - it is parsed by
@@ -363,7 +363,7 @@ def is_log_readable(log: dict[str, Any], request_user: CmdbUser) -> bool:
 
     The same decision the list routes' filter makes (``access_engine.scope_filter``): hidden when the caller may not
     view objects of its type. A log without a type (one the backfill could not attribute) or of a type that no longer
-    exists is readable unless every Type is restricted - then it is denied, like an object of a gone Type. Reads the
+    exists is denied unless the caller holds every Type, like an object of a gone Type. Reads the
     caller's grants only (once per request), no Type
 
     Args:

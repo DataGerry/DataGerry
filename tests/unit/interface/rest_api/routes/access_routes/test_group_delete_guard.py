@@ -14,10 +14,11 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-Unit tests for access_change_guard.guard_group_delete
+Unit tests for access_change_guard
 
-The effect and the right are patched. Pinned: a group holding assignments needs the assignment edit right (403 naming
-it, judged before the lock / open census refuses anything); a group holding none needs no access right
+The assignment read and the right are patched. Pinned: a group holding assignments needs the assignment edit right
+(403 naming it); a group holding none needs no access right; the group's assignment ids are read from the group's own
+assignments, in stored order
 """
 from http import HTTPStatus
 from unittest.mock import MagicMock, patch
@@ -27,44 +28,55 @@ from werkzeug.exceptions import HTTPException
 
 from cmdb.interface.rest_api.routes.access_routes import access_change_guard
 from cmdb.interface.rest_api.routes.access_routes.access_change_guard import (
-    AssignmentRemovalEffect,
+    group_assignment_ids,
     guard_group_delete,
 )
 # -------------------------------------------------------------------------------------------------------------------- #
 
 GROUP_ID: int = 21
+FIRST_ASSIGNMENT_ID: int = 7
+SECOND_ASSIGNMENT_ID: int = 3
 
 
-def _guard(assignment_ids: list[int], holds_right: bool) -> tuple[MagicMock, MagicMock]:
-    """Runs the guard with the effect and the right answered"""
-    with patch.object(access_change_guard, 'group_delete_effect',
-                      return_value=AssignmentRemovalEffect(assignment_ids, [], [])), \
-         patch.object(access_change_guard, 'user_has_right', return_value=holds_right) as right, \
-         patch.object(access_change_guard, 'abort_if_effect_refused') as census:
+def _guard(assignment_ids: list[int], holds_right: bool) -> MagicMock:
+    """Runs the guard with the group's assignments and the right answered"""
+    with patch.object(access_change_guard, 'group_assignment_ids', return_value=assignment_ids), \
+         patch.object(access_change_guard, 'user_has_right', return_value=holds_right) as right:
         guard_group_delete(MagicMock(), GROUP_ID)
 
-    return right, census
+    return right
 
 
 def test_a_group_holding_assignments_needs_the_assignment_edit_right() -> None:
     """403 naming the right"""
     with pytest.raises(HTTPException) as raised:
-        _guard([3], holds_right=False)
+        _guard([SECOND_ASSIGNMENT_ID], holds_right=False)
 
     assert raised.value.code == HTTPStatus.FORBIDDEN
     assert 'base.access.assignment.edit' in raised.value.description
 
 
-def test_with_the_right_the_census_judges() -> None:
-    """Then the lock / open census"""
-    right, census = _guard([3], holds_right=True)
+def test_with_the_right_the_delete_goes_on() -> None:
+    """No Type is judged any more - nothing else refuses"""
+    right: MagicMock = _guard([SECOND_ASSIGNMENT_ID], holds_right=True)
 
     right.assert_called_once()
-    census.assert_called_once_with([], [])
 
 
 def test_a_group_holding_none_asks_no_right() -> None:
     """Nothing of the access rules is deleted"""
-    right, _census = _guard([], holds_right=False)
+    right: MagicMock = _guard([], holds_right=False)
 
     right.assert_not_called()
+
+
+def test_the_group_assignment_ids_in_stored_order() -> None:
+    """One read of the group's assignments - their public_ids as stored"""
+    manager: MagicMock = MagicMock()
+    manager.assignments_of_group.return_value = [{'public_id': FIRST_ASSIGNMENT_ID},
+                                                 {'public_id': SECOND_ASSIGNMENT_ID}]
+
+    with patch.object(access_change_guard.ManagerProvider, 'get_manager', return_value=manager):
+        assert group_assignment_ids(MagicMock(), GROUP_ID) == [FIRST_ASSIGNMENT_ID, SECOND_ASSIGNMENT_ID]
+
+    manager.assignments_of_group.assert_called_once_with(GROUP_ID)

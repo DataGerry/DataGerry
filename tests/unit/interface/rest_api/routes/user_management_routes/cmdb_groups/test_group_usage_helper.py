@@ -16,9 +16,9 @@
 """
 Unit tests for the CmdbUserGroup usage census (group_usage_helper)
 
-Stub managers answer the member counts and the auth section, and a ``AssignmentRemovalEffect`` stands for the access
-rules, so each part of the census - members, the LDAP settings, the assignments and the Types their removal locks or
-opens - its refusal message and its answer shape are tested without a database
+Stub managers answer the member counts and the auth section, and a list of assignment ids stands for the access
+rules, so each part of the census - members, the LDAP settings, the assignments - its refusal message and its answer
+shape are tested without a database
 """
 from typing import Any
 from unittest.mock import MagicMock
@@ -27,7 +27,6 @@ import pytest
 from werkzeug.exceptions import HTTPException
 
 from cmdb.manager.users_manager import UsersManager
-from cmdb.interface.rest_api.routes.access_routes.access_change_guard import AssignmentRemovalEffect
 from cmdb.interface.rest_api.routes.user_management_routes.cmdb_groups.group_usage_helper import (
     GroupUsage,
     abort_if_group_in_use,
@@ -47,8 +46,6 @@ GROUP: int = 5
 OTHER_GROUP: int = 7
 MEMBERS: int = 3
 SOLE_MEMBERS: int = 1
-LOCKED_TYPE: int = 21
-OPENED_TYPE: int = 22
 FIRST_ASSIGNMENT: int = 31
 SECOND_ASSIGNMENT: int = 32
 GROUP_DN: str = 'cn=admins,dc=example,dc=com'
@@ -73,11 +70,10 @@ def _managers(auth: Any = None) -> tuple[MagicMock, MagicMock]:
     return users, settings
 
 
-def _with_effect(locked: list[int], opened: list[int],
-                 assignment_ids: list[int] | None = None) -> GroupUsage:
-    """An unused group's census with the given access effect added."""
+def _with_assignments(assignment_ids: list[int]) -> GroupUsage:
+    """An unused group's census with the given assignments added."""
     usage = read_group_usage(GROUP, _managers())
-    add_access_usage(usage, AssignmentRemovalEffect(assignment_ids or [], locked, opened))
+    add_access_usage(usage, assignment_ids)
 
     return usage
 
@@ -92,7 +88,6 @@ class TestReadGroupUsage:
         assert usage.to_json() == {
             GroupUsageKey.MEMBERS.value: MEMBERS, GroupUsageKey.SOLE_MEMBERS.value: SOLE_MEMBERS,
             GroupUsageKey.LDAP_DEFAULT_GROUP.value: False, GroupUsageKey.LDAP_GROUP_MAPPINGS.value: [],
-            GroupUsageKey.LOCKED_TYPE_IDS.value: [], GroupUsageKey.OPENED_TYPE_IDS.value: [],
             GroupUsageKey.ASSIGNMENT_IDS.value: [], GroupUsageKey.BLOCKS_DELETE.value: False,
         }
 
@@ -133,34 +128,25 @@ class TestReadGroupUsage:
 class TestAddAccessUsage:
     """add_access_usage and what it means for blocks_delete"""
 
-    def test_the_effect_joins_the_census_under_its_own_keys(self) -> None:
-        """Assignments, locked and opened each in their key - distinct values, no swap"""
-        answer = _with_effect([LOCKED_TYPE], [OPENED_TYPE], [FIRST_ASSIGNMENT, SECOND_ASSIGNMENT]).to_json()
+    def test_the_assignments_join_the_census_under_their_key(self) -> None:
+        """In the order given"""
+        answer = _with_assignments([SECOND_ASSIGNMENT, FIRST_ASSIGNMENT]).to_json()
 
-        assert (answer[GroupUsageKey.ASSIGNMENT_IDS.value], answer[GroupUsageKey.LOCKED_TYPE_IDS.value],
-                answer[GroupUsageKey.OPENED_TYPE_IDS.value]) == (
-            [FIRST_ASSIGNMENT, SECOND_ASSIGNMENT], [LOCKED_TYPE], [OPENED_TYPE])
+        assert answer[GroupUsageKey.ASSIGNMENT_IDS.value] == [SECOND_ASSIGNMENT, FIRST_ASSIGNMENT]
 
-    def test_a_locked_type_blocks(self) -> None:
-        """Refused whatever is confirmed"""
-        assert _with_effect([LOCKED_TYPE], []).blocks_delete
+    def test_assignments_do_not_block(self) -> None:
+        """They are deleted with the group"""
+        assert not _with_assignments([FIRST_ASSIGNMENT]).blocks_delete
 
-    def test_an_opened_type_does_not_block(self) -> None:
-        """unrestrict=true lets the delete pass"""
-        assert not _with_effect([], [OPENED_TYPE], [FIRST_ASSIGNMENT]).blocks_delete
-
-    def test_the_census_keeps_its_own_lists(self) -> None:
-        """A later change of the effect's lists does not reach the census"""
-        effect = AssignmentRemovalEffect([FIRST_ASSIGNMENT], [LOCKED_TYPE], [OPENED_TYPE])
+    def test_the_census_keeps_its_own_list(self) -> None:
+        """A later change of the given list does not reach the census"""
+        assignment_ids: list[int] = [FIRST_ASSIGNMENT]
         usage = read_group_usage(GROUP, _managers())
-        add_access_usage(usage, effect)
+        add_access_usage(usage, assignment_ids)
 
-        effect.assignment_ids.append(SECOND_ASSIGNMENT)
-        effect.locked.clear()
-        effect.opened.clear()
+        assignment_ids.append(SECOND_ASSIGNMENT)
 
-        assert (usage.assignment_ids, usage.locked_type_ids, usage.opened_type_ids) == (
-            [FIRST_ASSIGNMENT], [LOCKED_TYPE], [OPENED_TYPE])
+        assert usage.assignment_ids == [FIRST_ASSIGNMENT]
 
 
 class TestRefusal:
@@ -178,11 +164,10 @@ class TestRefusal:
         assert exc_info.value.code == 400
         assert exc_info.value.description == GROUP_IN_USE_MSG.format(public_id=GROUP, holders=holders)
 
-    def test_members_assignments_and_types_do_not_refuse_here(self) -> None:
-        """Members are the action's; locked / opened Types the access guard's, with its own messages"""
-        abort_if_group_in_use(GroupUsage(members=MEMBERS, assignment_ids=[FIRST_ASSIGNMENT],
-                                         locked_type_ids=[LOCKED_TYPE], opened_type_ids=[OPENED_TYPE]), GROUP)
+    def test_members_and_assignments_do_not_refuse_here(self) -> None:
+        """Members are the action's; the assignments go with the group"""
+        abort_if_group_in_use(GroupUsage(members=MEMBERS, assignment_ids=[FIRST_ASSIGNMENT]), GROUP)
 
-    def test_the_holders_name_no_type(self) -> None:
-        """A locked Type is no LDAP holder"""
-        assert not GroupUsage(locked_type_ids=[LOCKED_TYPE]).holders()
+    def test_the_holders_name_no_assignment(self) -> None:
+        """An assignment is no LDAP holder"""
+        assert not GroupUsage(assignment_ids=[FIRST_ASSIGNMENT]).holders()

@@ -30,6 +30,10 @@ an administrator - anyone else is refused with **403** (``guard_administrator_cr
 ``abort_unless_administrator``). And the group never loses its last active member (``guard_last_administrator``,
 **400**): nobody could administrate DataGerry any more. The bootstrap administrator (``CmdbUser.ADMIN_PUBLIC_ID``)
 never leaves it at all, other administrators or not (``guard_bootstrap_administrator``, **400**).
+
+**In cloud mode the account is the Service Portal's.** ``guard_user_update`` refuses a changed ``email`` or
+``user_name`` there (**400**), for every caller: a cloud login finds the tenant user by the portal's email. The groups
+and ``active`` stay editable, so an administrator manages the group membership in the cloud as on premise.
 """
 import json
 from http import HTTPStatus
@@ -47,8 +51,10 @@ from cmdb.models.user_model.cmdb_user_key_enum import CmdbUserKey
 from cmdb.models.group_model import ADMIN_GROUP_ID, in_administrator_group
 from cmdb.interface.rest_api.routes.user_management_routes.users_constants import (
     ADMINISTRATIVE_FIELDS,
+    CLOUD_PORTAL_OWNED_FIELDS,
     SERVER_OWNED_FIELDS,
     ADMINISTRATIVE_FIELD_REFUSED,
+    CLOUD_PORTAL_OWNED_FIELD_REFUSED,
     ADMINISTRATOR_ONLY_REFUSED,
     ASSIGN_ADMIN_GROUP_ACTION,
     BOOTSTRAP_ADMINISTRATOR_DEMOTION_REFUSED,
@@ -106,7 +112,7 @@ def with_canonical_group_ids(data: dict[str, Any]) -> dict[str, Any]:
     return {**data, CmdbUserKey.GROUP_IDS.value: canonical_group_ids(data[CmdbUserKey.GROUP_IDS.value])}
 
 
-def guard_user_update(stored_user: CmdbUser, data: dict[str, Any], may_administer: bool) -> None:
+def guard_user_update(stored_user: CmdbUser, data: dict[str, Any], may_administer: bool, *, cloud_mode: bool) -> None:
     """
     Refuses the fields an update may not change, and keeps the stored password digest
 
@@ -117,6 +123,9 @@ def guard_user_update(stored_user: CmdbUser, data: dict[str, Any], may_administe
       `config_items_limit` must equal the stored value (400 otherwise); a `password` is refused when
       the body carries one at all, and the stored digest is kept when it does not - the read never
       returns the digest, so a client sending the user back cannot include it
+    * **portal-owned** (`CLOUD_PORTAL_OWNED_FIELDS`) - in cloud mode only: `email` and `user_name` belong to the
+      Service Portal account and must equal the stored value, for every caller (400 otherwise). The groups and
+      `active` stay editable there
     * **administrative** (`ADMINISTRATIVE_FIELDS`) - only when `may_administer` is False, i.e. the
       user reached the route through the self-edit carve-out: each must equal the stored value
       (400 otherwise). A holder of the edit right may change them freely
@@ -127,6 +136,7 @@ def guard_user_update(stored_user: CmdbUser, data: dict[str, Any], may_administe
         stored_user (CmdbUser): The user as currently stored
         data (dict[str, Any]): The completed update payload, mutated in place (the password)
         may_administer (bool): Whether the request user holds the user edit right
+        cloud_mode (bool): Whether the application runs as a cloud build
 
     Raises:
         HTTPException: 400 naming the first field the caller may not change
@@ -140,6 +150,10 @@ def guard_user_update(stored_user: CmdbUser, data: dict[str, Any], may_administe
         abort(400, PASSWORD_FIELD_REFUSED)
 
     data[CmdbUserKey.PASSWORD.value] = stored[CmdbUserKey.PASSWORD.value]
+
+    if cloud_mode:
+        for field in sorted(CLOUD_PORTAL_OWNED_FIELDS):
+            _refuse_change(data, stored, field, CLOUD_PORTAL_OWNED_FIELD_REFUSED)
 
     if not may_administer:
         for field in sorted(ADMINISTRATIVE_FIELDS):

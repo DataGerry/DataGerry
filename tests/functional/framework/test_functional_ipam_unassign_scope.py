@@ -34,7 +34,7 @@ from cmdb.manager import ObjectsManager
 from cmdb.manager.object_scope_blocks import ObjectScopeBlocks
 from cmdb.manager.license_manager.license_service import LicenseService
 from cmdb.models.access_model import CmdbAccessAssignment, CmdbScopeRole
-from cmdb.models.group_model import ADMIN_GROUP_ID, CmdbUserGroup
+from cmdb.models.group_model import CmdbUserGroup
 from cmdb.models.log_model.cmdb_meta_log import CmdbMetaLog
 from cmdb.models.object_model import CmdbObject, CmdbObjectMdsKey, CmdbObjectMdsRowKey, CmdbObjectScopeKey
 from cmdb.models.object_model.object_scope_block import scope_path
@@ -73,19 +73,21 @@ def _carrier(public_id: int, name: str, ip: str) -> dict[str, Any]:
 
 
 def _grants() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """The network team views every carrier, edits the 'allowed-*' ones; the viewers only view"""
-    grants: list[tuple[int, list[str], Any]] = [
-        (ADMIN_GROUP_ID, ['view', 'create', 'edit', 'delete'], '*'),
-        (NETWORK_TEAM, ['view'], '*'),
-        (NETWORK_TEAM, ['edit'], [{'field': NAME_FIELD, 'op': 'starts_with', 'value': 'allowed'}]),
-        (VIEWERS, ['view'], '*'),
+    """Both groups view the subnet; the network team views every carrier, edits the 'allowed-*' ones; the viewers only
+    view"""
+    grants: list[tuple[int, list[str], Any, int]] = [
+        (NETWORK_TEAM, ['view'], '*', SUBNET_TYPE_ID),
+        (VIEWERS, ['view'], '*', SUBNET_TYPE_ID),
+        (NETWORK_TEAM, ['view'], '*', CARRIER_TYPE_ID),
+        (NETWORK_TEAM, ['edit'], [{'field': NAME_FIELD, 'op': 'starts_with', 'value': 'allowed'}], CARRIER_TYPE_ID),
+        (VIEWERS, ['view'], '*', CARRIER_TYPE_ID),
     ]
     roles: list[dict[str, Any]] = []
     assignments: list[dict[str, Any]] = []
 
-    for index, (group_id, operations, scope) in enumerate(grants):
+    for index, (group_id, operations, scope, type_id) in enumerate(grants):
         roles.append({'public_id': FIRST_ROLE_ID + index, 'name': f'ipam-unassign-scope-{index}', 'description': '',
-                      'types': [CARRIER_TYPE_ID], 'operations': operations, 'write_regular_fields': True,
+                      'types': [type_id], 'operations': operations, 'write_regular_fields': True,
                       'field_classes': []})
         assignments.append({'public_id': FIRST_ASSIGNMENT_ID + index, 'group_id': group_id,
                             'role_id': FIRST_ROLE_ID + index, 'scope': scope, 'description': ''})

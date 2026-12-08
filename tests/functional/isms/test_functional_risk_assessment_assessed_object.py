@@ -40,7 +40,6 @@ from cmdb.manager.isms_manager.risk_assessment_manager import RiskAssessmentMana
 from cmdb.manager.license_manager.license_service import LicenseService
 from cmdb.models.access_model import ScopeOperation
 from cmdb.models.group_model import CmdbUserGroup
-from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
 from cmdb.models.isms_model import IsmsRiskAssessment
 from cmdb.models.object_group_model import ObjectReferenceType
 from cmdb.models.object_model import CmdbObject
@@ -62,6 +61,7 @@ from tests.functional.isms.test_functional_risk_assessment_route import (
     seed_referenced_risks,
 )
 from tests.utils.isms_reference_seed import ASSESSED_OBJECT_GROUP_ID
+from tests.utils.person_objects import TEST_TYPE_IDS as PERSON_TEST_TYPE_IDS
 from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -88,7 +88,6 @@ WRITER_ID: int = 98972
 WRITER_NAME: str = 'isms-assessed-object-writer'
 WRITER_RIGHTS: list[str] = ['base.isms.riskAssessment.add', 'base.isms.riskAssessment.edit']
 
-ALL_OPERATIONS: list[ScopeOperation] = list(ScopeOperation)
 OPEN_ACL: dict[str, Any] = {'activated': False, 'groups': {'includes': None}}
 
 
@@ -126,8 +125,8 @@ def _isms_licensed(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(name='assessments', autouse=True)
 def fixture_assessments(database_manager: MongoDatabaseManager, database_name: str) -> Iterator[Any]:
     """
-    The types (the hidden one restricted to the administrators), objects and writer; persons and Risks; an assessment
-    of an open object and one whose object is gone. Everything the tests write is removed again
+    The types (the open one and the person Types viewed by the writer's group, the hidden one by the administrators
+    only), objects and writer; persons and Risks; an assessment of an open object and one whose object is gone. Everything the tests write is removed again
     """
     collection = partial(database_manager.get_collection, db_name=database_name)
     assessments = collection(IsmsRiskAssessment.COLLECTION)
@@ -148,8 +147,8 @@ def fixture_assessments(database_manager: MongoDatabaseManager, database_name: s
         _ra_body(STORED_RA_ID, object_id_ref_type=OBJECT, object_id=OPEN_OBJECT_ID),
         _ra_body(STALE_RA_ID, object_id_ref_type=OBJECT, object_id=MISSING_OBJECT_ID),
     ])
-    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
-                                            [HIDDEN_TYPE_ID], ALL_OPERATIONS)
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], WRITER_GROUP_ID,
+                                            [OPEN_TYPE_ID, *PERSON_TEST_TYPE_IDS.values()], [ScopeOperation.VIEW])
     yield assessments
     remove_type_access(database_manager.connector.client[database_name], access)
     _purge()

@@ -14,8 +14,8 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-The write rules of an assignment: its group and role are stored ones, its scope is stored in one spelling, and one
-group, role and scope are stored once
+The write rules of an assignment: its group and role are stored ones, its group is not the administrator group (it
+holds every access without one), its scope is stored in one spelling, and one group, role and scope are stored once
 """
 from typing import Any
 
@@ -23,6 +23,7 @@ from cmdb.manager.access_assignments_manager import AccessAssignmentsManager
 from cmdb.manager.groups_manager import GroupsManager
 from cmdb.manager.scope_roles_manager import ScopeRolesManager
 from cmdb.models.access_model import ASSIGNMENT_SCOPE_KEY, AccessAssignmentKey, assignment_scope_key
+from cmdb.models.group_model import ADMIN_GROUP_ID
 from cmdb.framework.access_rules.access_rule_constants import AccessRuleMessage
 from cmdb.framework.access_rules.access_rule_reads import clashes
 from cmdb.framework.scope_compiler import canonical_blocks, scope_shape_problems
@@ -58,11 +59,29 @@ def canonical_scope(scope: Any) -> Any:
     return scope
 
 
+def administrator_group_problems(group_id: Any) -> list[str]:
+    """
+    Refuses an assignment granting to the administrator group - it holds every access without one, so the
+    assignment would grant nothing
+
+    Args:
+        group_id (Any): The assignment's user group; None when an update does not send it
+
+    Returns:
+        list[str]: The problem, or none
+    """
+    if group_id == ADMIN_GROUP_ID:
+        return [AccessRuleMessage.ADMINISTRATOR_GROUP.value.format(group_id=group_id)]
+
+    return []
+
+
 def assignment_reference_problems(assignment: dict[str, Any], groups_manager: GroupsManager,
                                   roles_manager: ScopeRolesManager | RoleReader) -> list[str]:
     """
-    Judges what an assignment names: its user group and its scope role must be stored. One read each, none for a key
-    the body leaves out - an update judges only the references it sends
+    Judges what an assignment names: its user group and its scope role must be stored, the group must not be the
+    administrator group. One read each, none for a key the body leaves out - an update judges only the references it
+    sends
 
     Args:
         assignment (dict[str, Any]): The references to judge - a create's whole body, an update's sent keys
@@ -76,11 +95,11 @@ def assignment_reference_problems(assignment: dict[str, Any], groups_manager: Gr
     Returns:
         list[str]: The problems, empty when both are stored
     """
-    problems: list[str] = []
     group_id: int | None = assignment.get(AccessAssignmentKey.GROUP_ID.value)
     role_id: int | None = assignment.get(AccessAssignmentKey.ROLE_ID.value)
+    problems: list[str] = administrator_group_problems(group_id)
 
-    if group_id is not None and not groups_manager.find_existing_public_ids([group_id]):
+    if group_id is not None and group_id != ADMIN_GROUP_ID and not groups_manager.find_existing_public_ids([group_id]):
         problems.append(AccessRuleMessage.UNKNOWN_GROUP.value.format(group_id=group_id))
 
     if role_id is not None and not roles_manager.find_existing_public_ids([role_id]):

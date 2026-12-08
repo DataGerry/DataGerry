@@ -36,7 +36,6 @@ from cmdb.database import MongoDatabaseManager
 from cmdb.manager.license_manager.license_service import LicenseService
 from cmdb.models.access_model import ScopeOperation
 from cmdb.models.group_model import CmdbUserGroup
-from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
 from cmdb.models.object_model import CmdbObject, CmdbObjectKey, CmdbObjectMdsKey, CmdbObjectMdsRowKey
 from cmdb.models.special_type_model.ipam_constants import InterfaceField, IpamSection, SubnetField
 from cmdb.models.special_type_model.special_type_enum import SpecialType
@@ -96,8 +95,8 @@ def _carrier(public_id: int, type_id: int, subnet_id: int, ip_address: str) -> d
 def _seed(database_manager: MongoDatabaseManager, database_name: str,
           monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """
-    The subnets, their carriers, the hidden carrier type (restricted to the admin group by access rules) and the writer;
-    IPAM licensed; removed again
+    The subnets, their carriers, the hidden carrier type (named by no role - readable by the administrators only) and
+    the writer, whose group holds every operation on the subnet and open carrier types; IPAM licensed; removed again
     """
     monkeypatch.setattr(LicenseService, 'has_feature', lambda _self, feature: feature == LicenseFeature.IPAM)
     collection = partial(database_manager.get_collection, db_name=database_name)
@@ -129,8 +128,8 @@ def _seed(database_manager: MongoDatabaseManager, database_name: str,
     collection(CmdbUser.COLLECTION).insert_one(
         {'public_id': WRITER_ID, 'user_name': WRITER_NAME, 'active': True, 'group_ids': [WRITER_GROUP_ID],
          'registration_time': datetime.now(timezone.utc)})
-    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
-                                            [HIDDEN_CARRIER_TYPE_ID], ALL_OPERATIONS)
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], WRITER_GROUP_ID,
+                                            [SUBNET_TYPE_ID, OPEN_CARRIER_TYPE_ID], ALL_OPERATIONS)
     yield
     remove_type_access(database_manager.connector.client[database_name], access)
     _purge()

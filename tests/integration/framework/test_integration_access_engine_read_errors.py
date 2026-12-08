@@ -83,10 +83,10 @@ def test_a_guard_answers_the_same_error(name: str) -> None:
 
 
 def test_a_failed_read_is_not_kept(assignments_down: Callable[[], None]) -> None:
-    """After the outage the same call reads again and answers - no assignment, nothing restricted"""
+    """After the outage the same call reads again and answers - no assignment, so denied by default"""
     with pytest.raises(BaseManagerGetError):
         access_engine.type_reachable(USER, VIEW, TYPE_ID)
 
     assignments_down()
 
-    assert access_engine.type_reachable(USER, VIEW, TYPE_ID) is True
+    assert access_engine.type_reachable(USER, VIEW, TYPE_ID) is False

@@ -16,28 +16,30 @@
 """
 The seed of the CI Explorer cap-and-ACL tests: neighbours the caller may not read sort ahead of a readable one
 
-* OPEN_TYPE_ID (unrestricted) and LOCKED_TYPE_ID (restricted, no group holds anything on it: it denies every group,
-  the suite's admin included)
+* OPEN_TYPE_ID (viewed by the reader group ``seed`` is given) and LOCKED_TYPE_ID (no role names it: denied by default
+  to every user outside the administrator group)
 * FOCAL_ID relates to the two HIDDEN_IDS (locked, the lowest ids) and to READABLE_ID
 * LOCATION_FOCAL_ID has a location node with the two LOCATION_HIDDEN_CHILD_IDS (locked, lowest) and
   LOCATION_READABLE_CHILD_ID under it, and no relations - nothing else spends its budget
 * HIDDEN_FOCAL_ID is itself of the locked type
 
-Everything is written straight into the collections - with the access rule locking LOCKED_TYPE_ID - and removed
-by id
+Everything is written straight into the collections - with the access rule granting the reader group view on
+OPEN_TYPE_ID - and removed by id. The caller must be outside the administrator group: an administrator reads every
+Type
 """
 from datetime import datetime, timezone
 from functools import partial
 from typing import Any
 
 from cmdb.database import MongoDatabaseManager
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.location_model.cmdb_location import CmdbLocation
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.object_relation_model import CmdbObjectRelation
 from cmdb.models.relation_model import CmdbRelation
 from cmdb.models.type_model import CmdbType
 from tests.utils.ipam_doc_builders import make_type_doc
-from tests.utils.type_access_seed import lock_types, remove_type_access_of_types
+from tests.utils.type_access_seed import remove_type_access_of_types, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 OPEN_TYPE_ID: int = 98501
@@ -93,14 +95,23 @@ def purge(database_manager: MongoDatabaseManager, database_name: str) -> None:
     collection(CmdbLocation.COLLECTION).delete_many({'object_id': {'$in': ALL_OBJECT_IDS}})
 
 
-def seed(database_manager: MongoDatabaseManager, database_name: str) -> None:
-    """The two types, the objects, the relations and a location node with three children"""
+def seed(database_manager: MongoDatabaseManager, database_name: str, reader_group_id: int) -> None:
+    """
+    The two types, the objects, the relations and a location node with three children; the reader group may view
+    OPEN_TYPE_ID
+
+    Args:
+        database_manager (MongoDatabaseManager): The test database manager
+        database_name (str): The database
+        reader_group_id (int): The user group granted view on OPEN_TYPE_ID
+    """
     collection = partial(database_manager.get_collection, db_name=database_name)
 
     purge(database_manager, database_name)
     collection(CmdbType.COLLECTION).insert_many([make_type_doc(OPEN_TYPE_ID, 'cap-open'),
                                                  make_type_doc(LOCKED_TYPE_ID, 'cap-locked')])
-    lock_types(database_manager.connector.client[database_name], [LOCKED_TYPE_ID])
+    seed_type_access(database_manager.connector.client[database_name], reader_group_id, [OPEN_TYPE_ID],
+                     [ScopeOperation.VIEW])
     collection(CmdbObject.COLLECTION).insert_many(
         [_object(FOCAL_ID, OPEN_TYPE_ID), _object(READABLE_ID, OPEN_TYPE_ID), _object(HIDDEN_FOCAL_ID, LOCKED_TYPE_ID),
          _object(LOCATION_READABLE_CHILD_ID, OPEN_TYPE_ID), _object(LOCATION_FOCAL_ID, OPEN_TYPE_ID)]

@@ -21,8 +21,9 @@ and neighbourhood of any object in the database. These tests drive the real rout
 documents, which is the only way to prove it does not - the decision depends on the stored scope roles
 and assignments, and a mock-based test would only assert the filter against itself.
 
-The locked type is restricted by a role that grants no group anything, so it denies every user including
-the suite's admin: access control fails closed, and no right bypasses it.
+The tests run as a caller outside the administrator group, holding every right and VIEW on the two open
+types. The locked type is named by no role, so it denies the caller: access control fails closed, and no right
+bypasses it.
 
 Two behaviours are pinned that a reader could reasonably expect to be different:
 
@@ -38,19 +39,21 @@ from typing import Any
 import pytest
 
 from cmdb.database.mongo_connector import MongoConnector
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.type_model import CmdbType
 from cmdb.models.relation_model import CmdbRelation
 from cmdb.models.object_relation_model import CmdbObjectRelation
-from tests.utils.type_access_seed import SeededAccess, lock_types, remove_type_access
+from tests.utils.access_caller import AccessCaller, act_as, remove_access_caller, seed_access_caller
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 ROUTE_URL: str = '/ci_explorer/items'
 
 # Type ids
-TYPE_OPEN: int = 8010            # no access rule - the ordinary case
-TYPE_DEACTIVATED: int = 8011     # no access rule either - a second open type
-TYPE_LOCKED: int = 8012          # restricted, granted to no group: denies everyone
+TYPE_OPEN: int = 8010            # granted to the caller - the ordinary case
+TYPE_DEACTIVATED: int = 8011     # granted too - a second open type
+TYPE_LOCKED: int = 8012          # named by no role: denies everyone outside the administrator group
 
 # Object ids
 OBJ_FOCAL: int = 8100            # of TYPE_OPEN, the focal object of most tests
@@ -125,10 +128,26 @@ def fixture_connector(database_manager) -> MongoConnector:
     return database_manager.connector
 
 
+@pytest.fixture(scope='module', name='caller')
+def fixture_caller(connector: MongoConnector, database_name: str):
+    """The caller outside the administrator group; removed after the module"""
+    database = connector.client.get_database(database_name)
+
+    yield seed_access_caller(database)
+
+    remove_access_caller(database)
+
+
+@pytest.fixture(autouse=True)
+def _as_caller(rest_api, monkeypatch: pytest.MonkeyPatch, caller: AccessCaller) -> None:
+    """Every request of a test is sent by the caller"""
+    act_as(monkeypatch, rest_api, caller.user)
+
+
 @pytest.fixture(scope='module', autouse=True)
-def setup_acl_fixture(request, connector: MongoConnector, database_name):
-    """Seeds three types - two open, one locked by the access rules - their objects and the relations between
-    them."""
+def setup_acl_fixture(request, connector: MongoConnector, database_name, caller: AccessCaller):
+    """Seeds three types - two granted to the caller, one named by no role - their objects and the relations
+    between them."""
     database = connector.client.get_database(database_name)
     types = database.get_collection(CmdbType.COLLECTION)
     objects = database.get_collection(CmdbObject.COLLECTION)
@@ -140,7 +159,8 @@ def setup_acl_fixture(request, connector: MongoConnector, database_name):
         _make_type(TYPE_DEACTIVATED, 'acl_off'),
         _make_type(TYPE_LOCKED, 'acl_locked'),
     ])
-    access: SeededAccess = lock_types(database, [TYPE_LOCKED])
+    access: SeededAccess = seed_type_access(database, caller.group_id, [TYPE_OPEN, TYPE_DEACTIVATED],
+                                            [ScopeOperation.VIEW])
 
     objects.insert_many([
         _make_object(OBJ_FOCAL, TYPE_OPEN, 'focal'),

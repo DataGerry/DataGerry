@@ -18,9 +18,10 @@ The permission matrix: every group kind x operation x field kind x Type state, t
 real object routes - and the explain route agreeing in every cell
 
 Groups: a viewer (view), an editor (every operation, regular fields) and an auditor (view + edit, only the
-``compliance`` class). Type states: open (no role names the Type), unconditional (``*``), conditional with the
-condition met, conditional with it not met (one Type, two objects: ``host`` starts with ``srv`` or not), and an inactive
-Type (``*``). Field kinds: a regular field, a field of the class ``compliance`` and a ``system`` field.
+``compliance`` class). Type states: unnamed (no role names the Type - denied by default), unconditional (``*``),
+conditional with the condition met, conditional with it not met (one Type, two objects: ``host`` starts with ``srv`` or
+not), and an inactive Type (``*``). Field kinds: a regular field, a field of the class ``compliance`` and a ``system``
+field.
 
 Every cell sends the request as a member of the group - ``GET`` / ``DELETE /objects/<id>``, the bulk
 ``DELETE /objects/delete/<ids>``, ``POST /objects/`` with
@@ -46,8 +47,8 @@ from cmdb.models.user_model import CmdbUser
 
 # ------------------------------------------------------ CONSTANTS --------------------------------------------------- #
 
-OPEN_TYPE, UNCONDITIONAL_TYPE, CONDITIONAL_TYPE, INACTIVE_TYPE = 96201, 96202, 96203, 96204
-TYPE_IDS: list[int] = [OPEN_TYPE, UNCONDITIONAL_TYPE, CONDITIONAL_TYPE, INACTIVE_TYPE]
+UNNAMED_TYPE, UNCONDITIONAL_TYPE, CONDITIONAL_TYPE, INACTIVE_TYPE = 96201, 96202, 96203, 96204
+TYPE_IDS: list[int] = [UNNAMED_TYPE, UNCONDITIONAL_TYPE, CONDITIONAL_TYPE, INACTIVE_TYPE]
 CLASS_ID: int = 96211
 FIRST_ROLE_ID: int = 96221
 FIRST_ASSIGNMENT_ID: int = 96241
@@ -72,7 +73,7 @@ class Group(Enum):
 
 class State(Enum):
     """The Type states - (Type, the object's host)"""
-    OPEN = (OPEN_TYPE, 'srv-open')
+    UNNAMED = (UNNAMED_TYPE, 'srv-unnamed')
     UNCONDITIONAL = (UNCONDITIONAL_TYPE, 'srv-plain')
     CONDITION_MET = (CONDITIONAL_TYPE, 'srv-match')
     CONDITION_NOT_MET = (CONDITIONAL_TYPE, 'db-nomatch')
@@ -87,8 +88,8 @@ FIELDS: list[dict[str, Any]] = [
 ]
 
 # The pinned matrix: per group, state and cell ('view', 'delete', '<create|edit>:<field>') whether it is allowed.
-# Read it as the access rules' contract: an open Type is everyone's (only the system field is the server's), a role
-# grants its operations, an edit / create writes only the fields the role may write, a condition decides per object,
+# Read it as the access rules' contract: a Type no role names is nobody's (deny by default), a role grants its
+# operations, an edit / create writes only the fields the role may write, a condition decides per object,
 # an inactive Type takes no writes
 WRITE_CELLS: list[str] = [f'{operation}:{name}' for operation in ('create', 'edit') for name in (HOST, AUDIT_NOTE,
                                                                                                STAMP)]
@@ -102,15 +103,13 @@ def _row(view: bool, delete: bool, writes: dict[str, bool]) -> dict[str, bool]:
             **{cell: writes.get(cell, False) for cell in WRITE_CELLS}}
 
 
-_OPEN_ROW: dict[str, bool] = _row(True, True, {'create:host': True, 'create:audit_note': True, 'edit:host': True,
-                                              'edit:audit_note': True})
 _EDITOR_ROW: dict[str, bool] = _row(True, True, {'create:host': True, 'edit:host': True})
 _AUDITOR_ROW: dict[str, bool] = _row(True, False, {'edit:audit_note': True})
 _VIEWER_ROW: dict[str, bool] = _row(True, False, {})
 _NOTHING: dict[str, bool] = _row(False, False, {})
 
 EXPECTED: dict[tuple[Group, State], dict[str, bool]] = {
-    **{(group, State.OPEN): _OPEN_ROW for group in Group},
+    **{(group, State.UNNAMED): _NOTHING for group in Group},
     **{(Group.EDITOR, state): _EDITOR_ROW for state in (State.UNCONDITIONAL, State.CONDITION_MET)},
     **{(Group.AUDITOR, state): _AUDITOR_ROW for state in (State.UNCONDITIONAL, State.CONDITION_MET)},
     **{(Group.VIEWER, state): _VIEWER_ROW for state in (State.UNCONDITIONAL, State.CONDITION_MET)},
@@ -174,9 +173,9 @@ def fixture_db(database_manager: MongoDatabaseManager, database_name: str) -> It
     database = database_manager.connector.client[database_name]
     assert database[CmdbAccessAssignment.COLLECTION].count_documents({}) == 0, 'an access rule left by another test'
     roles, assignments = _roles_and_assignments()
-    database[CmdbFieldClass.COLLECTION].insert_one({'public_id': CLASS_ID, 'name': COMPLIANCE, 'label': 'Compliance',
+    database[CmdbFieldClass.COLLECTION].insert_one({'public_id': CLASS_ID, 'name': COMPLIANCE,
                                                     'description': ''})
-    database[CmdbType.COLLECTION].insert_many([_type(OPEN_TYPE), _type(UNCONDITIONAL_TYPE), _type(CONDITIONAL_TYPE),
+    database[CmdbType.COLLECTION].insert_many([_type(UNNAMED_TYPE), _type(UNCONDITIONAL_TYPE), _type(CONDITIONAL_TYPE),
                                                _type(INACTIVE_TYPE, active=False)])
     database[CmdbUserGroup.COLLECTION].insert_many([
         {'public_id': group.value[0], 'name': f'matrix-{group.value[0]}', 'label': 'G', 'rights': OBJECT_RIGHTS}

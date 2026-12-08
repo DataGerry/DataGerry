@@ -45,12 +45,13 @@ from werkzeug.exceptions import HTTPException
 
 from cmdb.framework.write_ledger import WriteLedger
 from cmdb.framework.write_ledger_constants import WriteKind
-from cmdb.models.group_model import GroupDeleteMode, GroupKey, ADMIN_GROUP_ID, MASTER_RIGHT_NAME
+from cmdb.models.group_model import GroupDeleteMode, GroupKey, ADMIN_GROUP_ID, USER_GROUP_ID, MASTER_RIGHT_NAME
 from cmdb.models.user_model import CmdbUser
 from cmdb.models.group_model import CmdbUserGroup
 from cmdb.models.group_model.effective_rights import EffectiveRights
 from cmdb.models.right_model.all_rights import ALL_RIGHTS_FLAT
 from cmdb.interface.rest_api.routes.user_management_routes.cmdb_groups.groups_helper import (
+    abort_if_protected_group,
     resolve_move_target,
     abort_if_admin_would_be_deleted,
     abort_if_members_would_be_stranded,
@@ -61,8 +62,10 @@ from cmdb.interface.rest_api.routes.user_management_routes.cmdb_groups.groups_he
     abort_if_unknown_rights,
 )
 from cmdb.interface.rest_api.routes.user_management_routes.cmdb_groups.groups_constants import (
+    GROUP_CLOUD_DEFAULT_MSG,
     GROUP_MEMBERS_NEED_ACTION_MSG,
     GROUP_MOVE_TARGET_IS_SOURCE_MSG,
+    GROUP_PROTECTED_MSG,
     GROUP_UNKNOWN_RIGHTS_MSG,
 )
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -487,3 +490,43 @@ class TestUnheldRights:
     def test_no_rights_sent(self) -> None:
         """An update leaving the rights out"""
         assert not unheld_rights(CALLER_RIGHTS, None)
+
+
+# -------------------------------------------------------------------------------------------------------------------- #
+#                                              abort_if_protected_group                                                #
+# -------------------------------------------------------------------------------------------------------------------- #
+class TestAbortIfProtectedGroup:
+    """The real protection rule behind a manager stand-in; the answer tells why a group stays"""
+
+    @staticmethod
+    def _manager() -> MagicMock:
+        """A groups manager answering the real ``protected_group_ids`` rule"""
+        manager = MagicMock()
+        manager.is_protected_group.side_effect = lambda public_id, cloud_mode: public_id in (
+            (ADMIN_GROUP_ID, USER_GROUP_ID) if cloud_mode else (ADMIN_GROUP_ID,))
+
+        return manager
+
+    @pytest.mark.parametrize('group_id, cloud_mode, message', [
+        (ADMIN_GROUP_ID, False, GROUP_PROTECTED_MSG),
+        (ADMIN_GROUP_ID, True, GROUP_PROTECTED_MSG),
+        (USER_GROUP_ID, True, GROUP_CLOUD_DEFAULT_MSG),
+    ], ids=['admin-on-premise', 'admin-cloud', 'user-cloud'])
+    def test_a_protected_group_is_a_400_naming_why(self, group_id: int, cloud_mode: bool, message: str) -> None:
+        """The cloud's default user group gets its own reason"""
+        with pytest.raises(HTTPException) as exc_info:
+            abort_if_protected_group(self._manager(), group_id, cloud_mode)
+
+        assert exc_info.value.code == HTTPStatus.BAD_REQUEST
+        assert exc_info.value.description == message.format(public_id=group_id)
+
+    @pytest.mark.parametrize('group_id, cloud_mode', [(USER_GROUP_ID, False), (TARGET_GROUP_ID, False),
+                                                      (TARGET_GROUP_ID, True)],
+                             ids=['user-on-premise', 'other-on-premise', 'other-cloud'])
+    def test_any_other_group_passes(self, group_id: int, cloud_mode: bool) -> None:
+        """The user group on premise included"""
+        manager = self._manager()
+
+        abort_if_protected_group(manager, group_id, cloud_mode)
+
+        manager.is_protected_group.assert_called_once_with(group_id, cloud_mode=cloud_mode)

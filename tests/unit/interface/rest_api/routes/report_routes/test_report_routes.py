@@ -142,7 +142,7 @@ def fixture_flask_app() -> Flask:
 @pytest.fixture(name='no_type_restricted', autouse=True)
 def fixture_no_type_restricted(monkeypatch: pytest.MonkeyPatch) -> None:
     """
-    The access engine answers from no access rule - every Type unrestricted, no database read
+    The access engine answers from no access rule - the stub lets everyone do everything on every Type, no database read
 
     A test judging a Type's access registers the rules it judges (``decide_by_type_access``), which replaces this
     """

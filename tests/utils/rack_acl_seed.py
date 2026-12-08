@@ -18,12 +18,14 @@ The seed of the rack membership ACL tests: racks and members under every rule th
 
 * RACK - an ordinary Rack; READ_ONLY_RACK - a Rack the editor may read but not change; HIDDEN_RACK - a Rack only the
   administrators may read. Each of its own Rack type, since an ACL lives on the type
-* members: OPEN (no ACL), HIDDEN (administrators only), READ_ONLY (the editor may read, not change), DEACTIVATED
-  (an inactive type) - every one of a type with a location field, so only the ACL can refuse it
+* members: OPEN (the editor holds everything), HIDDEN (administrators only), READ_ONLY (the editor may read, not
+  change), DEACTIVATED (an inactive type the editor holds everything on) - every one of a type with a location field,
+  so only the access rules can refuse it
 * EDITOR - a group holding the rack rights and the object view right, and nothing an ACL does not grant it
 
-Everything is written straight into the collections - with the access rules restricting HIDDEN and READ_ONLY - and
-removed by id
+Everything is written straight into the collections and removed by id. Every Type is denied by default: the access
+rules grant the editor's group every operation on RACK, OPEN and DEACTIVATED and view on the READ_ONLY ones; no role
+names the HIDDEN ones
 """
 from datetime import datetime, timezone
 from functools import partial
@@ -33,7 +35,6 @@ from cmdb.database import MongoDatabaseManager
 from cmdb.interface.rest_api.routes.rack_routes.rack_route_constants import RackRight
 from cmdb.models.access_model import ScopeOperation
 from cmdb.models.group_model import CmdbUserGroup
-from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
 from cmdb.models.location_model.cmdb_location import CmdbLocation
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.rack_model import CmdbRackMount
@@ -137,8 +138,9 @@ def seed(database_manager: MongoDatabaseManager, database_name: str) -> None:
         _member_type(DEACTIVATED_TYPE_ID, active=False),
     ])
     database = database_manager.connector.client[database_name]
-    seed_type_access(database, ADMIN_GROUP_ID,
-                     [READ_ONLY_RACK_TYPE_ID, HIDDEN_RACK_TYPE_ID, HIDDEN_TYPE_ID, READ_ONLY_TYPE_ID], ALL_OPERATIONS)
+    # One role per Type, so a test can replace one Type's grant with remove_type_access_of_types
+    for type_id in (RACK_TYPE_ID, OPEN_TYPE_ID, DEACTIVATED_TYPE_ID):
+        seed_type_access(database, EDITOR_GROUP_ID, [type_id], ALL_OPERATIONS)
     seed_type_access(database, EDITOR_GROUP_ID, [READ_ONLY_RACK_TYPE_ID, READ_ONLY_TYPE_ID], [ScopeOperation.VIEW])
     collection(CmdbObject.COLLECTION).insert_many([
         _rack(RACK_ID, RACK_TYPE_ID), _rack(OTHER_RACK_ID, RACK_TYPE_ID),

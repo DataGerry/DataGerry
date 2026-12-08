@@ -35,6 +35,8 @@ from cmdb.framework.access_rules import AccessRuleMessage
 from cmdb.interface.rest_api.routes.user_management_routes.cmdb_groups.groups_constants import GROUP_DELETE_RIGHT
 from cmdb.models.access_model import (
     MIGRATION_REPORT_COLLECTION,
+    RETIRED_FIELD_CLASS_LABEL_KEY,
+    RETIRED_FIELD_CLASS_LABEL_MSG,
     SCOPE_SHAPE_MSG,
     UNCONDITIONAL_SCOPE,
     CmdbAccessAssignment,
@@ -61,10 +63,10 @@ NO_RIGHTS_USER_ID: int = 9512
 VIEW_GROUP_ID: int = 9513
 VIEW_USER_ID: int = 9514
 EMPTY_GROUP_ID: int = 9515
-CLASS: dict[str, Any] = {'name': 'compliance', 'label': 'Compliance'}
-ROLE: dict[str, Any] = {'name': 'Operator', 'types': [TYPE_ID], 'operations': ['view', 'create']}
+CLASS: dict[str, Any] = {'name': 'compliance'}
+ROLE: dict[str, Any] = {'name': 'Operator', 'types': [TYPE_ID], 'operations': ['view', 'create'],
+                        'write_regular_fields': True}
 # Confirms a change opening a Type to every group (the Types these tests restrict are restricted by one assignment)
-UNRESTRICT: dict[str, str] = {'unrestrict': 'true'}
 CONFIRM_ASSIGNMENT: dict[str, str] = {CONFIRM_PARAM: ASSIGNMENT_CONFIRM_WORD}
 ACCESS_COLLECTIONS: list[str] = [
     CmdbFieldClass.COLLECTION, CmdbScopeRole.COLLECTION, CmdbAccessAssignment.COLLECTION, MIGRATION_REPORT_COLLECTION,
@@ -123,7 +125,7 @@ class TestFieldClasses:
     """/access/field_classes"""
 
     def test_the_lifecycle(self, rest_api) -> None:
-        """Created with its default, read, listed, relabelled keeping name + description, deleted"""
+        """Created with its default, read, listed, its description changed keeping the name, deleted"""
         created: dict[str, Any] = _created(rest_api, CLASSES_URL, {**CLASS, 'description': 'Auditors only'})
         public_id: int = created['public_id']
 
@@ -131,42 +133,68 @@ class TestFieldClasses:
         assert rest_api.get(f'{CLASSES_URL}/{public_id}').get_json()['result'] == created
         assert rest_api.get(CLASSES_URL).get_json()['total'] == 1
 
-        updated = rest_api.put(f'{CLASSES_URL}/{public_id}', json={'label': 'ISO'})
+        updated = rest_api.put(f'{CLASSES_URL}/{public_id}', json={'description': 'ISO'})
         assert updated.status_code == HTTPStatus.ACCEPTED
-        assert updated.get_json()['result'] == {**created, 'label': 'ISO'}
+        assert updated.get_json()['result'] == {**created, 'description': 'ISO'}
 
         deleted = rest_api.delete(f'{CLASSES_URL}/{public_id}', query_string={CONFIRM_PARAM: CLASS['name']})
-        assert (deleted.status_code, deleted.get_json()['raw']['label']) == (HTTPStatus.ACCEPTED, 'ISO')
+        assert (deleted.status_code, deleted.get_json()['raw']['description']) == (HTTPStatus.ACCEPTED, 'ISO')
         assert rest_api.get(f'{CLASSES_URL}/{public_id}').status_code == HTTPStatus.NOT_FOUND
 
     def test_the_name_stays(self, rest_api) -> None:
-        """Renaming is refused; sending the stored name is fine"""
+        """Renaming is refused - a change of case too; sending the stored name is fine"""
         public_id: int = _created(rest_api, CLASSES_URL, CLASS)['public_id']
 
-        renamed = rest_api.put(f'{CLASSES_URL}/{public_id}', json={'name': 'audit'})
-        assert renamed.status_code == HTTPStatus.BAD_REQUEST
-        assert _message(renamed) == AccessRuleMessage.FIELD_CLASS_NAME_FIXED.value.format(public_id=public_id,
-                                                                                          stored=CLASS['name'])
+        for other in ('Audit', CLASS['name'].upper()):
+            renamed = rest_api.put(f'{CLASSES_URL}/{public_id}', json={'name': other})
+            assert renamed.status_code == HTTPStatus.BAD_REQUEST
+            assert _message(renamed) == AccessRuleMessage.FIELD_CLASS_NAME_FIXED.value.format(public_id=public_id,
+                                                                                              stored=CLASS['name'])
+
         assert rest_api.put(f'{CLASSES_URL}/{public_id}', json=CLASS).status_code == HTTPStatus.ACCEPTED
 
-    @pytest.mark.parametrize('body', [{**CLASS, 'name': 'system'}, {**CLASS, 'name': 'No Slug'},
-                                      {'name': 'x'}], ids=['reserved', 'no-slug', 'no-label'])
+    @pytest.mark.parametrize('body', [{'name': 'system'}, {'name': 'System'}, {'name': ' Compliance'},
+                                      {'name': '  '}, {}],
+                             ids=['reserved', 'reserved-casing', 'surrounding-space', 'blank', 'no-name'])
     def test_an_unusable_class_is_refused(self, rest_api, body: dict[str, Any]) -> None:
         """The schema"""
         assert rest_api.post(CLASSES_URL, json=body).status_code == HTTPStatus.BAD_REQUEST
 
-    def test_a_taken_name_is_refused(self, rest_api) -> None:
-        """The pre-check's message"""
+    def test_a_label_is_refused_on_create_and_update(self, rest_api) -> None:
+        """The retired key is named in the 400, not dropped; nothing is stored or changed"""
+        refused = rest_api.post(CLASSES_URL, json={**CLASS, RETIRED_FIELD_CLASS_LABEL_KEY: 'Compliance'})
+        assert refused.status_code == HTTPStatus.BAD_REQUEST
+        assert RETIRED_FIELD_CLASS_LABEL_MSG in str(refused.get_json())
+        assert rest_api.get(CLASSES_URL).get_json()['total'] == 0
+
+        created: dict[str, Any] = _created(rest_api, CLASSES_URL, CLASS)
+        updated = rest_api.put(f"{CLASSES_URL}/{created['public_id']}", json={RETIRED_FIELD_CLASS_LABEL_KEY: 'x'})
+        assert updated.status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.get(f"{CLASSES_URL}/{created['public_id']}").get_json()['result'] == created
+
+    def test_a_free_text_name_is_stored_as_sent(self, rest_api) -> None:
+        """Spaces, capitals, punctuation; found by the search box"""
+        name: str = 'Finance & Audit data'
+        created: dict[str, Any] = _created(rest_api, CLASSES_URL, {'name': name})
+
+        assert created['name'] == name
+        assert [item['name'] for item in rest_api.get(CLASSES_URL, query_string={'search': 'Audit'}).get_json()[
+            'results']] == [name]
+
+    @pytest.mark.parametrize('second', ['compliance', 'COMPLIANCE', 'Compliance'], ids=['same', 'upper', 'title'])
+    def test_a_taken_name_is_refused_in_any_casing(self, rest_api, second: str) -> None:
+        """The pre-check's message, naming the name sent"""
         _created(rest_api, CLASSES_URL, CLASS)
-        response = rest_api.post(CLASSES_URL, json=CLASS)
+        response = rest_api.post(CLASSES_URL, json={'name': second})
 
         assert (response.status_code, _message(response)) == (
-            HTTPStatus.BAD_REQUEST, AccessRuleMessage.FIELD_CLASS_NAME_TAKEN.value.format(name=CLASS['name']))
+            HTTPStatus.BAD_REQUEST, AccessRuleMessage.FIELD_CLASS_NAME_TAKEN.value.format(name=second))
+        assert rest_api.get(CLASSES_URL).get_json()['total'] == 1
 
     @pytest.mark.parametrize('method', ['get', 'put', 'delete'])
     def test_a_missing_class_is_a_404(self, rest_api, method: str) -> None:
         """Every route on one id"""
-        kwargs: dict[str, Any] = {'json': {'label': 'x'}} if method == 'put' else {}
+        kwargs: dict[str, Any] = {'json': {'description': 'x'}} if method == 'put' else {}
 
         assert getattr(rest_api, method)(f'{CLASSES_URL}/{MISSING_ID}', **kwargs).status_code == HTTPStatus.NOT_FOUND
 
@@ -179,8 +207,7 @@ class TestScopeRoles:
         class_name: str = _created(rest_api, CLASSES_URL, CLASS)['name']
         created: dict[str, Any] = _created(rest_api, ROLES_URL, {**ROLE, 'field_classes': [class_name]})
 
-        assert created == {**ROLE, 'field_classes': [class_name], 'description': '', 'write_regular_fields': False,
-                           'public_id': created['public_id']}
+        assert created == {**ROLE, 'field_classes': [class_name], 'description': '', 'public_id': created['public_id']}
 
         updated = rest_api.put(f"{ROLES_URL}/{created['public_id']}", json={'operations': ['view']})
         assert updated.status_code == HTTPStatus.ACCEPTED
@@ -224,6 +251,51 @@ class TestScopeRoles:
         assert rest_api.put(f'{ROLES_URL}/{second}', json={'name': ROLE['name']}).status_code == HTTPStatus.BAD_REQUEST
         assert rest_api.put(f'{ROLES_URL}/{first}', json={'name': ROLE['name']}).status_code == HTTPStatus.ACCEPTED
 
+    @pytest.mark.parametrize('operations', [['create'], ['view', 'edit'], ['view', 'create', 'edit', 'delete']])
+    def test_a_writing_role_without_a_field_choice_is_refused(self, rest_api, db, operations: list[str]) -> None:
+        """Neither the regular fields nor a class: 400, nothing stored"""
+        response = rest_api.post(ROLES_URL, json={**ROLE, 'operations': operations, 'write_regular_fields': False})
+
+        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert AccessRuleMessage.SCOPE_ROLE_NO_FIELD_CHOICE.value in _message(response)
+        assert db[CmdbScopeRole.COLLECTION].count_documents({}) == 0
+
+    def test_each_field_choice_and_a_role_writing_nothing_are_stored(self, rest_api) -> None:
+        """A class alone, the regular fields alone; view or delete without any choice"""
+        class_name: str = _created(rest_api, CLASSES_URL, CLASS)['name']
+        bodies: list[dict[str, Any]] = [
+            {**ROLE, 'name': 'Classed', 'write_regular_fields': False, 'field_classes': [class_name]},
+            {**ROLE, 'name': 'Regular'},
+            {**ROLE, 'name': 'Viewer', 'operations': ['view'], 'write_regular_fields': False},
+            {**ROLE, 'name': 'Remover', 'operations': ['view', 'delete'], 'write_regular_fields': False},
+        ]
+
+        for body in bodies:
+            _created(rest_api, ROLES_URL, body)
+
+    def test_an_update_may_not_drop_the_last_field_choice(self, rest_api, db) -> None:
+        """Judged on the role as it would be stored - the omitted operations kept"""
+        role_id: int = _created(rest_api, ROLES_URL, ROLE)['public_id']
+
+        response = rest_api.put(f'{ROLES_URL}/{role_id}', json={'write_regular_fields': False})
+
+        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert _message(response) == AccessRuleMessage.SCOPE_ROLE_NO_FIELD_CHOICE.value
+        assert db[CmdbScopeRole.COLLECTION].find_one({'public_id': role_id})['write_regular_fields'] is True
+        assert rest_api.put(f'{ROLES_URL}/{role_id}', json={'write_regular_fields': False, 'operations': ['view']}
+                            ).status_code == HTTPStatus.ACCEPTED
+
+    def test_a_stored_role_without_a_choice_takes_no_change_until_it_gets_one(self, rest_api, db) -> None:
+        """Saved before the rule: a description change is refused, adding a choice is stored"""
+        db[CmdbScopeRole.COLLECTION].insert_one({'public_id': MISSING_ID, 'name': 'Old', 'description': '',
+                                                 'types': [TYPE_ID], 'operations': ['view', 'edit'],
+                                                 'write_regular_fields': False, 'field_classes': []})
+        url: str = f'{ROLES_URL}/{MISSING_ID}'
+
+        assert rest_api.put(url, json={'description': 'renamed'}).status_code == HTTPStatus.BAD_REQUEST
+        assert rest_api.put(url, json={'description': 'renamed', 'write_regular_fields': True}
+                            ).status_code == HTTPStatus.ACCEPTED
+
     @pytest.mark.parametrize('body', [{**ROLE, 'operations': ['READ']}, {**ROLE, 'types': 'all'},
                                       {**ROLE, 'field_classes': ['system']}], ids=['acl-name', 'types', 'reserved'])
     def test_an_unusable_role_is_refused(self, rest_api, body: dict[str, Any]) -> None:
@@ -248,7 +320,7 @@ class TestAssignments:
         assert updated.get_json()['result'] == {**created, 'description': 'Fulda'}
         # The only assignment restricting the Type - its delete opens the Type and is confirmed
         assert rest_api.delete(f"{ASSIGNMENTS_URL}/{created['public_id']}",
-                               query_string={**UNRESTRICT, **CONFIRM_ASSIGNMENT}).status_code == HTTPStatus.ACCEPTED
+                               query_string=CONFIRM_ASSIGNMENT).status_code == HTTPStatus.ACCEPTED
 
     def test_a_create_reads_its_role_once(self, rest_api, monkeypatch: pytest.MonkeyPatch) -> None:
         """The payload and the reference check share one read of the role"""
@@ -344,14 +416,14 @@ class TestReferenceRules:
         assert rest_api.get(f"{ROLES_URL}/{role['public_id']}").get_json()['result']['field_classes'] == []
 
     def test_an_assigned_role_goes_with_its_assignment(self, rest_api) -> None:
-        """The usage names the assignment and the Type its removal opens; the confirmed delete takes it along"""
+        """The usage names the assignment; the confirmed delete takes it along"""
         role_id: int = _created(rest_api, ROLES_URL, ROLE)['public_id']
         assignment: dict[str, Any] = _created(rest_api, ASSIGNMENTS_URL, {'group_id': NO_RIGHTS_GROUP_ID,
                                                                           'role_id': role_id, 'scope': '*'})
 
         assert rest_api.get(f'{ROLES_URL}/{role_id}/usage').get_json()['result'] == {
-            'assignments': [assignment], 'locked_type_ids': [], 'opened_type_ids': [TYPE_ID]}
-        deleted = rest_api.delete(f'{ROLES_URL}/{role_id}', query_string={CONFIRM_PARAM: ROLE['name'], **UNRESTRICT})
+            'assignments': [assignment]}
+        deleted = rest_api.delete(f'{ROLES_URL}/{role_id}', query_string={CONFIRM_PARAM: ROLE['name']})
         assert (deleted.status_code, deleted.get_json()['deleted_assignment_ids']) == (
             HTTPStatus.ACCEPTED, [assignment['public_id']])
         assert rest_api.get(f"{ASSIGNMENTS_URL}/{assignment['public_id']}").status_code == HTTPStatus.NOT_FOUND
@@ -381,7 +453,7 @@ class TestReferenceRules:
         role_id: int = _created(rest_api, ROLES_URL, ROLE)['public_id']
         _created(rest_api, ASSIGNMENTS_URL, {'group_id': EMPTY_GROUP_ID, 'role_id': role_id, 'scope': '*'})
 
-        response = rest_api.delete(f'/groups/{EMPTY_GROUP_ID}', query_string=UNRESTRICT,
+        response = rest_api.delete(f'/groups/{EMPTY_GROUP_ID}',
                                    user=_user(VIEW_USER_ID, 'fn-access-view', VIEW_GROUP_ID))
 
         assert response.status_code == HTTPStatus.FORBIDDEN, response.get_json()
@@ -457,6 +529,5 @@ class TestGroupUsageAndUndo:
 
         monkeypatch.setattr(GroupsManager, 'delete_group', _down)
 
-        assert rest_api.delete(f'/groups/{EMPTY_GROUP_ID}',
-                               query_string=UNRESTRICT).status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+        assert rest_api.delete(f'/groups/{EMPTY_GROUP_ID}').status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert list(db[CmdbAccessAssignment.COLLECTION].find()) == before

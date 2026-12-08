@@ -296,8 +296,8 @@ def condition_warnings(scope: Any, fields: Mapping[str, ScopeField]) -> list[dic
     return warnings
 
 
-def count_warnings(scope: Any, total: int, role_total: int, unresolved: Iterable[int],
-                   newly_restricted: Iterable[int], *, named: bool) -> list[dict[str, str]]:
+def count_warnings(scope: Any, total: int, role_total: int, unresolved: Iterable[int], *,
+                   named: bool) -> list[dict[str, str]]:
     """
     The warnings the counts earn
 
@@ -306,7 +306,6 @@ def count_warnings(scope: Any, total: int, role_total: int, unresolved: Iterable
         total (int): The objects the assignment reaches (within the caller's view)
         role_total (int): The objects of the role's Types (within the caller's view)
         unresolved (Iterable[int]): The members a user token resolves to nothing for
-        newly_restricted (Iterable[int]): The Types the assignment newly restricts
         named (bool): Whether the caller may view users - the unresolved members are named by id only then,
             counted otherwise
 
@@ -324,11 +323,6 @@ def count_warnings(scope: Any, total: int, role_total: int, unresolved: Iterable
 
     if unresolved_ids:
         warnings.append(_unresolved_token_warning(unresolved_ids, named))
-
-    restricted: list[int] = sorted(newly_restricted)
-
-    if restricted:
-        warnings.append(simulation_warning(SimulationWarning.NEWLY_RESTRICTED, type_ids=restricted))
 
     return warnings
 

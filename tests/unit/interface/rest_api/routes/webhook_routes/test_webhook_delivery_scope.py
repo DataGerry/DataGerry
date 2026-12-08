@@ -144,15 +144,15 @@ class TestOwnerMayReceive:
         assert owner_may_receive(_owner(group_id=OTHER_GROUP_ID), None, (STATE,)) is False
         assert owner_may_receive(_owner(), None, (STATE,)) is True
 
-    def test_an_unrestricted_type_is_readable(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Access rules are opt-in"""
-        decide_by_type_access(monkeypatch, {})
+    def test_a_type_no_role_names_is_refused(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Deny by default: no access rule grants the owner's group the Type"""
+        decide_by_type_access(monkeypatch, {TYPE_AFTER_ID: {}})
         type_document: dict[str, Any] = {TypeSchemaKey.PUBLIC_ID.value: TYPE_AFTER_ID}
 
-        assert owner_may_receive(_owner(group_id=OTHER_GROUP_ID), type_document) is True
+        assert owner_may_receive(_owner(group_id=OTHER_GROUP_ID), type_document) is False
 
     def test_a_type_read_without_its_public_id_is_refused(self) -> None:
-        """Fail closed: a type document that cannot name its Type is not taken for an unrestricted one"""
+        """Fail closed: a type document that cannot name its Type is not taken for a readable one"""
         type_document: dict[str, Any] = _type_readable_by_reader()
         del type_document[TypeSchemaKey.PUBLIC_ID.value]
 

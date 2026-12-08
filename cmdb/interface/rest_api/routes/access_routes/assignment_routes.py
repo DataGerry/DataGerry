@@ -32,10 +32,6 @@ from cmdb.framework.access_rules import AccessRuleMessage, RoleReader
 from cmdb.models.user_model import CmdbUser
 from cmdb.models.access_model import AccessAssignmentKey, CmdbAccessAssignment
 from cmdb.utils import keep_omitted_keys
-from cmdb.interface.rest_api.routes.access_routes.access_change_guard import (
-    assignment_delete_effect,
-    guard_assignment_write,
-)
 from cmdb.interface.rest_api.routes.access_routes.access_delegation import (
     DelegatedRole,
     abort_if_assignment_beyond_caller,
@@ -67,7 +63,6 @@ from cmdb.interface.rest_api.routes.access_routes.access_route_constants import 
     ASSIGNMENT_SIMULATE_SCHEMA,
     ASSIGNMENT_UPDATE_SCHEMA,
     AccessRightName,
-    AccessUsageKey,
 )
 from cmdb.interface.rest_api.routes.access_routes.access_routes_helper import (
     create_response,
@@ -185,7 +180,7 @@ def create_assignment(data: dict[str, Any], request_user: CmdbUser) -> Response:
         request_user (CmdbUser): The caller
 
     Raises:
-        HTTPException: 400 for a body failing the schema or the write rules, or locking a Type; 403 for a group of
+        HTTPException: 400 for a body failing the schema or the write rules; 403 for a group of
             the caller's given more than the caller holds, or a delegate's role beyond their own access
 
     Returns:
@@ -194,7 +189,6 @@ def create_assignment(data: dict[str, Any], request_user: CmdbUser) -> Response:
     change: ChangeContext = ChangeContext(request_user, HistoryKind.ASSIGNMENT, take_comment(data))
     manager: AccessAssignmentsManager = _manager(request_user)
     payload: dict[str, Any] = _judged(manager, request_user, data)
-    guard_assignment_write(request_user, None, payload)
 
     return create_response(manager, CmdbAccessAssignment, payload, _taken(payload), change)
 
@@ -317,9 +311,9 @@ def update_assignment(public_id: int, data: dict[str, Any], request_user: CmdbUs
         request_user (CmdbUser): The caller
 
     Raises:
-        HTTPException: 404 when it does not exist; 400 for a body failing the schema or the write rules, locking a
-            Type or opening one without ``unrestrict=true``; 403 for a group of the caller's given more than the caller
-            holds, or a delegate's role - before or after - beyond their own access
+        HTTPException: 404 when it does not exist; 400 for a body failing the schema or the write rules; 403 for a
+            group of the caller's given more than the caller holds, or a delegate's role - before or after - beyond
+            their own access
 
     Returns:
         UpdateSingleResponse: 202 with the assignment as stored
@@ -328,7 +322,6 @@ def update_assignment(public_id: int, data: dict[str, Any], request_user: CmdbUs
     manager: AccessAssignmentsManager = _manager(request_user)
     stored: dict[str, Any] = load_or_404(manager, public_id, LABEL)
     payload: dict[str, Any] = _judged(manager, request_user, keep_omitted_keys(data, stored), public_id, data, stored)
-    guard_assignment_write(request_user, stored, payload)
 
     return update_response(manager, CmdbAccessAssignment, public_id, payload, _taken(payload), change, stored)
 
@@ -341,16 +334,14 @@ def update_assignment(public_id: int, data: dict[str, Any], request_user: CmdbUs
 @handle_route_errors("while deleting the assignment with ID: {public_id}")
 def delete_assignment(public_id: int, request_user: CmdbUser) -> Response:
     """
-    HTTP `DELETE` route deleting an assignment - confirmed by ``?confirm=DELETE``; refused when it would lock a Type,
-    or open one without ``unrestrict=true`` (``GET .../usage`` tells which beforehand)
+    HTTP `DELETE` route deleting an assignment - confirmed by ``?confirm=DELETE``
 
     Args:
         public_id (int): The assignment's public_id
         request_user (CmdbUser): The caller
 
     Raises:
-        HTTPException: 404 when it does not exist; 400 without the confirmation, or naming the Types it would lock
-            or open
+        HTTPException: 404 when it does not exist; 400 without the confirmation
 
     Returns:
         DeleteSingleResponse: 202 with the assignment as it was stored
@@ -360,33 +351,5 @@ def delete_assignment(public_id: int, request_user: CmdbUser) -> Response:
     stored: dict[str, Any] = load_or_404(manager, public_id, LABEL)
     abort_unless_assignment_confirmed(LABEL, public_id)
     abort_unless_delegable(request_user, [_delegated(stored)])
-    guard_assignment_write(request_user, stored, None)
 
     return delete_response(manager, stored, change)
-
-
-@assignments_blueprint.route('/<int:public_id>/usage', methods=['GET', 'HEAD'])
-@insert_request_user
-@verify_api_access(required_api_level=ApiLevel.ADMIN)
-@assignments_blueprint.protect(auth=True, right=AccessRightName.VIEW.value)
-@handle_route_errors("while retrieving the usage of the assignment with ID: {public_id}")
-def get_assignment_usage(public_id: int, request_user: CmdbUser) -> Response:
-    """
-    HTTP `GET`/`HEAD` route for what deleting an assignment would do: the Types it would leave readable by no group
-    (the delete is refused) and the Types it would open to every group (the delete needs ``unrestrict=true``)
-
-    Args:
-        public_id (int): The assignment's public_id
-        request_user (CmdbUser): The caller
-
-    Raises:
-        HTTPException: 404 when it does not exist
-
-    Returns:
-        GetSingleResponse: ``{locked_type_ids: [...], opened_type_ids: [...]}``, ascending
-    """
-    stored: dict[str, Any] = load_or_404(_manager(request_user), public_id, LABEL)
-    locked, opened = assignment_delete_effect(request_user, stored)
-
-    return GetSingleResponse({AccessUsageKey.LOCKED_TYPE_IDS.value: locked,
-                              AccessUsageKey.OPENED_TYPE_IDS.value: opened}, body=request_wants_body()).make_response()

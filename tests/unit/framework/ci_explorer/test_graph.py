@@ -151,8 +151,8 @@ def _managers(
         linked_objects (list | None): The neighbour CmdbObjects
         types (list | None): The CmdbType documents of every object in scope
         location (dict | None): The dg_location of the target, if any
-        locked_type_ids (Iterable[int]): The Types restricted with nobody granted anything - every other Type is
-            unrestricted
+        locked_type_ids (Iterable[int]): The Types restricted with nobody granted anything - every other Type allows
+            everyone (the stub's default)
         monkeypatch (pytest.MonkeyPatch | None): When given, the access engine answers from those access rules - so
             both the up-front denial and the per-object pass see the same truth
 

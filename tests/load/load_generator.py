@@ -21,14 +21,15 @@ The load database's content: a seeded, reproducible CMDB of one tier's size
 and computes every object's ``_scope`` block with the real ``ObjectScopeBlocks.refresh`` - the block is derived data
 and must equal what the object writes compute.
 
-What one tier holds: the support Types (location, supernet, subnet, person, person group - open: no role
-names them, as in an installation that restricts only its asset Types) and ten device Types (restricted); a location
+What one tier holds: the support Types (location, supernet, subnet, person, person group - every load group views
+them through one role) and ten device Types; a location
 tree five levels deep (every placed device with its own node, as the object writes keep it); supernets with their
 subnets (enough for a unique address per device); persons (the first ones linked to the users) and person groups;
 devices carrying a location, an owner, an interface row in a subnet, a field of the field class ``compliance`` and a
 ``system`` field only a Field Rule writes; object relations (one anchor device
-related to many); 100 user groups with one user each and a user in three groups; 300 assignments, a third of them
-conditional - the administrators' on every device Type. The probe groups (``ProbeKind``) hold one assignment each,
+related to many); 100 user groups with one user each and a user in three groups; 300 assignments on the device
+Types, a third of them conditional, and one view of the support Types per group - the administrators hold everything
+without an assignment. The probe groups (``ProbeKind``) hold one assignment each,
 of one scope kind, so a scenario measures that kind alone; the filler groups make up the rest
 """
 from collections.abc import Iterator, Sequence
@@ -40,9 +41,10 @@ from typing import Any
 from cmdb.database import MongoDatabaseManager
 from cmdb.manager import ObjectsManager
 from cmdb.manager.object_scope_blocks import ObjectScopeBlocks
+from cmdb.framework.scope_compiler import NOW_TOKEN
 from cmdb.framework.person_types.default_person_types import build_default_person_type
 from cmdb.models.access_model import CmdbAccessAssignment, CmdbFieldClass, CmdbScopeRole
-from cmdb.models.group_model import ADMIN_GROUP_ID, CmdbUserGroup
+from cmdb.models.group_model import CmdbUserGroup
 from cmdb.models.location_model.cmdb_location import CmdbLocation
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.object_relation_model.cmdb_object_relation import CmdbObjectRelation
@@ -88,6 +90,8 @@ PERSON_TYPE_ID: int = 4
 PERSON_GROUP_TYPE_ID: int = 5
 FIRST_DEVICE_TYPE_ID: int = 6
 DEVICE_TYPE_IDS: list[int] = list(range(FIRST_DEVICE_TYPE_ID, FIRST_DEVICE_TYPE_ID + DEVICE_TYPE_COUNT))
+SUPPORT_TYPE_IDS: list[int] = [LOCATION_TYPE_ID, SUPERNET_TYPE_ID, SUBNET_TYPE_ID, PERSON_TYPE_ID,
+                               PERSON_GROUP_TYPE_ID]
 
 HOSTS_RELATION_ID: int = 1
 LINKS_RELATION_ID: int = 2
@@ -134,11 +138,12 @@ class ProbeKind(BaseStrEnum):
     RELATED_TO = 'related_to'
     USER_TOKEN = 'user_token'
     MIXED = 'mixed'
+    OBJECT_KEYS = 'object_keys'
 
 
 class LoadRole(BaseStrEnum):
     """The scope roles of the load database"""
-    EVERYTHING = 'load: everything'
+    SUPPORT_VIEW = 'load: view support types'
     DEVICE_VIEW = 'load: view devices'
     DEVICE_EDIT = 'load: edit devices'
     DEVICE_CLASS = 'load: compliance editor'
@@ -624,6 +629,9 @@ def probe_scopes(layout: LoadLayout) -> dict[ProbeKind, Any]:
         ProbeKind.USER_TOKEN: [{'field': DeviceField.OWNER.value, 'op': 'equals', 'value': {'user': 'person'}}],
         ProbeKind.MIXED: [{'field': DeviceField.STATUS.value, 'op': 'in', 'value': sorted(MIXED_STATUSES)},
                           {'within': top_location}],
+        # The object's own keys - every generated object matches, the filter prunes nothing
+        ProbeKind.OBJECT_KEYS: [{'field': 'author_id', 'op': 'equals', 'value': AUTHOR_ID},
+                                {'field': 'creation_time', 'op': 'lt', 'value': NOW_TOKEN}],
     }
 
 
@@ -661,7 +669,7 @@ def role_documents() -> list[dict[str, Any]]:
                 'operations': operations, 'write_regular_fields': regular, 'field_classes': classes}
 
     return [
-        _role(LoadRole.EVERYTHING, DEVICE_TYPE_IDS, ALL_OPERATIONS, True, [COMPLIANCE_CLASS]),
+        _role(LoadRole.SUPPORT_VIEW, SUPPORT_TYPE_IDS, ['view'], False, []),
         _role(LoadRole.DEVICE_VIEW, DEVICE_TYPE_IDS, ['view'], False, []),
         _role(LoadRole.DEVICE_EDIT, DEVICE_TYPE_IDS, ALL_OPERATIONS, True, []),
         _role(LoadRole.DEVICE_CLASS, DEVICE_TYPE_IDS, ['view', 'edit'], False, [COMPLIANCE_CLASS]),
@@ -670,8 +678,8 @@ def role_documents() -> list[dict[str, Any]]:
 
 def assignment_slots(layout: LoadLayout) -> list[tuple[int, LoadRole, Any]]:
     """
-    Every assignment as (group, role, scope): the administrators' ``everything``, one per probe group, and the fillers
-    up to ``TOTAL_ASSIGNMENTS``, ``CONDITIONAL_ASSIGNMENTS`` of all of them conditional
+    Every assignment on the device Types as (group, role, scope): one per probe group, and the fillers up to
+    ``TOTAL_ASSIGNMENTS``, ``CONDITIONAL_ASSIGNMENTS`` of all of them conditional
 
     Args:
         layout (LoadLayout): The layout
@@ -681,7 +689,7 @@ def assignment_slots(layout: LoadLayout) -> list[tuple[int, LoadRole, Any]]:
     """
     scopes: dict[ProbeKind, Any] = probe_scopes(layout)
     probes: dict[ProbeKind, int] = probe_group_ids()
-    slots: list[tuple[int, LoadRole, Any]] = [(ADMIN_GROUP_ID, LoadRole.EVERYTHING, '*')]
+    slots: list[tuple[int, LoadRole, Any]] = []
     slots.extend((probes[kind], LoadRole.DEVICE_VIEW if kind == ProbeKind.RELATED_TO else LoadRole.DEVICE_EDIT,
                   scopes[kind]) for kind in ProbeKind)
     fillers: list[int] = list(range(FIRST_LOAD_GROUP_ID + len(ProbeKind), FIRST_LOAD_GROUP_ID + LOAD_GROUP_COUNT))
@@ -701,7 +709,7 @@ def assignment_slots(layout: LoadLayout) -> list[tuple[int, LoadRole, Any]]:
 
 def assignment_documents(layout: LoadLayout) -> list[dict[str, Any]]:
     """
-    The stored assignments
+    The stored assignments: the device Types' and, for every load group, the view of the support Types
 
     Args:
         layout (LoadLayout): The layout
@@ -709,9 +717,12 @@ def assignment_documents(layout: LoadLayout) -> list[dict[str, Any]]:
     Returns:
         list[dict[str, Any]]: The assignments
     """
+    support: list[tuple[int, LoadRole, Any]] = [(group_id, LoadRole.SUPPORT_VIEW, '*') for group_id in
+                                                range(FIRST_LOAD_GROUP_ID, FIRST_LOAD_GROUP_ID + LOAD_GROUP_COUNT)]
+
     return [{'public_id': public_id, 'group_id': group_id, 'role_id': ROLE_IDS[role], 'scope': scope,
              'description': ''}
-            for public_id, (group_id, role, scope) in enumerate(assignment_slots(layout), start=1)]
+            for public_id, (group_id, role, scope) in enumerate([*assignment_slots(layout), *support], start=1)]
 
 
 def group_documents() -> list[dict[str, Any]]:
@@ -832,7 +843,7 @@ def write_dataset(dbm: MongoDatabaseManager, db_name: str, tier: LoadTier, seed:
     _insert(dbm, db_name, CmdbRelation.COLLECTION, relation_documents(), dataset.counts)
     _insert(dbm, db_name, CmdbObjectRelation.COLLECTION, object_relation_documents(layout), dataset.counts)
     _insert(dbm, db_name, CmdbFieldClass.COLLECTION,
-            [{'public_id': 1, 'name': COMPLIANCE_CLASS, 'label': 'Compliance', 'description': ''}], dataset.counts)
+            [{'public_id': 1, 'name': COMPLIANCE_CLASS, 'description': ''}], dataset.counts)
     _insert(dbm, db_name, CmdbUserGroup.COLLECTION, group_documents(), dataset.counts)
     users: list[dict[str, Any]] = user_documents()
     _insert(dbm, db_name, CmdbUser.COLLECTION, users, dataset.counts)

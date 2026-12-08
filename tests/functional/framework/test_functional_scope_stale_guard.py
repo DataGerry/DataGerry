@@ -33,6 +33,7 @@ import pytest
 
 from cmdb.database import MongoDatabaseManager
 from cmdb.models.access_model import CmdbAccessAssignment, CmdbFieldRule, CmdbScopeRole
+from cmdb.models.group_model import CmdbUserGroup
 from cmdb.models.section_template_model.cmdb_section_template import CmdbSectionTemplate
 from cmdb.models.type_model import CmdbType, SectionType
 from cmdb.framework.scope_compiler import ScopeMessage
@@ -45,7 +46,6 @@ TEMPLATE_ID: int = 9964
 ROLE_ID: int = 9965
 ASSIGNMENT_ID: int = 9966
 GROUP_ID: int = 9967
-ADMIN_ROLE_ID: int = 9968
 TEMPLATE_NAME: str = 'fn-scope-template'
 NEW_TYPE_NAME: str = 'fn-scope-new-type'
 RULE_ID: int = 9969
@@ -70,7 +70,7 @@ def _type(type_id: int, host_kind: str = 'text', with_template: bool = True) -> 
 
 @pytest.fixture(name='db', autouse=True)
 def fixture_db(database_manager: MongoDatabaseManager, database_name: str) -> Iterator[Any]:
-    """The Types, the global template, the role on TYPE_ID and its conditional assignment"""
+    """The Types, the global template, the role on TYPE_ID, its user group and its conditional assignment"""
     database = database_manager.connector.client[database_name]
     database[CmdbSectionTemplate.COLLECTION].insert_one({
         'public_id': TEMPLATE_ID, 'name': TEMPLATE_NAME, 'label': 'Badge', 'type': SectionType.SECTION.value,
@@ -80,16 +80,10 @@ def fixture_db(database_manager: MongoDatabaseManager, database_name: str) -> It
     database[CmdbScopeRole.COLLECTION].insert_one({'public_id': ROLE_ID, 'name': 'fn-scope-role', 'description': '',
                                                    'types': [TYPE_ID], 'operations': ['view'],
                                                    'write_regular_fields': False, 'field_classes': []})
-    # The administrators keep every operation on the three Types: a conditional assignment restricts its Types, and
-    # only an unconditional view keeps a Type readable
-    database[CmdbScopeRole.COLLECTION].insert_one({'public_id': ADMIN_ROLE_ID, 'name': 'fn-scope-admin',
-                                                   'description': '', 'types': [TYPE_ID, OTHER_TYPE_ID, PLAIN_TYPE_ID],
-                                                   'operations': ['view', 'create', 'edit', 'delete'],
-                                                   'write_regular_fields': True, 'field_classes': []})
-    database[CmdbAccessAssignment.COLLECTION].insert_many([
-        {'public_id': ASSIGNMENT_ID, 'group_id': GROUP_ID, 'role_id': ROLE_ID, 'scope': SCOPE, 'description': ''},
-        {'public_id': ASSIGNMENT_ID + 10, 'group_id': 1, 'role_id': ADMIN_ROLE_ID, 'scope': '*', 'description': ''},
-    ])
+    database[CmdbUserGroup.COLLECTION].insert_one({'public_id': GROUP_ID, 'name': 'fn-scope-group', 'label': 'G',
+                                                   'rights': []})
+    database[CmdbAccessAssignment.COLLECTION].insert_one(
+        {'public_id': ASSIGNMENT_ID, 'group_id': GROUP_ID, 'role_id': ROLE_ID, 'scope': SCOPE, 'description': ''})
 
     yield database
 
@@ -97,6 +91,7 @@ def fixture_db(database_manager: MongoDatabaseManager, database_name: str) -> It
     database[CmdbType.COLLECTION].delete_many({'public_id': {'$in': [TYPE_ID, OTHER_TYPE_ID, PLAIN_TYPE_ID]}})
     database[CmdbScopeRole.COLLECTION].delete_many({})
     database[CmdbAccessAssignment.COLLECTION].delete_many({})
+    database[CmdbUserGroup.COLLECTION].delete_many({'public_id': GROUP_ID})
     database[CmdbFieldRule.COLLECTION].delete_many({})
     database[CmdbType.COLLECTION].delete_many({'name': {'$in': [NEW_TYPE_NAME]}})
 
@@ -166,7 +161,7 @@ def test_a_role_update_adding_a_type_without_a_field_passes(rest_api) -> None:
 
 def test_a_condition_on_a_field_the_role_does_not_carry_is_refused_on_save(rest_api) -> None:
     """The save judges the conditions against the role's Types - the guard's own resolution"""
-    response = rest_api.post('/access/assignments', json={'group_id': 1, 'role_id': ROLE_ID,
+    response = rest_api.post('/access/assignments', json={'group_id': GROUP_ID, 'role_id': ROLE_ID,
                                                           'scope': [{'field': 'gone', 'op': 'exists'}]})
 
     assert response.status_code == HTTPStatus.BAD_REQUEST

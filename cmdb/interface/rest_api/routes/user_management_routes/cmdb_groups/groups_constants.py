@@ -69,6 +69,12 @@ GROUP_CREATED_NOT_READABLE_MSG: str = "Could not retrieve the created UserGroup 
 # be deleted - checked before anything is written
 GROUP_ADMIN_MEMBER_MSG: str = "This UserGroup cannot be deleted because the admin user is part of it!"
 
+# The delete of a protected bootstrap group: the administrator group everywhere, the default user group in the cloud
+GROUP_PROTECTED_MSG: str = "Deletion of the UserGroup with ID:{public_id} is not allowed!"
+GROUP_CLOUD_DEFAULT_MSG: str = (
+    "The UserGroup with ID:{public_id} is a default group of the cloud edition and cannot be deleted!"
+)
+
 # Server error (HTTP 500) when a failed group delete could not be fully undone, with the writes still in effect
 GROUP_DELETE_UNDO_INCOMPLETE_MSG: str = (
     "The UserGroup delete failed and could not be fully undone - still in effect: {residue}"
@@ -100,7 +106,5 @@ class GroupUsageKey(BaseStrEnum):
     SOLE_MEMBERS = 'sole_members'
     LDAP_DEFAULT_GROUP = 'ldap_default_group'
     LDAP_GROUP_MAPPINGS = 'ldap_group_mappings'
-    LOCKED_TYPE_IDS = 'locked_type_ids'
-    OPENED_TYPE_IDS = 'opened_type_ids'
     ASSIGNMENT_IDS = 'assignment_ids'
     BLOCKS_DELETE = 'blocks_delete'

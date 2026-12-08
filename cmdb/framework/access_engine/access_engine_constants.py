@@ -43,11 +43,11 @@ class AccessDecisionStep(BaseStrEnum):
     The step that decided an access decision - what a trace names as the reason
 
     Values:
-        UNRESTRICTED: Allowed - no assignment restricts the object's Type
+        ADMINISTRATOR: Allowed - the user is in the administrator group, which holds every access
         SCOPE: Decided by the assignments - one of the user's grants the operation on the Type, or none does
         FIELD_CLASS: Refused - a changed field is one the roles granting the operation may not write
     """
-    UNRESTRICTED = 'unrestricted'
+    ADMINISTRATOR = 'administrator'
     SCOPE = 'scope'
     FIELD_CLASS = 'field_class'
 
@@ -121,13 +121,13 @@ class ExplainStep(BaseStrEnum):
         USER_INACTIVE: Refused - the user may not log in
         FUNCTIONAL_RIGHT: Refused - the user's groups lack the object right of the operation
         TYPE_INACTIVE: Refused - a write on an object of a deactivated Type
-        UNRESTRICTED / SCOPE / FIELD_CLASS: The engine's step - every ``AccessDecisionStep`` under its own name and
+        ADMINISTRATOR / SCOPE / FIELD_CLASS: The engine's step - every ``AccessDecisionStep`` under its own name and
             value (a test pins them; ``explain_operation`` reads the engine's step through this enum)
     """
     USER_INACTIVE = 'user_inactive'
     FUNCTIONAL_RIGHT = 'functional_right'
     TYPE_INACTIVE = 'type_inactive'
-    UNRESTRICTED = 'unrestricted'
+    ADMINISTRATOR = 'administrator'
     SCOPE = 'scope'
     FIELD_CLASS = 'field_class'
 

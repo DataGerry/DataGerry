@@ -46,7 +46,7 @@ from cmdb.framework.media_library.media_file_keys import (
     MEDIA_FILE_FILENAME_PARENT_INDEX_NAME,
 )
 from cmdb.models.user_model import CmdbUser
-from cmdb.models.group_model import CmdbUserGroup
+from cmdb.models.group_model import ADMIN_GROUP_ID, USER_GROUP_ID, CmdbUserGroup
 from cmdb.models.user_management_constants import __FIXED_GROUPS__
 
 from cmdb.errors.database import DocumentInsertError, DocumentUpdateError
@@ -749,6 +749,40 @@ class TestTheSeedersRunOnEveryPass:
             validator.init_management_collections()
 
         groups_manager_cls.return_value.insert_group.assert_not_called()
+
+
+class TestTheDeletableUserGroup:
+    """On premise the default user group is an ordinary group once installed: seeded with the collection only"""
+
+    @staticmethod
+    def _inserted_ids(dbm: MagicMock, monkeypatch: pytest.MonkeyPatch, on_premise: bool,
+                      existing: list[str]) -> list[int]:
+        """The fixed group ids one pass inserts, none of them stored yet"""
+        monkeypatch.setattr(cv_module, 'USER_MANAGEMENT_COLLECTION', [CmdbUserGroup])
+        validator: CollectionValidator = CollectionValidator(DB_NAME, dbm, on_premise=on_premise)
+        validator.get_all_db_collections = MagicMock(return_value=existing)
+        validator._reconcile_collection_indexes = MagicMock()
+        dbm.get_collection.return_value.find_one.return_value = None
+
+        with patch(f'{MODULE}.GroupsManager') as groups_manager_cls:
+            validator.init_management_collections()
+
+        return [call.args[0].public_id for call in groups_manager_cls.return_value.insert_group.call_args_list]
+
+    def test_a_fresh_on_premise_install_seeds_both(self, dbm: MagicMock, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The pass creating the collection"""
+        assert self._inserted_ids(dbm, monkeypatch, True, []) == [ADMIN_GROUP_ID, USER_GROUP_ID]
+
+    def test_a_deleted_user_group_stays_deleted_on_premise(self, dbm: MagicMock,
+                                                           monkeypatch: pytest.MonkeyPatch) -> None:
+        """A later pass restores the administrator group only"""
+        assert self._inserted_ids(dbm, monkeypatch, True, [CmdbUserGroup.COLLECTION]) == [ADMIN_GROUP_ID]
+
+    def test_a_cloud_tenant_restores_both(self, dbm: MagicMock, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The user group is protected there - restored like the administrator group"""
+        inserted: list[int] = self._inserted_ids(dbm, monkeypatch, False, [CmdbUserGroup.COLLECTION])
+
+        assert inserted == [ADMIN_GROUP_ID, USER_GROUP_ID]
 
 
 class TestTheDefaultAdminUser:

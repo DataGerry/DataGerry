@@ -37,6 +37,7 @@ from cmdb.interface.rest_api.routes.access_routes.field_protection_helper import
     REGULAR_FIELD_LABEL,
     SYSTEM_FIELD_ADMIN_ONLY_MESSAGE,
     abort_unless_field_change_within_reach,
+    field_change_beyond_reach,
 )
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -152,3 +153,24 @@ def test_only_the_types_beyond_are_named(load: MagicMock) -> None:
     refusal = _refused([OTHER_TYPE, HELD_TYPE], FINANCE, None)
 
     assert f'[{OTHER_TYPE}]' in refusal.description
+
+
+class TestTheRefusalAsText:
+    """field_change_beyond_reach - the same judgement, answered as text so several fields share one 403"""
+
+    def test_a_field_within_reach_is_none(self, load: MagicMock) -> None:
+        """Nothing to refuse"""
+        assert field_change_beyond_reach(_user(), [HELD_TYPE], FIELD, None, None) is None
+        load.assert_called_once()
+
+    def test_a_field_beyond_reach_is_the_403_s_text(self, load: MagicMock) -> None:
+        """Word for word what the abort says"""
+        text = field_change_beyond_reach(_user(), [HELD_TYPE, OTHER_TYPE], FIELD, None, None)
+
+        assert text == _refused([HELD_TYPE, OTHER_TYPE], None, None).description
+        assert text == FIELD_BEYOND_REACH_MESSAGE.format(field=FIELD, type_ids=[OTHER_TYPE])
+
+    def test_an_administrator_is_none_and_reads_nothing(self, load: MagicMock) -> None:
+        """Exempt"""
+        assert field_change_beyond_reach(_user(ADMIN_GROUP_ID), [OTHER_TYPE], FIELD, None, None) is None
+        load.assert_not_called()

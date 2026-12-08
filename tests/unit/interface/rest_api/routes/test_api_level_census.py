@@ -190,7 +190,6 @@ ROUTE_EXCEPTIONS: dict[str, dict[str, str]] = {
                                            'get_scope_role_usage': ADMIN},
     'access_routes/scope_filter_routes.py': {'get_scope_filters': ADMIN, 'get_scope_filter': ADMIN},
     'access_routes/assignment_routes.py': {'get_assignments': ADMIN, 'get_assignment': ADMIN,
-                                           'get_assignment_usage': ADMIN,
                                            # Judges a scope, writes nothing - a read of the access rules
                                            'check_assignment_scope': ADMIN, 'simulate_assignment_route': ADMIN},
     'access_routes/field_protection_routes.py': {'get_field_protection': ADMIN, 'test_field_pattern': ADMIN},

@@ -211,9 +211,10 @@ PLAIN_SERVERS_ASSIGNMENT: int = 9944
 FULL_EDITOR_ASSIGNMENT: int = 9945
 ROLE_EDITOR_RIGHTS: list[str] = ['base.access.view', 'base.access.scoperole.edit']
 FULL_EDITOR_RIGHTS: list[str] = [*ROLE_EDITOR_RIGHTS, 'base.access.assignment.edit']
-WIDENED: dict[str, Any] = {'operations': ['view', 'edit']}
+WIDENED: dict[str, Any] = {'operations': ['view', 'edit'], 'write_regular_fields': True}
 ASSIGNED_BEYOND: str = AccessRuleMessage.ASSIGNED_ROLE_BEYOND_REACH.value.format(
-    role_id=PLAIN_SERVERS_ROLE, group_ids=[PLAIN_GROUP_ID], beyond=f'edit on Types [{SERVER_TYPE_ID}]')
+    role_id=PLAIN_SERVERS_ROLE, group_ids=[PLAIN_GROUP_ID],
+    beyond=f'edit on Types [{SERVER_TYPE_ID}]; writing fields on Types [{SERVER_TYPE_ID}]')
 
 
 @pytest.fixture(name='role_editors')

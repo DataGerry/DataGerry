@@ -71,7 +71,7 @@ class TestTypeChecks:
 
     @pytest.mark.parametrize('type_id', NOT_IDS, ids=NOT_ID_NAMES)
     def test_no_id_is_refused_unasked(self, engine: dict[str, Any], type_id: Any) -> None:
-        """Fail closed: a Type read without its id never passes as an unrestricted one"""
+        """Fail closed: a Type read without its id never passes as a readable one"""
         assert access_guards.type_id_reachable(USER, VIEW, type_id) is False
         assert engine['asked'] == []
 

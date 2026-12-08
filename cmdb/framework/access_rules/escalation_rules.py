@@ -21,7 +21,7 @@ A scope role assigned to one of the caller's own groups - by an assignment write
 assigned to one - may grant only what the caller's own grants already allow: each operation on each of its Types,
 and writing fields wherever it grants a writing operation with ``write_regular_fields``, and each field class it
 grants wherever it grants a writing operation. A role on every Type needs the operation on every
-restricted Type. Judged against the caller's grants before the write
+Type. Judged against the caller's grants before the write
 
 An assignment is judged with its scope: inside it, the caller's conditional assignments whose every condition the
 scope carries grant in full (``grants_within_scope``). So a role held only within a condition can be handed on
@@ -44,24 +44,22 @@ from cmdb.framework.access_rules.access_rule_constants import AccessRuleMessage,
 # -------------------------------------------------------------------------------------------------------------------- #
 
 
-def types_beyond(allowed: TypeSet, restricted: TypeSet, role_types: TypeSet) -> TypeSet:
+def types_beyond(allowed: TypeSet, role_types: TypeSet) -> TypeSet:
     """
-    The role's Types the caller is not allowed - an unrestricted Type is allowed to everyone
+    The role's Types the caller is not allowed
 
     Args:
-        allowed (TypeSet): The restricted Types the caller holds the permission on
-        restricted (TypeSet): The restricted Types
+        allowed (TypeSet): The Types the caller holds the permission on
         role_types (TypeSet): The Types the role names
 
     Returns:
-        TypeSet: Every Type when the role names every Type and the caller lacks a restricted one; else the role's
-            restricted ids the caller lacks; empty when nothing is beyond
+        TypeSet: Every Type when the role names every Type and the caller does not hold every Type; else the role's
+            ids the caller lacks; empty when nothing is beyond
     """
     if role_types.every_type:
-        return TypeSet() if allowed.covers(restricted) else TypeSet.everything()
+        return TypeSet() if allowed.every_type else TypeSet.everything()
 
-    return TypeSet.of(type_id for type_id in role_types.ids
-                      if restricted.contains(type_id) and not allowed.contains(type_id))
+    return TypeSet.of(type_id for type_id in role_types.ids if not allowed.contains(type_id))
 
 
 def beyond_reach(grants: AccessGrants, role: Mapping[str, Any]) -> list[str]:
@@ -81,7 +79,7 @@ def beyond_reach(grants: AccessGrants, role: Mapping[str, Any]) -> list[str]:
     beyond: list[str] = []
 
     for operation in [member for member in ScopeOperation if member in operations]:
-        lacking: TypeSet = types_beyond(grants.granted[operation], grants.restricted, role_types)
+        lacking: TypeSet = types_beyond(grants.granted[operation], role_types)
 
         if not lacking.is_empty():
             beyond.append(ReachPart.OPERATION.value.format(operation=operation.value, types=_types_text(lacking)))
@@ -90,7 +88,7 @@ def beyond_reach(grants: AccessGrants, role: Mapping[str, Any]) -> list[str]:
 
     if role.get(ScopeRoleKey.WRITE_REGULAR_FIELDS.value) is True and writing:
         lacking_fields: TypeSet = TypeSet.union_of(
-            types_beyond(grants.regular_write[operation], grants.restricted, role_types) for operation in writing
+            types_beyond(grants.regular_write[operation], role_types) for operation in writing
         )
 
         if not lacking_fields.is_empty():
@@ -98,7 +96,7 @@ def beyond_reach(grants: AccessGrants, role: Mapping[str, Any]) -> list[str]:
 
     for field_class in (sorted(role.get(ScopeRoleKey.FIELD_CLASSES.value) or []) if writing else []):
         lacking_class: TypeSet = TypeSet.union_of(
-            types_beyond(class_types(grants, operation, field_class), grants.restricted, role_types)
+            types_beyond(class_types(grants, operation, field_class), role_types)
             for operation in writing
         )
 
@@ -118,8 +116,11 @@ def class_types(grants: AccessGrants, operation: ScopeOperation, field_class: st
         field_class (str): The class
 
     Returns:
-        TypeSet: Those Types
+        TypeSet: Those Types - every Type for an administrator
     """
+    if grants.administrator:
+        return TypeSet.everything()
+
     return TypeSet.union_of(entry.types for entry in grants.entries
                             if not entry.conditional and operation in entry.operations
                             and field_class in entry.field_classes)

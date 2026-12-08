@@ -16,9 +16,9 @@
 """
 Functional tests for the person selector on the CmdbObject routes
 
-Seeds a person type, a group type, a person type only the admin group may VIEW, an owning type with ``owner`` (one
-person, required) and ``members`` (several persons and groups), and an editor whose group holds the object rights.
-Pinned:
+Seeds a person type, a group type, a person type no role names (only the administrators view it), an owning type with
+``owner`` (one person, required) and ``members`` (several persons and groups), and an editor whose group holds the
+object rights and every operation on every seeded type but the hidden one. Pinned:
 
   - a write storing a sound selection is accepted; a wrong shape, an unknown id and a kind the selector does not select
     are 400s; a hidden person is a 403 for the editor
@@ -37,7 +37,6 @@ import pytest
 from cmdb.database import MongoDatabaseManager
 from cmdb.models.access_model import ScopeOperation
 from cmdb.models.group_model import CmdbUserGroup
-from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.right_model.right_constants import ObjectRightName
 from cmdb.models.type_model import CmdbType
@@ -139,8 +138,9 @@ def fixture_seeded(database_manager: MongoDatabaseManager, database_name: str) -
                                            'rights': [right.value for right in ObjectRightName]})
     collections[CmdbUser].insert_one({'public_id': EDITOR, 'user_name': 'fn-editor', 'active': True,
                                       'group_ids': [EDITOR_GROUP], 'registration_time': datetime.now(timezone.utc)})
-    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
-                                            [HIDDEN_TYPE], ALL_OPERATIONS)
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], EDITOR_GROUP,
+                                            [type_id for type_id in TYPE_IDS if type_id != HIDDEN_TYPE],
+                                            ALL_OPERATIONS)
     yield collections[CmdbObject]
     remove_type_access(database_manager.connector.client[database_name], access)
     _purge()

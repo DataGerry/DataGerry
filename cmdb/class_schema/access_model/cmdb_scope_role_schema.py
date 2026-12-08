@@ -19,7 +19,8 @@ Validation schema for CmdbScopeRole
 A CmdbScopeRole bundles what the permission system grants on a set of Types (collection ``access.scopeRoles``):
 the operations - one set for all its Types - and which fields it may write, the regular ones and those of the named
 field classes. Its Types are every Type (``*``, later ones included) or a list of Type ids; an empty list and an empty
-operation set are legal, a role then grants nothing.
+operation set are legal, a role then grants nothing. A role granting create or edit must choose its fields - the
+regular ones, a field class or both; that rule spans two keys, so the write rules judge it, not this schema.
 
 This module is the single source of the document's Cerberus validation schema,
 consumed as CmdbScopeRole.SCHEMA.

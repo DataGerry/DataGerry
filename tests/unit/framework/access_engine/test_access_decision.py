@@ -18,8 +18,10 @@ Unit tests for cmdb.framework.access_engine.access_decision
 
 Each operation is judged on its states - view and delete the stored object, create the new one, edit both; a missing
 state is a caller's mistake (ValueError). A denied Type answers the scope step with that Type; a write changing a field
-the granting roles may not write answers the field step with the refused names - an unchanged form passes; an
-unrestricted Type answers the unrestricted step. A trace names the granting assignments; can() reads the grants once
+the granting roles may not write answers the field step with the refused names - an unchanged form passes. A Type
+nothing grants is denied (deny by default); an administrator is allowed every operation on every Type by the
+administrator step and writes every field but a system one. A trace names the granting assignments; can() reads the
+grants once
 """
 from typing import Any
 from unittest.mock import MagicMock
@@ -34,6 +36,7 @@ from cmdb.framework.access_engine import (
     AccessDecision,
     AccessDecisionStep,
     AccessGrants,
+    administrator_grants,
     build_grants,
     can,
     decide,
@@ -41,7 +44,7 @@ from cmdb.framework.access_engine import (
     refusal_message,
     refused_fields,
 )
-from cmdb.models.access_model import ScopeOperation
+from cmdb.models.access_model import SYSTEM_FIELD_CLASS, ScopeOperation
 from cmdb.models.user_model import CmdbUser
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -56,7 +59,7 @@ EDIT = ScopeOperation.EDIT
 DELETE = ScopeOperation.DELETE
 SCOPE = AccessDecisionStep.SCOPE
 FIELD_CLASS = AccessDecisionStep.FIELD_CLASS
-UNRESTRICTED = AccessDecisionStep.UNRESTRICTED
+ADMINISTRATOR = AccessDecisionStep.ADMINISTRATOR
 
 # Servers: view + create + edit + delete, regular fields written (41) and view again (43); routers: view + edit + delete
 # but no regular field (42)
@@ -71,7 +74,7 @@ GRANTS: AccessGrants = build_grants(
      {'public_id': 33, 'types': [SERVER_TYPE_ID], 'operations': ['view'], 'write_regular_fields': False}],
     [USER_GROUP_ID],
 )
-# Servers and routers restricted by another group's role; the user holds nothing - only the free Type is open
+# Servers and routers granted to another group's role; the user holds nothing
 NO_GRANTS: AccessGrants = build_grants(
     [], [{'public_id': 31, 'types': [SERVER_TYPE_ID, ROUTER_TYPE_ID], 'operations': ['view']}], [USER_GROUP_ID])
 
@@ -162,11 +165,29 @@ class TestScopeStep:
         assert decide(GRANTS, VIEW, before=_object(SERVER_TYPE_ID)) == AccessDecision(True, VIEW, SCOPE,
                                                                                       SERVER_TYPE_ID)
 
-    def test_an_unrestricted_type(self) -> None:
-        """Nobody restricts it - every operation, every field"""
-        decision: AccessDecision = decide(NO_GRANTS, CREATE, after=_object(FREE_TYPE_ID))
+    def test_a_type_no_role_names_is_denied(self) -> None:
+        """Deny by default - the user holds servers and routers, not the free Type"""
+        decision: AccessDecision = decide(GRANTS, CREATE, after=_object(FREE_TYPE_ID))
 
-        assert decision == AccessDecision(True, CREATE, UNRESTRICTED, FREE_TYPE_ID)
+        assert decision == AccessDecision(False, CREATE, SCOPE, FREE_TYPE_ID)
+
+    @pytest.mark.parametrize('operation', list(ScopeOperation), ids=lambda operation: operation.value)
+    def test_an_administrator_is_allowed_by_the_administrator_step(self, operation: ScopeOperation) -> None:
+        """Every operation, on a Type no role names, every field written"""
+        before: dict[str, Any] = _object(FREE_TYPE_ID, 'a')
+        after: dict[str, Any] = _object(FREE_TYPE_ID, 'b')
+
+        decision: AccessDecision = decide(administrator_grants(), operation, before, after,
+                                          field_classes={'hostname': 'secret'})
+
+        assert decision == AccessDecision(True, operation, ADMINISTRATOR, FREE_TYPE_ID)
+
+    def test_an_administrator_writes_no_system_field(self) -> None:
+        """No user writes a system field"""
+        decision: AccessDecision = decide(administrator_grants(), EDIT, _object(FREE_TYPE_ID, 'a'),
+                                          _object(FREE_TYPE_ID, 'b'), field_classes={'hostname': SYSTEM_FIELD_CLASS})
+
+        assert decision == AccessDecision(False, EDIT, FIELD_CLASS, FREE_TYPE_ID, ('hostname',))
 
     def test_a_denied_type_names_itself(self) -> None:
         """Create on servers is granted nowhere in NO_GRANTS"""
@@ -174,11 +195,11 @@ class TestScopeStep:
                                                                                           SERVER_TYPE_ID)
 
     @pytest.mark.parametrize('before_type, after_type, denied', [
-        (FREE_TYPE_ID, SERVER_TYPE_ID, SERVER_TYPE_ID), (SERVER_TYPE_ID, FREE_TYPE_ID, SERVER_TYPE_ID),
+        (FREE_TYPE_ID, SERVER_TYPE_ID, FREE_TYPE_ID), (SERVER_TYPE_ID, FREE_TYPE_ID, FREE_TYPE_ID),
     ], ids=['into-reach', 'out-of-reach'])
     def test_edit_judges_both_states(self, before_type: int, after_type: int, denied: int) -> None:
-        """Nobody moves an object out of or into a Type they may not edit"""
-        decision: AccessDecision = decide(NO_GRANTS, EDIT, _object(before_type), _object(after_type))
+        """Nobody moves an object out of or into a Type they may not edit - the servers are edited, the free Type not"""
+        decision: AccessDecision = decide(GRANTS, EDIT, _object(before_type), _object(after_type))
 
         assert (decision.allowed, decision.step, decision.type_id) == (False, SCOPE, denied)
 

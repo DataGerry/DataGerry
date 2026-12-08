@@ -20,10 +20,13 @@ Each condition must name a comparable field (``KIND_OPERATORS``: not password, l
 multi-data section) with an operator its kind takes. Each value is cast to the field's stored type: a text stays a text
 (a select / radio value must be one of the options), a number a number (a numeric text is read as one), an id a whole
 number, a checkbox true / false, a date a ``YYYY-MM-DD`` text - or a relative date ``{days_ago: n}``, kept as it is and
-resolved at every evaluation. A ``between`` needs its lower bound first. A user token (``{user: person}`` /
-``{user: groups}``) stands only on a person selector selecting that kind (PERSON / PERSON_GROUP) and is kept as it
-is - resolved per user when evaluated. The one-key blocks (``within``, ``in_network``) name no field and pass unchanged.
-Every problem is reported, none stops the rest
+resolved at every evaluation. A date - a Type date field, the creation or last edit time - also takes ``'${now}'``,
+the instant of the evaluation, but only by order (``lt``, ``lte``, ``gt``, ``gte``, ``between``); it is kept as it is.
+The author and the last editor take user ids. A ``between`` needs its lower bound first (a relative date or
+``'${now}'`` is ordered when evaluated). A user token (``{user: person}`` / ``{user: groups}``) stands only on a person
+selector selecting that kind (PERSON / PERSON_GROUP), ``{user: me}`` only on the author or the last editor in
+``equals`` / ``in``; a token is kept as it is - resolved per user when evaluated. The one-key blocks (``within``,
+``in_network``) name no field and pass unchanged. Every problem is reported, none stops the rest
 """
 import json
 import math
@@ -34,6 +37,11 @@ from cmdb.models.special_type_model.special_type_enum import SpecialType
 from cmdb.models.type_model import FieldType
 from cmdb.framework.scope_compiler.scope_compiler_constants import (
     DATE_FORMAT,
+    DATE_KINDS,
+    ME_OPERATORS,
+    NOW_OPERATORS,
+    NOW_TOKEN,
+    USER_KIND,
     ID_KINDS,
     MAX_SCOPE_INTEGER,
     KIND_OPERATORS,
@@ -140,13 +148,20 @@ def _cast_block(name: str, field: ScopeField, block: dict[str, Any]) -> tuple[li
     raw: Any = block[ScopeBlockKey.VALUE.value]
 
     if is_user_token(raw):
-        return _token_problems(name, field, raw[UserTokenKey.USER.value]), block
+        return _token_problems(name, field, raw[UserTokenKey.USER.value], operator), block
 
     values: list[Any] = raw if operator in LIST_OPERATORS | PAIR_OPERATORS else [raw]
     cast_values: list[Any] = []
     problems: list[str] = []
 
     for value in values:
+        if value == NOW_TOKEN and field.kind in DATE_KINDS:
+            if operator not in NOW_OPERATORS:
+                problems.append(ScopeMessage.NOW_NOT_FOR_OPERATOR.value.format(field=name, token=NOW_TOKEN))
+
+            cast_values.append(value)
+            continue
+
         try:
             cast_values.append(cast_value(field, value))
         except ValueMisfit as misfit:
@@ -168,18 +183,26 @@ def _cast_block(name: str, field: ScopeField, block: dict[str, Any]) -> tuple[li
     return [], {**block, ScopeBlockKey.VALUE.value: cast_value_or_list}
 
 
-def _token_problems(name: str, field: ScopeField, token: str) -> list[str]:
+def _token_problems(name: str, field: ScopeField, token: str, operator: ScopeOperator) -> list[str]:
     """
-    Judges a user token against its field: a person selector selecting what the token stands for
+    Judges a user token against its field: ``me`` on the author or the last editor in ``equals`` / ``in``; a person
+    token on a person selector selecting what it stands for
 
     Args:
         name (str): The field name
         field (ScopeField): The resolved field
-        token (str): ``person`` or ``groups``
+        token (str): ``person``, ``groups`` or ``me``
+        operator (ScopeOperator): The condition's operator - the field's kind took it
 
     Returns:
         list[str]: The problem, or none
     """
+    if token == UserToken.ME.value:
+        if field.kind != USER_KIND or operator not in ME_OPERATORS:
+            return [ScopeMessage.ME_NOT_FOR_FIELD.value.format(field=name)]
+
+        return []
+
     marker: str = TOKEN_MARKERS[token]
 
     if field.kind not in (FieldType.PERSON.value, MULTIPLE_PERSON_KIND) or marker not in field.selectable:
@@ -202,7 +225,7 @@ def cast_value(field: ScopeField, value: Any) -> Any:
     Returns:
         Any: The cast value - a relative date as it is
     """
-    if field.kind == FieldType.DATE.value:
+    if field.kind in DATE_KINDS:
         return value if is_relative_date(value) else _date_text(value)
 
     if is_relative_date(value):
@@ -368,8 +391,8 @@ def _whole_number(value: Any) -> int:
 
 def _out_of_order(bounds: list[Any]) -> bool:
     """
-    Whether a ``between`` pair has its lower bound above its upper bound - relative dates are not compared here (the
-    pair is ordered when evaluated)
+    Whether a ``between`` pair has its lower bound above its upper bound - relative dates and ``'${now}'`` are not
+    compared here (the pair is ordered when evaluated)
 
     Args:
         bounds (list[Any]): The two cast bounds
@@ -379,7 +402,7 @@ def _out_of_order(bounds: list[Any]) -> bool:
     """
     low, high = bounds
 
-    if is_relative_date(low) or is_relative_date(high):
+    if any(is_relative_date(bound) or bound == NOW_TOKEN for bound in bounds):
         return False
 
     return low > high

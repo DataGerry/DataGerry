@@ -40,6 +40,7 @@ import pytest
 
 from cmdb.database import MongoDatabaseManager
 from cmdb.manager import ObjectsManager
+from cmdb.models.access_model import ScopeOperation
 from cmdb.models.group_model import CmdbUserGroup
 from cmdb.models.group_model.group_constants import USER_GROUP_ID
 from cmdb.models.location_model.location_constants import RootLocationDefault
@@ -58,6 +59,7 @@ from cmdb.interface.rest_api.routes.relation_routes.relation_constants import (
 from cmdb.errors.manager import BaseManagerGetError
 from cmdb.errors.manager.objects_manager import ObjectsManagerGetError
 from tests.utils import location_acl_seed as seed
+from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 LIST_URL: str = '/object_relations/'
@@ -198,12 +200,18 @@ class TestTheRight:
         assert response.status_code == HTTPStatus.FORBIDDEN
         assert response.get_json()['message'] == RIGHT_REFUSAL.format(right=ObjectRelationRight.VIEW.value)
 
-    def test_the_default_group_reaches_the_tabs(self, rest_api) -> None:
-        """Seeded with the right, it reads the tabs of what it may read"""
+    def test_the_default_group_reaches_the_tabs(self, rest_api, database_manager: MongoDatabaseManager,
+                                                database_name: str) -> None:
+        """Seeded with the right and granted the seed's Types, it reads the tabs of what it may read"""
         default_user = CmdbUser(public_id=DEFAULT_USER_ID, user_name=DEFAULT_USER_NAME, active=True,
                                 group_ids=[USER_GROUP_ID])
+        database = database_manager.connector.client[database_name]
+        access: SeededAccess = seed_type_access(database, USER_GROUP_ID, seed.EDITOR_TYPE_IDS, [ScopeOperation.VIEW])
 
-        assert _counts(_tabs(rest_api, seed.VISIBLE_ID, user=default_user)) == {PARENT: 1}
+        try:
+            assert _counts(_tabs(rest_api, seed.VISIBLE_ID, user=default_user)) == {PARENT: 1}
+        finally:
+            remove_type_access(database, access)
 
 
 class TestTheBaseObject:

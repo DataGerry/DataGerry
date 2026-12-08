@@ -29,21 +29,20 @@ from .scope_filter_rules import scope_filter_name_taken, scope_filter_problems, 
 from .scope_role_rules import (
     unknown_type_ids,
     unknown_field_classes,
+    grants_field_writing,
+    roles_left_without_field_choice,
+    scope_role_field_choice_problem,
     scope_role_reference_problems,
     scope_role_name_taken,
 )
-from .assignment_rules import canonical_scope, assignment_reference_problems, assignment_taken, conditional_only
-from .escalation_rules import types_beyond, beyond_reach, own_reach_problem, delegation_problem, delegable_scopes
-from .type_access_states import (
-    TypeAccessState,
-    assigned_roles,
-    viewable_types,
-    type_states,
-    changed_types,
-    newly_restricted,
-    access_change_problems,
-    involved_types,
+from .assignment_rules import (
+    canonical_scope,
+    administrator_group_problems,
+    assignment_reference_problems,
+    assignment_taken,
+    conditional_only,
 )
+from .escalation_rules import types_beyond, beyond_reach, own_reach_problem, delegation_problem, delegable_scopes
 from .access_reference_rules import delete_group_assignments
 from .assignment_scope_rules import role_type_documents, judge_scope
 from .role_reader import RoleReader
@@ -110,25 +109,21 @@ __all__: list[str] = [
     'own_reach_problem',
     'delegation_problem',
     'delegable_scopes',
-    'TypeAccessState',
-    'assigned_roles',
-    'viewable_types',
-    'type_states',
-    'changed_types',
-    'newly_restricted',
-    'access_change_problems',
-    'involved_types',
     'clashes',
     'field_class_name_change',
     'field_class_name_taken',
     'unknown_type_ids',
     'unknown_field_classes',
+    'grants_field_writing',
+    'roles_left_without_field_choice',
+    'scope_role_field_choice_problem',
     'scope_role_reference_problems',
     'scope_role_name_taken',
     'scope_filter_name_taken',
     'scope_filter_problems',
     'canonical_scope_filter',
     'canonical_scope',
+    'administrator_group_problems',
     'assignment_reference_problems',
     'assignment_taken',
     'delete_group_assignments',

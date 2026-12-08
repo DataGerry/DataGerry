@@ -51,8 +51,8 @@ from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_
 # The access engine reads the stored access rules through the ManagerProvider - it needs the REST app's context
 pytestmark = pytest.mark.usefixtures('rest_api_app_context')
 
-READER_GROUP_ID: int = 1
-OTHER_GROUP_ID: int = 2
+READER_GROUP_ID: int = 98151
+OTHER_GROUP_ID: int = 98152
 READABLE_TYPE_ID: int = 98131
 DENIED_TYPE_ID: int = 98132
 CATEGORY_ID: int = 98133
@@ -64,7 +64,7 @@ HTTP_BAD_REQUEST: int = 400
 HTTP_FORBIDDEN: int = 403
 VIEW_ONLY: list[ScopeOperation] = [ScopeOperation.VIEW]
 
-READER: CmdbUser = CmdbUser(public_id=1, user_name='report-order-reader', active=True, group_ids=[READER_GROUP_ID])
+READER: CmdbUser = CmdbUser(public_id=98153, user_name='report-order-reader', active=True, group_ids=[READER_GROUP_ID])
 FIELDS: list[dict[str, Any]] = [
     {'type': FieldType.TEXT.value, 'name': 'dg-name', 'label': 'Name'},
     {'type': FieldType.REF_SECTION.value, 'name': REF_SECTION_FIELD, 'label': 'Section'},

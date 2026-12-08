@@ -58,6 +58,7 @@ from cmdb.interface.rest_api.routes.port_routes.port_cabling_constants import (
     PortCablingKey,
 )
 from cmdb.interface.rest_api.routes.port_routes.port_overview_constants import PortOverviewEntryKey
+from tests.utils.access_caller import AccessCaller, act_as, remove_access_caller, seed_access_caller
 from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -72,7 +73,7 @@ OBJ_PANEL: int = 8701
 OBJ_SWITCH: int = 8702
 OBJ_NAS: int = 8703
 OBJ_LONELY: int = 8704          # has ports, none of them cabled
-OBJ_DENIED: int = 8705          # cabled to the switch, of a type the admin group may not read
+OBJ_DENIED: int = 8705          # cabled to the switch, of a type the caller may not read
 MISSING_OBJECT: int = 8799
 
 PORT_WEB_1: int = 8800
@@ -97,7 +98,7 @@ CONN_SWITCH_DENIED: int = 8905
 
 ALL_TYPE_IDS: list[int] = [TYPE_DEVICE, TYPE_PANEL, TYPE_DENIED]
 
-# The only group the seeded role grants view on TYPE_DENIED - the requesting admin is not in it
+# The only group the seeded role grants view on TYPE_DENIED - the requesting caller is not in it
 DENIED_TYPE_READER_GROUP_ID: int = 99
 
 
@@ -189,11 +190,27 @@ def fixture_connector(database_manager) -> MongoConnector:
     return database_manager.connector
 
 
+@pytest.fixture(scope='module', name='caller')
+def fixture_caller(connector: MongoConnector, database_name: str):
+    """The caller outside the administrator group; removed after the module"""
+    database = connector.client.get_database(database_name)
+
+    yield seed_access_caller(database)
+
+    remove_access_caller(database)
+
+
+@pytest.fixture(autouse=True)
+def _as_caller(rest_api, monkeypatch: pytest.MonkeyPatch, caller: AccessCaller) -> None:
+    """Every request of a test is sent by the caller"""
+    act_as(monkeypatch, rest_api, caller.user)
+
+
 @pytest.fixture(scope='module', autouse=True)
-def setup_cabling_fixture(request, connector: MongoConnector, database_name):
+def setup_cabling_fixture(request, connector: MongoConnector, database_name, caller: AccessCaller):
     """
     Seeds the mockup's chain, plus an uncabled object and a neighbour of a type restricted by access rules to a group
-    the requesting admin is not in
+    the requesting caller is not in; the caller holds every operation on the device and panel types
     """
     database = connector.client.get_database(database_name)
     types = database.get_collection(CmdbType.COLLECTION)
@@ -207,7 +224,8 @@ def setup_cabling_fixture(request, connector: MongoConnector, database_name):
         _type_doc(TYPE_DENIED, 'secret'),
     ])
     access: SeededAccess = seed_type_access(database, DENIED_TYPE_READER_GROUP_ID, [TYPE_DENIED],
-                                            [ScopeOperation.VIEW])
+                                            [ScopeOperation.VIEW]).merged(
+        seed_type_access(database, caller.group_id, [TYPE_DEVICE, TYPE_PANEL], list(ScopeOperation)))
     objects.insert_many([
         _object_doc(OBJ_WEB, TYPE_DEVICE, 'WEB-01'),
         _object_doc(OBJ_PANEL, TYPE_PANEL, 'PP-01'),

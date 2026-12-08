@@ -28,7 +28,7 @@ masked event either. The single read applies the same rule to the document (``ma
 decide on the event's object type - ``object_after.type_id``, else ``object_before.type_id`` for a delete - against
 the caller's denial as the access engine holds it (``view_denial_answer.view_denial_or_abort``): the caller's grants
 are read, no Type.
-An event of a Type that no longer exists, or without one, is masked exactly when every Type is restricted - like an
+An event of a Type that no longer exists, or without one, is masked unless the caller holds every Type - like an
 object of a gone Type. Nothing denied, no stage at all.
 """
 from typing import Any

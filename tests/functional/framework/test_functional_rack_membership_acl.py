@@ -43,7 +43,7 @@ from cmdb.models.object_model import CmdbObject
 from cmdb.models.special_type_model.rack_constants import RackField
 from cmdb.security.license.license_constants import LicenseFeature
 from tests.utils import rack_acl_seed as seed
-from tests.utils.type_access_seed import SeededAccess, seed_type_access
+from tests.utils.type_access_seed import SeededAccess, remove_type_access_of_types, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 RACKS_URL: str = '/racks'
@@ -147,8 +147,10 @@ class TestAMountIsTheMembersEdit:
     @staticmethod
     def _editor_holds_the_member_type(database_manager: MongoDatabaseManager, database_name: str,
                                       writes_fields: bool) -> None:
-        """The editor may view and edit the open members - writing their regular fields or not"""
+        """The editor may view and edit the open members - writing their regular fields or not - in place of the
+        seed's grant of every operation"""
         database = database_manager.connector.client[database_name]
+        remove_type_access_of_types(database, [seed.OPEN_TYPE_ID])
         access: SeededAccess = seed_type_access(database, seed.EDITOR_GROUP_ID, [seed.OPEN_TYPE_ID],
                                                 [ScopeOperation.VIEW, ScopeOperation.EDIT])
         database[CmdbScopeRole.COLLECTION].update_many({'public_id': {'$in': access.role_ids}},

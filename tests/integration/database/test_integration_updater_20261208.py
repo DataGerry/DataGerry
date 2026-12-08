@@ -1,0 +1,98 @@
+# DataGerry - OpenSource Enterprise CMDB
+# Copyright (C) 2026 becon GmbH
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as
+# published by the Free Software Foundation, either version 3 of the
+# License, or (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program. If not, see <https://www.gnu.org/licenses/>.
+"""
+Integration tests for cmdb.database.updater.versions.updater_20261208 against a real MongoDB
+
+A scratch database holding the default user group as an existing install stores it. Pinned: either earlier default is
+replaced by the new one, a second run changes nothing, a customised group and the administrator group keep their
+rights, a database without the user group (deleted on premise) is only stamped
+"""
+from typing import Any, Iterator
+
+import pytest
+
+from cmdb.database import MongoDatabaseManager
+from cmdb.database.updater.versions.updater_20261208 import (
+    DEFAULT_BEFORE_RACKS,
+    DEFAULT_WITH_RACKS,
+    NEW_DEFAULT,
+    Update20261208,
+)
+from cmdb.models.group_model import ADMIN_GROUP_ID, USER_GROUP_ID, CmdbUserGroup
+# -------------------------------------------------------------------------------------------------------------------- #
+
+SCRATCH_SUFFIX: str = '-updater-20261208'
+ADMIN_RIGHTS: list[str] = ['base.*']
+
+
+@pytest.fixture(name='scratch')
+def fixture_scratch(database_manager: MongoDatabaseManager, database_name: str) -> Iterator[tuple[str, Any]]:
+    """The groups collection of an existing install with the administrator group; dropped before and after"""
+    name: str = f'{database_name}{SCRATCH_SUFFIX}'
+    client = database_manager.connector.client
+    client.drop_database(name)
+    collection = client[name][CmdbUserGroup.COLLECTION]
+    collection.insert_one({'public_id': ADMIN_GROUP_ID, 'name': 'admin', 'label': 'Administrator',
+                           'rights': list(ADMIN_RIGHTS)})
+
+    yield name, collection
+
+    client.drop_database(name)
+
+
+def _rights(collection: Any, public_id: int) -> list[str] | None:
+    """A group's stored rights; None when it is missing"""
+    group: dict[str, Any] | None = collection.find_one({'public_id': public_id})
+
+    return None if group is None else group['rights']
+
+
+@pytest.mark.parametrize('earlier', [DEFAULT_BEFORE_RACKS, DEFAULT_WITH_RACKS], ids=['before-racks', 'with-racks'])
+def test_an_earlier_default_gets_the_new_one_once(database_manager: MongoDatabaseManager, scratch: tuple[str, Any],
+                                                  earlier: frozenset[str]) -> None:
+    """Replaced; a second run leaves it; the administrator group untouched"""
+    name, collection = scratch
+    collection.insert_one({'public_id': USER_GROUP_ID, 'name': 'user', 'label': 'User',
+                           'rights': sorted(earlier, reverse=True)})
+
+    Update20261208(database_manager, name).start_update()
+    assert _rights(collection, USER_GROUP_ID) == NEW_DEFAULT
+
+    Update20261208(database_manager, name).start_update()
+    assert _rights(collection, USER_GROUP_ID) == NEW_DEFAULT
+    assert _rights(collection, ADMIN_GROUP_ID) == ADMIN_RIGHTS
+
+
+def test_a_customised_group_keeps_its_rights(database_manager: MongoDatabaseManager,
+                                             scratch: tuple[str, Any]) -> None:
+    """One right taken away by an administrator - not an earlier default any more"""
+    name, collection = scratch
+    customised: list[str] = sorted(DEFAULT_WITH_RACKS - {'base.framework.log.view'})
+    collection.insert_one({'public_id': USER_GROUP_ID, 'name': 'user', 'label': 'User', 'rights': customised})
+
+    Update20261208(database_manager, name).start_update()
+
+    assert _rights(collection, USER_GROUP_ID) == customised
+
+
+def test_a_deleted_user_group_is_not_created(database_manager: MongoDatabaseManager,
+                                             scratch: tuple[str, Any]) -> None:
+    """On premise it may be gone"""
+    name, collection = scratch
+
+    Update20261208(database_manager, name).start_update()
+
+    assert _rights(collection, USER_GROUP_ID) is None

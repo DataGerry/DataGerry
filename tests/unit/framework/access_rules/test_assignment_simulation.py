@@ -15,13 +15,12 @@
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
 Unit tests for the pure half of the assignment simulation: the filter combinators, the role clause, the one
-aggregation's shape, reading its facets, and every warning; ``newly_restricted`` of the Type states
+aggregation's shape, reading its facets, and every warning
 """
 from typing import Any
 
 import pytest
 
-from cmdb.framework.access_rules import TypeAccessState, newly_restricted
 from cmdb.framework.access_rules.assignment_simulation import (
     all_of,
     any_of,
@@ -121,20 +120,20 @@ def test_the_condition_warnings() -> None:
 ], ids=['empty', 'every-object', 'star-is-meant-to', 'some'])
 def test_the_count_warnings(scope: Any, total: int, role_total: int, codes: list[str]) -> None:
     """Empty, or every object without '*'"""
-    assert [warning['code'] for warning in count_warnings(scope, total, role_total, [], [], named=True)] == codes
+    assert [warning['code'] for warning in count_warnings(scope, total, role_total, [], named=True)] == codes
 
 
-def test_the_member_and_type_warnings() -> None:
+def test_the_member_warning() -> None:
     """Named, ascending"""
-    warnings = count_warnings([A], 1, 5, [9, 3], [7], named=True)
+    warnings = count_warnings([A], 1, 5, [9, 3], named=True)
 
-    assert [warning['code'] for warning in warnings] == ['unresolved_token', 'newly_restricted']
-    assert '[3, 9]' in warnings[0]['message'] and '[7]' in warnings[1]['message']
+    assert [warning['code'] for warning in warnings] == ['unresolved_token']
+    assert '[3, 9]' in warnings[0]['message']
 
 
 def test_the_member_warning_counts_for_a_caller_who_may_not_view_users() -> None:
     """Same code, so the frontend still asks; the message says how many members, never which"""
-    warnings = count_warnings([A], 1, 5, [9, 3], [], named=False)
+    warnings = count_warnings([A], 1, 5, [9, 3], named=False)
 
     assert [warning['code'] for warning in warnings] == ['unresolved_token']
     assert warnings[0]['message'] == UNRESOLVED_TOKEN_COUNT_MESSAGE.format(count=2)
@@ -153,15 +152,6 @@ def test_a_truncated_member_count_warns_with_the_limit_and_the_count() -> None:
 def test_a_complete_member_count_warns_nothing() -> None:
     """Nobody left out - no warning"""
     assert not members_truncated_warnings(False, MAX_SIMULATED_MEMBERS)
-
-
-def test_newly_restricted() -> None:
-    """Open before, restricted after - viewable or locked"""
-    before = {1: TypeAccessState.OPEN, 2: TypeAccessState.OPEN, 3: TypeAccessState.VIEWABLE, 4: TypeAccessState.OPEN}
-    after = {1: TypeAccessState.VIEWABLE, 2: TypeAccessState.OPEN, 3: TypeAccessState.LOCKED,
-             4: TypeAccessState.LOCKED}
-
-    assert newly_restricted(before, after) == [1, 4]
 
 
 def test_the_substring_kinds_are_the_compiler_s_text_search_kinds() -> None:

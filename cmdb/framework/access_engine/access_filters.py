@@ -81,8 +81,8 @@ def denied_type_ids(user: CmdbUser, operations: ScopeOperation | Iterable[ScopeO
     """
     The ids of the Types the user is denied some of the operations on
 
-    When every Type is restricted and the user is not granted every Type, the denial is "every Type but the granted
-    ones", which a list can only spell by naming them: the existing Types are read (one distinct read) and so are the
+    Unless the user is granted every Type, the denial is "every Type but the granted ones", which a list can only
+    spell by naming them: the existing Types are read (one distinct read) and so are the
     Type ids the objects carry (one distinct read on the ``type_id`` index) - an object whose Type is gone carries an id
     no Type has, and it is listed as denied too. So an exclusion by these ids, or a mask testing ``type_id in`` them,
     keeps such an object out like ``scope_filter`` does
@@ -96,8 +96,7 @@ def denied_type_ids(user: CmdbUser, operations: ScopeOperation | Iterable[ScopeO
         BaseManagerGetError: When the grants, the Types or the objects' Type ids could not be read
 
     Returns:
-        list[int]: The denied Type ids, ascending - gone Types' among them when every Type is restricted; empty when
-            nothing is denied
+        list[int]: The denied Type ids, ascending - gone Types' among them; empty when nothing is denied
     """
     return _expanded_type_ids(user, denied_types(user, operations))
 
@@ -108,8 +107,7 @@ def unreachable_type_ids(user: CmdbUser, operations: ScopeOperation | Iterable[S
     The ids of the Types the user holds some of the operations on no object of - for an exclusion by a record's
     stamped Type id, before its conditionally held objects are judged
 
-    Spelled out like ``denied_type_ids`` (the existing Types and the objects' gone Type ids, when every Type is
-    restricted)
+    Spelled out like ``denied_type_ids`` (the existing Types and the objects' gone Type ids)
 
     Args:
         user (CmdbUser): The user the request is made for
@@ -158,7 +156,7 @@ def scope_filter(user: CmdbUser, operations: ScopeOperation | Iterable[ScopeOper
     """
     The CmdbObject filter for the objects the user may perform the operations on - conditional assignments included
 
-    Per operation: the objects of the Types granted in full (or unrestricted), or of a conditional assignment's Types
+    Per operation: the objects of the Types granted in full, or of a conditional assignment's Types
     where its condition matches; several operations must all hold (an ``$and`` of the per-operation filters)
 
     Args:

@@ -16,10 +16,10 @@
 """
 GET /ci_explorer/items under an item_limit, for a caller who may not read some neighbours - end to end
 
-The neighbours of a type with a locked ACL (which denies every group, the suite's admin included) have the LOWEST
-ids, so they would be read first under the sorted cap. They must neither take a slot nor change the answer: every
-cap returns the readable neighbour, the same as no cap - for the relation source and the location source alike. A
-hidden focal object is a 404 under a cap too
+The caller is outside the administrator group, granted view on the open type only. The neighbours of a type no role
+names (denied to the caller by default) have the LOWEST ids, so they would be read first under the sorted cap. They
+must neither take a slot nor change the answer: every cap returns the readable neighbour, the same as no cap - for the
+relation source and the location source alike. A hidden focal object is a 404 under a cap too
 """
 from http import HTTPStatus
 from typing import Any
@@ -27,6 +27,7 @@ from typing import Any
 import pytest
 
 from cmdb.database import MongoDatabaseManager
+from tests.utils.access_caller import AccessCaller, act_as, remove_access_caller, seed_access_caller
 from tests.utils.ci_explorer_acl_cap_seed import (
     FOCAL_ID,
     HIDDEN_FOCAL_ID,
@@ -42,11 +43,15 @@ ROUTE_URL: str = '/ci_explorer/items'
 
 
 @pytest.fixture(autouse=True)
-def _seeded(database_manager: MongoDatabaseManager, database_name: str):
-    """The cap-and-ACL seed, removed by id after"""
-    seed(database_manager, database_name)
+def _seeded(database_manager: MongoDatabaseManager, database_name: str, rest_api, monkeypatch: pytest.MonkeyPatch):
+    """The cap-and-ACL seed read by the caller, removed by id after"""
+    database = database_manager.connector.client[database_name]
+    caller: AccessCaller = seed_access_caller(database)
+    act_as(monkeypatch, rest_api, caller.user)
+    seed(database_manager, database_name, caller.group_id)
     yield
     purge(database_manager, database_name)
+    remove_access_caller(database)
 
 
 def _ids(body: dict[str, Any], bucket: str) -> list[int]:

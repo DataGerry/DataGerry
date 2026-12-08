@@ -67,13 +67,15 @@ from cmdb.interface.rest_api.routes.port_routes.port_interface_link_constants im
     PORT_INTERFACE_LINKS_KEY,
 )
 from cmdb.errors.database import DocumentInsertError, DocumentNetworkError
+from cmdb.models.access_model import ScopeOperation
 from cmdb.interface.rest_api.routes.port_routes.port_route_constants import PORT_CONNECTED_KEY
 from tests.utils.conditional_access_seed import (
     ConditionalAccessSpec,
     remove_conditional_access,
     seed_conditional_access,
 )
-from tests.utils.type_access_seed import lock_types, remove_type_access
+from tests.utils.access_caller import AccessCaller, act_as, remove_access_caller, seed_access_caller
+from tests.utils.type_access_seed import remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
 PORTS_URL: str = '/ports'
@@ -740,17 +742,25 @@ def fixture_database(database_manager: MongoDatabaseManager, database_name: str)
 
 
 @pytest.fixture(name='lock')
-def fixture_lock(database):
-    """Restricts Types so nobody - the suite's admin included - may view their objects; removed afterwards."""
+def fixture_lock(database, rest_api, monkeypatch: pytest.MonkeyPatch):
+    """
+    Hides Types: from the call on, the test's requests are sent by a caller outside the administrator group holding
+    every operation on the suite's other Types; removed afterwards
+    """
     seeded: list[Any] = []
 
     def _lock(*type_ids: int) -> None:
-        seeded.append(lock_types(database, type_ids))
+        caller: AccessCaller = seed_access_caller(database)
+        granted: list[int] = [type_id for type_id in (PORT_TYPE_ID, HOST_TYPE_ID, SUBNET_TYPE_ID)
+                              if type_id not in type_ids]
+        seeded.append(seed_type_access(database, caller.group_id, granted, list(ScopeOperation)))
+        act_as(monkeypatch, rest_api, caller.user)
 
     yield _lock
 
     for access in seeded:
         remove_type_access(database, access)
+    remove_access_caller(database)
 
 
 @pytest.fixture(name='conditional_user')
@@ -780,7 +790,7 @@ class TestDanglingReportAccess:
     """
 
     def test_a_link_of_a_hidden_object_is_not_reported(self, rest_api, seeded, lock) -> None:
-        """The switch's Type is denied to everyone, so its broken link is nobody's to see"""
+        """The switch's Type is denied to the caller, so its broken link is not the caller's to see"""
         _create(rest_api)
         _break_the_row(seeded)
         lock(PORT_TYPE_ID)
@@ -811,7 +821,7 @@ class TestDanglingReportAccess:
     def test_a_link_whose_object_is_gone_is_still_reported(self, rest_api, seeded, lock) -> None:
         """
         No object is left to judge the link by, and an orphaned link is what the report is for - even with the
-        object's Type denied to everyone
+        object's Type denied to the caller
         """
         new_id: int = _created_id(_create(rest_api))
         seeded.delete_one({'public_id': SWITCH_OBJECT_ID})

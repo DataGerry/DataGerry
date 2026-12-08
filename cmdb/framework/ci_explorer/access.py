@@ -43,8 +43,8 @@ or a cap spent on it, would leak exactly what the ACL hides: that the object exi
 the object exists. ``build_ci_explorer_graph`` raises ``CiExplorerTargetNotFoundError`` for both, so
 the route needs no new branch and the frontend no new state.
 
-An object whose ``type_id`` resolves to no CmdbType at all is judged like everywhere else by the engine (an
-unrestricted Type passes; with every Type restricted it is hidden). Such an object is dropped a step later anyway, by
+An object whose ``type_id`` resolves to no CmdbType at all is judged like everywhere else by the engine (it is
+hidden unless the user is granted every Type). Such an object is dropped a step later anyway, by
 ``resolve_composable``, because it has no type to draw
 """
 from logging import Logger, getLogger

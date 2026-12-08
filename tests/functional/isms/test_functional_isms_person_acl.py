@@ -33,7 +33,6 @@ import pytest
 from cmdb.database import MongoDatabaseManager
 from cmdb.manager.license_manager.license_service import LicenseService
 from cmdb.models.group_model import CmdbUserGroup
-from cmdb.models.group_model.group_constants import ADMIN_GROUP_ID
 from cmdb.models.access_model import ScopeOperation
 from cmdb.models.isms_model import IsmsRiskAssessment
 from cmdb.models.isms_model.isms_risk_assessment_constants import RiskAssessmentKey
@@ -59,7 +58,7 @@ from tests.functional.isms.test_functional_risk_assessment_route import (
     seed_referenced_persons,
     seed_referenced_risks,
 )
-from tests.utils.person_objects import person_object_doc
+from tests.utils.person_objects import TEST_TYPE_IDS, person_object_doc
 from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -79,7 +78,6 @@ READER_ID: int = 96621
 READER_NAME: str = 'isms-person-acl-reader'
 READER_RIGHTS: list[str] = ['base.isms.*', 'base.framework.object.view']
 
-ALL_OPERATIONS: list[ScopeOperation] = list(ScopeOperation)
 
 
 def _hidden_type() -> dict[str, Any]:
@@ -122,8 +120,8 @@ def _isms_licensed(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(autouse=True)
 def _seeded(database_manager: MongoDatabaseManager, database_name: str):
     """
-    The open person (the shared seed), the hidden Type (restricted to the administrators) and person, the
-    assessment and the reader
+    The open person (the shared seed, its Types viewed by the reader's group), the hidden Type (the administrators'
+    only) and person, the assessment and the reader
     """
     collection = partial(database_manager.get_collection, db_name=database_name)
 
@@ -142,8 +140,8 @@ def _seeded(database_manager: MongoDatabaseManager, database_name: str):
     for name, docs in SEEDS.items():
         collection(name).insert_many([dict(doc) for doc in docs])
 
-    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], ADMIN_GROUP_ID,
-                                            [HIDDEN_TYPE_ID], ALL_OPERATIONS)
+    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], READER_GROUP_ID,
+                                            list(TEST_TYPE_IDS.values()), [ScopeOperation.VIEW])
 
     yield collection(IsmsRiskAssessment.COLLECTION)
 

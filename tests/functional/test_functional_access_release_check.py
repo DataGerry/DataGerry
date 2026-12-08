@@ -14,7 +14,8 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-The release check of the access switch: an upgraded database answers every access question as it did before
+The release check of the access switch: an upgraded database answers every access question as it did before - but
+for what deny by default changed since
 
 Seeded as a database from before the switch: user groups, users in one or two of them, Types whose stored ACL is on
 (one naming a deleted group, one naming only that group - locked for everyone), off or the default, an object of each,
@@ -22,9 +23,11 @@ and no scope role or assignment. What each user may do is read first by the type
 (``acl_grants_access``) - the answers before the upgrade. Then the migration ``updater_20261125`` runs, exactly as at
 boot, and the REST app - deciding through the access engine only - is asked for each user and Type: the Type by id
 (200 / 403), its ``allowed_operations`` (and no ``acl`` - a Type carries none), the Type listing under READ and under
-CREATE, the object by id (200 / 403). Every answer must be the one before. The report must name the Types and the
-dropped group. Then ``updater_20261127`` and ``updater_20261201`` run, as at boot after it: the stored blocks are
-removed, and the group that could set a type ACL (``base.framework.type.edit``)
+CREATE, the object by id (200 / 403). Every answer must be the one before, except where deny by default changed it: a
+Type whose ACL was off or the default (no translated role names it) was open to everyone and is now refused to every
+user outside the administrator group, and the administrators hold every Type - the one locked by its ACL too. The
+report must name the Types and the dropped group. Then ``updater_20261127`` and ``updater_20261201`` run, as at boot
+after it: the stored blocks are removed, and the group that could set a type ACL (``base.framework.type.edit``)
 may view the access rules - the access rights migration's stored report names it - and no other group gains a right.
 The reports are read as the migrations stored them (no route answers them)
 
@@ -72,6 +75,8 @@ LOCKED_TYPE: int = 97813
 OFF_TYPE: int = 97814
 PLAIN_TYPE: int = 97815
 TYPE_IDS: list[int] = [SHARED_TYPE, WRITE_TYPE, LOCKED_TYPE, OFF_TYPE, PLAIN_TYPE]
+# No translated role names them: open before, denied by default now
+UNNAMED_TYPE_IDS: frozenset[int] = frozenset({OFF_TYPE, PLAIN_TYPE})
 OBJECT_ID_OFFSET: int = 100
 RIGHTS: list[str] = [TypeRight.VIEW.value, ObjectRightName.VIEW.value]
 TYPE_EDIT_RIGHT: str = TypeRight.EDIT.value
@@ -120,8 +125,10 @@ def _user(user_id: int) -> CmdbUser:
 
 
 def _before() -> dict[tuple[int, int, AccessControlPermission], bool]:
-    """What the stored ACLs answered each user, Type and permission - the oracle"""
-    return {(user_id, type_id, permission): acl_allows(_type_doc(type_id), groups, permission)
+    """What the stored ACLs answered each user, Type and permission, a Type no translated role names denied by default
+    - the oracle"""
+    return {(user_id, type_id, permission): type_id not in UNNAMED_TYPE_IDS and acl_allows(_type_doc(type_id), groups,
+                                                                                           permission)
             for user_id, groups in USERS.items() for type_id in TYPE_IDS for permission in PERMISSION_OPERATIONS}
 
 
@@ -216,10 +223,11 @@ def test_each_object_answers_as_before(rest_api, migrated: dict[str, Any], user_
         assert response.status_code == (HTTPStatus.OK if readable else HTTPStatus.FORBIDDEN), (user_id, type_id)
 
 
-def test_the_locked_type_stays_locked_for_the_administrator(rest_api, migrated: dict[str, Any]) -> None:
-    """Its ACL granted only a deleted group - nobody, administrators included, as before"""
-    assert rest_api.get(f'/types/{LOCKED_TYPE}').status_code == HTTPStatus.FORBIDDEN
-    assert rest_api.get(f'/types/{PLAIN_TYPE}').status_code == HTTPStatus.OK
+@pytest.mark.usefixtures('migrated')
+def test_the_administrator_reads_every_type(rest_api) -> None:
+    """Also the one whose ACL granted only a deleted group - the administrators hold every Type"""
+    for type_id in TYPE_IDS:
+        assert rest_api.get(f'/types/{type_id}').status_code == HTTPStatus.OK, type_id
 
 
 def _report(database_manager: MongoDatabaseManager, database_name: str, report_id: str) -> dict[str, Any]:

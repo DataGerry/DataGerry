@@ -17,14 +17,15 @@
 Unit tests for cmdb.framework.access_rules.escalation_rules
 
 A role reaching one of the caller's own groups may grant only what the caller holds: each operation on each of its
-restricted Types (an unrestricted Type is everyone's), every restricted Type for a role on every Type, and writing
-fields where it grants create / edit with write_regular_fields. A role for groups the caller is not in is not judged
+Types (deny by default - a Type no role names is held by nobody but the administrators), every Type for a role on every
+Type, and writing fields where it grants create / edit with write_regular_fields. An administrator holds everything. A
+role for groups the caller is not in is not judged
 """
 from typing import Any
 
 import pytest
 
-from cmdb.framework.access_engine import AccessGrants, TypeSet, build_grants
+from cmdb.framework.access_engine import AccessGrants, TypeSet, administrator_grants, build_grants
 from cmdb.framework.access_rules import (
     AccessRuleMessage,
     ReachPart,
@@ -43,7 +44,7 @@ CALLER_GROUP_ID: int = 21
 OTHER_GROUP_ID: int = 22
 NEW_ROLE_ID: int = 39
 
-# The caller views and edits servers without writing fields (31); routers are restricted by another group's role (32)
+# The caller views and edits servers without writing fields (31); routers are held by another group only (32)
 CALLER_GRANTS: AccessGrants = build_grants(
     [{'public_id': 41, 'group_id': CALLER_GROUP_ID, 'role_id': 31, 'scope': '*'}],
     [{'public_id': 31, 'types': [SERVER_TYPE_ID], 'operations': ['view', 'edit'], 'write_regular_fields': False},
@@ -88,28 +89,37 @@ class TestTypesBeyond:
     """types_beyond"""
 
     def test_listed_types(self) -> None:
-        """A restricted Type not allowed is beyond; an allowed or unrestricted one is not"""
-        lacking = types_beyond(TypeSet.of([SERVER_TYPE_ID]), TypeSet.of([SERVER_TYPE_ID, ROUTER_TYPE_ID]),
-                               TypeSet.of([SERVER_TYPE_ID, ROUTER_TYPE_ID, FREE_TYPE_ID]))
+        """Every Type not allowed is beyond - also one no role names"""
+        lacking = types_beyond(TypeSet.of([SERVER_TYPE_ID]), TypeSet.of([SERVER_TYPE_ID, ROUTER_TYPE_ID, FREE_TYPE_ID]))
 
-        assert lacking == TypeSet.of([ROUTER_TYPE_ID])
+        assert lacking == TypeSet.of([ROUTER_TYPE_ID, FREE_TYPE_ID])
 
     @pytest.mark.parametrize('allowed, expected', [
         (TypeSet.of([SERVER_TYPE_ID]), TypeSet.everything()),
-        (TypeSet.of([SERVER_TYPE_ID, ROUTER_TYPE_ID]), TypeSet()),
+        (TypeSet.of([SERVER_TYPE_ID, ROUTER_TYPE_ID]), TypeSet.everything()),
         (TypeSet.everything(), TypeSet()),
-    ], ids=['one-restricted-missing', 'every-restricted-held', 'every-type-held'])
+    ], ids=['one-type-held', 'several-types-held', 'every-type-held'])
     def test_a_role_on_every_type(self, allowed: TypeSet, expected: TypeSet) -> None:
-        """Needs every restricted Type"""
-        assert types_beyond(allowed, TypeSet.of([SERVER_TYPE_ID, ROUTER_TYPE_ID]), TypeSet.everything()) == expected
+        """Needs every Type"""
+        assert types_beyond(allowed, TypeSet.everything()) == expected
 
 
 class TestBeyondReach:
     """beyond_reach"""
 
     def test_within_reach(self) -> None:
-        """View + edit on servers, anything on the unrestricted Type"""
-        assert not beyond_reach(CALLER_GRANTS, _role([SERVER_TYPE_ID, FREE_TYPE_ID], ['view', 'edit']))
+        """View + edit on servers"""
+        assert not beyond_reach(CALLER_GRANTS, _role([SERVER_TYPE_ID], ['view', 'edit']))
+
+    def test_a_type_no_role_names_is_beyond(self) -> None:
+        """Held by nobody but the administrators"""
+        assert beyond_reach(CALLER_GRANTS, _role([SERVER_TYPE_ID, FREE_TYPE_ID], ['view'])) == [
+            f'view on Types [{FREE_TYPE_ID}]']
+
+    def test_an_administrator_reaches_everything(self) -> None:
+        """Every operation on every Type, writing fields too"""
+        assert not beyond_reach(administrator_grants(), _role('*', ['view', 'create', 'edit', 'delete'],
+                                                              write_regular_fields=True))
 
     def test_an_operation_beyond(self) -> None:
         """Delete on servers, view on routers - each named, in operation order"""
@@ -126,7 +136,7 @@ class TestBeyondReach:
         assert not beyond_reach(CALLER_GRANTS, _role([SERVER_TYPE_ID], ['view'], write_regular_fields=True))
 
     def test_a_role_on_every_type(self) -> None:
-        """Routers are restricted and not held"""
+        """Only servers and routers are held"""
         assert beyond_reach(CALLER_GRANTS, _role('*', ['view'])) == ['view on every Type']
 
     def test_a_field_class_the_caller_does_not_write_is_beyond(self) -> None:

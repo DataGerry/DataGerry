@@ -98,7 +98,7 @@ class TestTree:
     @pytest.fixture(autouse=True)
     def engine_hides_one_type(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """The access engine answers from the access rules of two Types: one restricted, granting the tree's group
-        UPDATE but not READ, one unrestricted - so only a READ question hides the first"""
+        UPDATE but not READ, one the stub lets everyone read - so only a READ question hides the first"""
         decide_by_type_access(monkeypatch, {HIDDEN_TYPE_PUBLIC_ID: {TREE_GROUP_ID: [ScopeOperation.EDIT]}})
 
     def test_builds_category_tree_from_categories_and_types(self) -> None:

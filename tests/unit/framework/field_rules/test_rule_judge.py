@@ -40,8 +40,10 @@ from cmdb.framework.field_rules import (
     type_change_rule_problems,
     types_overlap,
 )
+from cmdb.framework.field_rules.rule_shape import trigger_problems
 from cmdb.framework.scope_compiler import ScopeField
 from cmdb.framework.scope_compiler.scope_compiler_constants import Expected
+from cmdb.models.access_model import NAME_MAX_LENGTH
 from cmdb.utils import UrlProblem
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -95,6 +97,18 @@ class TestJudging:
         _, problems = _judge(_rule({'status': 'x'}, when={'changed': []}))
 
         assert problems == [FieldRuleMessage.BAD_TRIGGER.value.format(key='when')]
+
+    @pytest.mark.parametrize('name', ['Finance data', 'system'], ids=['free-text', 'built-in'])
+    def test_a_trigger_names_a_class_by_its_free_text_name(self, name: str) -> None:
+        """A class name is free text; the built-in class may be named - no shape problem either way"""
+        assert trigger_problems('when', {'changed_any': {'class': name}}) == []
+
+    @pytest.mark.parametrize('name', ['', ' Finance', 'x' * (NAME_MAX_LENGTH + 1), 7],
+                             ids=['blank', 'surrounding-space', 'too-long', 'no-string'])
+    def test_a_trigger_naming_a_malformed_class_is_refused(self, name: object) -> None:
+        """The field class name's shape"""
+        assert trigger_problems('when', {'changed_any': {'class': name}}) == [
+            FieldRuleMessage.BAD_TRIGGER.value.format(key='when')]
 
     @pytest.mark.parametrize(('values', 'expected'), [
         ({'gone': 'x'}, FieldRuleMessage.FIELD_NOT_ON_TYPE.value.format(field='gone', type_id=SERVER)),

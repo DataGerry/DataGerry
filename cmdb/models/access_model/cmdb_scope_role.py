@@ -18,7 +18,8 @@ Implementation of CmdbScopeRole in DataGerry
 
 A scope role bundles the operations it grants on its Types - one set for all of them - and which fields it may
 write: the regular ones (``write_regular_fields``) and those of the named field classes. Its Types are every Type
-(``ALL_TYPES``) or a list of Type ids. The same role serves any number of assignments
+(``ALL_TYPES``) or a list of Type ids. A role granting create or edit is saved only with a field choice. The same
+role serves any number of assignments
 """
 from typing import Any
 from logging import Logger, getLogger
