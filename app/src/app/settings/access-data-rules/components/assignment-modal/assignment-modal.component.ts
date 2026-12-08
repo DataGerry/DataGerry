@@ -36,6 +36,7 @@ import { Observable, catchError, finalize, forkJoin, from, of, shareReplay, swit
 import { CoreModule } from 'src/app/core/core.module';
 import { LoaderService } from 'src/app/core/services/loader.service';
 import { ToastService } from 'src/app/layout/toast/toast.service';
+import { ADMIN_GROUP_ID } from 'src/app/core/models/user-group.model';
 import { ACCESS_DESCRIPTION_MAX_LENGTH } from '../../models/access-limits.model';
 import {
     ALL_OBJECTS_SCOPE,
@@ -61,8 +62,10 @@ import {
     commentError,
     createCommentControl
 } from '../../utils/access-comment.utils';
-import { getAssignmentChanges, lockGuardHint } from '../../utils/assignment.utils';
-import { buildScopeFieldOptions, conditionToRow, rowsToScope } from '../../utils/scope-condition.utils';
+import { accessErrorMessage } from '../../utils/access-error.utils';
+import { getAssignmentChanges } from '../../utils/assignment.utils';
+import { conditionToRow, rowsToScope } from '../../utils/scope-condition.utils';
+import { buildScopeFieldOptions } from '../../utils/scope-field-options.utils';
 import { isAllTypes } from '../../utils/scope-role.utils';
 import { ScopeBuilderComponent } from '../scope-builder/scope-builder.component';
 /* ------------------------------------------------------------------------------------------------------------------ */
@@ -105,7 +108,6 @@ export class AssignmentModalComponent implements OnInit {
     public readonly catalogue = signal<ScopeCatalogue | null>(null);
     public readonly checkMessage = signal<{ valid: boolean; text: string } | null>(null);
     public readonly scopeError = signal('');
-    public readonly saveHint = signal('');
     public readonly isFilterMenuOpen = signal(false);
     public selectableGroups: AssignmentGroupOption[] = [];
     public selectableRoles: ScopeRole[] = [];
@@ -154,7 +156,9 @@ export class AssignmentModalComponent implements OnInit {
 /* --------------------------------------------------- LIFE CYCLE --------------------------------------------------- */
 
     public ngOnInit(): void {
-        this.selectableGroups = this.groups;
+        this.selectableGroups = this.groups.filter(
+            group => group.public_id !== ADMIN_GROUP_ID || group.public_id === this.assignment?.group_id
+        );
         this.selectableRoles = this.scopeRoles;
         this.typeLabels = new Map(this.typeOptions.map(option => [option.public_id, option.label]));
 
@@ -313,7 +317,6 @@ export class AssignmentModalComponent implements OnInit {
         }
 
         this.isSaving.set(true);
-        this.saveHint.set('');
         this.loaderService.show();
 
         this.confirmSimulation(payload, changes).pipe(
@@ -332,7 +335,7 @@ export class AssignmentModalComponent implements OnInit {
                 this.toastService.success(this.isEditMode ? 'The assignment was saved.' : 'The assignment was created.');
                 this.activeModal.close('saved');
             },
-            error: error => this.showSaveError(error, payload.scope)
+            error: error => this.toastService.error(accessErrorMessage(error, 'The assignment could not be saved.'))
         });
     }
 
@@ -497,24 +500,13 @@ export class AssignmentModalComponent implements OnInit {
     }
 
 
-    private save(changes: Partial<AssignmentPayload>): Observable<Assignment | null> {
+    private save(changes: Partial<AssignmentPayload>): Observable<Assignment> {
         const assignment = this.assignment;
         const comment = this.form.controls.comment.value;
-        const send = (unrestrict: boolean) => assignment
-            ? this.assignmentService.putAssignment(assignment.public_id, changes, unrestrict, comment)
-            : this.assignmentService.postAssignment(changes as AssignmentPayload, unrestrict, comment);
 
-        return this.safeguardService.withUnrestrictConfirm(send, this.typeLabels);
-    }
-
-
-    private showSaveError(error: unknown, scope: AssignmentScope): void {
-        const message = error instanceof HttpErrorResponse && typeof error.error?.message === 'string'
-            ? error.error.message
-            : '';
-
-        this.saveHint.set(lockGuardHint(message, scope));
-        this.toastService.error(message || 'The assignment could not be saved.');
+        return assignment
+            ? this.assignmentService.putAssignment(assignment.public_id, changes, comment)
+            : this.assignmentService.postAssignment(changes as AssignmentPayload, comment);
     }
 
 

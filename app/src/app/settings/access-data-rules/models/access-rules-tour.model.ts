@@ -93,7 +93,7 @@ export const ACCESS_RULES_TOUR: TourDefinition = {
                 { icon: 'fas fa-user-shield', caption: 'Tabs 3–4', label: 'Give access' },
                 { icon: 'fas fa-bolt', caption: 'Tab 5', label: 'Fill details (optional)' }
             ],
-            tip: 'Careful: once a rule covers servers, teams without a rule cannot open them anymore, not even admins.',
+            tip: 'Careful: a team sees only what its rules give it. Without a rule, only administrators see the servers.',
             target: '[data-tour="access-rules-tabs"]',
             route: FIELD_CLASSES_ROUTE,
             placement: 'bottom'
@@ -110,8 +110,7 @@ export const ACCESS_RULES_TOUR: TourDefinition = {
                 title: 'Field Classes › New field class',
                 icon: 'fas fa-layer-group',
                 rows: [
-                    { label: 'Name', hint: 'Short ID', value: 'finance' },
-                    { label: 'Label', hint: 'What people see', value: 'Finance data', tone: 'highlight' },
+                    { label: 'Name', hint: 'Cannot change later', value: 'Finance data', tone: 'highlight' },
                     { label: 'Description', hint: 'Optional', value: 'Purchase price, cost center' }
                 ]
             },

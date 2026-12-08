@@ -37,13 +37,15 @@ import { TableModule } from 'src/app/layout/table/table.module';
 import { Column, Sort, SortDirection } from 'src/app/layout/table/table.types';
 import { ToastService } from 'src/app/layout/toast/toast.service';
 import { PermissionService } from 'src/app/modules/auth/services/permission.service';
-import { FIELD_CLASS_EDIT_RIGHT } from '../../models/access-rights.model';
+import { FIELD_CLASS_EDIT_RIGHT, FIELD_PROTECTION_EDIT_RIGHT } from '../../models/access-rights.model';
 import { FieldClass, FieldClassFieldRef, FieldClassUsage } from '../../models/field-class.model';
 import { FIELD_SOURCE_LABELS } from '../../models/field-protection.model';
 import { AccessDeleteConfirmService } from '../../services/access-delete-confirm.service';
 import { AccessTypeOptionsService } from '../../services/access-type-options.service';
 import { FieldClassService } from '../../services/field-class.service';
 import { accessErrorMessage } from '../../utils/access-error.utils';
+import { rolesBlockingClassDelete } from '../../utils/scope-role.utils';
+import { DeleteBlockedModalComponent } from '../delete-blocked-modal/delete-blocked-modal.component';
 import { FieldClassModalComponent } from '../field-class-modal/field-class-modal.component';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
@@ -70,8 +72,9 @@ export class FieldClassesComponent implements OnInit {
     private readonly destroyRef = inject(DestroyRef);
 
     public readonly isLoading$ = this.loaderService.isLoading$;
-    public readonly canEdit = this.permissionService.hasRight(FIELD_CLASS_EDIT_RIGHT)
-        || this.permissionService.hasExtendedRight(FIELD_CLASS_EDIT_RIGHT);
+    public readonly canEdit = this.hasRight(FIELD_CLASS_EDIT_RIGHT);
+    /** Picking fields in the create also needs the Field Protection right; the backend enforces it. */
+    private readonly canPickFields = this.hasRight(FIELD_PROTECTION_EDIT_RIGHT);
 
     public readonly fieldClasses = signal<FieldClass[]>([]);
     public readonly totalFieldClasses = signal(0);
@@ -140,7 +143,15 @@ export class FieldClassesComponent implements OnInit {
             finalize(() => this.loaderService.hide()),
             takeUntilDestroyed(this.destroyRef)
         ).subscribe({
-            next: ({ usage, typeLabels }) => this.confirmDelete(fieldClass, usage, typeLabels),
+            next: ({ usage, typeLabels }) => {
+                const blocking = rolesBlockingClassDelete(fieldClass.name, usage.scope_roles);
+
+                if (blocking.length) {
+                    this.showDeleteBlocked(fieldClass, blocking.map(scopeRole => scopeRole.name));
+                } else {
+                    this.confirmDelete(fieldClass, usage, typeLabels);
+                }
+            },
             error: error => {
                 this.toastService.error(error?.error?.message || 'The field class could not be checked.');
 
@@ -191,13 +202,33 @@ export class FieldClassesComponent implements OnInit {
             FieldClassModalComponent,
             this.fullscreenModalService.withFullscreenContainer({ ...MODAL_OPTIONS, ariaLabelledBy: 'field-class-modal-title' })
         );
-        modalRef.componentInstance.fieldClass = fieldClass;
+        const instance: FieldClassModalComponent = modalRef.componentInstance;
+
+        instance.fieldClass = fieldClass;
+        instance.canPickFields = this.canPickFields;
 
         modalRef.result.then(result => {
             if (result === 'saved') {
                 this.loadFieldClasses();
             }
         }, () => undefined);
+    }
+
+
+    private showDeleteBlocked(fieldClass: FieldClass, roleNames: string[]): void {
+        const modalRef = this.modalService.open(
+            DeleteBlockedModalComponent,
+            this.fullscreenModalService.withFullscreenContainer({ ...MODAL_OPTIONS, ariaLabelledBy: 'delete-blocked-title' })
+        );
+        const instance: DeleteBlockedModalComponent = modalRef.componentInstance;
+
+        instance.eyebrow = 'Field class';
+        instance.title = 'Field class cannot be deleted';
+        instance.message = `These scope roles may create or edit, and "${fieldClass.name}" is the only field choice they have. `
+            + 'Give each of them regular fields or another field class first.';
+        instance.items = roleNames;
+
+        modalRef.result.catch(() => undefined);
     }
 
 
@@ -219,7 +250,7 @@ export class FieldClassesComponent implements OnInit {
         this.deleteConfirmService.confirm({
             title: 'Delete field class',
             itemType: 'field class',
-            itemName: fieldClass.label,
+            itemName: fieldClass.name,
             warningTitle: fields.length ? 'Fields lose their protection:' : undefined,
             warningMessage: fields.length
                 ? 'Every scope role allowed to "Write all regular fields" can then edit the fields of this class.'
@@ -256,7 +287,7 @@ export class FieldClassesComponent implements OnInit {
             takeUntilDestroyed(this.destroyRef)
         ).subscribe({
             next: () => {
-                this.toastService.success(`Field class "${fieldClass.label}" was deleted.`);
+                this.toastService.success(`Field class "${fieldClass.name}" was deleted.`);
 
                 if (this.fieldClasses().length === 1 && this.page() > 1) {
                     this.page.update(page => page - 1);
@@ -269,11 +300,15 @@ export class FieldClassesComponent implements OnInit {
     }
 
 
+    private hasRight(right: string): boolean {
+        return this.permissionService.hasRight(right) || this.permissionService.hasExtendedRight(right);
+    }
+
+
     private buildColumns(): Column[] {
         const columns: Column[] = [
             { display: 'Public ID', name: 'public_id', data: 'public_id', sortable: true, style: { width: '120px' } },
             { display: 'Name', name: 'name', data: 'name', sortable: true },
-            { display: 'Label', name: 'label', data: 'label', sortable: true },
             { display: 'Description', name: 'description', data: 'description', sortable: false }
         ];
 

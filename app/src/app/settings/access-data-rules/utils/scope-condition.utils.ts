@@ -17,43 +17,36 @@
 */
 import { FormControl, FormGroup } from '@angular/forms';
 
-import { ALL_OBJECTS_SCOPE, AssignmentScope } from '../models/assignment.model';
 import {
     FieldCondition,
-    SCOPE_OPERATOR_LABELS,
-    SCOPE_VALUE_MESSAGES,
+    ME_TOKEN,
+    SCOPE_NOW_TOKEN,
     ScopeCatalogue,
     ScopeCondition,
     ScopeConditionValue,
     ScopeFieldOption,
+    ScopeOption,
     ScopeRowForm,
     ScopeRowKind,
     ScopeRowValue,
     ScopeScalar,
-    ScopeTypeFields,
     ScopeValueShape,
-    USER_TOKEN_LABELS,
     USER_TOKEN_MARKERS
 } from '../models/scope-condition.model';
+import {
+    containsNul,
+    isCheckboxKind,
+    isDateKind,
+    isMeToken,
+    isOptionKind,
+    isPersonKind,
+    isRecord,
+    isUserKind,
+    scopeTargetProblem,
+    scopeValueProblem,
+    toId
+} from './scope-value.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
-
-const MULTI_DATA_SECTION = 'multi-data-section';
-const PERSON_KIND = 'person';
-const DATE_KIND = 'date';
-const CHECKBOX_KIND = 'checkbox';
-const OPTION_KINDS = new Set(['select', 'radio']);
-const NUMBER_KIND = 'number';
-const REF_KIND = 'ref';
-const NUL_CHARACTER = '\u0000';
-/** A BSON int64, the widest whole number the server stores. */
-const MAX_SCOPE_INTEGER = 2n ** 63n - 1n;
-const DIGIT_PART = String.raw`\d(?:_?\d)*`;
-/** What Python's float() reads, ASCII digits only; nan and inf are refused anyway. */
-const NUMBER_TEXT = new RegExp(
-    String.raw`^[+-]?(?:(?:${DIGIT_PART})?\.${DIGIT_PART}|${DIGIT_PART}\.?)(?:[eE][+-]?${DIGIT_PART})?$`
-);
-const WHOLE_TEXT = /^[+-]?\d+$/;
-const ID_TEXT = /^\d+$/;
 
 export function createScopeRowForm(kind: ScopeRowKind = 'field'): ScopeRowForm {
     return new FormGroup({
@@ -68,42 +61,6 @@ export function createScopeRowForm(kind: ScopeRowKind = 'field'): ScopeRowForm {
         target: new FormControl('', { nonNullable: true }),
         relation: new FormControl('', { nonNullable: true })
     });
-}
-
-
-/**
- * The fields of the role's Types a condition may compare, as the backend resolves them: comparable kinds only,
- * no field of a multi-data section, and no field whose Types disagree on its kind.
- */
-export function buildScopeFieldOptions(types: ScopeTypeFields[], catalogue: ScopeCatalogue): ScopeFieldOption[] {
-    const byName = new Map<string, ScopeFieldOption>();
-    const conflicting = new Set<string>();
-
-    for (const type of types) {
-        const mdsNames = multiDataFieldNames(type);
-
-        for (const field of type.fields ?? []) {
-            const option = toFieldOption(field, catalogue);
-
-            if (!option || mdsNames.has(option.name) || conflicting.has(option.name)) {
-                continue;
-            }
-
-            const known = byName.get(option.name);
-
-            if (!known) {
-                byName.set(option.name, option);
-            } else if (known.kind !== option.kind) {
-                byName.delete(option.name);
-                conflicting.add(option.name);
-            } else {
-                known.options = [...new Set([...known.options, ...option.options])];
-                known.selectable = [...new Set([...known.selectable, ...option.selectable])];
-            }
-        }
-    }
-
-    return [...byName.values()].sort((left, right) => left.label.localeCompare(right.label));
 }
 
 
@@ -125,91 +82,53 @@ export function valueShapeOf(op: string | null, catalogue: ScopeCatalogue): Scop
 }
 
 
-/** The user tokens the field and operator take; a token replaces the whole value. */
+/** The person tokens the field and operator take; a token replaces the whole value. */
 export function tokensFor(field: ScopeFieldOption | undefined, op: string | null, catalogue: ScopeCatalogue): string[] {
     if (!field || !op || !catalogue.token_operators.includes(op) || !isPersonKind(field.kind, catalogue)) {
         return [];
     }
 
-    return catalogue.tokens.filter(token => field.selectable.includes(USER_TOKEN_MARKERS[token]));
+    return (catalogue.person_tokens ?? []).filter(token => field.selectable.includes(USER_TOKEN_MARKERS[token]));
 }
 
 
-export function isDateKind(kind: string | undefined): boolean {
-    return kind === DATE_KIND;
+/** How a row may give its value: a fixed value, or a token, a relative date or now where the field takes one. */
+export function valueModesFor(field: ScopeFieldOption | undefined, op: string | null, catalogue: ScopeCatalogue): ScopeOption[] {
+    const shape = valueShapeOf(op, catalogue);
+
+    if (tokensFor(field, op, catalogue).length) {
+        return [{ value: 'value', label: 'A fixed value' }, { value: 'token', label: 'The signed-in member' }];
+    }
+
+    if (takesMe(field, op, catalogue)) {
+        return [{ value: 'value', label: 'A user' }, { value: 'me', label: 'Me, the signed-in user' }];
+    }
+
+    if (!isDateKind(field?.kind) || shape === 'list') {
+        return [];
+    }
+
+    const modes: ScopeOption[] = [{ value: 'value', label: 'A date' }, { value: 'days_ago', label: 'Days before today' }];
+
+    if (takesNow(field, op, catalogue)) {
+        modes.push({ value: 'now', label: shape === 'pair' ? 'From a date until now' : 'Now' });
+    }
+
+    return modes;
 }
 
 
-export function isCheckboxKind(kind: string | undefined): boolean {
-    return kind === CHECKBOX_KIND;
+/** "Me" stands for the signed-in user on the author and last editor keys. */
+export function takesMe(field: ScopeFieldOption | undefined, op: string | null, catalogue: ScopeCatalogue): boolean {
+    return !!op && isUserKind(field?.kind) && (catalogue.me_operators ?? []).includes(op)
+        && catalogue.tokens.includes(ME_TOKEN);
 }
 
 
-export function isOptionKind(kind: string | undefined): boolean {
-    return !!kind && OPTION_KINDS.has(kind);
-}
-
-
-/** Why the server would refuse a typed value of the field kind; '' when it takes it. */
-export function scopeValueProblem(input: string | null, kind: string | undefined, catalogue: ScopeCatalogue): string {
-    // A cleared select leaves null.
-    const raw = input ?? '';
-
-    if (raw.includes(NUL_CHARACTER)) {
-        return SCOPE_VALUE_MESSAGES.nul;
-    }
-
-    const value = raw.trim();
-
-    if (!value) {
-        return '';
-    }
-
-    if (kind === NUMBER_KIND) {
-        return numberProblem(value);
-    }
-
-    return isIdKind(kind, catalogue) && ID_TEXT.test(value) && exceedsScopeInteger(BigInt(value))
-        ? SCOPE_VALUE_MESSAGES.tooLarge
-        : '';
-}
-
-
-/** The first refused value of a list, named unless it holds a NUL; '' when none. */
-export function scopeListProblem(values: string[], kind: string | undefined, catalogue: ScopeCatalogue): string {
-    for (const value of values) {
-        const problem = scopeValueProblem(value, kind, catalogue);
-
-        if (problem) {
-            return problem === SCOPE_VALUE_MESSAGES.nul ? problem : `"${value.trim()}": ${problem}`;
-        }
-    }
-
-    return '';
-}
-
-
-/** Why the server would refuse the object id or CIDR of a block row; '' when it takes it. */
-export function scopeTargetProblem(input: string | null): string {
-    // A cleared select leaves null.
-    const raw = input ?? '';
-
-    if (raw.includes(NUL_CHARACTER)) {
-        return SCOPE_VALUE_MESSAGES.nul;
-    }
-
-    const value = raw.trim();
-
-    if (!ID_TEXT.test(value)) {
-        return '';
-    }
-
-    if (exceedsScopeInteger(BigInt(value))) {
-        return SCOPE_VALUE_MESSAGES.tooLarge;
-    }
-
-    // An id is sent as a JSON number, which keeps no more digits than this.
-    return Number.isSafeInteger(Number(value)) ? '' : SCOPE_VALUE_MESSAGES.idTooLarge;
+/** "Now" is the moment of the check, on any date and time. */
+export function takesNow(field: ScopeFieldOption | undefined, op: string | null, catalogue: ScopeCatalogue): boolean {
+    return !!op && isDateKind(field?.kind) && (catalogue.now_operators ?? []).includes(op)
+        && (catalogue.date_tokens ?? []).includes(SCOPE_NOW_TOKEN);
 }
 
 
@@ -275,66 +194,7 @@ export function conditionToRow(condition: ScopeCondition, catalogue: ScopeCatalo
 }
 
 
-/** A plain-text summary of a scope for lists and confirmations. */
-export function describeScope(scope: AssignmentScope, fieldLabels: ReadonlyMap<string, string> = new Map()): string {
-    if (scope === ALL_OBJECTS_SCOPE) {
-        return 'Every object';
-    }
-
-    return scope.map(condition => describeCondition(condition, fieldLabels)).join('; ');
-}
-
 /* ------------------------------------------------ PRIVATE FUNCTIONS ----------------------------------------------- */
-
-function toFieldOption(field: unknown, catalogue: ScopeCatalogue): ScopeFieldOption | null {
-    if (!isRecord(field) || typeof field['name'] !== 'string' || typeof field['type'] !== 'string') {
-        return null;
-    }
-
-    const kind = field['type'] === PERSON_KIND && field['multiple'] === true
-        ? catalogue.multiple_person_kind
-        : field['type'];
-
-    if (!catalogue.kind_operators[kind]) {
-        return null;
-    }
-
-    const label = typeof field['label'] === 'string' && field['label'].trim() ? field['label'] : field['name'];
-
-    return {
-        name: field['name'],
-        label: label === field['name'] ? label : `${label} (${field['name']})`,
-        kind,
-        options: optionNames(field),
-        selectable: Array.isArray(field['selectable'])
-            ? field['selectable'].filter((marker): marker is string => typeof marker === 'string')
-            : []
-    };
-}
-
-
-function optionNames(field: Record<string, unknown>): string[] {
-    if (!OPTION_KINDS.has(field['type'] as string) || !Array.isArray(field['options'])) {
-        return [];
-    }
-
-    return field['options']
-        .map(option => isRecord(option) ? option['name'] : null)
-        .filter((name): name is string => typeof name === 'string');
-}
-
-
-function multiDataFieldNames(type: ScopeTypeFields): Set<string> {
-    const names = new Set<string>();
-
-    for (const section of type.render_meta?.sections ?? []) {
-        if (isRecord(section) && section['type'] === MULTI_DATA_SECTION && Array.isArray(section['fields'])) {
-            section['fields'].filter((name): name is string => typeof name === 'string').forEach(name => names.add(name));
-        }
-    }
-
-    return names;
-}
 
 
 function fieldCondition(
@@ -356,6 +216,14 @@ function fieldCondition(
         return row.token && tokensFor(field, row.op, catalogue).includes(row.token)
             ? { field: field.name, op: row.op, value: { user: row.token } }
             : null;
+    }
+
+    if (row.valueMode === 'me') {
+        return takesMe(field, row.op, catalogue) ? { field: field.name, op: row.op, value: { user: ME_TOKEN } } : null;
+    }
+
+    if (row.valueMode === 'now') {
+        return nowCondition(row, field, shape, catalogue);
     }
 
     const value = conditionValue(row, field, shape, catalogue);
@@ -391,6 +259,27 @@ function conditionValue(
 }
 
 
+/** Now alone, or a range from a date until now. */
+function nowCondition(
+    row: ScopeRowValue,
+    field: ScopeFieldOption,
+    shape: ScopeValueShape,
+    catalogue: ScopeCatalogue
+): FieldCondition | null {
+    if (!row.op || !takesNow(field, row.op, catalogue) || shape === 'list') {
+        return null;
+    }
+
+    if (shape === 'single') {
+        return { field: field.name, op: row.op, value: SCOPE_NOW_TOKEN };
+    }
+
+    const from = scalarValue(row.value, field, row, catalogue);
+
+    return from === null ? null : { field: field.name, op: row.op, value: [from, SCOPE_NOW_TOKEN] };
+}
+
+
 /** Texts go as typed; the server casts them to the field's kind and answers the canonical form. */
 function scalarValue(input: string | null, field: ScopeFieldOption, row: ScopeRowValue, catalogue: ScopeCatalogue): ScopeScalar | null {
     // A cleared select leaves null.
@@ -398,7 +287,7 @@ function scalarValue(input: string | null, field: ScopeFieldOption, row: ScopeRo
 
     const value = raw.trim();
 
-    if (!value || raw.includes(NUL_CHARACTER)) {
+    if (!value || containsNul(raw)) {
         return null;
     }
 
@@ -414,6 +303,10 @@ function scalarValue(input: string | null, field: ScopeFieldOption, row: ScopeRo
 
     if (scopeValueProblem(value, field.kind, catalogue)) {
         return null;
+    }
+
+    if (isUserKind(field.kind)) {
+        return toId(value);
     }
 
     return isOptionKind(field.kind) ? raw : value;
@@ -441,11 +334,24 @@ function fieldConditionRow(condition: FieldCondition, catalogue: ScopeCatalogue)
         return row;
     }
 
+    if (isMeToken(value)) {
+        return { ...row, valueMode: 'me' };
+    }
+
     if (isRecord(value) && typeof value['user'] === 'string') {
         return { ...row, valueMode: 'token', token: value['user'] };
     }
 
+    if (value === SCOPE_NOW_TOKEN) {
+        return { ...row, valueMode: 'now' };
+    }
+
     const values = (Array.isArray(value) ? value : [value]) as ScopeScalar[];
+
+    if (values.length === 2 && values[1] === SCOPE_NOW_TOKEN && !isRecord(values[0])) {
+        return { ...row, valueMode: 'now', value: scalarText(values[0], catalogue) };
+    }
+
     const isRelative = values.some(item => isRecord(item) && catalogue.relative_date_key in item);
     const texts = values.map(item => scalarText(item, catalogue));
 
@@ -468,47 +374,6 @@ function scalarText(value: ScopeScalar, catalogue: ScopeCatalogue): string {
 }
 
 
-function describeCondition(condition: ScopeCondition, fieldLabels: ReadonlyMap<string, string>): string {
-    if ('within' in condition) {
-        return `within location #${condition.within}`;
-    }
-
-    if ('in_network' in condition) {
-        return `in network ${condition.in_network}`;
-    }
-
-    if ('related_to' in condition) {
-        return condition.relation
-            ? `related to object #${condition.related_to} by relation #${condition.relation}`
-            : `related to object #${condition.related_to}`;
-    }
-
-    const label = fieldLabels.get(condition.field) ?? condition.field;
-    const operator = SCOPE_OPERATOR_LABELS[condition.op] ?? condition.op;
-
-    return condition.value === undefined
-        ? `${label} ${operator}`
-        : `${label} ${operator} ${describeValue(condition.value)}`;
-}
-
-
-function describeValue(value: ScopeConditionValue): string {
-    if (Array.isArray(value)) {
-        return value.map(item => describeValue(item)).join(', ');
-    }
-
-    if (isRecord(value)) {
-        if (typeof value['user'] === 'string') {
-            return USER_TOKEN_LABELS[value['user']]?.toLowerCase() ?? value['user'];
-        }
-
-        return `${Object.values(value)[0]} days ago`;
-    }
-
-    return String(value);
-}
-
-
 function patchedRow(kind: ScopeRowKind, value: Partial<ScopeRowValue>): ScopeRowForm {
     const row = createScopeRowForm(kind);
 
@@ -518,50 +383,3 @@ function patchedRow(kind: ScopeRowKind, value: Partial<ScopeRowValue>): ScopeRow
 }
 
 
-function isPersonKind(kind: string, catalogue: ScopeCatalogue): boolean {
-    return kind === PERSON_KIND || kind === catalogue.multiple_person_kind;
-}
-
-
-/** Kinds whose values are object ids. */
-function isIdKind(kind: string | undefined, catalogue: ScopeCatalogue): boolean {
-    return kind === REF_KIND || (!!kind && isPersonKind(kind, catalogue));
-}
-
-
-/** Mirrors the server's cast: a whole text is read exactly, any other text as a float, whole unless it has a dot. */
-function numberProblem(value: string): string {
-    if (!NUMBER_TEXT.test(value)) {
-        return SCOPE_VALUE_MESSAGES.notANumber;
-    }
-
-    if (WHOLE_TEXT.test(value)) {
-        return exceedsScopeInteger(BigInt(value)) ? SCOPE_VALUE_MESSAGES.tooLarge : '';
-    }
-
-    const number = Number(value.replaceAll('_', ''));
-
-    if (!Number.isFinite(number)) {
-        return SCOPE_VALUE_MESSAGES.tooLarge;
-    }
-
-    return Number.isInteger(number) && !value.includes('.') && exceedsScopeInteger(BigInt(number))
-        ? SCOPE_VALUE_MESSAGES.tooLarge
-        : '';
-}
-
-
-function exceedsScopeInteger(value: bigint): boolean {
-    return value > MAX_SCOPE_INTEGER || value < -MAX_SCOPE_INTEGER;
-}
-
-
-/** Ids beyond 2^53 would lose digits as a JSON number. */
-function toId(value: string): number | null {
-    return ID_TEXT.test(value) && Number(value) >= 1 && Number.isSafeInteger(Number(value)) ? Number(value) : null;
-}
-
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
-}

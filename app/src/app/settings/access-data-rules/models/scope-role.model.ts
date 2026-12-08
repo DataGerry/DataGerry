@@ -18,7 +18,7 @@
 import { FormControl, FormGroup } from '@angular/forms';
 
 import { AccessOperation } from 'src/app/core/models/access-operation.model';
-import { Assignment, AssignmentUsage } from './assignment.model';
+import { Assignment } from './assignment.model';
 import { FieldClass } from './field-class.model';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
@@ -43,8 +43,8 @@ export interface ScopeRole {
 
 export type ScopeRolePayload = Omit<ScopeRole, 'public_id'>;
 
-/** The assignments deleted with the role, and what losing them does to the Types they reach. */
-export interface ScopeRoleUsage extends AssignmentUsage {
+/** The assignments deleted with the role. */
+export interface ScopeRoleUsage {
     assignments: Assignment[];
 }
 

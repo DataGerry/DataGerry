@@ -101,15 +101,12 @@ export class FieldProtectionComponent implements OnInit {
     private readonly fieldClasses = signal<FieldClass[]>([]);
     private readonly search = signal('');
     private readonly typeLabels = computed(() => new Map(this.typeOptions().map(type => [type.public_id, type.label])));
-    private readonly classLabels = computed(() =>
-        new Map(this.fieldClasses().map(fieldClass => [fieldClass.name, fieldClass.label]))
-    );
 
     public readonly columns = computed(() => this.buildColumns(this.groupFilterService.groupId() !== null));
 
     public readonly filteredRows = computed(() => {
         const sort = this.sort();
-        const rows = toTableRows(this.rows(), this.classLabels()).filter(row => matchesSearch(row, this.search()));
+        const rows = toTableRows(this.rows()).filter(row => matchesSearch(row, this.search()));
 
         return sortRows(rows, sort.name, sort.order === SortDirection.DESCENDING ? -1 : 1);
     });
@@ -194,7 +191,7 @@ export class FieldProtectionComponent implements OnInit {
 
         forkJoin({
             types: this.typeOptionsService.getTypeOptions(),
-            fieldClasses: this.fieldClassService.getList({ limit: 0, sort: 'label' })
+            fieldClasses: this.fieldClassService.getList({ limit: 0, sort: 'name' })
         }).pipe(
             finalize(() => this.loaderService.hide()),
             takeUntilDestroyed(this.destroyRef)

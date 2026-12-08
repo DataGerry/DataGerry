@@ -25,7 +25,6 @@ import { CoreModule } from 'src/app/core/core.module';
 import { LoaderService } from 'src/app/core/services/loader.service';
 import { AssignmentSimulationRequest, SimulationState } from '../../models/assignment-simulation.model';
 import { AssignmentService } from '../../services/assignment.service';
-import { lockGuardHint } from '../../utils/assignment.utils';
 import { AssignmentSimulationComponent } from '../assignment-simulation/assignment-simulation.component';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
@@ -81,8 +80,6 @@ export class AssignmentExplainModalComponent implements OnInit {
             return { status: 'failed', result: null, requestKey: '', error: 'The objects could not be counted.' };
         }
 
-        const hint = lockGuardHint(message, this.request.scope);
-
-        return { status: 'failed', result: null, requestKey: '', error: hint ? `${message} ${hint}` : message };
+        return { status: 'failed', result: null, requestKey: '', error: message };
     }
 }

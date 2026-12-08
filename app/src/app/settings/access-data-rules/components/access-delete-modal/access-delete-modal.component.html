@@ -9,14 +9,6 @@
     </app-warning-alert>
   }
 
-  @if (config.acknowledgeLabel) {
-    <div class="delete-acknowledge">
-      <app-checkbox [id]="'access-delete-acknowledge'" [label]="config.acknowledgeLabel" [checked]="acknowledged()"
-        (checkedChange)="onAcknowledgeChange($event)">
-      </app-checkbox>
-    </div>
-  }
-
   @if (config.consequences?.length) {
     <section class="delete-consequences" aria-labelledby="access-delete-consequences-title">
       <h3 id="access-delete-consequences-title" class="delete-consequences__title">{{ config.consequencesTitle }}</h3>

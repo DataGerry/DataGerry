@@ -15,10 +15,8 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { ALL_OBJECTS_SCOPE, Assignment, AssignmentPayload, AssignmentScope } from '../models/assignment.model';
+import { Assignment, AssignmentPayload } from '../models/assignment.model';
 /* ------------------------------------------------------------------------------------------------------------------ */
-
-const TYPES_LOCKED_HINT = 'readable by no user group';
 
 /** Keys of the payload that differ from the stored assignment; PUT keeps every key it does not receive. */
 export function getAssignmentChanges(stored: Assignment, payload: AssignmentPayload): Partial<AssignmentPayload> {
@@ -43,11 +41,3 @@ export function getAssignmentChanges(stored: Assignment, payload: AssignmentPayl
     return changes;
 }
 
-
-/** The lock guard refuses a first conditional assignment on an open Type unless some group views all its objects. */
-export function lockGuardHint(message: string, scope: AssignmentScope): string {
-    return scope !== ALL_OBJECTS_SCOPE && message.includes(TYPES_LOCKED_HINT)
-        ? 'Only matching objects would leave the other objects of these Types visible to nobody. '
-            + 'First give a user group this role with "Every object", then add the conditional assignment.'
-        : '';
-}

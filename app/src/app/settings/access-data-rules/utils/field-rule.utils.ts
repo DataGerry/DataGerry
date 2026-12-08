@@ -214,8 +214,7 @@ export function getFieldRuleChanges(stored: FieldRule, payload: FieldRulePayload
 
 export function describeTrigger(
     trigger: FieldRuleTrigger | null,
-    fieldLabels: ReadonlyMap<string, string>,
-    classLabels: ReadonlyMap<string, string>
+    fieldLabels: ReadonlyMap<string, string>
 ): string {
     if (!trigger) {
         return '';
@@ -228,9 +227,7 @@ export function describeTrigger(
     }
 
     if ('class' in trigger.changed_any) {
-        const fieldClass = trigger.changed_any.class;
-
-        return `Any field of the class ${classLabels.get(fieldClass) ?? fieldClass} changes`;
+        return `Any field of the class ${trigger.changed_any.class} changes`;
     }
 
     return 'Any audit-relevant field changes';

@@ -25,7 +25,7 @@ export type ExplainStep =
     | 'user_inactive'
     | 'functional_right'
     | 'type_inactive'
-    | 'unrestricted'
+    | 'administrator'
     | 'scope'
     | 'field_class';
 
@@ -33,7 +33,7 @@ export const EXPLAIN_STEP_TEXTS: Readonly<Record<ExplainStep, string>> = {
     user_inactive: 'The user account is inactive.',
     functional_right: 'The user groups lack the right for this action.',
     type_inactive: 'The Type is inactive, so its objects cannot be changed.',
-    unrestricted: 'No access rule restricts this Type.',
+    administrator: 'The Administrator group holds every access without an assignment.',
     scope: 'Decided by the assignments.',
     field_class: 'Decided by field classes the user may not write.'
 };
@@ -115,8 +115,6 @@ export interface GroupExplanation {
 
 export interface ObjectExplanation {
     object: ExplainedObject;
-    /** Whether any assignment restricts the Type. */
-    restricted: boolean;
     groups: GroupExplanation[];
 }
 

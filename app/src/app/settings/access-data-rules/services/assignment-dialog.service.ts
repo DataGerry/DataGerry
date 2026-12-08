@@ -24,10 +24,9 @@ import { TypeService } from 'src/app/framework/services/type.service';
 import { GroupService } from 'src/app/management/services/group.service';
 import { Assignment, AssignmentDialogOptions } from '../models/assignment.model';
 import { RuleWizardPermissions } from '../models/rule-wizard.model';
-import { describeScope } from '../utils/scope-condition.utils';
+import { describeScope } from '../utils/scope-describe.utils';
 import { AssignmentExplainModalComponent } from '../components/assignment-explain-modal/assignment-explain-modal.component';
 import { AssignmentModalComponent } from '../components/assignment-modal/assignment-modal.component';
-import { DeleteBlockedModalComponent } from '../components/delete-blocked-modal/delete-blocked-modal.component';
 import { RuleWizardModalComponent } from '../components/rule-wizard-modal/rule-wizard-modal.component';
 import { ScopeRoleService } from './scope-role.service';
 /* ------------------------------------------------------------------------------------------------------------------ */
@@ -132,19 +131,6 @@ export class AssignmentDialogService {
         instance.title = title;
         instance.scopeText = describeScope(assignment.scope);
         instance.typeLabels = typeLabels;
-
-        modalRef.result.catch(() => undefined);
-    }
-
-
-    public openDeleteBlocked(message: string, items: string[]): void {
-        const modalRef = this.open(DeleteBlockedModalComponent, 'delete-blocked-title');
-        const instance: DeleteBlockedModalComponent = modalRef.componentInstance;
-
-        instance.eyebrow = 'Assignment';
-        instance.title = 'Assignment cannot be deleted';
-        instance.message = message;
-        instance.items = items;
 
         modalRef.result.catch(() => undefined);
     }
