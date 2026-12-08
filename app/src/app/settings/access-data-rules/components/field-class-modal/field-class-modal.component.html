@@ -5,11 +5,6 @@
     (dismiss)="activeModal.dismiss()">
     <dg-modal-maximize dgModalHeaderAction></dg-modal-maximize>
 
-    <app-form-input label="Name" formControlName="name" [required]="!isEditMode" [readonly]="isEditMode"
-      placeholder="e.g. compliance" [errorMessage]="nameError()"
-      [hint]="isEditMode ? 'The ID cannot be changed.' : 'A short ID in lowercase.'">
-    </app-form-input>
-
     <app-form-input label="Label" formControlName="label" [required]="true" placeholder="e.g. Compliance"
       hint="The name people see in lists and when giving a role access." [errorMessage]="labelError()">
     </app-form-input>

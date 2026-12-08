@@ -21,19 +21,17 @@ import { FieldSource } from './field-protection.model';
 import { ScopeRole } from './scope-role.model';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
-export const FIELD_CLASS_NAME_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/;
-export const RESERVED_FIELD_CLASS_NAME = 'system';
 export const FIELD_CLASS_LABEL_MAX_LENGTH = 255;
 
 export interface FieldClass {
     public_id: number;
-    /** Lowercase slug, fixed after create. */
+    /** Lowercase slug set by the backend. */
     name: string;
     label: string;
     description: string;
 }
 
-export type FieldClassPayload = Omit<FieldClass, 'public_id'>;
+export type FieldClassPayload = Omit<FieldClass, 'public_id' | 'name'>;
 
 /** A field carrying the class, named at its source. */
 export interface FieldClassFieldRef {
@@ -48,7 +46,6 @@ export interface FieldClassUsage {
 }
 
 export type FieldClassForm = FormGroup<{
-    name: FormControl<string>;
     label: FormControl<string>;
     description: FormControl<string>;
     comment: FormControl<string>;
