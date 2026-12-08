@@ -617,6 +617,7 @@ export class MultiDataSectionComponent extends BaseSectionComponent implements O
             this.fullscreenModalService.withFullscreenContainer({
                 scrollable: true,
                 size: 'lg',
+                ariaLabelledBy: 'preview-modal-title',
                 windowClass: 'dg-modal-window',
                 backdropClass: 'dg-modal-window-backdrop'
             })
