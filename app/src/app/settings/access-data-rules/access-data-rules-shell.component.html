@@ -32,7 +32,7 @@
 @if (!currentMenuPage() && ruleTabs.length) {
   <div class="rules-tabs-bar">
     <div class="rules-tabs-bar__row">
-      <nav class="rules-tabs" aria-label="Access rules">
+      <nav #tabBar class="rules-tabs" aria-label="Access rules">
         @for (tab of ruleTabs; track tab.path) {
           <a class="rules-tabs__link" [routerLink]="tab.path" routerLinkActive="rules-tabs__link--active"
             ariaCurrentWhenActive="page">

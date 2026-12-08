@@ -15,7 +15,17 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import {
+    ChangeDetectionStrategy,
+    Component,
+    DestroyRef,
+    ElementRef,
+    afterRenderEffect,
+    computed,
+    inject,
+    signal,
+    viewChild
+} from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
@@ -34,6 +44,7 @@ import { AccessDataRulesTabsService } from './services/access-data-rules-tabs.se
 import { AccessGroupFilterService } from './services/access-group-filter.service';
 import { RuleWizardLauncherService } from './services/rule-wizard-launcher.service';
 import { ScopeCatalogueService } from './services/scope-catalogue.service';
+import { revealCurrentTab } from './utils/access-tabs.utils';
 import { isTouchScreen } from 'src/app/core/utils/touch-screen.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
@@ -56,6 +67,7 @@ export class AccessDataRulesShellComponent {
     private readonly permissionService = inject(PermissionService);
     private readonly allowedTabs = inject(AccessDataRulesTabsService).allowedTabs();
     private menuRef: NgbOffcanvasRef | null = null;
+    private readonly tabBar = viewChild<ElementRef<HTMLElement>>('tabBar');
 
     public readonly ruleTabs = this.allowedTabs.filter(tab => !tab.menu);
     public readonly menuPages = this.allowedTabs.filter(tab => tab.menu);
@@ -102,6 +114,16 @@ export class AccessDataRulesShellComponent {
             .subscribe(groupId => this.groupFilterService.select(groupId ?? null));
 
         inject(DestroyRef).onDestroy(() => this.menuRef?.dismiss());
+
+        // On a narrow screen the current tab can sit outside the scrolled tab bar.
+        afterRenderEffect(() => {
+            this.url();
+            const tabBar = this.tabBar()?.nativeElement;
+
+            if (tabBar) {
+                revealCurrentTab(tabBar);
+            }
+        });
     }
 
 /* ---------------------------------------------------- EVENTS ------------------------------------------------------ */
