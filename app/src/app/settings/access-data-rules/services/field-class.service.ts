@@ -38,10 +38,9 @@ export class FieldClassService extends AccessResourceService<FieldClass, FieldCl
     }
 
 
-    /** The name cannot change after create. */
     public putFieldClass(
         publicId: number,
-        changes: Partial<Omit<FieldClassPayload, 'name'>>,
+        changes: Partial<FieldClassPayload>,
         comment = ''
     ): Observable<FieldClass> {
         return this.updateItem(publicId, changes, false, comment);

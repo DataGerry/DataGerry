@@ -15,14 +15,8 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { AbstractControl, ValidationErrors, ValidatorFn } from '@angular/forms';
+import { AbstractControl, ValidationErrors } from '@angular/forms';
 /* ------------------------------------------------------------------------------------------------------------------ */
-
-export function reservedValueValidator(reserved: string): ValidatorFn {
-    return (control: AbstractControl): ValidationErrors | null =>
-        control.value === reserved ? { reserved: true } : null;
-}
-
 
 export function notBlankValidator(control: AbstractControl): ValidationErrors | null {
     return typeof control.value === 'string' && control.value.length > 0 && !control.value.trim()

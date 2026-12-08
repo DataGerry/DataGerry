@@ -27,14 +27,12 @@ import { ToastService } from 'src/app/layout/toast/toast.service';
 import { ACCESS_DESCRIPTION_MAX_LENGTH } from '../../models/access-limits.model';
 import {
     FIELD_CLASS_LABEL_MAX_LENGTH,
-    FIELD_CLASS_NAME_PATTERN,
     FieldClass,
-    FieldClassForm,
-    RESERVED_FIELD_CLASS_NAME
+    FieldClassForm
 } from '../../models/field-class.model';
 import { FieldClassService } from '../../services/field-class.service';
 import { ACCESS_COMMENT_HINT, commentError, createCommentControl } from '../../utils/access-comment.utils';
-import { notBlankValidator, reservedValueValidator } from '../../utils/access-validators.utils';
+import { notBlankValidator } from '../../utils/access-validators.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Component({
@@ -58,14 +56,6 @@ export class FieldClassModalComponent implements OnInit {
     public readonly commentHint = ACCESS_COMMENT_HINT;
 
     public readonly form: FieldClassForm = new FormGroup({
-        name: new FormControl('', {
-            nonNullable: true,
-            validators: [
-                Validators.required,
-                Validators.pattern(FIELD_CLASS_NAME_PATTERN),
-                reservedValueValidator(RESERVED_FIELD_CLASS_NAME)
-            ]
-        }),
         label: new FormControl('', {
             nonNullable: true,
             validators: [Validators.required, notBlankValidator, Validators.maxLength(FIELD_CLASS_LABEL_MAX_LENGTH)]
@@ -86,7 +76,6 @@ export class FieldClassModalComponent implements OnInit {
     public ngOnInit(): void {
         if (this.fieldClass) {
             this.form.patchValue({
-                name: this.fieldClass.name,
                 label: this.fieldClass.label,
                 description: this.fieldClass.description
             });
@@ -105,11 +94,11 @@ export class FieldClassModalComponent implements OnInit {
             return;
         }
 
-        const { name, label, description, comment } = this.form.getRawValue();
+        const { label, description, comment } = this.form.getRawValue();
         const trimmedLabel = label.trim();
         const request$ = this.fieldClass
             ? this.fieldClassService.putFieldClass(this.fieldClass.public_id, { label: trimmedLabel, description }, comment)
-            : this.fieldClassService.postFieldClass({ name, label: trimmedLabel, description }, comment);
+            : this.fieldClassService.postFieldClass({ label: trimmedLabel, description }, comment);
 
         this.isSaving.set(true);
         this.loaderService.show();
@@ -132,25 +121,6 @@ export class FieldClassModalComponent implements OnInit {
     }
 
 /* ---------------------------------------------------- FUNCTIONS --------------------------------------------------- */
-
-    public nameError(): string {
-        const control = this.form.controls.name;
-
-        if (!control.touched || control.valid) {
-            return '';
-        }
-
-        if (control.hasError('required')) {
-            return 'Enter a name.';
-        }
-
-        if (control.hasError('reserved')) {
-            return `"${RESERVED_FIELD_CLASS_NAME}" is reserved for the built-in field class.`;
-        }
-
-        return 'Start with a lowercase letter, then use up to 63 lowercase letters, digits, "-" or "_".';
-    }
-
 
     public labelError(): string {
         const control = this.form.controls.label;
