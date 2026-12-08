@@ -35,8 +35,11 @@ export class MetadataInfoComponent implements OnInit {
     tempFile.public_id = this.fileElement.metadata.parent;
     this.selectedFileFolder.next(tempFile);
 
-    this.userService.getUser(this.fileElement.metadata.author_id).subscribe(user => {
-      this.username = `${user.user_name}`;
+    const authorId = this.fileElement.metadata.author_id;
+
+    this.userService.getUser(authorId).subscribe({
+      next: user => this.username = `${user.user_name}`,
+      error: () => this.username = `User #${authorId}`
     });
 
     const tempId = this.fileElement.metadata.reference;
