@@ -20,6 +20,7 @@ import { Component, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output, S
 import { User } from '../../../models/user';
 import { UntypedFormControl, UntypedFormGroup, Validators } from '@angular/forms';
 import { Group, GroupSelectOption } from '../../../models/group';
+import { USER_GROUP_ID } from 'src/app/core/models/user-group.model';
 import { PermissionService } from 'src/app/modules/auth/services/permission.service';
 import { groupHoldsUnheldRight } from '../../../utils/group-rights.util';
 import { takeUntil } from 'rxjs/operators';
@@ -97,7 +98,7 @@ export class UserFormComponent implements OnInit, OnChanges, OnDestroy {
       first_name: new UntypedFormControl(null),
       last_name: new UntypedFormControl(null),
       authenticator: new UntypedFormControl('LocalAuthenticationProvider', Validators.required),
-      group_ids: new UntypedFormControl([2], Validators.required),
+      group_ids: new UntypedFormControl([USER_GROUP_ID], Validators.required),
       image: new UntypedFormControl(null)
     });
   }
@@ -210,10 +211,11 @@ export class UserFormComponent implements OnInit, OnChanges, OnDestroy {
     }));
 
     if (!this.user && this.groupControl) {
-      const disabledIds = new Set(this.groupOptions.filter(option => option.disabled).map(option => option.public_id));
+      const selectableIds = new Set(this.groupOptions.filter(option => !option.disabled).map(option => option.public_id));
       const selected: number[] = this.groupControl.value ?? [];
 
-      this.groupControl.setValue(selected.filter(groupId => !disabledIds.has(groupId)));
+      // The preselected User group may have been deleted on premise.
+      this.groupControl.setValue(selected.filter(groupId => selectableIds.has(groupId)));
     }
   }
 

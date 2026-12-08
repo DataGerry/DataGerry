@@ -17,6 +17,8 @@
 */
 
 import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
+import { environment } from 'src/environments/environment';
+import { ADMIN_GROUP_ID, USER_GROUP_ID } from 'src/app/core/models/user-group.model';
 import { Group } from '../../../models/group';
 
 @Component({
@@ -28,10 +30,10 @@ import { Group } from '../../../models/group';
 })
 export class GroupTableActionsComponent {
 
-  /**
-   * PublicID of groups which are not delete able.
-   */
-  public readonly notDeleteAbleGroups: Array<number> = [1, 2];
+  /** The User group is deletable on premise only. */
+  public readonly notDeleteAbleGroups: Array<number> = environment.cloudMode
+    ? [ADMIN_GROUP_ID, USER_GROUP_ID]
+    : [ADMIN_GROUP_ID];
 
   @Input() group: Group;
 
