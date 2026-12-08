@@ -27,17 +27,8 @@ import { RenderFieldComponent } from '../components.fields';
 })
 export class TextComponent extends RenderFieldComponent {
 
-  private static instances = 0;
-
-  private readonly instance = ++TextComponent.instances;
-
   public constructor() {
     super();
-  }
-
-  /** Unique per instance, as a page can render two forms with the same field names. */
-  public get inputId(): string {
-    return `text-${ this.data?.name }-${ this.instance }`;
   }
 
 }

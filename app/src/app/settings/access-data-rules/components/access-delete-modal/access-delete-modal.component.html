@@ -1,12 +1,19 @@
 <dg-modal icon="fas fa-trash-can" [eyebrow]="config.itemType" [title]="config.title" titleId="access-delete-title"
   (dismiss)="activeModal.dismiss()">
-  <dg-modal-maximize dgModalHeaderAction></dg-modal-maximize>
 
   <p>Do you want to <b>delete</b> the {{ config.itemType }} <b>"{{ config.itemName }}"</b>?</p>
 
   @if (config.warningMessage) {
     <app-warning-alert [title]="config.warningTitle ?? 'Warning:'" [message]="config.warningMessage">
     </app-warning-alert>
+  }
+
+  @if (config.acknowledgeLabel) {
+    <div class="delete-acknowledge">
+      <app-checkbox [id]="'access-delete-acknowledge'" [label]="config.acknowledgeLabel" [checked]="acknowledged()"
+        (checkedChange)="onAcknowledgeChange($event)">
+      </app-checkbox>
+    </div>
   }
 
   @if (config.consequences?.length) {

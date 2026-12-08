@@ -44,8 +44,8 @@
   <div class="col-6">
     <div class="card">
       <div class="card-header d-flex">
-        <label class="p-2 mb-0" for="object-log-compare">Compare: </label>
-        <select id="object-log-compare" class="custom-select flex-grow-1" (change)="loadCompareRender($event.target.value)">
+        <span class="p-2">Compare: </span>
+        <select class="custom-select flex-grow-1" (change)="loadCompareRender($event.target.value)">
           <option selected></option>
           @for (other of completeLogList; track other) {
           <option value="{{other.public_id}}">v {{other.version}}</option>

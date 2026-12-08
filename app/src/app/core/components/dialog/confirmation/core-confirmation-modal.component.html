@@ -1,10 +1,5 @@
 <dg-modal icon="fas fa-circle-question" [title]="title" titleId="confirmation-title"
   (dismiss)="activeModal.dismiss('cancel')">
-  <ng-container ngProjectAs="[dgModalHeaderAction]">
-    @if (maximizable) {
-    <dg-modal-maximize></dg-modal-maximize>
-    }
-  </ng-container>
 
   <div id="confirmation-message" class="confirmation-lead">
     {{ message }}

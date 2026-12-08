@@ -88,6 +88,7 @@ export interface AssignmentSimulation {
     by_type: SimulationTypeCount[];
     samples: SimulationSample[];
     members: SimulationMembers;
+    newly_restricted_types: number[];
     warnings: SimulationWarning[];
     gained?: SimulationDelta;
     lost?: SimulationDelta;

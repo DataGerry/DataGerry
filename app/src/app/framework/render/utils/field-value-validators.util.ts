@@ -18,7 +18,6 @@
 import { AbstractControl, ValidatorFn, Validators } from '@angular/forms';
 
 import { webLinkValidator } from 'src/app/core/utils/web-link-validator';
-import { ICON_FIELD_KIND } from 'src/app/core/utils/icon-value.util';
 import { FieldValueRuleSource } from '../../models/field-value-rules';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
@@ -42,8 +41,7 @@ export function fieldValueValidators(field: FieldValueRuleSource, storedValue?: 
         valueRules.push(webLinkValidator);
     }
 
-    // The server ignores a pattern on image data.
-    if (field?.regex && field.type !== ICON_FIELD_KIND) {
+    if (field?.regex) {
         valueRules.push(Validators.pattern(field.regex));
     }
 

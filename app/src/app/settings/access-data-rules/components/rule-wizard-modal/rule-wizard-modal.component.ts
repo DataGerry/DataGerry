@@ -49,6 +49,7 @@ import {
     RuleWizardStep
 } from '../../models/rule-wizard.model';
 import { AccessRuleService } from '../../services/access-rule.service';
+import { AccessSafeguardService } from '../../services/access-safeguard.service';
 import { RuleWizardCheckService } from '../../services/rule-wizard-check.service';
 import { RuleWizardOptionsService } from '../../services/rule-wizard-options.service';
 import { RuleWizardStateService } from '../../services/rule-wizard-state.service';
@@ -95,6 +96,7 @@ export class RuleWizardModalComponent implements OnInit {
     public readonly check = inject(RuleWizardCheckService);
     private readonly optionsService = inject(RuleWizardOptionsService);
     private readonly ruleService = inject(AccessRuleService);
+    private readonly safeguardService = inject(AccessSafeguardService);
     private readonly loaderService = inject(LoaderService);
     private readonly toastService = inject(ToastService);
     private readonly destroyRef = inject(DestroyRef);
@@ -202,7 +204,10 @@ export class RuleWizardModalComponent implements OnInit {
         this.state.isSaving.set(true);
         this.loaderService.show();
 
-        this.ruleService.saveRule(request).pipe(
+        this.safeguardService.withUnrestrictConfirm(
+            unrestrict => this.ruleService.saveRule(request, unrestrict),
+            this.state.typeLabels
+        ).pipe(
             finalize(() => {
                 this.loaderService.hide();
                 this.state.isSaving.set(false);
@@ -210,8 +215,10 @@ export class RuleWizardModalComponent implements OnInit {
             takeUntilDestroyed(this.destroyRef)
         ).subscribe({
             next: saved => {
-                this.toastService.success(this.savedMessage(saved));
-                this.activeModal.close('saved');
+                if (saved) {
+                    this.toastService.success(this.savedMessage(saved));
+                    this.activeModal.close('saved');
+                }
             },
             error: error => this.toastService.error(accessErrorMessage(error, 'The rule could not be saved.'))
         });

@@ -255,7 +255,7 @@ describe('TypeFieldsStepComponent (type creation - content step)', () => {
 
             const basic = component.paletteGroups.find(group => group.id === 'basicControls');
             expect(basic.items.map(item => item.label.toLowerCase())).toEqual([
-                'text', 'number', 'password', 'textarea', 'checkbox', 'radio', 'select', 'date', 'link', 'icon'
+                'text', 'number', 'password', 'textarea', 'checkbox', 'radio', 'select', 'date', 'link'
             ]);
 
             // Only the global template group starts open, so with no global templates the whole

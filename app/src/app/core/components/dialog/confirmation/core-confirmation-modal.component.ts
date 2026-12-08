@@ -23,8 +23,6 @@ export class CoreConfirmationModalComponent {
   @Input() warningIconClass: string = 'fas fa-exclamation-circle';
   /** When set, the user must type this text before confirming. */
   @Input() confirmationText: string = '';
-  /** Adds a Maximize toggle to the header. */
-  @Input() maximizable: boolean = false;
 
   public readonly activeModal = inject(NgbActiveModal);
   public readonly confirmationControl = new FormControl('', { nonNullable: true });

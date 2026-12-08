@@ -41,14 +41,18 @@ import { ToastService } from 'src/app/layout/toast/toast.service';
 import { GroupService } from 'src/app/management/services/group.service';
 import { PermissionService } from 'src/app/modules/auth/services/permission.service';
 import { SCOPE_ROLE_EDIT_RIGHT } from '../../models/access-rights.model';
+import { OPENS_TYPES_ACKNOWLEDGE_LABEL } from '../../models/access-delete.model';
 import { Assignment } from '../../models/assignment.model';
 import { AllTypes, ScopeRole, ScopeRoleDialogOptions, ScopeRoleUsage } from '../../models/scope-role.model';
 import { AccessDeleteConfirmService } from '../../services/access-delete-confirm.service';
+import { AccessSafeguardService } from '../../services/access-safeguard.service';
 import { FieldClassService } from '../../services/field-class.service';
 import { RuleWizardLauncherService } from '../../services/rule-wizard-launcher.service';
 import { ScopeRoleService } from '../../services/scope-role.service';
 import { accessErrorMessage } from '../../utils/access-error.utils';
+import { describeTypes, opensTypesMessage } from '../../utils/access-types.utils';
 import { isAllTypes } from '../../utils/scope-role.utils';
+import { DeleteBlockedModalComponent } from '../delete-blocked-modal/delete-blocked-modal.component';
 import { ScopeRoleModalComponent } from '../scope-role-modal/scope-role-modal.component';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
@@ -75,6 +79,7 @@ export class ScopeRolesComponent implements OnInit {
     private readonly toastService = inject(ToastService);
     private readonly permissionService = inject(PermissionService);
     private readonly deleteConfirmService = inject(AccessDeleteConfirmService);
+    private readonly safeguardService = inject(AccessSafeguardService);
     private readonly modalService = inject(NgbModal);
     private readonly wizardLauncher = inject(RuleWizardLauncherService);
     private readonly fullscreenModalService = inject(FullscreenModalService);
@@ -91,6 +96,7 @@ export class ScopeRolesComponent implements OnInit {
     public readonly limit = signal(10);
     public readonly sort = signal<Sort>(DEFAULT_SORT);
     public readonly typeLabels = signal(new Map<number, string>());
+    public readonly fieldClassLabels = signal(new Map<string, string>());
     public columns: Column[] = [];
 
     private dialogOptions$: Observable<ScopeRoleDialogOptions>;
@@ -156,7 +162,13 @@ export class ScopeRolesComponent implements OnInit {
             finalize(() => this.loaderService.hide()),
             takeUntilDestroyed(this.destroyRef)
         ).subscribe({
-            next: ({ usage, groupLabels }) => this.confirmDelete(scopeRole, usage, groupLabels),
+            next: ({ usage, groupLabels }) => {
+                if (usage.locked_type_ids.length) {
+                    this.showDeleteBlocked(scopeRole, usage.locked_type_ids);
+                } else {
+                    this.confirmDelete(scopeRole, usage, groupLabels);
+                }
+            },
             error: error => {
                 this.toastService.error(error?.error?.message || 'The scope role could not be checked.');
 
@@ -187,7 +199,9 @@ export class ScopeRolesComponent implements OnInit {
 
 
     public describeFieldClasses(names: string[]): string {
-        return names.join(', ');
+        const labels = this.fieldClassLabels();
+
+        return names.map(name => labels.get(name) ?? name).join(', ');
     }
 
 /* ------------------------------------------------ PRIVATE FUNCTIONS ----------------------------------------------- */
@@ -202,7 +216,7 @@ export class ScopeRolesComponent implements OnInit {
                 order: 1,
                 page: 1
             }),
-            fieldClasses: this.fieldClassService.getList({ limit: 0, sort: 'name' })
+            fieldClasses: this.fieldClassService.getList({ limit: 0, sort: 'label' })
         }).pipe(
             map(({ types, fieldClasses }) => ({
                 typeOptions: (types?.results ?? []).map(type => ({ public_id: type.public_id, label: type.label })),
@@ -217,7 +231,10 @@ export class ScopeRolesComponent implements OnInit {
             finalize(() => this.loaderService.hide()),
             takeUntilDestroyed(this.destroyRef)
         ).subscribe({
-            next: ({ typeOptions }) => this.typeLabels.set(new Map(typeOptions.map(option => [option.public_id, option.label]))),
+            next: ({ typeOptions, fieldClasses }) => {
+                this.typeLabels.set(new Map(typeOptions.map(option => [option.public_id, option.label])));
+                this.fieldClassLabels.set(new Map(fieldClasses.map(fieldClass => [fieldClass.name, fieldClass.label])));
+            },
             error: error => this.toastService.error(error?.error?.message || 'The Types and field classes could not be loaded.')
         });
     }
@@ -289,6 +306,23 @@ export class ScopeRolesComponent implements OnInit {
     }
 
 
+    private showDeleteBlocked(scopeRole: ScopeRole, lockedTypeIds: number[]): void {
+        const modalRef = this.modalService.open(
+            DeleteBlockedModalComponent,
+            this.fullscreenModalService.withFullscreenContainer({ ...MODAL_OPTIONS, ariaLabelledBy: 'delete-blocked-title' })
+        );
+        const instance: DeleteBlockedModalComponent = modalRef.componentInstance;
+
+        instance.eyebrow = 'Scope role';
+        instance.title = 'Scope role cannot be deleted';
+        instance.message = `Without the assignments of "${scopeRole.name}" no user group could view these Types, `
+            + 'not even the administrators. Give another group a role that views them first.';
+        instance.items = lockedTypeIds.map(typeId => describeTypes([typeId], this.typeLabels()));
+
+        modalRef.result.catch(() => undefined);
+    }
+
+
     /** Names the user groups in the delete dialog; kept once loaded, by id when the load fails. */
     private loadGroupLabels(): Observable<ReadonlyMap<number, string>> {
         if (this.groupLabels) {
@@ -309,6 +343,7 @@ export class ScopeRolesComponent implements OnInit {
         usage: ScopeRoleUsage,
         groupLabels: ReadonlyMap<number, string>
     ): void {
+        const opensTypes = usage.opened_type_ids.length > 0;
         const describeAssignment = (assignment: Assignment) => {
             const group = groupLabels.get(assignment.group_id) ?? `Group ${assignment.group_id}`;
             const name = `${group} - ${scopeRole.name}`;
@@ -320,25 +355,40 @@ export class ScopeRolesComponent implements OnInit {
             title: 'Delete scope role',
             itemType: 'scope role',
             itemName: scopeRole.name,
+            warningTitle: opensTypes ? 'Opens Types:' : undefined,
+            warningMessage: opensTypes ? opensTypesMessage(usage.opened_type_ids, this.typeLabels()) : undefined,
+            acknowledgeLabel: opensTypes ? OPENS_TYPES_ACKNOWLEDGE_LABEL : undefined,
             consequencesTitle: 'These assignments are deleted with it',
             consequences: usage.assignments.map(describeAssignment),
             confirmText: scopeRole.name
         }).then(confirmation => {
             if (confirmation) {
-                this.deleteScopeRole(scopeRole, confirmation.confirm, confirmation.comment);
+                this.deleteScopeRole(scopeRole, opensTypes, confirmation.confirm, confirmation.comment);
             }
         });
     }
 
 
-    private deleteScopeRole(scopeRole: ScopeRole, confirm: string, comment: string): void {
+    /** A delete confirmed as opening Types sends unrestrict; any other still gets the backend's own check. */
+    private deleteScopeRole(scopeRole: ScopeRole, unrestrict: boolean, confirm: string, comment: string): void {
         this.loaderService.show();
 
-        this.scopeRoleService.deleteScopeRole(scopeRole.public_id, confirm, comment).pipe(
+        const request$ = unrestrict
+            ? this.scopeRoleService.deleteScopeRole(scopeRole.public_id, confirm, true, comment)
+            : this.safeguardService.withUnrestrictConfirm(
+                confirmed => this.scopeRoleService.deleteScopeRole(scopeRole.public_id, confirm, confirmed, comment),
+                this.typeLabels()
+            );
+
+        request$.pipe(
             finalize(() => this.loaderService.hide()),
             takeUntilDestroyed(this.destroyRef)
         ).subscribe({
-            next: () => {
+            next: deleted => {
+                if (!deleted) {
+                    return;
+                }
+
                 this.toastService.success(`Scope role "${scopeRole.name}" was deleted.`);
 
                 if (this.scopeRoles().length === 1 && this.page() > 1) {

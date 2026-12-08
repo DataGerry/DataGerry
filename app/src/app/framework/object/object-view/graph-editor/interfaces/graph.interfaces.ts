@@ -116,11 +116,3 @@ export interface FilterProfile {
    pixelRatioMax?: number;       // cap DPR multiplier (default: 3)
    padding?: number;             // extra px around content (default: 24)
   }
-
-
-/** One field row of the CI Explorer object details; an icon carries its image source instead of a text. */
-export interface NodeDetailsField {
-    key: string;
-    value: unknown;
-    iconSrc: string | null;
-}

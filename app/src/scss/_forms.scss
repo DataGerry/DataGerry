@@ -450,26 +450,3 @@ ngb-modal-window:has(.input-group-sm > .ng-select-opened) .ng-dropdown-panel {
   }
   &:not(:last-child) > .ng-select-container { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 }
-
-/* Opt-in on a container: long selected values and options wrap instead of being cut off. */
-.dg-select-wrap {
-  .ng-select.ng-select-single .ng-select-container {
-    height: auto;
-
-    .ng-value-container,
-    .ng-value-container .ng-value {
-      white-space: normal;
-      overflow: visible;
-      text-overflow: clip;
-      overflow-wrap: anywhere;
-    }
-  }
-
-  .ng-dropdown-panel .ng-dropdown-panel-items {
-    .ng-option,
-    .ng-optgroup {
-      white-space: normal;
-      overflow-wrap: anywhere;
-    }
-  }
-}

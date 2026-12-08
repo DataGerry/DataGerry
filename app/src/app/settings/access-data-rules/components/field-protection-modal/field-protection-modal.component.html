@@ -3,7 +3,6 @@
     [title]="row.label || row.name" [dismissDisabled]="isSaving()"
     [subtitle]="sourceText + (row.source === 'template' ? ' - changes apply to every Type using it.' : '')"
     (dismiss)="activeModal.dismiss()">
-    <dg-modal-maximize dgModalHeaderAction></dg-modal-maximize>
 
     <dl class="protection-facts">
       <div>

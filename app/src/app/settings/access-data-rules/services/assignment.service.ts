@@ -21,7 +21,7 @@ import { map } from 'rxjs/operators';
 
 import { ApiCallService } from 'src/app/services/api-call.service';
 import { APIGetSingleResponse } from 'src/app/services/models/api-response';
-import { Assignment, AssignmentPayload } from '../models/assignment.model';
+import { Assignment, AssignmentPayload, AssignmentUsage } from '../models/assignment.model';
 import {
     AssignmentScopeCheck,
     AssignmentSimulation,
@@ -31,7 +31,7 @@ import { AccessResourceService } from './access-resource.service';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Injectable({ providedIn: 'root' })
-export class AssignmentService extends AccessResourceService<Assignment, AssignmentPayload> {
+export class AssignmentService extends AccessResourceService<Assignment, AssignmentPayload, AssignmentUsage> {
     public servicePrefix = 'access/assignments';
 
     constructor(protected api: ApiCallService) {
@@ -40,19 +40,29 @@ export class AssignmentService extends AccessResourceService<Assignment, Assignm
 
 /* ---------------------------------------------------- FUNCTIONS --------------------------------------------------- */
 
-    public postAssignment(payload: AssignmentPayload, comment = ''): Observable<Assignment> {
-        return this.createItem(payload, comment);
+    public postAssignment(payload: AssignmentPayload, unrestrict = false, comment = ''): Observable<Assignment> {
+        return this.createItem(payload, unrestrict, comment);
     }
 
 
-    public putAssignment(publicId: number, changes: Partial<AssignmentPayload>, comment = ''): Observable<Assignment> {
-        return this.updateItem(publicId, changes, comment);
+    public putAssignment(
+        publicId: number,
+        changes: Partial<AssignmentPayload>,
+        unrestrict = false,
+        comment = ''
+    ): Observable<Assignment> {
+        return this.updateItem(publicId, changes, unrestrict, comment);
     }
 
 
     /** Confirmed by the word ASSIGNMENT_DELETE_CONFIRM_WORD, as the user typed it. */
-    public deleteAssignment(publicId: number, confirm: string, comment = ''): Observable<Assignment> {
-        return this.deleteItem(publicId, comment, confirm);
+    public deleteAssignment(
+        publicId: number,
+        confirm: string,
+        unrestrict = false,
+        comment = ''
+    ): Observable<Assignment> {
+        return this.deleteItem(publicId, unrestrict, comment, confirm);
     }
 
 

@@ -15,7 +15,6 @@ import { FormInputComponent } from './components/base/input/form-input.component
 import { MathCheckComponent } from './components/base/math-check/math-check.component';
 import { FormTextareaComponent } from './components/base/textarea/form-textarea.component';
 import { ButtonComponent } from './components/base/button/app-button.component';
-import { DgModalMaximizeComponent } from './components/modal/maximize/dg-modal-maximize.component';
 import { CheckboxComponent } from './components/base/checkbox/checkbox.component';
 import { RadioComponent } from './components/base/radio/radio.component';
 import { SelectComponent } from './components/base/select/select.component';
@@ -54,7 +53,6 @@ import { NgbDropdownModule } from '@ng-bootstrap/ng-bootstrap';
     MathCheckComponent,
     FormTextareaComponent,
     ButtonComponent,
-    DgModalMaximizeComponent,
     CheckboxComponent,
     RadioComponent,
     SelectComponent,
@@ -98,7 +96,6 @@ import { NgbDropdownModule } from '@ng-bootstrap/ng-bootstrap';
     MathCheckComponent,
     FormTextareaComponent,
     ButtonComponent,
-    DgModalMaximizeComponent,
     CheckboxComponent,
     RadioComponent,
     SelectComponent,

@@ -43,13 +43,4 @@ describe('object-log-change-view.utils', () => {
             ruleNames: ['stamp-iso-review']
         }));
     });
-
-    it('marks icon values so the diff shows images instead of their data', () => {
-        const icon = 'data:image/png;base64,iVBORw0KGgo=';
-        const [row] = pairByFieldName([{ name: 'logo', value: null }], [{ name: 'logo', value: icon }]);
-
-        expect(row.oldIconSrc).toBeNull();
-        expect(row.newIconSrc).toBe(icon);
-        expect(pairByFieldName([{ name: 'host', value: 'a' }], [{ name: 'host', value: 'b' }])[0].newIconSrc).toBeNull();
-    });
 });

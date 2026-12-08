@@ -18,7 +18,6 @@
 
 import { ObjectLogRuleChange } from '../../../../models/cmdb-log';
 import { FieldChangeEntry, FieldChangeRow } from './object-log-change-view.types';
-import { toSafeIconSrc } from 'src/app/core/utils/icon-value.util';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 /** The diff only lists changed entries, so a field added or removed by the save sits on one side only. */
@@ -39,8 +38,6 @@ export function pairByFieldName(oldEntries: FieldChangeEntry[], newEntries: Fiel
             removed: !newByName.has(name),
             oldEmpty: isEmptyValue(oldValue),
             newEmpty: isEmptyValue(newValue),
-            oldIconSrc: toSafeIconSrc(oldValue),
-            newIconSrc: toSafeIconSrc(newValue)
         };
     });
 }
@@ -62,8 +59,6 @@ export function markRuleChanges(rows: FieldChangeRow[], ruleChanges: ObjectLogRu
                 removed: false,
                 oldEmpty: isEmptyValue(change.before),
                 newEmpty: isEmptyValue(change.after),
-                oldIconSrc: toSafeIconSrc(change.before),
-                newIconSrc: toSafeIconSrc(change.after),
                 ruleNames: []
             };
             byName.set(change.field, row);

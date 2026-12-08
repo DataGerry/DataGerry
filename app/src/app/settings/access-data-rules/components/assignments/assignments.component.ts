@@ -26,7 +26,7 @@ import {
     inject,
     signal
 } from '@angular/core';
-import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Observable, Subscription, finalize } from 'rxjs';
 
 import { CoreModule } from 'src/app/core/core.module';
@@ -35,19 +35,22 @@ import { TableModule } from 'src/app/layout/table/table.module';
 import { Column, Sort, SortDirection } from 'src/app/layout/table/table.types';
 import { ToastService } from 'src/app/layout/toast/toast.service';
 import { PermissionService } from 'src/app/modules/auth/services/permission.service';
+import { OPENS_TYPES_ACKNOWLEDGE_LABEL } from '../../models/access-delete.model';
 import { ASSIGNMENT_DELEGATE_RIGHT, ASSIGNMENT_EDIT_RIGHT } from '../../models/access-rights.model';
 import {
     ASSIGNMENT_DELETE_CONFIRM_WORD,
     Assignment,
-    AssignmentDialogOptions
+    AssignmentDialogOptions,
+    AssignmentGroupOption
 } from '../../models/assignment.model';
 import { AccessDeleteConfirmService } from '../../services/access-delete-confirm.service';
-import { AccessGroupFilterService } from '../../services/access-group-filter.service';
+import { AccessSafeguardService } from '../../services/access-safeguard.service';
 import { AssignmentDialogService } from '../../services/assignment-dialog.service';
 import { AssignmentService } from '../../services/assignment.service';
 import { RuleWizardLauncherService } from '../../services/rule-wizard-launcher.service';
 import { accessErrorMessage } from '../../utils/access-error.utils';
-import { describeScope } from '../../utils/scope-describe.utils';
+import { describeTypes, opensTypesMessage } from '../../utils/access-types.utils';
+import { describeScope } from '../../utils/scope-condition.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 const DEFAULT_SORT: Sort = { name: 'public_id', order: SortDirection.ASCENDING };
@@ -57,6 +60,7 @@ const OPTIONS_ERROR = 'The user groups and scope roles could not be loaded.';
     selector: 'app-assignments',
     imports: [AsyncPipe, CoreModule, TableModule],
     templateUrl: './assignments.component.html',
+    styleUrls: ['./assignments.component.scss'],
     changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class AssignmentsComponent implements OnInit {
@@ -67,12 +71,12 @@ export class AssignmentsComponent implements OnInit {
 
     private readonly assignmentService = inject(AssignmentService);
     private readonly dialogService = inject(AssignmentDialogService);
+    private readonly safeguardService = inject(AccessSafeguardService);
     private readonly loaderService = inject(LoaderService);
     private readonly toastService = inject(ToastService);
     private readonly permissionService = inject(PermissionService);
     private readonly deleteConfirmService = inject(AccessDeleteConfirmService);
     private readonly wizardLauncher = inject(RuleWizardLauncherService);
-    private readonly groupFilterService = inject(AccessGroupFilterService);
     private readonly destroyRef = inject(DestroyRef);
 
     public readonly isLoading$ = this.loaderService.isLoading$;
@@ -87,6 +91,7 @@ export class AssignmentsComponent implements OnInit {
     public readonly page = signal(1);
     public readonly limit = signal(10);
     public readonly sort = signal<Sort>(DEFAULT_SORT);
+    public readonly groupOptions = signal<AssignmentGroupOption[]>([]);
     public readonly groupLabels = signal(new Map<number, string>());
     public readonly roleNames = signal(new Map<number, string>());
     /** Null when every role may be handed out. */
@@ -95,7 +100,7 @@ export class AssignmentsComponent implements OnInit {
 
     private dialogOptions$: Observable<AssignmentDialogOptions>;
     private typeLabels = new Map<number, string>();
-    private readonly groupId$ = toObservable(this.groupFilterService.groupId);
+    private groupFilter: number | null = null;
     private search = '';
     private listSubscription?: Subscription;
 
@@ -104,11 +109,7 @@ export class AssignmentsComponent implements OnInit {
     public ngOnInit(): void {
         this.columns = this.buildColumns();
         this.loadOptions();
-
-        this.groupId$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
-            this.page.set(1);
-            this.loadAssignments();
-        });
+        this.loadAssignments();
 
         // A new scope role may come with the saved rule, so the role names are loaded again.
         this.wizardLauncher.saved$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
@@ -118,6 +119,13 @@ export class AssignmentsComponent implements OnInit {
     }
 
 /* ---------------------------------------------------- EVENTS ------------------------------------------------------ */
+
+    public onGroupFilterChange(group: { public_id: number } | null): void {
+        this.groupFilter = group?.public_id ?? null;
+        this.page.set(1);
+        this.loadAssignments();
+    }
+
 
     public onPageChange(page: number): void {
         this.page.set(page);
@@ -161,14 +169,25 @@ export class AssignmentsComponent implements OnInit {
 
 
     public onDelete(assignment: Assignment): void {
-        this.deleteConfirmService.confirm({
-            title: 'Delete assignment',
-            itemType: 'assignment',
-            itemName: this.describe(assignment),
-            confirmText: ASSIGNMENT_DELETE_CONFIRM_WORD
-        }).then(confirmation => {
-            if (confirmation) {
-                this.deleteAssignment(assignment, confirmation.confirm, confirmation.comment);
+        this.loaderService.show();
+
+        this.assignmentService.getUsage(assignment.public_id).pipe(
+            finalize(() => this.loaderService.hide()),
+            takeUntilDestroyed(this.destroyRef)
+        ).subscribe({
+            next: usage => {
+                if (usage.locked_type_ids.length) {
+                    this.showDeleteBlocked(assignment, usage.locked_type_ids);
+                } else {
+                    this.confirmDelete(assignment, usage.opened_type_ids);
+                }
+            },
+            error: error => {
+                this.toastService.error(error?.error?.message || 'The assignment could not be checked.');
+
+                if (error?.status === 404) {
+                    this.loadAssignments();
+                }
             }
         });
     }
@@ -219,6 +238,7 @@ export class AssignmentsComponent implements OnInit {
 
 
     private applyOptions({ groups, allScopeRoles, scopeRoles, typeOptions }: AssignmentDialogOptions): void {
+        this.groupOptions.set(groups);
         this.groupLabels.set(new Map(groups.map(group => [group.public_id, group.label])));
         this.roleNames.set(new Map(allScopeRoles.map(role => [role.public_id, role.name])));
         this.reachableRoleIds.set(this.isDelegate ? new Set(scopeRoles.map(role => role.public_id)) : null);
@@ -232,7 +252,6 @@ export class AssignmentsComponent implements OnInit {
         this.loaderService.show();
 
         const sort = this.sort();
-        const groupId = this.groupFilterService.groupId();
 
         this.listSubscription = this.assignmentService.getList({
             page: this.page(),
@@ -240,7 +259,7 @@ export class AssignmentsComponent implements OnInit {
             sort: sort.name,
             order: sort.order,
             search: this.search,
-            filter: groupId === null ? undefined : { group_id: groupId }
+            filter: this.groupFilter === null ? undefined : { group_id: this.groupFilter }
         }).pipe(
             finalize(() => {
                 this.loaderService.hide();
@@ -270,14 +289,53 @@ export class AssignmentsComponent implements OnInit {
     }
 
 
-    private deleteAssignment(assignment: Assignment, confirm: string, comment: string): void {
+    private showDeleteBlocked(assignment: Assignment, lockedTypeIds: number[]): void {
+        const message = `Without "${this.describe(assignment)}" no user group could view these Types, `
+            + 'not even the administrators. Give another group a role that views them first.';
+
+        this.dialogService.openDeleteBlocked(message, lockedTypeIds.map(typeId => describeTypes([typeId], this.typeLabels)));
+    }
+
+
+    private confirmDelete(assignment: Assignment, openedTypeIds: number[]): void {
+        const opensTypes = openedTypeIds.length > 0;
+
+        this.deleteConfirmService.confirm({
+            title: 'Delete assignment',
+            itemType: 'assignment',
+            itemName: this.describe(assignment),
+            warningTitle: opensTypes ? 'Opens Types:' : undefined,
+            warningMessage: opensTypes ? opensTypesMessage(openedTypeIds, this.typeLabels) : undefined,
+            acknowledgeLabel: opensTypes ? OPENS_TYPES_ACKNOWLEDGE_LABEL : undefined,
+            confirmText: ASSIGNMENT_DELETE_CONFIRM_WORD
+        }).then(confirmation => {
+            if (confirmation) {
+                this.deleteAssignment(assignment, opensTypes, confirmation.confirm, confirmation.comment);
+            }
+        });
+    }
+
+
+    /** A delete confirmed as opening Types sends unrestrict; any other still gets the backend's own check. */
+    private deleteAssignment(assignment: Assignment, unrestrict: boolean, confirm: string, comment: string): void {
         this.loaderService.show();
 
-        this.assignmentService.deleteAssignment(assignment.public_id, confirm, comment).pipe(
+        const request$ = unrestrict
+            ? this.assignmentService.deleteAssignment(assignment.public_id, confirm, true, comment)
+            : this.safeguardService.withUnrestrictConfirm(
+                confirmed => this.assignmentService.deleteAssignment(assignment.public_id, confirm, confirmed, comment),
+                this.typeLabels
+            );
+
+        request$.pipe(
             finalize(() => this.loaderService.hide()),
             takeUntilDestroyed(this.destroyRef)
         ).subscribe({
-            next: () => {
+            next: deleted => {
+                if (!deleted) {
+                    return;
+                }
+
                 this.toastService.success(`Assignment "${this.describe(assignment)}" was deleted.`);
 
                 if (this.assignments().length === 1 && this.page() > 1) {

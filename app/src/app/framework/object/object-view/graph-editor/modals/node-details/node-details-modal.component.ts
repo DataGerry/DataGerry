@@ -24,8 +24,7 @@ import {
     Input,
 } from '@angular/core';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
-import { GraphNode, NodeDetailsField } from '../../interfaces/graph.interfaces';
-import { isIconField, toSafeIconSrc } from 'src/app/core/utils/icon-value.util';
+import { GraphNode } from '../../interfaces/graph.interfaces';
 import { LAYOUT_CONFIG } from '../../constants/graph.constants';
 
 function normalise(v: unknown): unknown {
@@ -48,7 +47,7 @@ export class NodeDetailsModalComponent implements AfterViewInit {
     readonly LAYOUT_CONFIG = LAYOUT_CONFIG;
 
     /** always-rendered array; we fill it in loadNode() */
-    customFields: NodeDetailsField[] = [];
+    customFields: Array<{ key: string; value: any }> = [];
     private viewInit = false;
     private _node: GraphNode | null = null;
 
@@ -73,19 +72,14 @@ export class NodeDetailsModalComponent implements AfterViewInit {
 
         // Create a map of field names to labels from type_info
         const fieldLabelMap = new Map<string, string>();
-        const iconFieldNames = new Set<string>();
         if (n?.ciNode?.type_info?.fields) {
             n.ciNode.type_info.fields.forEach(typeField => {
                 fieldLabelMap.set(typeField.name, typeField.label);
-
-                if (isIconField(typeField)) {
-                    iconFieldNames.add(typeField.name);
-                }
             });
         }
 
 
-        const built: NodeDetailsField[] = [];
+        const built: Array<{ key: string; value: any }> = [];
 
         // ONLY process fields from ciNode.linked_object.fields
         if (n?.ciNode?.linked_object?.fields) {
@@ -104,12 +98,9 @@ export class NodeDetailsModalComponent implements AfterViewInit {
 
                 processedLabels.set(fieldLabel, field.value);
 
-                const iconSrc = iconFieldNames.has(field.name) ? toSafeIconSrc(field.value) : null;
-
                 built.push({
                     key: fieldLabel,
-                    value: iconFieldNames.has(field.name) && !iconSrc ? 'N/A' : normalise(field.value),
-                    iconSrc
+                    value: normalise(field.value)
                 });
 
             });

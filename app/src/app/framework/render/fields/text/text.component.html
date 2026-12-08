@@ -1,5 +1,5 @@
 <div class="mb-3 row" [formGroup]="parentFormGroup">
-  <label class="col-sm-3 col-form-label" [for]="inputId">
+  <label class="col-sm-3 col-form-label">
     {{data.label}}: @if (data?.required) {
 <span class="required">*</span>
 }
@@ -10,7 +10,7 @@
 @switch (true) {
         @case (mode == MODES.View) {
 
-          <input [id]="inputId" type="{{data.type}}" name="{{data.name}}" placeholder="{{data?.placeholder}}" class="form-control"
+          <input type="{{data.type}}" name="{{data.name}}" placeholder="{{data?.placeholder}}" class="form-control"
                  [formControlName]="data.name"/>
             <app-button variant="outline" tone="neutral" size="sm" icon="far fa-clipboard" ariaLabel="Copy to clipboard"
               title="Copy to clipboard" (clicked)="copyToClipboard()"></app-button>
@@ -22,7 +22,7 @@
 <cmdb-object-bulk-input-appends [data]="data" [controller]="controller"
                                           [changeForm]="changeForm"></cmdb-object-bulk-input-appends>
 }
-            <input [id]="inputId" type="{{data.type}}" name="{{data.name}}" placeholder="{{data?.placeholder}}" class="form-control"
+            <input type="{{data.type}}" name="{{data.name}}" placeholder="{{data?.placeholder}}" class="form-control"
                    [formControlName]="data.name"
                    [ngClass]="{ 'is-valid': controller.valid && (controller.dirty || controller.touched),
                  'is-invalid': controller.invalid && (controller.dirty || controller.touched)}"/>

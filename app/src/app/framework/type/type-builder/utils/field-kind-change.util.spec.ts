@@ -22,8 +22,7 @@ describe('findResettingKindChanges', () => {
     const stored = snapshotFieldKinds([
         { name: 'docs', type: 'text', label: 'Docs' },
         { name: 'site', type: 'link', label: 'Site' },
-        { name: 'count', type: 'text', label: 'Count' },
-        { name: 'logo', type: 'icon', label: 'Logo' }
+        { name: 'count', type: 'text', label: 'Count' }
     ]);
 
     it('names fields kept by name whose kind changes to or from a link', () => {
@@ -34,15 +33,6 @@ describe('findResettingKindChanges', () => {
         ]);
 
         expect(changed.map(field => field.name)).toEqual(['docs', 'site']);
-    });
-
-    it('names fields whose kind changes to or from an icon', () => {
-        const changed = findResettingKindChanges(stored, [
-            { name: 'count', type: 'icon', label: 'Count' },
-            { name: 'logo', type: 'text', label: 'Logo' }
-        ]);
-
-        expect(changed.map(field => field.name)).toEqual(['count', 'logo']);
     });
 
     it('ignores new fields and unchanged kinds', () => {

@@ -4,13 +4,7 @@
 
   @for (field of data?.references?.fields; track field; let last = $last; let first = $first) {
   <span>
-    @if (field.type == 'icon') {
-
-    @if (first) {
-    <span> - </span>
-    }{{field.label}}: <app-icon-value [value]="field.value" [label]="field.label" [size]="20" emptyText="None"></app-icon-value>
-
-    } @else if (field.type != 'date') {
+    @if (field.type != 'date') {
 
     @if (first) {
     <span> - </span>

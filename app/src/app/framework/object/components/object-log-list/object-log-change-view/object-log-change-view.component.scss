@@ -34,9 +34,7 @@ $pill-empty-border: #d1d5db;
     overflow-wrap: anywhere;
   }
 
-  // Keeps the visually hidden text inside the table's scroll area.
   &__values {
-    position: relative;
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;

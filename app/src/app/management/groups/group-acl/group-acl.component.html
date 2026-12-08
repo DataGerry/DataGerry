@@ -1,0 +1,25 @@
+<h1>Group Assignments</h1>
+<hr />
+
+<form [formGroup]="objectsACLGroupForm">
+    <div class="mb-3 row">
+        <label class="col-sm-2 col-form-label">Group</label>
+        <div class="col-sm-10">
+            <ng-select [items]="groups" [virtualScroll]="true" [loading]="groupsLoading" formControlName="group"
+                bindLabel="label" placeholder="Select a group" appendTo="body" (scrollToEnd)="onScrollToEnd()">
+                <ng-template ng-header-tmp>
+                    @if (totalGroups) {
+                    <small class="form-text text-muted">Loaded {{groups.length}} of {{totalGroups}}</small>
+                    }
+                </ng-template>
+            </ng-select>
+        </div>
+    </div>
+</form>
+
+@if (selectedGroup) {
+<app-group-assignments [groupId]="selectedGroup.public_id" />
+}
+
+
+<app-loading-popup [isVisible]="isLoading$ | async" message="We're Processing the Data..."></app-loading-popup>

@@ -19,14 +19,7 @@ import { Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 
 import { ApiCallService } from 'src/app/services/api-call.service';
-import {
-    FieldClass,
-    FieldClassCreateResponse,
-    FieldClassPayload,
-    FieldClassUpdate,
-    FieldClassUsage
-} from '../models/field-class.model';
-import { withComment } from '../utils/access-comment.utils';
+import { FieldClass, FieldClassPayload, FieldClassUsage } from '../models/field-class.model';
 import { AccessResourceService } from './access-resource.service';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
@@ -40,25 +33,23 @@ export class FieldClassService extends AccessResourceService<FieldClass, FieldCl
 
 /* ---------------------------------------------------- FUNCTIONS --------------------------------------------------- */
 
-    public getUsage(publicId: number): Observable<FieldClassUsage> {
-        return this.getItemUsage(publicId);
+    public postFieldClass(payload: FieldClassPayload, comment = ''): Observable<FieldClass> {
+        return this.createItem(payload, false, comment);
     }
 
 
-    /** Answers the class and the picked fields that got it. */
-    public postFieldClass(payload: FieldClassPayload, comment = ''): Observable<FieldClassCreateResponse> {
-        return this.handlePostRequest<FieldClassCreateResponse>(this.servicePrefix, withComment(payload, comment));
-    }
-
-
-    /** The name cannot change. */
-    public putFieldClass(publicId: number, changes: FieldClassUpdate, comment = ''): Observable<FieldClass> {
-        return this.updateItem(publicId, changes, comment);
+    /** The name cannot change after create. */
+    public putFieldClass(
+        publicId: number,
+        changes: Partial<Omit<FieldClassPayload, 'name'>>,
+        comment = ''
+    ): Observable<FieldClass> {
+        return this.updateItem(publicId, changes, false, comment);
     }
 
 
     /** Confirmed by the class's name; it is taken out of every role granting it and off every field carrying it. */
     public deleteFieldClass(publicId: number, confirm: string, comment = ''): Observable<FieldClass> {
-        return this.deleteItem(publicId, comment, confirm);
+        return this.deleteItem(publicId, false, comment, confirm);
     }
 }

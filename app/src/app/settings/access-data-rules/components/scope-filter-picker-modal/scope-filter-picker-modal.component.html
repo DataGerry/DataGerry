@@ -1,7 +1,6 @@
 <dg-modal icon="fas fa-filter" eyebrow="Assignment" title="Load scope filter" titleId="scope-filter-picker-title"
   subtitle="Loading replaces the conditions with a copy of the filter's. Changing or deleting a filter later changes no assignment."
   (dismiss)="activeModal.dismiss()">
-  <dg-modal-maximize dgModalHeaderAction></dg-modal-maximize>
 
   <cmdb-table [items]="scopeFilters()" [columns]="columns" [totalItems]="totalScopeFilters()" [page]="page()"
     [pageSize]="limit()" [sort]="sort()" [loading]="loading()" emptyMessage="No scope filters were found."

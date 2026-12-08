@@ -29,9 +29,6 @@ export interface FieldChangeRow {
     removed: boolean;
     oldEmpty: boolean;
     newEmpty: boolean;
-    /** Image sources when the values are icons; history keeps them as image data. */
-    oldIconSrc: string | null;
-    newIconSrc: string | null;
     /** The Field Rules that wrote the value. */
     ruleNames?: string[];
 }

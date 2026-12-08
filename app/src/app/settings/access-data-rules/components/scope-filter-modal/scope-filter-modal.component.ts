@@ -34,7 +34,7 @@ import {
 } from '../../models/scope-filter.model';
 import { ScopeFilterService } from '../../services/scope-filter.service';
 import { notBlankValidator } from '../../utils/access-validators.utils';
-import { describeScope } from '../../utils/scope-describe.utils';
+import { describeScope } from '../../utils/scope-condition.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 /** Saves the assignment's conditions as a new filter, or edits a filter; closes with the stored filter. */

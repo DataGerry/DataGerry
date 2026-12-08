@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { choiceOptionsByField, fillableFields, rowToRuleValue, valueModesFor } from './field-rule.utils';
+import { choiceOptionsByField, rowToRuleValue, valueModesFor } from './field-rule.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 describe('choiceOptionsByField', () => {
@@ -45,18 +45,5 @@ describe('link fields in Field Rules', () => {
             .toBe('https://wiki.example.com');
         expect(rowToRuleValue({ field: 'docs', mode: 'literal', value: 'javascript:x' }, 'link')).toBeUndefined();
         expect(rowToRuleValue({ field: 'docs', mode: 'empty', value: '' }, 'link')).toBeNull();
-    });
-});
-
-
-describe('icon fields in Field Rules', () => {
-
-    it('offers no icon field to fill', () => {
-        const options = [
-            { name: 'logo', label: 'Logo', kind: 'icon' },
-            { name: 'docs', label: 'Docs', kind: 'link' }
-        ];
-
-        expect(fillableFields(options).map(option => option.name)).toEqual(['docs']);
     });
 });

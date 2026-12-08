@@ -44,8 +44,10 @@ export class AccessRuleService extends BaseApiService<AccessRuleSaveResult> {
 
 
     /** Writes the role (unless an identical one is reused) and the assignment, or nothing. */
-    public saveRule(request: AccessRuleRequest): Observable<AccessRuleSaveResult> {
-        return this.handlePostRequest<APIInsertSingleResponse<AccessRuleSaveResult>>(this.servicePrefix, request)
+    public saveRule(request: AccessRuleRequest, unrestrict = false): Observable<AccessRuleSaveResult> {
+        const url = unrestrict ? `${this.servicePrefix}?unrestrict=true` : this.servicePrefix;
+
+        return this.handlePostRequest<APIInsertSingleResponse<AccessRuleSaveResult>>(url, request)
             .pipe(map(response => response.raw));
     }
 }

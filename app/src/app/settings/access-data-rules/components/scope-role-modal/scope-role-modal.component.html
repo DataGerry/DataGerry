@@ -2,7 +2,6 @@
   <dg-modal icon="fas fa-user-tag" eyebrow="Scope role" titleId="scope-role-modal-title"
     [title]="isEditMode ? 'Edit scope role' : 'New scope role'" [dismissDisabled]="isSaving()"
     (dismiss)="activeModal.dismiss()">
-    <dg-modal-maximize dgModalHeaderAction></dg-modal-maximize>
 
     <div class="role-grid">
       <section class="role-section" aria-labelledby="scope-role-basics-title">
@@ -85,16 +84,8 @@
         <div class="role-section__head">
           <span class="role-section__step" aria-hidden="true">4</span>
           <div>
-            <h3 id="scope-role-fields-title" class="role-section__title">
-              Field access
-              @if (needsFieldChoice) {
-                <span class="text-danger" aria-hidden="true">*</span>
-                <span class="visually-hidden">(required)</span>
-              }
-            </h3>
-            <p class="role-section__subtitle">
-              Which fields may it change? Regular fields have no field class. Needed only for Create or Edit.
-            </p>
+            <h3 id="scope-role-fields-title" class="role-section__title">Field access</h3>
+            <p class="role-section__subtitle">Which fields may it change? Regular fields have no field class.</p>
           </div>
         </div>
 
@@ -106,8 +97,7 @@
         </div>
 
         <app-form-select label="Field classes it may write" formControlName="field_classes" [items]="fieldClasses"
-          bindLabel="name" bindValue="name" [multiple]="true" [enableSelectAll]="true" placeholder="Select field classes..."
-          [errorMessage]="fieldAccessError()">
+          bindLabel="label" bindValue="name" [multiple]="true" [enableSelectAll]="true" placeholder="Select field classes...">
         </app-form-select>
       </section>
     </div>
@@ -121,8 +111,7 @@
     <app-button dgModalFooter variant="outline" tone="neutral" label="Cancel" type="button" [disabled]="isSaving()"
       (clicked)="activeModal.dismiss()">
     </app-button>
-    <app-button dgModalFooter variant="solid" tone="brand" type="submit" [label]="isEditMode ? 'Save' : 'Create'"
-      [disabled]="form.invalid">
+    <app-button dgModalFooter variant="solid" tone="brand" type="submit" [label]="isEditMode ? 'Save' : 'Create'">
     </app-button>
   </dg-modal>
 </form>

@@ -167,11 +167,11 @@ describe('TypeAccessStatusComponent', () => {
             expect(entry.querySelector('.type-access-card__role')?.textContent?.trim()).toBe('Server editors: view, edit');
         });
 
-        it('says only administrators reach the Type when no assignment names it', () => {
+        it('says the Type is not restricted when no assignment reaches it', () => {
             fixture.componentRef.setInput('typeAccess', []);
             render(['view'], true);
 
-            expect(host.textContent).toContain('Only administrators reach these objects');
+            expect(host.textContent).toContain('Not restricted');
         });
     });
 });

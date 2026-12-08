@@ -11,13 +11,9 @@
 
   <div class="fields-step__classes">
     <app-form-select label="Protected fields" formControlName="field_classes" [items]="fieldClasses()"
-      bindLabel="name" bindValue="name" [multiple]="true" [enableSelectAll]="true"
-      placeholder="Select field classes..." hint="Field classes the group may change as well."
+      bindLabel="label" bindValue="name" [multiple]="true" [enableSelectAll]="true"
+      placeholder="Select field classes..." hint="Optional. Field classes the group may change as well."
       [appendTo]="dropdownHost" dropdownDirection="auto" [closeOnScroll]="true">
     </app-form-select>
   </div>
-
-  @if (fieldChoiceError()) {
-    <p class="fields-step__error" role="alert">{{ fieldChoiceError() }}</p>
-  }
 </div>

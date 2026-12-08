@@ -108,10 +108,10 @@ describe('access-explain-path utils', () => {
     });
 
 
-    it('names the Administrator group when it decides', () => {
-        const summary = buildExplainSummary(explanation([operation('view', true, 'administrator')]), 'x #1', GROUPS);
+    it('names the user groups\' rights when no rule restricts the Type', () => {
+        const summary = buildExplainSummary(explanation([operation('view', true, 'unrestricted')]), 'x #1', GROUPS);
 
-        expect(summary.details).toEqual(['The Administrator group holds every access without an assignment.']);
+        expect(summary.details).toEqual(['No access rule restricts this Type. The rights of the user groups decide.']);
     });
 
 

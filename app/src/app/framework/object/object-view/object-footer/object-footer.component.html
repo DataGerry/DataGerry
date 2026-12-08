@@ -9,18 +9,14 @@
         <button type="button" class="nav-link" [class.active]="activeTab === 'references'"
           (click)="selectTab('references')">Referenced by</button>
       </li>
-      @if (canViewLogs) {
       <li class="nav-item">
         <button type="button" class="nav-link" [class.active]="activeTab === 'logs'"
           (click)="selectTab('logs')">Object Logs</button>
       </li>
-      }
-      @if (canViewRelationLogs) {
       <li class="nav-item">
         <button type="button" class="nav-link" [class.active]="activeTab === 'relation-logs'"
           (click)="selectTab('relation-logs')">Relation Logs</button>
       </li>
-      }
       <li class="nav-item">
         <button type="button" class="nav-link" [class.active]="activeTab === 'summaries'"
           (click)="selectTab('summaries')">Summaries</button>
@@ -54,12 +50,12 @@
       }
     </div>
     <div class="tab-pane" id="object-tab-logs" role="tabpanel" [class.active]="activeTab === 'logs'">
-      @if (canViewLogs && isTabMounted('logs')) {
+      @if (isTabMounted('logs')) {
         <cmdb-object-log-list [publicID]="objectID"></cmdb-object-log-list>
       }
     </div>
     <div class="tab-pane" id="object-tab-relation-logs" role="tabpanel" [class.active]="activeTab === 'relation-logs'">
-      @if (canViewRelationLogs && isTabMounted('relation-logs')) {
+      @if (isTabMounted('relation-logs')) {
         <relation-log-list [publicID]="objectID"></relation-log-list>
       }
     </div>

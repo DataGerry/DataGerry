@@ -1,14 +1,14 @@
 @if (group) {
 <div class="d-flex justify-content-center">
   <a *permissionLink="'base.user-management.group.edit'"
-    [routerLink]="['/','management','groups', 'edit', group.public_id]" [attr.aria-label]="'Edit ' + group.label">
-    <i class="far fa-edit spacing-right icon-edit" aria-hidden="true"></i>
+    [routerLink]="['/','management','groups', 'edit', group.public_id]">
+    <i class="far fa-edit spacing-right icon-edit"></i>
   </a>
   @if (notDeleteAbleGroups.indexOf(group.public_id) == -1) {
 
   <a *permissionLink="'base.user-management.group.delete'"
-    [routerLink]="['/','management', 'groups', 'delete', group.public_id]" [attr.aria-label]="'Delete ' + group.label">
-    <i class="far fa-trash-alt spacing-right icon-delete" aria-hidden="true"></i>
+    [routerLink]="['/','management', 'groups', 'delete', group.public_id]">
+    <i class="far fa-trash-alt spacing-right icon-delete"></i>
   </a>
 
   }

@@ -41,11 +41,6 @@ describe('fieldValueValidators', () => {
         expect(errorsOf({ type: 'text', regex: '[A-Z]+' }, 'abc')?.['pattern']).toBeDefined();
     });
 
-    it('applies no pattern to an icon, but its required check', () => {
-        expect(errorsOf({ type: 'icon', regex: '[A-Z]+' }, 'data:image/png;base64,iVBORw0KGgo=')).toBeNull();
-        expect(errorsOf({ type: 'icon', required: true }, null)?.['required']).toBeTrue();
-    });
-
     it('lets a value kept as stored pass the value rules, but not the required check', () => {
         const stored = 'a'.repeat(300);
 

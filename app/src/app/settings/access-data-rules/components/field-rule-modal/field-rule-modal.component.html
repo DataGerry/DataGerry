@@ -5,7 +5,6 @@
       ? 'Read-only: you cannot change this rule.'
       : 'Let the system fill fields for you when someone changes other fields.'"
     (dismiss)="activeModal.dismiss()">
-    <dg-modal-maximize dgModalHeaderAction></dg-modal-maximize>
 
     <div class="rule-grid">
       <section class="rule-section" aria-labelledby="field-rule-basics-title">
@@ -102,7 +101,7 @@
 
         @for (row of form.controls.set.controls; track row; let index = $index) {
           <div class="rule-set-row" role="group" [attr.aria-label]="'Field ' + (index + 1)">
-            <app-form-select label="Field" [formControl]="row.controls.field" [items]="fillOptions()"
+            <app-form-select label="Field" [formControl]="row.controls.field" [items]="fieldOptions()"
               bindLabel="label" bindValue="name" placeholder="Select a field..."
               (selectedItemChange)="onSetFieldChange(row)">
             </app-form-select>
@@ -238,7 +237,7 @@
     }
     @case ('class') {
       <app-form-select label="Field class" [formControl]="trigger.controls.fieldClass" [items]="fieldClasses"
-        bindLabel="name" bindValue="name" placeholder="Select a field class...">
+        bindLabel="label" bindValue="name" placeholder="Select a field class...">
       </app-form-select>
     }
     @default {

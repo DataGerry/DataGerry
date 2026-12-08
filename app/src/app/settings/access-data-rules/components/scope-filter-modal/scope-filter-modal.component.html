@@ -3,7 +3,6 @@
     [title]="isEditMode ? 'Edit scope filter' : 'Save as scope filter'" [dismissDisabled]="isSaving()"
     subtitle="Assignments copy a filter's conditions, so changing or deleting it later changes no assignment."
     (dismiss)="activeModal.dismiss()">
-    <dg-modal-maximize dgModalHeaderAction></dg-modal-maximize>
 
     <app-form-input label="Name" formControlName="name" [required]="true" placeholder="e.g. Fulda servers"
       hint="Shown when someone loads a filter into an assignment." [errorMessage]="nameError()">

@@ -59,7 +59,7 @@ describe('TypeBuilderComponent (type creation wizard)', () => {
     beforeEach(async () => {
         router = jasmine.createSpyObj<Router>('Router', ['navigate']);
         typeService = jasmine.createSpyObj<TypeService>('TypeService', ['getTypes', 'postType', 'putType']);
-        toast = jasmine.createSpyObj<ToastService>('ToastService', ['success', 'error', 'info']);
+        toast = jasmine.createSpyObj<ToastService>('ToastService', ['success', 'error']);
         userService = jasmine.createSpyObj<UserService>('UserService', ['getCurrentUser']);
         sidebarService = jasmine.createSpyObj<SidebarService>('SidebarService', ['loadCategoryTree']);
         loaderService = jasmine.createSpyObj<LoaderService>('LoaderService', ['show', 'hide'], { isLoading$: of(false) });
@@ -160,24 +160,6 @@ describe('TypeBuilderComponent (type creation wizard)', () => {
             expect(router.navigate).toHaveBeenCalledWith(['/framework/type/'], { queryParams: { typeAddSuccess: 42 } });
             expect(sidebarService.loadCategoryTree).toHaveBeenCalled();
             expect(toast.success).toHaveBeenCalled();
-        });
-
-        it('tells a user outside the Administrator group that only administrators see the new Type', () => {
-            typeService.postType.and.returnValue(of({ public_id: 42 } as any));
-            userService.getCurrentUser.and.returnValue({ public_id: 7, group_ids: [2] } as any);
-
-            component.saveType();
-
-            expect(toast.info).toHaveBeenCalledWith('Only administrators see a new Type until an assignment names it.');
-        });
-
-        it('gives administrators no access hint after the create', () => {
-            typeService.postType.and.returnValue(of({ public_id: 42 } as any));
-            userService.getCurrentUser.and.returnValue({ public_id: 7, group_ids: [1] } as any);
-
-            component.saveType();
-
-            expect(toast.info).not.toHaveBeenCalled();
         });
 
         it('surfaces the backend error message when creation fails', () => {

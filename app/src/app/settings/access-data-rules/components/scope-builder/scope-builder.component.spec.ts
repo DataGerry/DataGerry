@@ -18,7 +18,6 @@
 import { Component, input, ChangeDetectionStrategy } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FormArray } from '@angular/forms';
-import { of } from 'rxjs';
 
 import {
     ScopeCatalogue,
@@ -27,7 +26,6 @@ import {
     ScopeRowForm,
     ScopeRowKind
 } from '../../models/scope-condition.model';
-import { ScopeUserOptionsService } from '../../services/scope-user-options.service';
 import { createScopeRowForm } from '../../utils/scope-condition.utils';
 import { ScopeRelatedToComponent } from '../scope-related-to/scope-related-to.component';
 import { ScopeBuilderComponent } from './scope-builder.component';
@@ -52,11 +50,6 @@ const CATALOGUE: ScopeCatalogue = {
     related_to_filter: 'relation',
     tokens: [],
     token_operators: [],
-    person_tokens: [],
-    me_operators: [],
-    object_keys: [],
-    date_tokens: [],
-    now_operators: [],
     relative_date_key: 'days_ago',
     limits: { conditions: 3, list_values: 1000, text_length: 1000, days_ago: 36500 }
 };
@@ -90,10 +83,7 @@ describe('ScopeBuilderComponent', () => {
     }
 
     beforeEach(() => {
-        TestBed.configureTestingModule({
-            imports: [ScopeBuilderComponent],
-            providers: [{ provide: ScopeUserOptionsService, useValue: { getUserOptions: () => of([]) } }]
-        });
+        TestBed.configureTestingModule({ imports: [ScopeBuilderComponent] });
         TestBed.overrideComponent(ScopeBuilderComponent, {
             remove: { imports: [ScopeRelatedToComponent] },
             add: { imports: [RelatedToStubComponent] }
@@ -129,20 +119,6 @@ describe('ScopeBuilderComponent', () => {
             { value: 'field:size', label: 'Size', group: 'Field value' },
             { value: 'within', label: 'Within a location', group: 'Placement' }
         ]);
-    });
-
-
-    it('groups the object keys apart from the Type fields', () => {
-        rows = new FormArray<ScopeRowForm>([]);
-        fixture.componentRef.setInput('rows', rows);
-        fixture.componentRef.setInput('fields', [
-            { name: 'author_id', label: 'Author', kind: 'user', options: [], selectable: [], objectKey: true },
-            ...FIELDS
-        ]);
-        fixture.componentRef.setInput('catalogue', { ...CATALOGUE, blocks: [] });
-        fixture.detectChanges();
-
-        expect(component().conditionItems().map(item => item.group)).toEqual(['Every object', 'Field value', 'Field value']);
     });
 
 

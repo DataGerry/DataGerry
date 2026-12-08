@@ -48,42 +48,36 @@
                 </app-form-select>
               }
 
-              @if (!needsNoValue(row)) {
-                @if (row.controls.valueMode.value === 'token') {
-                  <app-form-select [appendTo]="dropdownHost()" [closeOnScroll]="!!dropdownHost()" [dropdownDirection]="dropdownHost() ? 'auto' : 'bottom'" formControlName="token" [items]="tokenItems(row)" bindLabel="label" bindValue="value"
-                    [required]="true" ariaLabel="Member" placeholder="Member..."
-                    hint="Resolved for each member of the group when they open objects.">
-                  </app-form-select>
-                } @else if (shape === 'list') {
-                  @if (usesValueSelect(row)) {
-                    <app-form-select [appendTo]="dropdownHost()" [closeOnScroll]="!!dropdownHost()" [dropdownDirection]="dropdownHost() ? 'auto' : 'bottom'" formControlName="listOptions" [items]="valueItems(row)" bindLabel="label"
-                      bindValue="value" [multiple]="true" [required]="true" ariaLabel="Values" placeholder="Values...">
-                    </app-form-select>
-                  } @else {
-                    <app-scope-values-input formControlName="listOptions" [maxValues]="catalogue().limits.list_values"
-                      [errorMessage]="listError(row)">
-                    </app-scope-values-input>
-                  }
-                } @else if (shape === 'pair' && row.controls.valueMode.value === 'now') {
-                  <app-form-input formControlName="value" [type]="inputType(row)" [required]="true" ariaLabel="From"
-                    placeholder="From" hint="Until the moment of the check." [errorMessage]="valueError(row, 'value')">
-                  </app-form-input>
-                } @else if (shape === 'pair') {
-                  <app-form-input formControlName="value" [type]="inputType(row)" [required]="true" ariaLabel="From"
-                    placeholder="From" [hint]="valueHint(row)" [errorMessage]="valueError(row, 'value')">
-                  </app-form-input>
-                  <app-form-input formControlName="upper" [type]="inputType(row)" [required]="true" ariaLabel="To"
-                    placeholder="To" [errorMessage]="valueError(row, 'upper')">
-                  </app-form-input>
-                } @else if (usesValueSelect(row)) {
-                  <app-form-select [appendTo]="dropdownHost()" [closeOnScroll]="!!dropdownHost()" [dropdownDirection]="dropdownHost() ? 'auto' : 'bottom'" formControlName="value" [items]="valueItems(row)" bindLabel="label" bindValue="value"
-                    [required]="true" ariaLabel="Value" placeholder="Value...">
+              @if (row.controls.valueMode.value === 'token') {
+                <app-form-select [appendTo]="dropdownHost()" [closeOnScroll]="!!dropdownHost()" [dropdownDirection]="dropdownHost() ? 'auto' : 'bottom'" formControlName="token" [items]="tokenItems(row)" bindLabel="label" bindValue="value"
+                  [required]="true" ariaLabel="Member" placeholder="Member..."
+                  hint="Resolved for each member of the group when they open objects.">
+                </app-form-select>
+              } @else if (shape === 'list') {
+                @if (usesValueSelect(row)) {
+                  <app-form-select [appendTo]="dropdownHost()" [closeOnScroll]="!!dropdownHost()" [dropdownDirection]="dropdownHost() ? 'auto' : 'bottom'" formControlName="listOptions" [items]="valueItems(row)" bindLabel="label"
+                    bindValue="value" [multiple]="true" [required]="true" ariaLabel="Values" placeholder="Values...">
                   </app-form-select>
                 } @else {
-                  <app-form-input formControlName="value" [type]="inputType(row)" [required]="true" ariaLabel="Value"
-                    placeholder="Value" [hint]="valueHint(row)" [errorMessage]="valueError(row, 'value')">
-                  </app-form-input>
+                  <app-scope-values-input formControlName="listOptions" [maxValues]="catalogue().limits.list_values"
+                    [errorMessage]="listError(row)">
+                  </app-scope-values-input>
                 }
+              } @else if (shape === 'pair') {
+                <app-form-input formControlName="value" [type]="inputType(row)" [required]="true" ariaLabel="From"
+                  placeholder="From" [hint]="valueHint(row)" [errorMessage]="valueError(row, 'value')">
+                </app-form-input>
+                <app-form-input formControlName="upper" [type]="inputType(row)" [required]="true" ariaLabel="To"
+                  placeholder="To" [errorMessage]="valueError(row, 'upper')">
+                </app-form-input>
+              } @else if (usesValueSelect(row)) {
+                <app-form-select [appendTo]="dropdownHost()" [closeOnScroll]="!!dropdownHost()" [dropdownDirection]="dropdownHost() ? 'auto' : 'bottom'" formControlName="value" [items]="valueItems(row)" bindLabel="label" bindValue="value"
+                  [required]="true" ariaLabel="Value" placeholder="Value...">
+                </app-form-select>
+              } @else {
+                <app-form-input formControlName="value" [type]="inputType(row)" [required]="true" ariaLabel="Value"
+                  placeholder="Value" [hint]="valueHint(row)" [errorMessage]="valueError(row, 'value')">
+                </app-form-input>
               }
             </div>
           }

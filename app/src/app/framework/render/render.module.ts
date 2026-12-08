@@ -71,10 +71,6 @@ import { CoreModule } from '../../core/core.module';
 import { LinkComponent } from './fields/text/link.component';
 import { LinkSimpleComponent } from './simple/text/link-simple.component';
 import { LinkValueComponent } from '../../core/components/field-values/link-value/link-value.component';
-import { IconComponent } from './fields/special/icon.component';
-import { IconSimpleComponent } from './simple/special/icon-simple.component';
-import { IconValueComponent } from '../../core/components/field-values/icon-value/icon-value.component';
-import { IconUploadComponent } from '../../core/components/base/icon-upload/icon-upload.component';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @NgModule({
@@ -89,9 +85,7 @@ import { IconUploadComponent } from '../../core/components/base/icon-upload/icon
         TableModule,
         CoreModule,
         PersonLinksComponent,
-        LinkValueComponent,
-        IconValueComponent,
-        IconUploadComponent
+        LinkValueComponent
     ],
     declarations: [
         RenderComponent,
@@ -135,9 +129,7 @@ import { IconUploadComponent } from '../../core/components/base/icon-upload/icon
         SupernetNetworkRangeValidatorDirective,
         IpamSubnetSelectComponent,
         LinkComponent,
-        LinkSimpleComponent,
-        IconComponent,
-        IconSimpleComponent
+        LinkSimpleComponent
     ],
     exports: [
         RenderElementComponent,

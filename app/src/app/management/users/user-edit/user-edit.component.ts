@@ -18,7 +18,7 @@
 import { Component, OnDestroy, OnInit, ViewChild, inject, ChangeDetectionStrategy } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 
-import { ReplaySubject, finalize, takeUntil } from 'rxjs';
+import { ReplaySubject, takeUntil } from 'rxjs';
 
 import { UserService } from '../../services/user.service';
 import { ToastService } from '../../../layout/toast/toast.service';
@@ -59,8 +59,7 @@ export class UserEditComponent implements OnInit, OnDestroy {
     public canViewAssignments = this.permissionService.hasRight(ACCESS_VIEW_RIGHT) ||
                                 this.permissionService.hasExtendedRight(ACCESS_VIEW_RIGHT);
 
-    private readonly loaderService = inject(LoaderService);
-    public isLoading$ = this.loaderService.isLoading$;
+    public isLoading$ = inject(LoaderService).isLoading$;
 
 /* ------------------------------------------------------------------------------------------------------------------ */
 /*                                                     LIFE CYCLE                                                     */
@@ -101,21 +100,16 @@ export class UserEditComponent implements OnInit, OnDestroy {
      * @param user The updated user data
      */
     public save(user: User): void {
-        const editUser = { ...this.user, ...user };
-
-        this.loaderService.show();
+        const editUser = Object.assign(this.user, user);
         this.userService.putUser(this.user.public_id, editUser)
-            .pipe(
-                finalize(() => this.loaderService.hide()),
-                takeUntil(this.subscriber)
-            )
+            .pipe(takeUntil(this.subscriber))
             .subscribe({
                 next: (apiUser: User) => {
                     this.toastService.success(`User ${apiUser.user_name} was updated`);
                     this.router.navigate(['/', 'management', 'users']);
                 },
                 error: (err) => {
-                    this.toastService.error(err?.error?.message || 'The user could not be saved.');
+                    this.toastService.error(err?.error?.message);
                 }
             });
     }

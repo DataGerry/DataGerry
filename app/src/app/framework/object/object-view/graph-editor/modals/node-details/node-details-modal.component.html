@@ -2,7 +2,6 @@
   icon="fas fa-circle-info"
   eyebrow="Object details"
   [title]="node?.label || 'Unknown'"
-  titleId="node-details-title"
   [scrollBody]="false"
   (dismiss)="activeModal.dismiss()">
 
@@ -10,14 +9,14 @@
     <aside class="modal-sidebar">
       <div class="node-configuration">
         <section class="config-section">
-          <h3 class="config-heading">
+          <h5 class="config-heading">
             <i class="fas fa-cube"></i>
             Basic Information
-          </h3>
+          </h5>
           <div class="config-content">
             <div class="form-group">
-              <label class="input-label" for="node-details-object-id">Object ID</label>
-              <input id="node-details-object-id" class="form-control" type="text" [disabled]="true"
+              <label class="input-label">Object ID</label>
+              <input class="form-control" type="text" [disabled]="true"
                 [value]="'#' + (node?.id || 'N/A')" />
             </div>
             <div class="form-group">
@@ -28,35 +27,35 @@
               </div>
             </div>
             <div class="form-group">
-              <label class="input-label" for="node-details-label">Label</label>
-              <input id="node-details-label" class="form-control" type="text" [disabled]="true" [value]="node?.label || 'N/A'" />
+              <label class="input-label">Label</label>
+              <input class="form-control" type="text" [disabled]="true" [value]="node?.label || 'N/A'" />
             </div>
             <div class="form-group">
-              <label class="input-label" for="node-details-level">Level</label>
-              <input id="node-details-level" class="form-control" type="text" [disabled]="true" [value]="node?.level || 'N/A'" />
+              <label class="input-label">Level</label>
+              <input class="form-control" type="text" [disabled]="true" [value]="node?.level || 'N/A'" />
             </div>
           </div>
         </section>
 
         <section class="config-section">
-          <h3 class="config-heading">
+          <h5 class="config-heading">
             <i class="fas fa-share-alt"></i>
             Connection Summary
-          </h3>
+          </h5>
           <div class="config-content">
             <div class="form-group">
-              <label class="input-label" for="node-details-parents">Parent Connections</label>
-              <input id="node-details-parents" class="form-control" type="text" [disabled]="true"
+              <label class="input-label">Parent Connections</label>
+              <input class="form-control" type="text" [disabled]="true"
                 [value]="node?.connectionCount?.parents || 0" />
             </div>
             <div class="form-group">
-              <label class="input-label" for="node-details-children">Child Connections</label>
-              <input id="node-details-children" class="form-control" type="text" [disabled]="true"
+              <label class="input-label">Child Connections</label>
+              <input class="form-control" type="text" [disabled]="true"
                 [value]="node?.connectionCount?.children || 0" />
             </div>
             <div class="form-group">
-              <label class="input-label" for="node-details-total">Total Connections</label>
-              <input id="node-details-total" class="form-control" type="text" [disabled]="true"
+              <label class="input-label">Total Connections</label>
+              <input class="form-control" type="text" [disabled]="true"
                 [value]="(node?.connectionCount?.parents || 0) + (node?.connectionCount?.children || 0)" />
             </div>
           </div>
@@ -64,7 +63,7 @@
       </div>
     </aside>
 
-    <main class="modal-content-main" tabindex="0">
+    <main class="modal-content-main">
       <div class="node-details-content">
         <!-- Status Section -->
         <fieldset class="form-fieldset">
@@ -120,14 +119,8 @@
             @for (field of customFields; track trackByKey($index, field)) {
               <div class="form-group"
                 style="margin-bottom: 0.75rem;">
-                <label class="input-label" [attr.for]="field.iconSrc ? null : 'node-details-field-' + $index">{{ field.key }}</label>
-                @if (field.iconSrc) {
-                <div class="form-control node-details__icon">
-                  <app-icon-value [value]="field.iconSrc" [label]="field.key"></app-icon-value>
-                </div>
-                } @else {
-                <input [id]="'node-details-field-' + $index" class="form-control" type="text" [disabled]="true" [value]="field.value" />
-                }
+                <label class="input-label">{{ field.key }}</label>
+                <input class="form-control" type="text" [disabled]="true" [value]="field.value" />
               </div>
             }
           </div>

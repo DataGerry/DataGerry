@@ -17,7 +17,7 @@
   </div>
   }
 
-  <section #card class="tour__card" [class.tour__card--wide]="isWide()"
+  <section #card class="tour__card" [class.tour__card--wide]="step.kind !== 'spotlight' || features().length > 0"
     [attr.data-placement]="layout()?.card?.placement" [style.top.px]="layout()?.card?.top"
     [style.left.px]="layout()?.card?.left" [style.--tour-arrow-offset]="arrowOffset()" role="dialog"
     aria-modal="true" aria-labelledby="onboarding-tour-title" aria-describedby="onboarding-tour-text" tabindex="-1"
@@ -90,14 +90,6 @@
 
           @if (current.illustration; as illustration) {
           <cmdb-onboarding-tour-illustration [illustration]="illustration"></cmdb-onboarding-tour-illustration>
-          }
-
-          @if (current.flow; as flow) {
-          <cmdb-onboarding-tour-flow [nodes]="flow" [label]="current.title"></cmdb-onboarding-tour-flow>
-          }
-
-          @if (current.example; as example) {
-          <cmdb-onboarding-tour-example [example]="example"></cmdb-onboarding-tour-example>
           }
 
           @if (current.tip) {

@@ -135,8 +135,8 @@ function appliesTo(assignment: AssignmentExplanation): string {
 
 
 function reachSentence(result: UserExplanation, groupNames: ReadonlyMap<number, string>): string {
-    if (result.operations.some(operation => operation.step === 'administrator')) {
-        return EXPLAIN_STEP_TEXTS.administrator;
+    if (result.operations.some(operation => operation.step === 'unrestricted')) {
+        return `${EXPLAIN_STEP_TEXTS.unrestricted} The rights of the user groups decide.`;
     }
 
     const reaching = reachingAssignments(result.assignments);

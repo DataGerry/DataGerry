@@ -47,7 +47,7 @@
                         </div>
                     </td>
                     <td class="col-source">{{ parserConfig?.header ? parsedData?.header[idx] : idx }}</td>
-                    <td class="col-preview">{{ previewValue(idx) }}</td>
+                    <td class="col-preview">{{ parsedData?.entries[previewIndex][idx] }}</td>
                 </tr>
                 }
             </tbody>

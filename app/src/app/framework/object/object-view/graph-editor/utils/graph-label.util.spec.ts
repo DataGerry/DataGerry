@@ -49,23 +49,6 @@ describe('labelFieldOptions', () => {
         expect(options.map(option => option.name)).toEqual(['name']);
     });
 
-    it('leaves out icon fields, whose value is image data', () => {
-        const options = labelFieldOptions(type({
-            fields: [
-                { name: 'name', label: 'Name', type: 'text' },
-                { name: 'logo', label: 'Logo', type: 'icon' }
-            ],
-            render_meta: {
-                icon: '',
-                externals: [],
-                summary: { fields: [] },
-                sections: [{ type: 'section', name: 's1', label: 'General', fields: ['name', 'logo'] }]
-            }
-        }));
-
-        expect(options.map(option => option.name)).toEqual(['name']);
-    });
-
     it('accepts a section that lists its fields as objects', () => {
         const options = labelFieldOptions(type({
             fields: [{ name: 'name', label: 'Name', type: 'text' }],

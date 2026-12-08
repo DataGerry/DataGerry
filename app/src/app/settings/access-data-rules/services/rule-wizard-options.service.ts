@@ -46,7 +46,7 @@ export class RuleWizardOptionsService {
         return forkJoin({
             catalogue: this.catalogueService.getCatalogue(),
             typeFields: this.typeOptionsService.getTypeFields(),
-            fieldClasses: this.fieldClassService.getList({ limit: 0, sort: 'name' }).pipe(map(response => response.results)),
+            fieldClasses: this.fieldClassService.getList({ limit: 0, sort: 'label' }).pipe(map(response => response.results)),
             memberCounts: this.countMembers(groups)
         });
     }

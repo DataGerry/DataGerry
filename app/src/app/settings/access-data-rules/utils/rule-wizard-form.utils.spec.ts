@@ -16,6 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 import { ALL_OBJECTS_SCOPE } from '../models/assignment.model';
+import { FieldClass } from '../models/field-class.model';
 import { RuleWizardValue } from '../models/rule-wizard.model';
 import { ALL_TYPES } from '../models/scope-role.model';
 import {
@@ -43,8 +44,10 @@ describe('rule wizard form utils', () => {
     });
 
     it('describes the writable fields', () => {
-        expect(describeFields(true, ['Prices'])).toBe('All regular fields, Prices');
-        expect(describeFields(false, [])).toBe('No fields; the group may only read them');
+        const classes = [{ name: 'prices', label: 'Prices' }] as FieldClass[];
+
+        expect(describeFields(true, ['prices'], classes)).toBe('All regular fields, Prices');
+        expect(describeFields(false, [], classes)).toBe('No fields; the group may only read them');
     });
 
     it('describes the member count, and nothing while it is unknown', () => {

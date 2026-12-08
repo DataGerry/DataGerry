@@ -105,7 +105,6 @@ import { RelationRoleDialogComponent } from './object-view/relation-role-dialog/
 import { ObjectRelationsComponent } from './object-view/object-relations/object-relations.component';
 import { ObjectTabDirective } from './object-view/object-relations/object-tab.directive';
 import { LinkValueComponent } from 'src/app/core/components/field-values/link-value/link-value.component';
-import { IconValueComponent } from 'src/app/core/components/field-values/icon-value/icon-value.component';
 import { ObjectRelationTabContentComponent } from './object-view/object-relations/object-relation-tab-content/object-relation-tab-content.component';
 import { ObjectRelationSelectModalComponent } from './object-view/object-relations/object-relation-select-modal/object-relation-select-modal.component';
 import { RelationLogListComponent } from './components/object-relation-log-list/relation-log-list.component';
@@ -242,8 +241,7 @@ import { PersonGroupsPanelComponent } from './object-view/person-groups-panel/pe
         PersonGroupsPanelComponent,
         InterfaceCandidatePickerComponent,
         CablingViewComponent,
-        LinkValueComponent,
-        IconValueComponent],
+        LinkValueComponent],
     exports: [
         ObjectViewRenderComponent,
         ObjectTableActionsComponent,

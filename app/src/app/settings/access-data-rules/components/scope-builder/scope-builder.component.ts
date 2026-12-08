@@ -27,20 +27,15 @@ import {
     effect,
     inject,
     input,
-    signal,
     viewChild
 } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormArray, FormsModule, ReactiveFormsModule } from '@angular/forms';
-import { finalize } from 'rxjs';
 
 import { ButtonSize, ButtonVariant } from 'src/app/core/components/base/button/app-button.types';
 import { CoreModule } from 'src/app/core/core.module';
-import { LoaderService } from 'src/app/core/services/loader.service';
 import {
     SCOPE_BLOCK_KINDS,
     SCOPE_FIELD_OPTION_PREFIX,
-    SCOPE_OBJECT_KEY_GROUP,
     SCOPE_OPERATOR_LABELS,
     SCOPE_ROW_KIND_LABELS,
     ScopeCatalogue,
@@ -54,18 +49,18 @@ import {
     ScopeValueShape,
     USER_TOKEN_LABELS
 } from '../../models/scope-condition.model';
-import { ScopeUserOptionsService } from '../../services/scope-user-options.service';
-import { createScopeRowForm, operatorsFor, tokensFor, valueModesFor, valueShapeOf } from '../../utils/scope-condition.utils';
-import { withStoredUsers } from '../../utils/scope-field-options.utils';
 import {
+    createScopeRowForm,
     isCheckboxKind,
     isDateKind,
     isOptionKind,
-    isUserKind,
+    operatorsFor,
     scopeListProblem,
     scopeTargetProblem,
-    scopeValueProblem
-} from '../../utils/scope-value.utils';
+    scopeValueProblem,
+    tokensFor,
+    valueShapeOf
+} from '../../utils/scope-condition.utils';
 import { ScopeRelatedToComponent } from '../scope-related-to/scope-related-to.component';
 import { ScopeValuesInputComponent } from '../scope-values-input/scope-values-input.component';
 import { isTouchScreen } from 'src/app/core/utils/touch-screen.utils';
@@ -101,15 +96,12 @@ export class ScopeBuilderComponent {
     /** A link button keeps a 24px height, so touch screens get the ghost one. */
     public readonly removeButtonVariant: ButtonVariant = this.isTouch ? 'ghost' : 'link';
 
-    /** The users an author or last editor condition can pick; empty means the id is typed. */
-    public readonly userItems = signal<ScopeOption[]>([]);
-
-    /** Object keys and fields first, then the blocks the catalogue offers. */
+    /** Fields first, then the blocks the catalogue offers. */
     public readonly conditionItems = computed<ScopeConditionOption[]>(() => [
         ...this.fields().map(field => ({
             value: SCOPE_FIELD_OPTION_PREFIX + field.name,
             label: field.label,
-            group: field.objectKey ? SCOPE_OBJECT_KEY_GROUP : SCOPE_ROW_KIND_LABELS.field
+            group: SCOPE_ROW_KIND_LABELS.field
         })),
         ...SCOPE_BLOCK_KINDS
             .filter(kind => this.catalogue().blocks.includes(kind))
@@ -122,8 +114,6 @@ export class ScopeBuilderComponent {
     private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
     private readonly injector = inject(Injector);
     private readonly changeDetector = inject(ChangeDetectorRef);
-    private readonly loaderService = inject(LoaderService);
-    private readonly userOptionsService = inject(ScopeUserOptionsService);
     /** ng-select rebuilds its options on every new array, which drops a click mid-hover. */
     private readonly optionCache = new WeakMap<ScopeRowForm, Map<string, ScopeOptionCacheEntry>>();
 
@@ -134,8 +124,6 @@ export class ScopeBuilderComponent {
 
             onCleanup(() => subscription.unsubscribe());
         });
-
-        this.loadUserItems();
     }
 
 /* ---------------------------------------------------- EVENTS ------------------------------------------------------ */
@@ -193,11 +181,8 @@ export class ScopeBuilderComponent {
     }
 
 
-    /** A mode the new operator does not take falls back to a typed value. */
     public onOperatorChange(row: ScopeRowForm): void {
-        const mode = row.controls.valueMode.value;
-
-        if (mode !== 'value' && !this.valueModeItems(row).some(item => item.value === mode)) {
+        if (row.controls.valueMode.value === 'token' && !this.tokenItems(row).length) {
             row.patchValue({ valueMode: 'value', token: null });
         }
     }
@@ -243,10 +228,8 @@ export class ScopeBuilderComponent {
     public valueModeItems(row: ScopeRowForm): ScopeOption[] {
         const field = this.fieldOf(row);
 
-        const op = row.controls.op.value;
-
-        return this.cachedOptions(row, 'valueModes', [field, op, this.catalogue()],
-            () => valueModesFor(field, op, this.catalogue()));
+        return this.cachedOptions(row, 'valueModes', [field, row.controls.op.value, this.catalogue()],
+            () => this.buildValueModeItems(row, field));
     }
 
 
@@ -267,13 +250,6 @@ export class ScopeBuilderComponent {
             return CHECKBOX_ITEMS;
         }
 
-        if (isUserKind(field?.kind)) {
-            const { value, listOptions } = row.controls;
-
-            return this.cachedOptions(row, 'users', [this.userItems(), value.value, listOptions.value],
-                () => withStoredUsers(this.userItems(), [value.value, ...listOptions.value]));
-        }
-
         return this.cachedOptions(row, 'values', [field],
             () => (field?.options ?? []).map(option => ({ value: option, label: option })));
     }
@@ -282,15 +258,7 @@ export class ScopeBuilderComponent {
     public usesValueSelect(row: ScopeRowForm): boolean {
         const kind = this.fieldOf(row)?.kind;
 
-        return isOptionKind(kind) || isCheckboxKind(kind) || (isUserKind(kind) && this.userItems().length > 0);
-    }
-
-
-    /** Me and now stand alone; a range until now still needs its start. */
-    public needsNoValue(row: ScopeRowForm): boolean {
-        const mode = row.controls.valueMode.value;
-
-        return mode === 'me' || (mode === 'now' && this.shapeOf(row) !== 'pair');
+        return isOptionKind(kind) || isCheckboxKind(kind);
     }
 
 
@@ -298,7 +266,7 @@ export class ScopeBuilderComponent {
     public inputType(row: ScopeRowForm): string {
         const kind = this.fieldOf(row)?.kind;
 
-        if (row.controls.valueMode.value === 'days_ago' || kind === 'number' || isUserKind(kind)) {
+        if (row.controls.valueMode.value === 'days_ago' || kind === 'number') {
             return 'number';
         }
 
@@ -313,10 +281,6 @@ export class ScopeBuilderComponent {
             return `0 means today; at most ${this.catalogue().limits.days_ago}.`;
         }
 
-        if (isUserKind(kind)) {
-            return 'The public ID of the user.';
-        }
-
         return kind === 'ref' || kind === 'person' || kind === this.catalogue().multiple_person_kind
             ? 'The public ID of the object.'
             : '';
@@ -325,7 +289,7 @@ export class ScopeBuilderComponent {
 
     /** A relative date is checked as a day count, not as a value. */
     public valueError(row: ScopeRowForm, part: 'value' | 'upper'): string {
-        return row.controls.valueMode.value !== 'days_ago'
+        return row.controls.valueMode.value === 'value'
             ? scopeValueProblem(row.controls[part].value ?? '', this.fieldOf(row)?.kind, this.catalogue())
             : '';
     }
@@ -357,16 +321,16 @@ export class ScopeBuilderComponent {
     }
 
 
-    private loadUserItems(): void {
-        this.loaderService.show();
+    private buildValueModeItems(row: ScopeRowForm, field: ScopeFieldOption | undefined): ScopeOption[] {
+        if (this.tokenItems(row).length) {
+            return [{ value: 'value', label: 'A fixed value' }, { value: 'token', label: 'The signed-in member' }];
+        }
 
-        this.userOptionsService.getUserOptions().pipe(
-            finalize(() => this.loaderService.hide()),
-            takeUntilDestroyed()
-        ).subscribe(items => {
-            this.userItems.set(items);
-            this.changeDetector.markForCheck();
-        });
+        if (isDateKind(field?.kind) && this.shapeOf(row) !== 'list') {
+            return [{ value: 'value', label: 'A date' }, { value: 'days_ago', label: 'Days before today' }];
+        }
+
+        return [];
     }
 
 

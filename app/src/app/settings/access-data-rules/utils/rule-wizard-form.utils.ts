@@ -20,6 +20,7 @@ import { FormControl, FormGroup, Validators } from '@angular/forms';
 import { ACCESS_OPERATION_LABELS, AccessOperation } from 'src/app/core/models/access-operation.model';
 import { ACCESS_DESCRIPTION_MAX_LENGTH } from '../models/access-limits.model';
 import { AssignmentScope } from '../models/assignment.model';
+import { FieldClass } from '../models/field-class.model';
 import { AccessRuleRequest, RuleWizardForm, RuleWizardValue } from '../models/rule-wizard.model';
 import { ALL_TYPES, SCOPE_ROLE_NAME_MAX_LENGTH, ScopeRolePayload } from '../models/scope-role.model';
 import { createCommentControl, withComment } from './access-comment.utils';
@@ -75,8 +76,9 @@ export function describeAccess(value: RuleWizardValue, labels: ReadonlyMap<numbe
 }
 
 
-export function describeFields(writeRegular: boolean, classNames: string[]): string {
-    const parts = [...classNames];
+export function describeFields(writeRegular: boolean, classNames: string[], fieldClasses: readonly FieldClass[]): string {
+    const classLabels = new Map(fieldClasses.map(fieldClass => [fieldClass.name, fieldClass.label]));
+    const parts = classNames.map(name => classLabels.get(name) ?? name);
 
     if (writeRegular) {
         parts.unshift('All regular fields');

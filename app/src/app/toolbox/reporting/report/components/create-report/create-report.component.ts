@@ -29,7 +29,6 @@ import { ReportCategoryService } from '../../../services/report-category.service
 import { ReportService } from '../../../services/report.service';
 import { CopyService } from 'src/app/core/services/copy.service';
 import { describeConditionParts, ReportSentencePart, sentenceText } from '../filter-builder/report-filter-labels';
-import { isIconField } from 'src/app/core/utils/icon-value.util';
 
 @Component({
     selector: 'app-create-report',
@@ -228,7 +227,6 @@ export class CreateReportComponent implements OnInit, OnDestroy {
                 // If render_meta sections are available, only include fields that belong to non-ref sections.
                 (nonRefSectionFieldNames.size === 0 || nonRefSectionFieldNames.has(field?.name)) &&
                 field?.type !== 'ref-section-field' &&
-                !isIconField(field) &&
                 !refSectionFieldNames.has(field?.name)
             );
             this.fields = this.filterFields.filter((field) => field?.type !== 'ref');

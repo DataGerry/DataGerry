@@ -37,9 +37,6 @@ export class UserCompactComponent implements OnChanges, OnDestroy {
   @Input() public userID: number | null = null;
   @Input() public prefetchedUser: Partial<User> | null = null;
 
-  /** Set when the user cannot be read, e.g. without the right to view other users. */
-  public unavailable = false;
-
   private readonly userService = inject(UserService);
 
   public ngOnChanges(changes: SimpleChanges): void {
@@ -53,10 +50,8 @@ export class UserCompactComponent implements OnChanges, OnDestroy {
     }
 
     if (changes.userID && this.userID) {
-      this.unavailable = false;
-      this.userService.getUser(this.userID).pipe(takeUntil(this.subscriber)).subscribe({
-        next: (user: User) => this.user = user,
-        error: () => this.unavailable = true
+      this.userService.getUser(this.userID).pipe(takeUntil(this.subscriber)).subscribe((user: User) => {
+        this.user = user;
       });
     }
   }

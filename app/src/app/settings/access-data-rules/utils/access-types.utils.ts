@@ -22,3 +22,9 @@ export function describeTypes(typeIds: number[], labels: ReadonlyMap<number, str
     return typeIds.map(typeId => labels.get(typeId) ?? `Type ${typeId}`).join(', ');
 }
 
+
+export function opensTypesMessage(typeIds: number[], labels: ReadonlyMap<number, string>): string {
+    return typeIds.length
+        ? `These Types open to every user group: ${describeTypes(typeIds, labels)}.`
+        : 'Some Types open to every user group.';
+}

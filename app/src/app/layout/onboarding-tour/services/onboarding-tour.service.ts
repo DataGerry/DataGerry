@@ -21,12 +21,11 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 
 import { PermissionService } from '../../../modules/auth/services/permission.service';
-import { PRODUCT_TOUR } from '../models/onboarding-tour-steps';
+import { ONBOARDING_TOUR_CHAPTERS, ONBOARDING_TOUR_STEPS } from '../models/onboarding-tour-steps';
 import {
     TourChapterProgress,
     TourChapterRange,
     TourChapterState,
-    TourDefinition,
     TourDirection,
     TourSize,
     TourStep
@@ -40,7 +39,6 @@ export class OnboardingTourService {
     private readonly document = inject(DOCUMENT);
     private readonly permissionService = inject(PermissionService);
 
-    private readonly activeTour = signal<TourDefinition>(PRODUCT_TOUR);
     private readonly activeSteps = signal<TourStep[]>([]);
     private readonly activeIndex = signal(0);
     private readonly lastDirection = signal<TourDirection>('forward');
@@ -50,7 +48,6 @@ export class OnboardingTourService {
     public readonly currentIndex = this.activeIndex.asReadonly();
     public readonly direction = this.lastDirection.asReadonly();
     public readonly visited = this.visitedIndexes.asReadonly();
-    public readonly duration = computed(() => this.activeTour().duration);
 
     public readonly isActive = computed(() => this.activeSteps().length > 0);
     public readonly currentStep = computed<TourStep | null>(() => this.activeSteps()[this.activeIndex()] ?? null);
@@ -61,7 +58,7 @@ export class OnboardingTourService {
     private readonly chapterRanges = computed<TourChapterRange[]>(() => {
         const steps = this.activeSteps();
 
-        return this.activeTour().chapters
+        return ONBOARDING_TOUR_CHAPTERS
             .map(chapter => ({
                 ...chapter,
                 startIndex: steps.findIndex(step => step.chapter === chapter.title),
@@ -92,11 +89,10 @@ export class OnboardingTourService {
 
     /* ---------------------------------------------------- FUNCTIONS --------------------------------------------------- */
 
-    public start(tour: TourDefinition = PRODUCT_TOUR): void {
+    public start(): void {
         const viewport = getViewportSize(this.document);
 
-        this.activeTour.set(tour);
-        this.activeSteps.set(tour.steps.filter(step => this.isReachable(step, viewport)));
+        this.activeSteps.set(ONBOARDING_TOUR_STEPS.filter(step => this.isReachable(step, viewport)));
         this.visitedIndexes.set(new Set());
         this.goTo(0);
     }

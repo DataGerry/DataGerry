@@ -20,8 +20,6 @@ import { UserSettingsDBService } from '../../management/user-settings/services/u
 import { ExportDownloadService } from 'src/app/core/services/export-download.service';
 import { LoaderService } from 'src/app/core/services/loader.service';
 import { ToastService } from 'src/app/layout/toast/toast.service';
-import { AuthService } from 'src/app/modules/auth/services/auth.service';
-import { NOTHING_SHARED_MESSAGE } from 'src/app/core/models/user-group.model';
 import { Column } from '../../layout/table/table.types';
 import { SpecialType } from '../models/special-type';
 
@@ -46,7 +44,6 @@ describe('TypeComponent - special type column', () => {
     let typeService: jasmine.SpyObj<TypeService>;
     let specialTypeService: jasmine.SpyObj<SpecialTypeService>;
     let loaderService: LoaderService;
-    const currentUser = { group_ids: [1] };
 
     const columnFor = (name: string): Column | undefined =>
         component.columns.find((column) => column.name === name);
@@ -93,8 +90,7 @@ describe('TypeComponent - special type column', () => {
                 { provide: ExportDownloadService, useValue: jasmine.createSpyObj<ExportDownloadService>('ExportDownloadService', ['save']) },
                 { provide: UserSettingsService, useValue: userSettingsService },
                 { provide: UserSettingsDBService, useValue: jasmine.createSpyObj<UserSettingsDBService<never, never>>('UserSettingsDBService', ['addSetting']) },
-                { provide: ToastService, useValue: jasmine.createSpyObj<ToastService>('ToastService', ['error', 'success']) },
-                { provide: AuthService, useValue: { get currentUserValue() { return currentUser; } } }
+                { provide: ToastService, useValue: jasmine.createSpyObj<ToastService>('ToastService', ['error', 'success']) }
             ],
             schemas: [NO_ERRORS_SCHEMA]
         }).compileComponents();
@@ -102,25 +98,6 @@ describe('TypeComponent - special type column', () => {
         fixture = TestBed.createComponent(TypeComponent);
         component = fixture.componentInstance;
         loaderService = TestBed.inject(LoaderService);
-    });
-
-    describe('empty message', () => {
-        afterEach(() => currentUser.group_ids = [1]);
-
-        it('tells a user outside the Administrator group that nothing is shared yet', () => {
-            currentUser.group_ids = [2];
-
-            expect(component.emptyMessage).toBe(NOTHING_SHARED_MESSAGE);
-        });
-
-        it('keeps the plain message for administrators and for a search', () => {
-            expect(component.emptyMessage).toBe('No types were found!');
-
-            currentUser.group_ids = [2];
-            component.filter = 'server';
-
-            expect(component.emptyMessage).toBe('No types were found!');
-        });
     });
 
     describe('table configuration', () => {

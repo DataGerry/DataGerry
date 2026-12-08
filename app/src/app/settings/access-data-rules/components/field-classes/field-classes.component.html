@@ -17,11 +17,11 @@
 </ng-template>
 
 <ng-template #actionsTemplate let-item="item">
-  <app-button variant="link" size="xs" icon="far fa-edit icon-edit" [title]="'Edit ' + item.name"
-    [ariaLabel]="'Edit ' + item.name" (clicked)="onEdit(item)">
+  <app-button variant="link" size="xs" icon="far fa-edit icon-edit" [title]="'Edit ' + item.label"
+    [ariaLabel]="'Edit ' + item.label" (clicked)="onEdit(item)">
   </app-button>
   <app-button variant="link" tone="danger" size="xs" icon="far fa-trash-alt icon-delete"
-    [title]="'Delete ' + item.name" [ariaLabel]="'Delete ' + item.name" (clicked)="onDelete(item)">
+    [title]="'Delete ' + item.label" [ariaLabel]="'Delete ' + item.label" (clicked)="onDelete(item)">
   </app-button>
 </ng-template>
 

@@ -37,6 +37,7 @@ import {
     ScopeRolePayload,
     ScopeRoleTypeOption
 } from '../../models/scope-role.model';
+import { AccessSafeguardService } from '../../services/access-safeguard.service';
 import { ScopeRoleService } from '../../services/scope-role.service';
 import {
     ACCESS_COMMENT_HINT,
@@ -44,8 +45,8 @@ import {
     commentError,
     createCommentControl
 } from '../../utils/access-comment.utils';
-import { fieldAccessRequiredValidator, notBlankValidator } from '../../utils/access-validators.utils';
-import { getScopeRoleChanges, isAllTypes, needsFieldChoice } from '../../utils/scope-role.utils';
+import { notBlankValidator } from '../../utils/access-validators.utils';
+import { getScopeRoleChanges, isAllTypes } from '../../utils/scope-role.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Component({
@@ -64,6 +65,7 @@ export class ScopeRoleModalComponent implements OnInit {
 
     public readonly activeModal = inject(NgbActiveModal);
     private readonly scopeRoleService = inject(ScopeRoleService);
+    private readonly safeguardService = inject(AccessSafeguardService);
     private readonly loaderService = inject(LoaderService);
     private readonly toastService = inject(ToastService);
     private readonly destroyRef = inject(DestroyRef);
@@ -91,14 +93,10 @@ export class ScopeRoleModalComponent implements OnInit {
         write_regular_fields: new FormControl(false, { nonNullable: true }),
         field_classes: new FormControl<string[]>([], { nonNullable: true }),
         comment: createCommentControl()
-    }, { validators: fieldAccessRequiredValidator });
+    });
 
     public get isEditMode(): boolean {
         return this.scopeRole !== null;
-    }
-
-    public get needsFieldChoice(): boolean {
-        return needsFieldChoice(this.form.controls.operations.value);
     }
 
 /* --------------------------------------------------- LIFE CYCLE --------------------------------------------------- */
@@ -199,16 +197,6 @@ export class ScopeRoleModalComponent implements OnInit {
     }
 
 
-    /** Shown once the user has changed the form, or straight away for an existing role. */
-    public fieldAccessError(): string {
-        if (!this.form.hasError('fieldAccessRequired') || !(this.form.dirty || this.form.touched || this.isEditMode)) {
-            return '';
-        }
-
-        return 'A role that may create or edit needs regular fields, a field class or both.';
-    }
-
-
     public commentError(): string {
         return commentError(this.form.controls.comment);
     }
@@ -265,7 +253,10 @@ export class ScopeRoleModalComponent implements OnInit {
             return null;
         }
 
-        return this.scopeRoleService.putScopeRole(publicId, changes, comment);
+        return this.safeguardService.withUnrestrictConfirm(
+            unrestrict => this.scopeRoleService.putScopeRole(publicId, changes, unrestrict, comment),
+            new Map(this.selectableTypes.map(option => [option.public_id, option.label]))
+        );
     }
 
 

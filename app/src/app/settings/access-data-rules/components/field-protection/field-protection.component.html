@@ -5,7 +5,17 @@
     about, and set what a value must look like.
   </p>
 
-  <cmdb-table [items]="pageRows()" [columns]="columns()" [totalItems]="filteredRows().length" [page]="page()"
+  <div class="protection-filters">
+    <app-form-select label="Type" [items]="typeOptions()" bindLabel="label" bindValue="public_id"
+      placeholder="All Types" hint="Only the fields on this Type." (selectedItemChange)="onTypeFilterChange($event)">
+    </app-form-select>
+    <app-form-select label="User group" [items]="groupOptions()" bindLabel="label" bindValue="public_id"
+      placeholder="No user group" hint="Shows what this group may do with each field."
+      (selectedItemChange)="onGroupFilterChange($event)">
+    </app-form-select>
+  </div>
+
+  <cmdb-table [items]="pageRows()" [columns]="columns" [totalItems]="filteredRows().length" [page]="page()"
     [pageSize]="limit()" [sort]="sort()" [loading]="loading()" emptyMessage="No fields were found."
     (pageChange)="onPageChange($event)" (pageSizeChange)="onPageSizeChange($event)"
     (sortChange)="onSortChange($event)" (searchChange)="onSearchChange($event)">

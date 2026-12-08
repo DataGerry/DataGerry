@@ -16,7 +16,7 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 import { FIELD_ACCESS_LABELS, SYSTEM_FIELD_CLASS } from 'src/app/core/models/field-access.model';
-import { FieldClass, FieldClassFieldOption } from '../models/field-class.model';
+import { FieldClass } from '../models/field-class.model';
 import {
     FIELD_SOURCE_LABELS,
     FieldClassOption,
@@ -30,33 +30,27 @@ export const SYSTEM_FIELD_CLASS_LABEL = 'System (set only by the server)';
 
 export function fieldClassOptions(fieldClasses: FieldClass[]): FieldClassOption[] {
     return [
-        ...fieldClasses.map(fieldClass => ({ name: fieldClass.name, label: fieldClass.name })),
+        ...fieldClasses.map(fieldClass => ({ name: fieldClass.name, label: fieldClass.label })),
         { name: SYSTEM_FIELD_CLASS, label: SYSTEM_FIELD_CLASS_LABEL }
     ];
 }
 
 
-export function toTableRows(rows: FieldProtectionRow[]): FieldProtectionTableRow[] {
+export function toTableRows(rows: FieldProtectionRow[], classLabels: ReadonlyMap<string, string>): FieldProtectionTableRow[] {
     return rows.map(row => ({
         ...row,
-        key: fieldKey(row),
-        classLabel: fieldClassLabel(row.protection)
+        key: `${row.source}:${row.source_id}:${row.name}`,
+        classLabel: fieldClassLabel(row.protection, classLabels)
     }));
 }
 
 
-/** A field name repeats across sources, so the key names the source too. */
-export function fieldKey(field: Pick<FieldProtectionRow, 'source' | 'source_id' | 'name'>): string {
-    return `${field.source}:${field.source_id}:${field.name}`;
-}
-
-
-export function fieldClassLabel(protection: string | null): string {
+export function fieldClassLabel(protection: string | null, classLabels: ReadonlyMap<string, string>): string {
     if (!protection) {
         return '';
     }
 
-    return protection === SYSTEM_FIELD_CLASS ? 'System' : protection;
+    return protection === SYSTEM_FIELD_CLASS ? 'System' : classLabels.get(protection) ?? protection;
 }
 
 
@@ -116,45 +110,4 @@ export function sortRows(rows: FieldProtectionTableRow[], key: string, order: nu
 
         return compared * order;
     });
-}
-
-
-/** Regular fields where they are defined; a template field also names the Types it reaches. */
-export function toFieldClassFieldOptions(
-    rows: FieldProtectionRow[],
-    typeLabels: ReadonlyMap<number, string>,
-    className: string | null = null
-): FieldClassFieldOption[] {
-    return rows
-        .filter(row => !row.protection || row.protection === className)
-        .map(row => ({
-            key: fieldKey(row),
-            label: `${row.label || row.name} (${row.source_name})`,
-            // The technical name tells apart two fields sharing a label.
-            detail: row.source === 'template'
-                ? `${row.name} · ${describeSource(row)}; on ${describeReach(row.reach, typeLabels)}`
-                : `${row.name} · ${describeSource(row)}`,
-            ref: { source: row.source, source_id: row.source_id, name: row.name }
-        }))
-        .sort((left, right) => left.label.localeCompare(right.label, undefined, { sensitivity: 'base' }));
-}
-
-
-/** Keys of the fields carrying the class. */
-export function fieldKeysWithClass(rows: FieldProtectionRow[], className: string): string[] {
-    return rows.filter(row => row.protection === className).map(fieldKey);
-}
-
-
-export function matchesFieldClassFieldOption(term: string, option: FieldClassFieldOption): boolean {
-    const needle = term.trim().toLowerCase();
-
-    return !needle || `${option.label} ${option.detail}`.toLowerCase().includes(needle);
-}
-
-
-function describeReach(typeIds: number[], typeLabels: ReadonlyMap<number, string>): string {
-    return typeIds.length
-        ? typeIds.map(typeId => typeLabels.get(typeId) ?? `Type ${typeId}`).join(', ')
-        : 'no Type yet';
 }

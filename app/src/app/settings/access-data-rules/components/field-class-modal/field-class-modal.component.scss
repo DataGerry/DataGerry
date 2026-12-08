@@ -6,22 +6,3 @@ form {
     flex-direction: column;
     min-height: 0;
 }
-
-.field-option {
-    display: block;
-    min-width: 0;
-    white-space: normal;
-}
-
-.field-option__label {
-    display: block;
-    overflow-wrap: anywhere;
-}
-
-// Darker than the usual muted text, so it stays readable on the highlighted option.
-.field-option__detail {
-    display: block;
-    font-size: 0.78rem;
-    color: var(--dg-label);
-    overflow-wrap: anywhere;
-}

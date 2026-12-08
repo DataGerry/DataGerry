@@ -29,9 +29,6 @@ import { debounceTime, distinctUntilChanged, finalize, takeUntil, tap } from 'rx
 import { ToastService } from '../../layout/toast/toast.service';
 import { LoaderService } from 'src/app/core/services/loader.service';
 import { unmaskTableSearch } from 'src/app/core/utils/table-search.utils';
-import { NOTHING_SHARED_MESSAGE } from 'src/app/core/models/user-group.model';
-import { isAdministrator } from 'src/app/core/utils/administrator.util';
-import { AuthService } from 'src/app/modules/auth/services/auth.service';
 
 @Component({
     selector: 'cmdb-object',
@@ -104,7 +101,6 @@ export class ObjectComponent implements OnInit, OnDestroy {
    * @private
    */
   public readonly rowLinkService = inject(TableRowLinkService);
-  private readonly authService = inject(AuthService);
   private readonly initLimit: number = 25;
   public limit: number = this.initLimit;
 
@@ -257,14 +253,7 @@ export class ObjectComponent implements OnInit, OnDestroy {
 
   private setLoadingState(isLoading: boolean) {
     this.loading = isLoading;
-    this.tableInformation = this.loading ? this.loadingTableInformation : this.emptyMessage();
-  }
-
-  /** Without a search, an empty list means nothing is shared with a user outside the Administrator group. */
-  private emptyMessage(): string {
-    return this.searchTerm || isAdministrator(this.authService.currentUserValue?.group_ids)
-      ? this.emptyTableInformation
-      : NOTHING_SHARED_MESSAGE;
+    this.tableInformation = this.loading ? this.loadingTableInformation : this.emptyTableInformation;
   }
 
   /**
