@@ -104,11 +104,11 @@
       </div>
     </div>
 
-    <app-button dgModalFooter class="assignment-footer-start" variant="outline" tone="neutral" icon="fas fa-chart-pie"
-      label="Preview" type="button" [disabled]="isSaving()" (clicked)="onPreview()">
-    </app-button>
     <app-button dgModalFooter variant="outline" tone="neutral" label="Cancel" type="button" [disabled]="isSaving()"
       (clicked)="activeModal.dismiss()">
+    </app-button>
+    <app-button dgModalFooter variant="outline" tone="neutral" icon="fas fa-chart-pie"
+      label="Preview" type="button" [disabled]="isSaving()" (clicked)="onPreview()">
     </app-button>
     <app-button dgModalFooter variant="solid" tone="brand" type="submit" [label]="isEditMode ? 'Save' : 'Create'">
     </app-button>
