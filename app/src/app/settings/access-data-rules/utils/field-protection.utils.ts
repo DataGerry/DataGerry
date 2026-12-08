@@ -122,10 +122,11 @@ export function sortRows(rows: FieldProtectionTableRow[], key: string, order: nu
 /** Regular fields where they are defined; a template field also names the Types it reaches. */
 export function toFieldClassFieldOptions(
     rows: FieldProtectionRow[],
-    typeLabels: ReadonlyMap<number, string>
+    typeLabels: ReadonlyMap<number, string>,
+    className: string | null = null
 ): FieldClassFieldOption[] {
     return rows
-        .filter(row => !row.protection)
+        .filter(row => !row.protection || row.protection === className)
         .map(row => ({
             key: fieldKey(row),
             label: `${row.label || row.name} (${row.source_name})`,
@@ -136,6 +137,12 @@ export function toFieldClassFieldOptions(
             ref: { source: row.source, source_id: row.source_id, name: row.name }
         }))
         .sort((left, right) => left.label.localeCompare(right.label, undefined, { sensitivity: 'base' }));
+}
+
+
+/** Keys of the fields carrying the class. */
+export function fieldKeysWithClass(rows: FieldProtectionRow[], className: string): string[] {
+    return rows.filter(row => row.protection === className).map(fieldKey);
 }
 
 

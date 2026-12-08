@@ -19,7 +19,7 @@
       <app-form-select label="Fields" formControlName="fields" [items]="fieldOptions()" bindLabel="label"
         bindValue="key" [multiple]="true" [enableSelectAll]="true" [loading]="fieldsLoading()" [optionTemplate]="fieldOption"
         [searchFn]="fieldSearch" placeholder="Select fields..." [errorMessage]="fieldsError()"
-        hint="Optional. Fields without a class that get this class now. Set their audit flag, required and pattern under Field Protection.">
+        [hint]="fieldsHint">
       </app-form-select>
     }
 
