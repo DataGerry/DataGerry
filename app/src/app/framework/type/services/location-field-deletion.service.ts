@@ -123,5 +123,6 @@ export class LocationFieldDeletionService {
         const instance = modalRef.componentInstance as LocationFieldInUseModalComponent;
         instance.scope = scope;
         instance.objectPublicIds = usage?.object_public_ids ?? [];
+        instance.hiddenCount = Math.max(0, (usage?.count ?? 0) - instance.objectPublicIds.length);
     }
 }

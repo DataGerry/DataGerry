@@ -26,3 +26,9 @@
     min-height: 0;
     overflow-y: auto;
 }
+
+.in-use-hidden {
+    margin: 0.75rem 0 0;
+    font-size: 0.8125rem;
+    color: var(--dg-muted);
+}
