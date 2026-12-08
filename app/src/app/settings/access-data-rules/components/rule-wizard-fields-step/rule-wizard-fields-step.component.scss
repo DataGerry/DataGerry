@@ -41,3 +41,7 @@
 .fields-step__classes {
     @include wizard.field-gap;
 }
+
+.fields-step__error {
+    @include wizard.error;
+}

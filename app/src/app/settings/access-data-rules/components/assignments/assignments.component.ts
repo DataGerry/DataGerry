@@ -35,7 +35,6 @@ import { TableModule } from 'src/app/layout/table/table.module';
 import { Column, Sort, SortDirection } from 'src/app/layout/table/table.types';
 import { ToastService } from 'src/app/layout/toast/toast.service';
 import { PermissionService } from 'src/app/modules/auth/services/permission.service';
-import { OPENS_TYPES_ACKNOWLEDGE_LABEL } from '../../models/access-delete.model';
 import { ASSIGNMENT_DELEGATE_RIGHT, ASSIGNMENT_EDIT_RIGHT } from '../../models/access-rights.model';
 import {
     ASSIGNMENT_DELETE_CONFIRM_WORD,
@@ -44,13 +43,11 @@ import {
 } from '../../models/assignment.model';
 import { AccessDeleteConfirmService } from '../../services/access-delete-confirm.service';
 import { AccessGroupFilterService } from '../../services/access-group-filter.service';
-import { AccessSafeguardService } from '../../services/access-safeguard.service';
 import { AssignmentDialogService } from '../../services/assignment-dialog.service';
 import { AssignmentService } from '../../services/assignment.service';
 import { RuleWizardLauncherService } from '../../services/rule-wizard-launcher.service';
 import { accessErrorMessage } from '../../utils/access-error.utils';
-import { describeTypes, opensTypesMessage } from '../../utils/access-types.utils';
-import { describeScope } from '../../utils/scope-condition.utils';
+import { describeScope } from '../../utils/scope-describe.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 const DEFAULT_SORT: Sort = { name: 'public_id', order: SortDirection.ASCENDING };
@@ -70,7 +67,6 @@ export class AssignmentsComponent implements OnInit {
 
     private readonly assignmentService = inject(AssignmentService);
     private readonly dialogService = inject(AssignmentDialogService);
-    private readonly safeguardService = inject(AccessSafeguardService);
     private readonly loaderService = inject(LoaderService);
     private readonly toastService = inject(ToastService);
     private readonly permissionService = inject(PermissionService);
@@ -165,25 +161,14 @@ export class AssignmentsComponent implements OnInit {
 
 
     public onDelete(assignment: Assignment): void {
-        this.loaderService.show();
-
-        this.assignmentService.getUsage(assignment.public_id).pipe(
-            finalize(() => this.loaderService.hide()),
-            takeUntilDestroyed(this.destroyRef)
-        ).subscribe({
-            next: usage => {
-                if (usage.locked_type_ids.length) {
-                    this.showDeleteBlocked(assignment, usage.locked_type_ids);
-                } else {
-                    this.confirmDelete(assignment, usage.opened_type_ids);
-                }
-            },
-            error: error => {
-                this.toastService.error(error?.error?.message || 'The assignment could not be checked.');
-
-                if (error?.status === 404) {
-                    this.loadAssignments();
-                }
+        this.deleteConfirmService.confirm({
+            title: 'Delete assignment',
+            itemType: 'assignment',
+            itemName: this.describe(assignment),
+            confirmText: ASSIGNMENT_DELETE_CONFIRM_WORD
+        }).then(confirmation => {
+            if (confirmation) {
+                this.deleteAssignment(assignment, confirmation.confirm, confirmation.comment);
             }
         });
     }
@@ -285,53 +270,14 @@ export class AssignmentsComponent implements OnInit {
     }
 
 
-    private showDeleteBlocked(assignment: Assignment, lockedTypeIds: number[]): void {
-        const message = `Without "${this.describe(assignment)}" no user group could view these Types, `
-            + 'not even the administrators. Give another group a role that views them first.';
-
-        this.dialogService.openDeleteBlocked(message, lockedTypeIds.map(typeId => describeTypes([typeId], this.typeLabels)));
-    }
-
-
-    private confirmDelete(assignment: Assignment, openedTypeIds: number[]): void {
-        const opensTypes = openedTypeIds.length > 0;
-
-        this.deleteConfirmService.confirm({
-            title: 'Delete assignment',
-            itemType: 'assignment',
-            itemName: this.describe(assignment),
-            warningTitle: opensTypes ? 'Opens Types:' : undefined,
-            warningMessage: opensTypes ? opensTypesMessage(openedTypeIds, this.typeLabels) : undefined,
-            acknowledgeLabel: opensTypes ? OPENS_TYPES_ACKNOWLEDGE_LABEL : undefined,
-            confirmText: ASSIGNMENT_DELETE_CONFIRM_WORD
-        }).then(confirmation => {
-            if (confirmation) {
-                this.deleteAssignment(assignment, opensTypes, confirmation.confirm, confirmation.comment);
-            }
-        });
-    }
-
-
-    /** A delete confirmed as opening Types sends unrestrict; any other still gets the backend's own check. */
-    private deleteAssignment(assignment: Assignment, unrestrict: boolean, confirm: string, comment: string): void {
+    private deleteAssignment(assignment: Assignment, confirm: string, comment: string): void {
         this.loaderService.show();
 
-        const request$ = unrestrict
-            ? this.assignmentService.deleteAssignment(assignment.public_id, confirm, true, comment)
-            : this.safeguardService.withUnrestrictConfirm(
-                confirmed => this.assignmentService.deleteAssignment(assignment.public_id, confirm, confirmed, comment),
-                this.typeLabels
-            );
-
-        request$.pipe(
+        this.assignmentService.deleteAssignment(assignment.public_id, confirm, comment).pipe(
             finalize(() => this.loaderService.hide()),
             takeUntilDestroyed(this.destroyRef)
         ).subscribe({
-            next: deleted => {
-                if (!deleted) {
-                    return;
-                }
-
+            next: () => {
                 this.toastService.success(`Assignment "${this.describe(assignment)}" was deleted.`);
 
                 if (this.assignments().length === 1 && this.page() > 1) {

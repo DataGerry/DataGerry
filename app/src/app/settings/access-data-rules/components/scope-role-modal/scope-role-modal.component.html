@@ -86,10 +86,15 @@
           <span class="role-section__step" aria-hidden="true">4</span>
           <div>
             <h3 id="scope-role-fields-title" class="role-section__title">
-              Field access <span class="text-danger" aria-hidden="true">*</span>
-              <span class="visually-hidden">(required)</span>
+              Field access
+              @if (needsFieldChoice) {
+                <span class="text-danger" aria-hidden="true">*</span>
+                <span class="visually-hidden">(required)</span>
+              }
             </h3>
-            <p class="role-section__subtitle">Which fields may it change? Regular fields have no field class.</p>
+            <p class="role-section__subtitle">
+              Which fields may it change? Regular fields have no field class. Needed only for Create or Edit.
+            </p>
           </div>
         </div>
 
@@ -101,7 +106,7 @@
         </div>
 
         <app-form-select label="Field classes it may write" formControlName="field_classes" [items]="fieldClasses"
-          bindLabel="label" bindValue="name" [multiple]="true" [enableSelectAll]="true" placeholder="Select field classes..."
+          bindLabel="name" bindValue="name" [multiple]="true" [enableSelectAll]="true" placeholder="Select field classes..."
           [errorMessage]="fieldAccessError()">
         </app-form-select>
       </section>

@@ -67,6 +67,26 @@ export const USER_TOKEN_LABELS: Readonly<Record<string, string>> = {
     groups: 'The member\'s person groups'
 };
 
+/** The signed-in user, on the author and last editor keys. */
+export const ME_TOKEN = 'me';
+
+/** The moment the access is checked; offered where the catalogue's date_tokens hold it. */
+export const SCOPE_NOW_TOKEN = '${now}';
+
+export const SCOPE_PERSON_KIND = 'person';
+
+/** The kinds of the object keys every object has. */
+export const SCOPE_USER_KIND = 'user';
+export const SCOPE_DATETIME_KIND = 'datetime';
+
+/** Names a stored object key where the catalogue is not loaded; the catalogue's labels win. */
+export const SCOPE_OBJECT_KEY_LABELS: Readonly<Record<string, string>> = {
+    author_id: 'Author',
+    editor_id: 'Last editor',
+    creation_time: 'Created',
+    last_edit_time: 'Last edited'
+};
+
 export const SCOPE_OPERATOR_LABELS: Readonly<Record<string, string>> = {
     equals: 'is',
     not_equals: 'is not',
@@ -90,12 +110,16 @@ export const SCOPE_ROW_KIND_LABELS: Readonly<Record<ScopeRowKind, string>> = {
     related_to: 'Related to an object'
 };
 
+/** The condition dropdown group of the object keys, apart from the Type fields. */
+export const SCOPE_OBJECT_KEY_GROUP = 'Every object';
+
 /** What the server refuses in a typed value. */
 export const SCOPE_VALUE_MESSAGES = {
     nul: 'Remove the hidden NUL character from this value.',
     notANumber: 'Enter a number, e.g. 1500.',
     tooLarge: 'This number is too large to store.',
-    idTooLarge: 'This ID is too large to exist.'
+    idTooLarge: 'This ID is too large to exist.',
+    notAUserId: 'Enter a user ID, e.g. 7.'
 } as const;
 
 /** Lists relations to narrow a related_to condition. */
@@ -111,6 +135,13 @@ export interface ScopeCatalogueLimits {
     days_ago: number;
 }
 
+/** A key every object has, such as its author; compared on every Type. */
+export interface ScopeObjectKey {
+    name: string;
+    label: string;
+    kind: string;
+}
+
 /** What the scope builder may offer, as GET /access/scope_catalogue answers it. */
 export interface ScopeCatalogue {
     operators: string[];
@@ -123,6 +154,14 @@ export interface ScopeCatalogue {
     related_to_filter: string;
     tokens: string[];
     token_operators: string[];
+    /** The tokens a person selector takes; `tokens` also holds "me". */
+    person_tokens: string[];
+    /** Where "me" may stand, on the user kind only. */
+    me_operators: string[];
+    object_keys: ScopeObjectKey[];
+    /** The moment of the check, e.g. "${now}". */
+    date_tokens: string[];
+    now_operators: string[];
     relative_date_key: string;
     limits: ScopeCatalogueLimits;
 }
@@ -136,12 +175,14 @@ export interface ScopeFieldOption {
     options: string[];
     /** Person selector markers (PERSON / PERSON_GROUP). */
     selectable: string[];
+    /** A key of the object itself rather than a Type field. */
+    objectKey?: boolean;
 }
 
 export type ScopeValueShape = 'none' | 'single' | 'list' | 'pair';
 
-/** How a field row's value is entered. */
-export type ScopeValueMode = 'value' | 'token' | 'days_ago';
+/** How a field row's value is entered; `me` and `now` need no typed value, except the start of a range. */
+export type ScopeValueMode = 'value' | 'token' | 'days_ago' | 'me' | 'now';
 
 export interface ScopeOption {
     value: string;

@@ -94,7 +94,6 @@ export class FieldRulesComponent implements OnInit {
     public readonly sort = signal<Sort>(DEFAULT_SORT);
     public readonly typeLabels = signal(new Map<number, string>());
     public readonly fieldLabels = signal(new Map<string, string>());
-    public readonly classLabels = signal(new Map<string, string>());
     public columns: Column[] = [];
 
     private options$: Observable<FieldRuleDialogOptions>;
@@ -180,12 +179,12 @@ export class FieldRulesComponent implements OnInit {
 
 
     public describeWhen(fieldRule: FieldRule): string {
-        return describeTrigger(fieldRule.when, this.fieldLabels(), this.classLabels());
+        return describeTrigger(fieldRule.when, this.fieldLabels());
     }
 
 
     public describeUnless(fieldRule: FieldRule): string {
-        return describeTrigger(fieldRule.unless, this.fieldLabels(), this.classLabels());
+        return describeTrigger(fieldRule.unless, this.fieldLabels());
     }
 
 
@@ -205,7 +204,7 @@ export class FieldRulesComponent implements OnInit {
                 order: 1,
                 page: 1
             }),
-            fieldClasses: this.fieldClassService.getList({ limit: 0, sort: 'label' }),
+            fieldClasses: this.fieldClassService.getList({ limit: 0, sort: 'name' }),
             fieldRows: this.fieldProtectionService.getRows()
         }).pipe(
             map(({ types, fieldClasses, fieldRows }) => ({
@@ -233,9 +232,8 @@ export class FieldRulesComponent implements OnInit {
     }
 
 
-    private applyOptions({ typeOptions, fieldClasses, fieldRows }: FieldRuleDialogOptions): void {
+    private applyOptions({ typeOptions, fieldRows }: FieldRuleDialogOptions): void {
         this.typeLabels.set(new Map(typeOptions.map(type => [type.public_id, type.label])));
-        this.classLabels.set(new Map(fieldClasses.map(fieldClass => [fieldClass.name, fieldClass.label])));
         this.fieldLabels.set(new Map(fieldRows.map(row => [row.name, row.label])));
     }
 

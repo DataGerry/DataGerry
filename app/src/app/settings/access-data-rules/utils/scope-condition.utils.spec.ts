@@ -22,19 +22,18 @@ import {
     ScopeFieldOption,
     ScopeTypeFields
 } from '../models/scope-condition.model';
-import { lockGuardHint } from './assignment.utils';
 import {
-    buildScopeFieldOptions,
     conditionToRow,
     createScopeRowForm,
-    describeScope,
     rowsToScope,
-    scopeListProblem,
-    scopeTargetProblem,
-    scopeValueProblem,
+    takesMe,
+    takesNow,
     tokensFor,
     valueShapeOf
 } from './scope-condition.utils';
+import { describeScope } from './scope-describe.utils';
+import { buildScopeFieldOptions } from './scope-field-options.utils';
+import { scopeListProblem, scopeTargetProblem, scopeValueProblem } from './scope-value.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 const CATALOGUE: ScopeCatalogue = {
@@ -47,7 +46,9 @@ const CATALOGUE: ScopeCatalogue = {
         date: ['equals', 'not_equals', 'lt', 'lte', 'gt', 'gte', 'between', 'exists', 'is_empty'],
         checkbox: ['equals', 'not_equals', 'exists', 'is_empty'],
         person: ['equals', 'not_equals', 'in', 'not_in', 'exists', 'is_empty'],
-        'person-multiple': ['contains', 'exists', 'is_empty']
+        'person-multiple': ['contains', 'exists', 'is_empty'],
+        user: ['equals', 'not_equals', 'in', 'not_in', 'exists', 'is_empty'],
+        datetime: ['equals', 'not_equals', 'lt', 'lte', 'gt', 'gte', 'between', 'exists', 'is_empty']
     },
     multiple_person_kind: 'person-multiple',
     no_value_operators: ['exists', 'is_empty'],
@@ -55,8 +56,18 @@ const CATALOGUE: ScopeCatalogue = {
     pair_operators: ['between'],
     blocks: ['within', 'in_network', 'related_to'],
     related_to_filter: 'relation',
-    tokens: ['person', 'groups'],
+    tokens: ['person', 'groups', 'me'],
     token_operators: ['equals', 'in', 'contains'],
+    person_tokens: ['person', 'groups'],
+    me_operators: ['equals', 'in'],
+    object_keys: [
+        { name: 'author_id', label: 'Author', kind: 'user' },
+        { name: 'editor_id', label: 'Last editor', kind: 'user' },
+        { name: 'creation_time', label: 'Created', kind: 'datetime' },
+        { name: 'last_edit_time', label: 'Last edited', kind: 'datetime' }
+    ],
+    date_tokens: ['${now}'],
+    now_operators: ['lt', 'lte', 'gt', 'gte', 'between'],
     relative_date_key: 'days_ago',
     limits: { conditions: 50, list_values: 1000, text_length: 1000, days_ago: 36500 }
 };
@@ -92,9 +103,22 @@ describe('scope-condition.utils', () => {
 
             const options = buildScopeFieldOptions(types, CATALOGUE);
 
-            expect(options.map(option => option.name)).toEqual(['owners', 'size']);
+            expect(options.map(option => option.name))
+                .toEqual(['author_id', 'editor_id', 'creation_time', 'last_edit_time', 'owners', 'size']);
             expect(options.find(option => option.name === 'owners')?.kind).toBe('person-multiple');
             expect(options.find(option => option.name === 'size')?.label).toBe('Size (size)');
+        });
+
+        it('offers the object keys first and lets them replace a Type field of the same name', () => {
+            const types: ScopeTypeFields[] = [
+                { public_id: 1, label: 'Server', fields: [{ name: 'author_id', label: 'Owner', type: 'text' }] }
+            ];
+
+            const options = buildScopeFieldOptions(types, CATALOGUE);
+            const author = options.find(option => option.name === 'author_id');
+
+            expect(options.length).toBe(4);
+            expect(author).toEqual(jasmine.objectContaining({ label: 'Author', kind: 'user', objectKey: true }));
         });
     });
 
@@ -112,6 +136,78 @@ describe('scope-condition.utils', () => {
             expect(tokensFor(owner, 'equals', CATALOGUE)).toEqual(['person']);
             expect(tokensFor(owner, 'not_equals', CATALOGUE)).toEqual([]);
             expect(tokensFor(field('host', 'text'), 'equals', CATALOGUE)).toEqual([]);
+        });
+
+        it('never offers "me" to a person selector', () => {
+            const owner = field('owner', 'person', { selectable: ['PERSON', 'PERSON_GROUP'] });
+
+            expect(tokensFor(owner, 'equals', CATALOGUE)).toEqual(['person', 'groups']);
+        });
+
+        it('offers "me" on user keys and "now" on dates only with their operators', () => {
+            expect(takesMe(field('author_id', 'user'), 'in', CATALOGUE)).toBeTrue();
+            expect(takesMe(field('author_id', 'user'), 'not_equals', CATALOGUE)).toBeFalse();
+            expect(takesMe(field('host', 'text'), 'equals', CATALOGUE)).toBeFalse();
+            expect(takesNow(field('creation_time', 'datetime'), 'lt', CATALOGUE)).toBeTrue();
+            expect(takesNow(field('bought', 'date'), 'between', CATALOGUE)).toBeTrue();
+            expect(takesNow(field('bought', 'date'), 'equals', CATALOGUE)).toBeFalse();
+        });
+    });
+
+    describe('object keys, me and now', () => {
+        const author = field('author_id', 'user', { objectKey: true });
+        const created = field('creation_time', 'datetime', { objectKey: true });
+        const fields = fieldMap(author, created);
+
+        it('sends me, now and a range until now', () => {
+            const mine = createScopeRowForm();
+            mine.patchValue({ field: 'author_id', op: 'equals', valueMode: 'me' });
+
+            const recent = createScopeRowForm();
+            recent.patchValue({ field: 'creation_time', op: 'lt', valueMode: 'now' });
+
+            const range = createScopeRowForm();
+            range.patchValue({ field: 'creation_time', op: 'between', valueMode: 'now', value: '2026-01-01' });
+
+            expect(rowsToScope([mine.getRawValue(), recent.getRawValue(), range.getRawValue()], fields, CATALOGUE)).toEqual([
+                { field: 'author_id', op: 'equals', value: { user: 'me' } },
+                { field: 'creation_time', op: 'lt', value: '${now}' },
+                { field: 'creation_time', op: 'between', value: ['2026-01-01', '${now}'] }
+            ]);
+        });
+
+        it('sends user ids as numbers and refuses text', () => {
+            const listed = createScopeRowForm();
+            listed.patchValue({ field: 'author_id', op: 'in', listOptions: ['3', '7'] });
+
+            expect(rowsToScope([listed.getRawValue()], fields, CATALOGUE))
+                .toEqual([{ field: 'author_id', op: 'in', value: [3, 7] }]);
+            expect(scopeValueProblem('anna', 'user', CATALOGUE)).toBe(SCOPE_VALUE_MESSAGES.notAUserId);
+        });
+
+        it('refuses now with an operator that does not take it', () => {
+            const row = createScopeRowForm();
+            row.patchValue({ field: 'creation_time', op: 'equals', valueMode: 'now' });
+
+            expect(rowsToScope([row.getRawValue()], fields, CATALOGUE)).toBeNull();
+        });
+
+        it('reads me and now back into rows', () => {
+            expect(conditionToRow({ field: 'author_id', op: 'in', value: { user: 'me' } }, CATALOGUE).getRawValue().valueMode)
+                .toBe('me');
+
+            const range = conditionToRow(
+                { field: 'creation_time', op: 'between', value: ['2026-01-01', '${now}'] }, CATALOGUE
+            ).getRawValue();
+
+            expect([range.valueMode, range.value]).toEqual(['now', '2026-01-01']);
+        });
+
+        it('describes the object keys by their labels, me and now', () => {
+            expect(describeScope([
+                { field: 'author_id', op: 'equals', value: { user: 'me' } },
+                { field: 'last_edit_time', op: 'lt', value: '${now}' }
+            ])).toBe('Author is me; Last edited is less than now');
         });
     });
 
@@ -253,16 +349,6 @@ describe('scope-condition.utils', () => {
             expect(describeScope('*')).toBe('Every object');
             expect(describeScope([{ field: 'size', op: 'gte', value: 16 }, { within: 3 }]))
                 .toBe('size is at least 16; within location #3');
-        });
-    });
-
-    describe('lockGuardHint', () => {
-        const locked = 'The change would leave Types [7] readable by no user group - not even the administrators!';
-
-        it('explains the lock guard only for a conditional scope', () => {
-            expect(lockGuardHint(locked, [{ within: 3 }])).toContain('Every object');
-            expect(lockGuardHint(locked, '*')).toBe('');
-            expect(lockGuardHint('Scope role 1 does not exist!', [{ within: 3 }])).toBe('');
         });
     });
 });

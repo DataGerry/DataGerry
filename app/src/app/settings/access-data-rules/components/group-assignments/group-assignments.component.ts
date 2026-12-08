@@ -36,7 +36,7 @@ import { ToastService } from 'src/app/layout/toast/toast.service';
 import { Assignment } from '../../models/assignment.model';
 import { AssignmentService } from '../../services/assignment.service';
 import { ScopeRoleService } from '../../services/scope-role.service';
-import { describeScope } from '../../utils/scope-condition.utils';
+import { describeScope } from '../../utils/scope-describe.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 const DEFAULT_SORT: Sort = { name: 'public_id', order: SortDirection.ASCENDING };

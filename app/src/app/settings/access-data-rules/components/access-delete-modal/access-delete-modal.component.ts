@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
@@ -40,20 +40,13 @@ export class AccessDeleteModalComponent {
     public readonly comment = createCommentControl();
     public readonly commentHint = ACCESS_COMMENT_HINT;
     public readonly confirmation = new FormControl('', { nonNullable: true });
-    public readonly acknowledged = signal(false);
     private readonly typed = toSignal(this.confirmation.valueChanges, { initialValue: '' });
 
     public get isConfirmed(): boolean {
-        return (!this.config.confirmText || this.typed() === this.config.confirmText)
-            && (!this.config.acknowledgeLabel || this.acknowledged());
+        return !this.config.confirmText || this.typed() === this.config.confirmText;
     }
 
 /* ---------------------------------------------------- EVENTS ------------------------------------------------------ */
-
-    public onAcknowledgeChange(checked: boolean): void {
-        this.acknowledged.set(checked);
-    }
-
 
     public onConfirm(): void {
         if (this.comment.invalid || !this.isConfirmed) {

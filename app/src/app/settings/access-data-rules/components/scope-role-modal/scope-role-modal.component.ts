@@ -37,7 +37,6 @@ import {
     ScopeRolePayload,
     ScopeRoleTypeOption
 } from '../../models/scope-role.model';
-import { AccessSafeguardService } from '../../services/access-safeguard.service';
 import { ScopeRoleService } from '../../services/scope-role.service';
 import {
     ACCESS_COMMENT_HINT,
@@ -46,7 +45,7 @@ import {
     createCommentControl
 } from '../../utils/access-comment.utils';
 import { fieldAccessRequiredValidator, notBlankValidator } from '../../utils/access-validators.utils';
-import { getScopeRoleChanges, isAllTypes } from '../../utils/scope-role.utils';
+import { getScopeRoleChanges, isAllTypes, needsFieldChoice } from '../../utils/scope-role.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Component({
@@ -65,7 +64,6 @@ export class ScopeRoleModalComponent implements OnInit {
 
     public readonly activeModal = inject(NgbActiveModal);
     private readonly scopeRoleService = inject(ScopeRoleService);
-    private readonly safeguardService = inject(AccessSafeguardService);
     private readonly loaderService = inject(LoaderService);
     private readonly toastService = inject(ToastService);
     private readonly destroyRef = inject(DestroyRef);
@@ -97,6 +95,10 @@ export class ScopeRoleModalComponent implements OnInit {
 
     public get isEditMode(): boolean {
         return this.scopeRole !== null;
+    }
+
+    public get needsFieldChoice(): boolean {
+        return needsFieldChoice(this.form.controls.operations.value);
     }
 
 /* --------------------------------------------------- LIFE CYCLE --------------------------------------------------- */
@@ -203,7 +205,7 @@ export class ScopeRoleModalComponent implements OnInit {
             return '';
         }
 
-        return 'Turn on regular fields or select at least one field class.';
+        return 'A role that may create or edit needs regular fields, a field class or both.';
     }
 
 
@@ -263,10 +265,7 @@ export class ScopeRoleModalComponent implements OnInit {
             return null;
         }
 
-        return this.safeguardService.withUnrestrictConfirm(
-            unrestrict => this.scopeRoleService.putScopeRole(publicId, changes, unrestrict, comment),
-            new Map(this.selectableTypes.map(option => [option.public_id, option.label]))
-        );
+        return this.scopeRoleService.putScopeRole(publicId, changes, comment);
     }
 
 

@@ -38,7 +38,7 @@ import { ToastService } from 'src/app/layout/toast/toast.service';
 import { ScopeFilter, ScopeFilterDialogContext } from '../../models/scope-filter.model';
 import { AccessSafeguardService } from '../../services/access-safeguard.service';
 import { ScopeFilterService } from '../../services/scope-filter.service';
-import { describeScope } from '../../utils/scope-condition.utils';
+import { describeScope } from '../../utils/scope-describe.utils';
 import { ScopeFilterModalComponent } from '../scope-filter-modal/scope-filter-modal.component';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
