@@ -68,9 +68,10 @@
     }
 }
 
-// Touch screens get 44px header actions, matching the close button.
+// Touch screens get 44px header actions and footer buttons, matching the close button.
 @media (pointer: coarse) {
-    .dg-modal__actions .dg-button {
+    .dg-modal__actions .dg-button,
+    .dg-modal__footer .dg-button {
         --dgb-h: 44px;
     }
 }
