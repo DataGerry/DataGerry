@@ -120,7 +120,13 @@
               <div class="form-group"
                 style="margin-bottom: 0.75rem;">
                 <label class="input-label">{{ field.key }}</label>
+                @if (field.iconSrc) {
+                <div class="form-control node-details__icon">
+                  <app-icon-value [value]="field.iconSrc" [label]="field.key"></app-icon-value>
+                </div>
+                } @else {
                 <input class="form-control" type="text" [disabled]="true" [value]="field.value" />
+                }
               </div>
             }
           </div>

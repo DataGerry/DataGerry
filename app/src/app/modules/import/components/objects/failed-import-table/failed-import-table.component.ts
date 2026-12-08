@@ -19,6 +19,7 @@ import { Component, Input, OnChanges, SimpleChanges, ChangeDetectionStrategy } f
 
 import { CmdbType } from 'src/app/framework/models/cmdb-type';
 import { ImportFailedEntry, ImportObjectField } from '../../../models/import-object.models';
+import { iconSafeText } from 'src/app/core/utils/icon-value.util';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 interface FailedValue {
@@ -84,7 +85,7 @@ export class FailedImportTableComponent implements OnChanges {
 
 
     private formatValue(value: any): string {
-        return typeof value === 'object' ? JSON.stringify(value) : String(value);
+        return typeof value === 'object' ? JSON.stringify(value) : String(iconSafeText(value));
     }
 
 

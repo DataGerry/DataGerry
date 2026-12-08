@@ -50,6 +50,11 @@ describe('GraphDataService (characterization)', () => {
         it('passes a real title through', () => {
             expect(service.extractLabel(ciNode(1, 0, { title: 'web-01' }))).toBe('web-01');
         });
+
+        it('never shows image data from an icon label field as the title', () => {
+            expect(service.extractLabel(ciNode(1, 0, { title: 'data:image/png;base64,iVBORw0KGgo=' })))
+                .toBe('Label not selected');
+        });
     });
 
     describe('getNodes / getEdges', () => {
