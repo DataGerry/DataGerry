@@ -1,0 +1,95 @@
+@import "../../styles/onboarding-tour-tokens";
+@import "../../styles/onboarding-tour-shared";
+
+$arrow-gap: 1.5rem;
+
+:host {
+  display: block;
+  container-type: inline-size;
+  margin-top: 0.2rem;
+}
+
+.flow {
+  @extend %list-reset;
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: $arrow-gap;
+  margin: 0;
+  padding: 0.85rem 0.75rem;
+  border: 1px solid $note-border;
+  border-radius: $radius-chip;
+  background: $surface;
+}
+
+.flow__node {
+  @extend %stagger-in;
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 0.2rem;
+  min-width: 0;
+  text-align: center;
+}
+
+.flow__chip {
+  @extend %icon-chip;
+  margin-bottom: 0.3rem;
+  background: #fff;
+  border: 1px solid rgba($brand, 0.25);
+  box-shadow: 0 1px 2px rgba($brand, 0.12);
+}
+
+.flow__caption {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: $muted;
+}
+
+.flow__label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: $label;
+  overflow-wrap: anywhere;
+}
+
+.flow__arrow {
+  position: absolute;
+  top: 1rem;
+  left: calc(#{$arrow-gap} / -2);
+  margin: 0;
+  font-size: 0.75rem;
+  color: $muted;
+  transform: translate(-50%, -50%);
+}
+
+// Too narrow for side by side: the boxes stack and the arrows point down.
+@container (max-width: 22rem) {
+  .flow {
+    grid-auto-flow: row;
+    gap: 1.25rem;
+  }
+
+  .flow__node {
+    grid-template-columns: auto minmax(0, 1fr);
+    justify-items: start;
+    column-gap: 0.65rem;
+    row-gap: 0;
+    text-align: left;
+  }
+
+  .flow__chip {
+    grid-row: span 2;
+    margin-bottom: 0;
+  }
+
+  .flow__arrow {
+    top: -0.625rem;
+    left: 1rem;
+    transform: translate(-50%, -50%) rotate(90deg);
+  }
+}

@@ -64,6 +64,37 @@ export interface TourPoint {
     text: string;
 }
 
+/** `highlight` marks the row the step is about; `allowed` and `denied` show an access result. */
+export type TourExampleTone = 'highlight' | 'allowed' | 'denied';
+
+/** One filled-in field of an example dialog. */
+export interface TourExampleRow {
+    label: string;
+    value: string;
+
+    /** A few words on what the field decides. */
+    hint?: string;
+    icon?: string;
+    tone?: TourExampleTone;
+}
+
+/** A dialog or result shown filled in with example values. */
+export interface TourExample {
+    /** Where it is found, e.g. "Field Classes › New field class". */
+    title: string;
+    icon: string;
+    rows: TourExampleRow[];
+}
+
+/** One box of a left-to-right diagram. */
+export interface TourFlowNode {
+    icon: string;
+
+    /** What the box stands for, e.g. "Team". */
+    caption: string;
+    label: string;
+}
+
 /** A group of spotlight steps; `title` matches the `chapter` of its steps. */
 export interface TourChapter {
     title: string;
@@ -108,7 +139,18 @@ export interface TourStep {
     points?: TourPoint[];
     features?: TourFeature[];
     illustration?: TourIllustration;
+    flow?: TourFlowNode[];
+    example?: TourExample;
     actions?: TourAction[];
+}
+
+/** A tour the tour service can run: its chapters in order and every step of them. */
+export interface TourDefinition {
+    chapters: TourChapter[];
+    steps: TourStep[];
+
+    /** Shown on the intro step, e.g. "About 3 minutes". */
+    duration: string;
 }
 
 export interface TourRect {
