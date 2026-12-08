@@ -314,3 +314,11 @@
 
 
   
+
+.node-details__icon {
+    display: flex;
+    align-items: center;
+    height: auto;
+    min-height: calc(1.5em + 0.75rem + 2px);
+    background-color: var(--bs-secondary-bg, #e9ecef);
+}

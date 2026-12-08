@@ -17,6 +17,7 @@
 */
 import { CINode } from 'src/app/framework/models/ci-explorer.model';
 import { CmdbType } from 'src/app/framework/models/cmdb-type';
+import { isIconField } from 'src/app/core/utils/icon-value.util';
 
 /** A field a node label can be built from. */
 export interface LabelFieldOption {
@@ -30,8 +31,8 @@ export interface LabelFieldOption {
 /**
  * The fields eligible as a CI Explorer label.
  *
- * A multi-data-section field holds one value per row rather than one per object, so it
- * cannot name a node.
+ * A multi-data-section field holds one value per row rather than one per object, and an icon
+ * is image data, so neither can name a node.
  */
 export function labelFieldOptions(type: CmdbType | null | undefined): LabelFieldOption[] {
     const eligible = new Set<string>(
@@ -43,7 +44,7 @@ export function labelFieldOptions(type: CmdbType | null | undefined): LabelField
     );
 
     const options: LabelFieldOption[] = (type?.fields ?? [])
-        .filter(field => eligible.has(field?.name))
+        .filter(field => eligible.has(field?.name) && !isIconField(field))
         .map(field => {
             const label = field.label || field.name;
             return { name: field.name, label, type: field.type, display: label };
