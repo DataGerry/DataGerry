@@ -51,6 +51,7 @@ from cmdb.manager.users_manager_constants import (
     WITHOUT_PASSWORD_PROJECTION,
 )
 
+from cmdb.class_schema.user_model.cmdb_user_schema import MAX_GROUPS_PER_USER
 from cmdb.models.group_model import GroupDeleteMode
 from cmdb.models.settings_model import CmdbUserSetting, UserSettingKey
 from cmdb.models.user_model import CmdbUser, CmdbUserKey
@@ -582,16 +583,36 @@ class UsersManager(BaseManager):
         Returns:
             bool: True when another active member remains
         """
+        return self.has_active_member_besides(group_id, [public_id])
+
+
+    def has_active_member_besides(self, group_id: int, public_ids: list[int]) -> bool:
+        """
+        Reports whether any ACTIVE CmdbUser outside the given ones belongs to a UserGroup
+
+        What the last-administrator guard asks before several members leave the admin group at once. Counts with a
+        limit of one
+
+        Args:
+            group_id (int): public_id of the UserGroup
+            public_ids (list[int]): public_ids of the CmdbUsers to leave out
+
+        Raises:
+            UsersManagerGetError: When the members could not be counted
+
+        Returns:
+            bool: True when an active member outside them remains
+        """
         criteria: dict[str, Any] = {
             CmdbUserKey.GROUP_IDS.value: group_id,
             CmdbUserKey.ACTIVE.value: True,
-            CmdbUserKey.PUBLIC_ID.value: {'$ne': public_id},
+            CmdbUserKey.PUBLIC_ID.value: {'$nin': list(public_ids)},
         }
 
         try:
             return self.count_documents(criteria, limit=1) > 0
         except BaseManagerGetError as err:
-            LOGGER.error("[has_other_active_member] BaseManagerGetError: %s", err)
+            LOGGER.error("[has_active_member_besides] BaseManagerGetError: %s", err)
             raise UsersManagerGetError(err) from err
 
 
@@ -627,6 +648,34 @@ class UsersManager(BaseManager):
         self.update_many_raw(
             {CmdbUserKey.PUBLIC_ID.value: {'$in': list(user_ids)}},
             [Builder.set_({CmdbUserKey.GROUP_IDS.value: {'$sortArray': {'input': moved, 'sortBy': 1}}})],
+        )
+
+
+    def add_group_to_users(self, user_ids: list[int], group_id: int) -> None:
+        """
+        Puts a UserGroup into the given CmdbUsers' groups, keeping their others and the list sorted
+
+        One ``update_many`` by the ids, touching only the group itself (``$push`` with ``$sort``), so a concurrent
+        change to another group of the same user is never lost. A user already holding the group, or already holding
+        the most groups a user may (``MAX_GROUPS_PER_USER``), is left as it is
+
+        Args:
+            user_ids (list[int]): public_ids of the users
+            group_id (int): public_id of the UserGroup they join
+
+        Raises:
+            BaseManagerUpdateError: When the update failed
+        """
+        if not user_ids:
+            return
+
+        self.update_many_raw(
+            {
+                CmdbUserKey.PUBLIC_ID.value: {'$in': list(user_ids)},
+                CmdbUserKey.GROUP_IDS.value: {'$ne': int(group_id)},
+                f'{CmdbUserKey.GROUP_IDS.value}.{MAX_GROUPS_PER_USER - 1}': {'$exists': False},
+            },
+            {'$push': {CmdbUserKey.GROUP_IDS.value: {'$each': [int(group_id)], '$sort': 1}}},
         )
 
 

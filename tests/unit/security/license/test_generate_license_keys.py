@@ -22,6 +22,8 @@ write_artifacts lays the three files down with the expected contents. Pure tests
 """
 from pathlib import Path
 
+import pytest
+
 from Crypto.PublicKey import RSA
 
 from cmdb.security.license.tooling import generate_license_keys as gen
@@ -34,10 +36,15 @@ EXPECTED_RSA_KEY_SIZE_BITS: int = 4096
 # -------------------------------------------------------------------------------------------------------------------- #
 #                                            RSA keypair generation                                                   #
 # -------------------------------------------------------------------------------------------------------------------- #
-def test_generate_rsa_keypair_returns_4096_bit_private_and_public() -> None:
-    """The keypair is RSA-4096: the private half carries private material, the public half does not"""
-    private_pem, public_pem = gen.generate_rsa_keypair()
+@pytest.fixture(name='keypair', scope='module')
+def fixture_keypair() -> tuple[bytes, bytes]:
+    """One generated keypair for the tests that only read it - a 4096-bit key takes seconds to mint"""
+    return gen.generate_rsa_keypair()
 
+
+def test_generate_rsa_keypair_returns_4096_bit_private_and_public(keypair: tuple[bytes, bytes]) -> None:
+    """The keypair is RSA-4096: the private half carries private material, the public half does not"""
+    private_pem, public_pem = keypair
     private_key = RSA.import_key(private_pem)
     public_key = RSA.import_key(public_pem)
 
@@ -47,10 +54,9 @@ def test_generate_rsa_keypair_returns_4096_bit_private_and_public() -> None:
     assert public_key.has_private() is False
 
 
-def test_generate_rsa_keypair_public_matches_private() -> None:
+def test_generate_rsa_keypair_public_matches_private(keypair: tuple[bytes, bytes]) -> None:
     """The exported public key is the public half of the exported private key (same modulus)"""
-    private_pem, public_pem = gen.generate_rsa_keypair()
-
+    private_pem, public_pem = keypair
     private_key = RSA.import_key(private_pem)
     public_key = RSA.import_key(public_pem)
 
@@ -58,12 +64,11 @@ def test_generate_rsa_keypair_public_matches_private() -> None:
     assert public_key.e == private_key.e
 
 
-def test_generate_rsa_keypair_produces_distinct_keys() -> None:
-    """Two calls produce different keys (real key generation, not a constant)"""
-    first_private, _ = gen.generate_rsa_keypair()
+def test_generate_rsa_keypair_produces_distinct_keys(keypair: tuple[bytes, bytes]) -> None:
+    """A second call produces a different key (real key generation, not a constant)"""
     second_private, _ = gen.generate_rsa_keypair()
 
-    assert RSA.import_key(first_private).n != RSA.import_key(second_private).n
+    assert RSA.import_key(keypair[0]).n != RSA.import_key(second_private).n
 
 
 # -------------------------------------------------------------------------------------------------------------------- #

@@ -27,6 +27,8 @@ from http import HTTPStatus
 from pathlib import Path
 
 import pytest
+
+from tests.utils.source_tree import source_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 RIGHTS_ROUTES: list[str] = [
@@ -79,7 +81,7 @@ class TestNoRouteFileIsUnauthenticatedOnPremise:
         """Every module that declares at least one route."""
         return [
             path for path in ROUTES_FOLDER.rglob('*.py')
-            if '__pycache__' not in str(path) and 'blueprint.route(' in path.read_text(encoding='utf-8')
+            if '__pycache__' not in str(path) and 'blueprint.route(' in source_of(path)
         ]
 
     def test_the_scan_finds_route_files_at_all(self) -> None:
@@ -97,7 +99,7 @@ class TestNoRouteFileIsUnauthenticatedOnPremise:
         offenders: list[str] = []
 
         for path in self._route_files():
-            source = path.read_text(encoding='utf-8')
+            source = source_of(path)
 
             if path.name == 'setup_routes.py':
                 continue

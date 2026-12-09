@@ -39,7 +39,7 @@ from flask import Flask
 from cmdb.database import MongoDatabaseManager
 from cmdb.database.database_constants import BASELINE_UPDATER_VERSION
 from cmdb.database.database_services import DatabaseUpdater, bring_database_up_to_date
-from cmdb.database.database_services.database_services_constants import UpdateAction, UpdaterSetting
+from cmdb.database.database_services.database_services_constants import Updater, UpdateAction, UpdaterSetting
 from cmdb.errors.manager.settings_section_lock import SettingsSectionLockHeldError
 from cmdb.interface import cloud_user_helper
 from cmdb.manager.system_manager.settings_manager import SettingsManager
@@ -154,8 +154,11 @@ def _snapshot(dbm: MongoDatabaseManager, db_name: str) -> dict[str, Any]:
 
 
 def test_every_migration_is_a_no_op_on_a_freshly_built_database(
-        database_manager: MongoDatabaseManager, tenant: str) -> None:
+        database_manager: MongoDatabaseManager, tenant: str, monkeypatch: pytest.MonkeyPatch) -> None:
     """Replayed from the baseline, the history changes the stamp only - so stamping a new database loses nothing"""
+    # The pause between two migrations is about the server's load, not what they write - without it the replay of the
+    # whole history takes seconds, not most of a minute
+    monkeypatch.setattr(Updater, 'THROTTLE_SECONDS', 0)
     bring_database_up_to_date(database_manager, tenant)
     before: dict[str, Any] = _snapshot(database_manager, tenant)
     updater = DatabaseUpdater(database_manager, tenant)

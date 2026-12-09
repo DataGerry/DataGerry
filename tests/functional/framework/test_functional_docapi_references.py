@@ -20,8 +20,8 @@ What a generated document shows of the references its object holds - end to end,
 caller's READ ACL, so a template reads into a plain reference, its next hop, a reference section and
 `object(<id>)`'s references; a location field shows its location's name, whatever the field is called. Checked
 twice: on the HTML the template engine produced, and on the text of the PDF that came back - so both the data and
-the generated document are what the reader gets. For the admin group, and for the default user group, which may
-not read HIDDEN
+the generated document are what the reader gets. For the admin group, and for a reader's group, which may not
+read HIDDEN
 """
 import re
 from collections import Counter
@@ -145,12 +145,12 @@ class TestTheDocumentTheAdminGets:
         assert seed.DECOY_VALUE not in _pdf_text(_render(rest_api, template_id))
 
 
-class TestTheDocumentTheDefaultUserGets:
-    """The default user group may not read HIDDEN: its reference renders blank, everything else resolves."""
+class TestTheDocumentTheReaderGets:
+    """The reader may not read HIDDEN: its reference renders blank, everything else resolves."""
 
     def test_the_hidden_reference_is_blank_in_the_html(self, rest_api, rendered_html: list[str]) -> None:
         """Blank, exactly like an unset reference - and the readable hops still resolve"""
-        _render(rest_api, seed.DEFAULT_TEMPLATE_ID, user=seed.default_user())
+        _render(rest_api, seed.DEFAULT_TEMPLATE_ID, user=seed.reader())
 
         # A blank renders as a non-breaking space, as every unset value does
         assert re.search(BLANK_HIDDEN, rendered_html[-1])
@@ -159,7 +159,7 @@ class TestTheDocumentTheDefaultUserGets:
 
     def test_the_hidden_value_is_not_in_the_pdf(self, rest_api) -> None:
         """Nor in the document that came back"""
-        response = _render(rest_api, seed.DEFAULT_TEMPLATE_ID, user=seed.default_user())
+        response = _render(rest_api, seed.DEFAULT_TEMPLATE_ID, user=seed.reader())
 
         assert response.status_code == HTTPStatus.OK
         text: str = _pdf_text(response)

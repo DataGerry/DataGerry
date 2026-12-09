@@ -26,6 +26,8 @@ Read with ``ast`` over every module under ``cmdb/``.
 """
 import ast
 from pathlib import Path
+
+from tests.utils.source_tree import parse_source, python_files, source_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 CMDB_ROOT: Path = Path(__file__).resolve().parents[2] / 'cmdb'
@@ -49,7 +51,7 @@ def unsandboxed_jinja_uses(source: str) -> list[int]:
         list[int]: Line numbers of ``from jinja2 import Environment`` / ``jinja2.Environment`` and of a bare
             ``Environment(...)`` call (``SandboxedEnvironment`` is left alone)
     """
-    tree = ast.parse(source)
+    tree = parse_source(source)
     found: list[int] = []
 
     for node in ast.walk(tree):
@@ -69,9 +71,9 @@ def unsandboxed_jinja_uses(source: str) -> list[int]:
     return sorted(set(found))
 
 
-def _modules() -> list[Path]:
+def _modules() -> tuple[Path, ...]:
     """Every Python module under cmdb/."""
-    return sorted(CMDB_ROOT.rglob('*.py'))
+    return python_files(CMDB_ROOT)
 
 
 def test_the_scan_covers_the_tree() -> None:
@@ -84,7 +86,7 @@ def test_no_module_uses_an_unsandboxed_jinja_environment() -> None:
     offenders: list[str] = [
         f'{path.relative_to(CMDB_ROOT.parent)}:{line}'
         for path in _modules()
-        for line in unsandboxed_jinja_uses(path.read_text(encoding='utf-8'))
+        for line in unsandboxed_jinja_uses(source_of(path))
     ]
 
     assert not offenders, 'render DocAPI templates only through build_docapi_environment (sandboxed): ' + \

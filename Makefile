@@ -175,6 +175,7 @@ bin: requirements buildvars webapp
 		--hidden-import cmdb.database.updater.versions.updater_20261208 \
 		--hidden-import cmdb.database.updater.versions.updater_20261209 \
 		--hidden-import cmdb.database.updater.versions.updater_20261210 \
+		--hidden-import cmdb.database.updater.versions.updater_20261211 \
 		--hidden-import cmdb.framework.exporter \
 		--hidden-import cmdb.framework.exporter.format \
 		--hidden-import cmdb.interface.gunicorn \

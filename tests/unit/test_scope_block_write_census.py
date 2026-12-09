@@ -27,9 +27,12 @@ fails until it is classified. The migrations are left out (``updater_20261128`` 
 block after them). Read with ``ast``
 """
 import ast
+from functools import cache
 from pathlib import Path
 
 import pytest
+
+from tests.utils.source_tree import parse_source, python_files, source_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 REPO_ROOT: Path = Path(__file__).resolve().parents[2]
@@ -133,17 +136,18 @@ def _is_object_write(module: str, call: ast.Call) -> bool:
         receiver.endswith(OBJECTS_MANAGER_SUFFIX) or (module == OBJECTS_MANAGER_MODULE and receiver == 'self'))
 
 
+@cache
 def _census() -> dict[str, set[str]]:
-    """Per write found (``module::function::write``), every name its function calls"""
+    """Per write found (``module::function::write``), every name its function calls - scanned once, read only"""
     found: dict[str, set[str]] = {}
 
-    for path in sorted(CMDB_ROOT.rglob('*.py')):
+    for path in python_files(CMDB_ROOT):
         if MIGRATIONS_DIR in path.parents:
             continue
 
         module: str = path.relative_to(REPO_ROOT).as_posix()
 
-        for function in _functions(ast.parse(path.read_text(encoding='utf-8'))):
+        for function in _functions(parse_source(source_of(path))):
             calls: list[ast.Call] = [node for node in ast.walk(function) if isinstance(node, ast.Call)]
             called: set[str] = {call.func.attr if isinstance(call.func, ast.Attribute) else getattr(call.func, 'id', '')
                                 for call in calls}

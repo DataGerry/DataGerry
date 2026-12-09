@@ -34,6 +34,7 @@ import ast
 from pathlib import Path
 
 from tests.utils.catch_all_scan import is_catch_all, owner_of, parent_map
+from tests.utils.source_tree import parse_source, python_files, source_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 ROUTES_ROOT: Path = Path(__file__).resolve().parents[5] / 'cmdb' / 'interface' / 'rest_api' / 'routes'
@@ -112,7 +113,7 @@ def swallowing_census(source: str) -> dict[str, int]:
     Returns:
         dict[str, int]: owner -> how many such arms it has
     """
-    tree: ast.Module = ast.parse(source)
+    tree: ast.Module = parse_source(source)
     parents: dict[ast.AST, ast.AST] = parent_map(tree)
     census: dict[str, int] = {}
 
@@ -136,10 +137,10 @@ def swallowing_census(source: str) -> dict[str, int]:
 def _tree_census() -> tuple[dict[str, int], int]:
     """Every swallowing arm of the route layer, keyed ``<file>::<owner>``, and how many modules were scanned"""
     census: dict[str, int] = {}
-    modules: list[Path] = sorted(ROUTES_ROOT.rglob('*.py'))
+    modules: tuple[Path, ...] = python_files(ROUTES_ROOT)
 
     for path in modules:
-        for owner, count in swallowing_census(path.read_text(encoding='utf-8')).items():
+        for owner, count in swallowing_census(source_of(path)).items():
             census[f'{path.relative_to(ROUTES_ROOT).as_posix()}::{owner}'] = count
 
     return census, len(modules)

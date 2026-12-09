@@ -36,6 +36,8 @@ import ast
 from pathlib import Path
 
 import pytest
+
+from tests.utils.source_tree import parse_source, python_files, source_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 CMDB_ROOT: Path = Path(__file__).resolve().parents[2] / 'cmdb'
@@ -72,7 +74,7 @@ def _called_names(node: ast.AST) -> set[str]:
 def _functions(path: Path) -> list[ast.FunctionDef]:
     """The module's top-level functions and the methods of its top-level classes - a nested function counts as its
     enclosing one's"""
-    tree: ast.Module = ast.parse(path.read_text(encoding='utf-8'))
+    tree: ast.Module = parse_source(source_of(path))
     found: list[ast.FunctionDef] = []
 
     for node in tree.body:
@@ -100,7 +102,7 @@ def _writers(paths: list[Path], writes: frozenset[str]) -> dict[str, set[str]]:
 
 def _scanned(root: Path) -> list[Path]:
     """The modules under the root, the excluded folders left out"""
-    return [path for path in sorted(root.rglob('*.py'))
+    return [path for path in python_files(root)
             if not any(path.is_relative_to(excluded) for excluded in EXCLUDED_DIRS)]
 
 

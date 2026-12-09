@@ -91,7 +91,7 @@ def _module_level_imports(path: Path) -> list[str]:
     """
     imported: list[str] = []
 
-    for node in ast.parse(path.read_text(encoding='utf-8')).body:
+    for node in parse_source(source_of(path)).body:
         if isinstance(node, ast.Import):
             imported.extend(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
@@ -123,7 +123,7 @@ def test_no_schema_module_imports_cmdb_at_module_level():
     """No schema module names a cmdb package other than cmdb.class_schema at module level"""
     offenders: list[str] = []
 
-    for path in sorted(CLASS_SCHEMA_ROOT.rglob('*.py')):
+    for path in python_files(CLASS_SCHEMA_ROOT):
         if path.name == '__init__.py':
             continue
 
@@ -137,3 +137,6 @@ def test_no_schema_module_imports_cmdb_at_module_level():
         'move these into the get_<class>_schema() function - a module-level cmdb import closes the '
         'schema <-> model cycle:\n' + '\n'.join(offenders)
     )
+
+from tests.utils.source_tree import parse_source, python_files, source_of
+

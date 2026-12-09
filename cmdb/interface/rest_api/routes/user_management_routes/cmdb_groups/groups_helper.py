@@ -183,7 +183,7 @@ def abort_if_admin_would_be_deleted(
         abort(400, GROUP_ADMIN_MEMBER_MSG)
 
 
-def _users_in_group(users_manager: UsersManager, user_ids: list[int], group_id: int) -> int:
+def count_members_among(users_manager: UsersManager, user_ids: list[int], group_id: int) -> int:
     """
     How many of the given CmdbUsers belong to a UserGroup
 
@@ -245,7 +245,7 @@ def redistribute_members(
             users_manager.collection,
             f"users {regrouped_ids} taken out of UserGroup {group_id}",
             undo=lambda: users_manager.restore_group_ids(group_ids_before),
-            verify=lambda: _users_in_group(users_manager, regrouped_ids, group_id) == len(regrouped_ids),
+            verify=lambda: count_members_among(users_manager, regrouped_ids, group_id) == len(regrouped_ids),
         )
 
     if action == GroupDeleteMode.DELETE and sole_ids:

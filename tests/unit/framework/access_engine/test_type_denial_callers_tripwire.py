@@ -28,7 +28,10 @@ either rewritten to judge the objects or added with a reason. A listed call that
 the truth. Read with ``ast``, so every module is covered whether or not a test imports it.
 """
 import ast
+from functools import cache
 from pathlib import Path
+
+from tests.utils.source_tree import parse_source, python_files, source_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 CMDB_ROOT: Path = Path(__file__).resolve().parents[4] / 'cmdb'
@@ -82,7 +85,7 @@ def type_level_calls(source: str) -> set[str]:
     """
     found: set[str] = set()
 
-    for node in ast.walk(ast.parse(source)):
+    for node in ast.walk(parse_source(source)):
         if not isinstance(node, ast.Call):
             continue
 
@@ -95,19 +98,20 @@ def type_level_calls(source: str) -> set[str]:
     return found
 
 
+@cache
 def _scan() -> tuple[set[tuple[str, str]], int]:
-    """Every (module, call) outside the engine, and how many modules were read"""
+    """Every (module, call) outside the engine, and how many modules were read - scanned once, read only"""
     calls: set[tuple[str, str]] = set()
     modules: int = 0
 
-    for path in CMDB_ROOT.rglob('*.py'):
+    for path in python_files(CMDB_ROOT):
         relative: str = path.relative_to(CMDB_ROOT).as_posix()
         modules += 1
 
         if relative.startswith(ENGINE_PACKAGE):
             continue
 
-        calls |= {(relative, name) for name in type_level_calls(path.read_text(encoding='utf-8'))}
+        calls |= {(relative, name) for name in type_level_calls(source_of(path))}
 
     return calls, modules
 

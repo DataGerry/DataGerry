@@ -17,8 +17,9 @@
 Functional tests: the user management routes run the user -> person sync
 
 Over HTTP with the sync on: creating a user creates its person (and its CREATE log), updating it updates the person,
-deleting it leaves a former user; renaming a mapped user group's label renames its person group; deleting a user group
-unmaps its person group and its moved members' persons leave it. With an unusable target the user create answers 500
+deleting it leaves a former user; adding a user to a mapped user group from the group's side puts its person into the
+person group, and a failed sync there keeps the user's groups; renaming a mapped user group's label renames its
+person group; deleting a user group unmaps its person group and its moved members' persons leave it. With an unusable target the user create answers 500
 and nothing is stored - the user write and its sync are all or nothing. With the sync off, no person is written
 """
 from dataclasses import replace
@@ -299,6 +300,40 @@ class TestGroups:
         assert response.status_code == HTTPStatus.ACCEPTED
         group = db[CmdbObject.COLLECTION].find_one({'public_id': MAPPED_GROUP_ID})
         assert 'system_ref' not in group
+        assert db[CmdbUser.COLLECTION].find_one({'public_id': user_id})['group_ids'] == [TARGET_USER_GROUP_ID]
+
+
+class TestGroupMembers:
+    """PATCH /groups/<id>/members: the changed users' persons follow their groups - or nothing is stored."""
+
+    @staticmethod
+    def _user_in_the_target_group(rest_api, db: Any) -> int:
+        """A user outside the mapped user group; its person outside the mapped person group"""
+        user_id: int = _create_user(rest_api, group_ids=[TARGET_USER_GROUP_ID]).get_json()['result_id']
+        assert _members(db) == []
+
+        return user_id
+
+    def test_an_added_users_person_joins_the_mapped_group(self, rest_api, db: Any) -> None:
+        """And leaves it again with the removal"""
+        user_id: int = self._user_in_the_target_group(rest_api, db)
+        url: str = f'{GROUPS_URL}/{USER_GROUP_ID}/members'
+
+        assert rest_api.patch(url, json={'add': [user_id]}).status_code == HTTPStatus.OK
+        assert _members(db) == [_person(db, user_id)['public_id']]
+
+        assert rest_api.patch(url, json={'remove': [user_id]}).status_code == HTTPStatus.OK
+        assert _members(db) == []
+
+    def test_a_failed_sync_stores_nothing(self, rest_api, db: Any) -> None:
+        """An unusable target: 500, the user keeps its groups"""
+        user_id: int = self._user_in_the_target_group(rest_api, db)
+        db[CmdbType.COLLECTION].update_one({'public_id': PERSON_TYPE_ID}, {'$set': {'active': False}})
+
+        response = rest_api.patch(f'{GROUPS_URL}/{USER_GROUP_ID}/members', json={'add': [user_id]})
+
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+        assert SYNC_FAILED_MESSAGE in response.get_json()['message']
         assert db[CmdbUser.COLLECTION].find_one({'public_id': user_id})['group_ids'] == [TARGET_USER_GROUP_ID]
 
 

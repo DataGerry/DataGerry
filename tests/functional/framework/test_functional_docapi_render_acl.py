@@ -19,8 +19,8 @@ What `GET /docapi/template/<id>/render/<object_id>` shows a caller whose group m
 The render reads its object through the caller's view access - a hidden object is a 403, never a PDF -
 and so does everything the document pulls in: an object the template names by id renders blank for a
 caller who may not read it. What reaches the document is checked on the HTML the template engine
-produced, captured before it becomes a PDF, for the admin group (which reads every type) and for the
-default user group (granted view on the visible type only)
+produced, captured before it becomes a PDF, for the admin group (which reads every type) and for a
+reader holding both render rights (granted view on the visible type only)
 """
 from datetime import datetime, timezone
 from http import HTTPStatus
@@ -34,12 +34,20 @@ from cmdb.manager.license_manager.license_service import LicenseService
 from cmdb.models.access_model import ScopeOperation
 from cmdb.models.docapi_model.docapi_template_type_enum import DocapiTemplateType
 from cmdb.models.docapi_model.template_engine import TemplateEngine
-from cmdb.models.group_model.group_constants import USER_GROUP_ID
 from cmdb.models.object_model import CmdbObject
+from cmdb.models.right_model.right_constants import ObjectRightName
 from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_docapi_templates.docapi_template_constants import (
     RENDER_OBJECT_DENIED_MSG,
+)
+from tests.utils.access_caller import (
+    CALLER_GROUP_ID,
+    CALLER_ID,
+    CALLER_NAME,
+    AccessCaller,
+    remove_access_caller,
+    seed_access_caller,
 )
 from tests.utils.ipam_doc_builders import make_type_doc
 from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
@@ -52,7 +60,7 @@ HIDDEN_TYPE_ID: int = 89102
 VISIBLE_ID: int = 89111
 HIDDEN_ID: int = 89112
 TEMPLATE_ID: int = 89121
-USER_ID: int = 89131
+READER_RIGHTS: list[str] = [ObjectRightName.VIEW.value, 'base.docapi.template.view']
 
 NAME_FIELD: str = 'dg_name'
 VISIBLE_VALUE: str = 'visible-render-value'
@@ -90,19 +98,18 @@ def fixture_rendered_html(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 @pytest.fixture(autouse=True)
 def _seed(database_manager: MongoDatabaseManager, database_name: str):
     """
-    A visible and a hidden object, a DEFAULT template naming the hidden one, and a default-group user - the seeded
-    role granting the default group view on the visible type alone; no role names the hidden one
+    A visible and a hidden object, a DEFAULT template naming the hidden one, and a reader holding the object and the
+    template view rights - the seeded role granting its group view on the visible type alone; no role names the hidden
+    one
     """
     types = database_manager.get_collection(CmdbType.COLLECTION, database_name)
     objects = database_manager.get_collection(CmdbObject.COLLECTION, database_name)
     templates = database_manager.get_collection(DocapiTemplate.COLLECTION, database_name)
-    users = database_manager.get_collection(CmdbUser.COLLECTION, database_name)
 
     def _purge() -> None:
         types.delete_many({'public_id': {'$in': [VISIBLE_TYPE_ID, HIDDEN_TYPE_ID]}})
         objects.delete_many({'public_id': {'$in': [VISIBLE_ID, HIDDEN_ID]}})
         templates.delete_many({'public_id': TEMPLATE_ID})
-        users.delete_many({'public_id': USER_ID})
 
     _purge()
     fields: list[dict[str, Any]] = [{'type': 'text', 'name': NAME_FIELD, 'label': 'Name'}]
@@ -124,18 +131,18 @@ def _seed(database_manager: MongoDatabaseManager, database_name: str):
         'author_id': 1, 'template_type': DocapiTemplateType.DEFAULT.value, 'template_data': TEMPLATE_BODY,
         'template_style': '',
     })
-    users.insert_one({'public_id': USER_ID, 'user_name': 'docapi-render-acl', 'active': True,
-                      'group_ids': [USER_GROUP_ID], 'registration_time': now})
-    access: SeededAccess = seed_type_access(database_manager.connector.client[database_name], USER_GROUP_ID,
-                                            [VISIBLE_TYPE_ID], [ScopeOperation.VIEW])
+    database = database_manager.connector.client[database_name]
+    reader: AccessCaller = seed_access_caller(database, READER_RIGHTS)
+    access: SeededAccess = seed_type_access(database, reader.group_id, [VISIBLE_TYPE_ID], [ScopeOperation.VIEW])
     yield
-    remove_type_access(database_manager.connector.client[database_name], access)
+    remove_type_access(database, access)
+    remove_access_caller(database)
     _purge()
 
 
-def _default_user() -> CmdbUser:
-    """The seeded member of the default 'user' group - holds object view, may not read the hidden type."""
-    return CmdbUser(public_id=USER_ID, user_name='docapi-render-acl', active=True, group_ids=[USER_GROUP_ID])
+def _reader() -> CmdbUser:
+    """The seeded reader - holds object and template view, may not read the hidden type."""
+    return CmdbUser(public_id=CALLER_ID, user_name=CALLER_NAME, active=True, group_ids=[CALLER_GROUP_ID])
 
 
 def _render(rest_api, object_id: int, **kwargs: Any):
@@ -148,7 +155,7 @@ class TestTheRootObject:
 
     def test_a_hidden_object_is_a_403(self, rest_api) -> None:
         """Read through the caller's ACL, like GET /objects/<id> - never rendered"""
-        response = _render(rest_api, HIDDEN_ID, user=_default_user())
+        response = _render(rest_api, HIDDEN_ID, user=_reader())
 
         assert response.status_code == HTTPStatus.FORBIDDEN
         assert response.get_json()['message'] == RENDER_OBJECT_DENIED_MSG.format(object_id=HIDDEN_ID)
@@ -167,8 +174,8 @@ class TestWhatTheDocumentPullsIn:
         assert HIDDEN_VALUE in rendered_html[-1]
         assert VISIBLE_VALUE in rendered_html[-1]
 
-    def test_the_default_user_does_not(self, rest_api, rendered_html: list[str]) -> None:
+    def test_the_reader_does_not(self, rest_api, rendered_html: list[str]) -> None:
         """The document renders, with the hidden object blank - its value is nowhere in it"""
-        assert _render(rest_api, VISIBLE_ID, user=_default_user()).status_code == HTTPStatus.OK
+        assert _render(rest_api, VISIBLE_ID, user=_reader()).status_code == HTTPStatus.OK
         assert VISIBLE_VALUE in rendered_html[-1]
         assert HIDDEN_VALUE not in rendered_html[-1]

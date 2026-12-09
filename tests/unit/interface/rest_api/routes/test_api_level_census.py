@@ -29,6 +29,8 @@ import ast
 from pathlib import Path
 
 import pytest
+
+from tests.utils.source_tree import parse_source, python_files, source_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 ROUTES_ROOT: Path = Path(__file__).resolve().parents[5] / 'cmdb' / 'interface' / 'rest_api' / 'routes'
@@ -198,6 +200,8 @@ ROUTE_EXCEPTIONS: dict[str, dict[str, str]] = {
     'access_routes/history_routes.py': {'update_access_history_settings': SUPER_ADMIN},
     # The Rule Wizard's dry run writes nothing - a read of the access rules
     'access_routes/access_rule_routes.py': {'check_access_rule': ADMIN},
+    # Changing a group's members writes the users' group_ids - the level of the user writes
+    'user_management_routes/cmdb_groups/groups_routes.py': {'patch_cmdb_user_group_members': SUPER_ADMIN},
 }
 
 # Routes that declare no level at all: (file, function) -> why
@@ -233,10 +237,10 @@ def _census() -> dict[str, dict[str, str | None]]:
     """Every route file -> {route function: the level it requires}"""
     census: dict[str, dict[str, str | None]] = {}
 
-    for path in sorted(ROUTES_ROOT.rglob('*.py')):
+    for path in python_files(ROUTES_ROOT):
         routes = {
             node.name: _required_level(node)
-            for node in ast.walk(ast.parse(path.read_text(encoding='utf-8')))
+            for node in ast.walk(parse_source(source_of(path)))
             if isinstance(node, ast.FunctionDef)
             and any(_decorator_name(decorator) == ROUTE_DECORATOR for decorator in node.decorator_list)
         }
