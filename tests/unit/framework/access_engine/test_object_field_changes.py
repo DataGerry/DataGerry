@@ -27,7 +27,7 @@ from typing import Any
 import pytest
 
 from cmdb.database.json_codec import default, object_hook
-from cmdb.framework.access_engine import TOP_LEVEL, changed_field_names, field_values, same_value
+from cmdb.framework.access_engine import TOP_LEVEL, changed_field_names, field_values, filled_values, same_value
 # -------------------------------------------------------------------------------------------------------------------- #
 
 SECTION: str = 'ports'
@@ -177,3 +177,48 @@ class TestChangedFieldNames:
     def test_a_delete_changes_every_field_with_a_value(self) -> None:
         """No state after"""
         assert changed_field_names(_object([_field('hostname', 'srv')]), None) == ['hostname']
+
+
+class TestFilledValues:
+    """The changed fields an edit only fills: every differing place was empty before"""
+
+    def test_a_top_level_field_filled(self) -> None:
+        """Empty before - the new value named"""
+        assert filled_values(_object([_field('a', None)]), _object([_field('a', 'x')]), ['a']) == {'a': ['x']}
+
+    def test_a_missing_entry_filled(self) -> None:
+        """No entry at all before"""
+        assert filled_values(_object(), _object([_field('a', 'x')]), ['a']) == {'a': ['x']}
+
+    def test_a_row_field_filled(self) -> None:
+        """The table row lacked the field"""
+        before = _object(rows={ROW: [_field('p', '1')]})
+        after = _object(rows={ROW: [_field('p', '1'), _field('k', 'x')]})
+
+        assert filled_values(before, after, ['k']) == {'k': ['x']}
+
+    def test_every_differing_place_counts(self) -> None:
+        """Two rows filled - both values named"""
+        before = _object(rows={ROW: [], OTHER_ROW: []})
+        after = _object(rows={ROW: [_field('k', 'x')], OTHER_ROW: [_field('k', 'y')]})
+
+        assert sorted(filled_values(before, after, ['k'])['k']) == ['x', 'y']
+
+    def test_a_stored_value_changed_is_no_fill(self) -> None:
+        """Not empty before"""
+        assert not filled_values(_object([_field('a', 'old')]), _object([_field('a', 'x')]), ['a'])
+
+    def test_one_place_with_a_stored_value_is_no_fill(self) -> None:
+        """One row filled, another changed"""
+        before = _object(rows={ROW: [], OTHER_ROW: [_field('k', 'old')]})
+        after = _object(rows={ROW: [_field('k', 'x')], OTHER_ROW: [_field('k', 'y')]})
+
+        assert not filled_values(before, after, ['k'])
+
+    def test_a_value_emptied_is_no_fill(self) -> None:
+        """Cleared, not filled"""
+        assert not filled_values(_object([_field('a', 'x')]), _object([_field('a', None)]), ['a'])
+
+    def test_only_the_named_fields(self) -> None:
+        """Another filled field is not asked about"""
+        assert not filled_values(_object(), _object([_field('a', 'x')]), ['b'])

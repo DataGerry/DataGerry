@@ -89,6 +89,9 @@ from cmdb.utils import UrlProblem, url_problem
 
 LOGGER: Logger = getLogger(__name__)
 
+# The keys a field definition declares its default under
+DEFAULT_VALUE_KEYS: tuple[str, ...] = (FieldKey.VALUE.value, FieldKey.DEFAULT.value)
+
 # Where a value sits in a CmdbObject: None for the top-level 'fields' list, else the MDS section id
 ValuePlace = str | None
 
@@ -402,7 +405,7 @@ def find_default_errors(field_name: str,
 
 def find_default_value_errors(type_fields: list[dict[str, Any]] | None) -> dict[str, list[str]]:
     """
-    Judges every field's declared default against that field's own value rules
+    Judges every field's declared default against that field's own value rules - under ``value`` and under ``default``
 
     The check the CmdbType write, the section-template write and the type-import repair share: a default
     is what every new object of the field starts from, so it has to be a value the object write accepts.
@@ -427,7 +430,13 @@ def find_default_value_errors(type_fields: list[dict[str, Any]] | None) -> dict[
         if rule is None:
             continue
 
-        messages: list[str] = find_default_errors(name, field.get(FieldKey.VALUE.value), rule, budget)
+        messages: list[str] = []
+
+        # The form fills ``default`` ahead of ``value`` - both spellings of the default are judged
+        for key in DEFAULT_VALUE_KEYS:
+            for message in find_default_errors(name, field.get(key), rule, budget):
+                if message not in messages:
+                    messages.append(message)
 
         if messages:
             errors[name] = messages
@@ -543,6 +552,7 @@ __all__ = [
     'collect_stored_values',
     'compile_field_regex',
     'find_default_errors',
+    'DEFAULT_VALUE_KEYS',
     'find_default_value_errors',
     'find_rule_errors',
     'find_value_errors',

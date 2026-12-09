@@ -56,6 +56,7 @@ ENGINE_CALLS: dict[str, Callable[[], Any]] = {
     'scope_filter': lambda: access_filters.scope_filter(USER, VIEW),
     'scope_match_stages': lambda: access_filters.scope_match_stages(USER, VIEW),
     'record_scope_filter': lambda: access_filters.record_scope_filter(USER, VIEW),
+    'object_record_scope_filter': lambda: access_filters.object_record_scope_filter(USER, VIEW, 'object_id'),
     'permitted_types_criteria': lambda: access_filters.permitted_types_criteria(USER, VIEW),
     'type_reachable': lambda: access_filters.type_reachable(USER, VIEW, TYPE_ID),
     'operations_on_types': lambda: access_filters.operations_on_types(USER, [TYPE_ID]),

@@ -86,12 +86,13 @@ from .access_filters import (
     scope_filter,
     scope_match_stages,
     record_scope_filter,
+    object_record_scope_filter,
     type_reachable,
     permitted_types_criteria,
     operations_on_types,
     allowed_operation_values,
 )
-from .object_field_changes import TOP_LEVEL, field_values, changed_field_names, same_value
+from .object_field_changes import TOP_LEVEL, field_values, changed_field_names, filled_values, same_value
 from .scope_evaluation import ConditionalGrant, ScopeEvaluation, load_scope_evaluation, warm_scope_blocks
 from .access_decision import (
     AccessDecision,
@@ -105,6 +106,7 @@ from .access_decision import (
     object_render_access,
 )
 from .field_class_lookup import classes_of_fields, type_field_classes
+from .field_default_lookup import defaults_of_fields, type_field_defaults
 from .access_guards import (
     type_id_reachable,
     type_document_reachable,
@@ -203,6 +205,7 @@ __all__: list[str] = [
     'scope_filter',
     'scope_match_stages',
     'record_scope_filter',
+    'object_record_scope_filter',
     'type_reachable',
     'ScopeOperation',
     'ScopeEvaluation',
@@ -220,6 +223,7 @@ __all__: list[str] = [
     'TOP_LEVEL',
     'field_values',
     'changed_field_names',
+    'filled_values',
     'same_value',
     'AccessDecision',
     'judged_states',
@@ -232,6 +236,8 @@ __all__: list[str] = [
     'FieldAccess',
     'classes_of_fields',
     'type_field_classes',
+    'defaults_of_fields',
+    'type_field_defaults',
     'type_id_reachable',
     'type_document_reachable',
     'verify_type_reachable',
