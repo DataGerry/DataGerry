@@ -82,6 +82,17 @@ export class NavigationComponent implements OnInit {
         'base.framework.relation.view',
         'base.framework.objectGroup.view',
     ];
+    private readonly settingsMenuRights = [
+        'base.system.edit',
+        'base.user-management.group.view',
+        'base.user-management.user.*',
+        'base.framework.log.view',
+    ];
+    /** Only the on-premise Settings entries need these. */
+    private readonly onPremiseSettingsMenuRights = [
+        'base.license.view',
+        'base.system.view',
+    ];
 
 
     public get canOpenAccessDataRules(): boolean {
@@ -92,6 +103,23 @@ export class NavigationComponent implements OnInit {
     /** Hides the Framework menu when none of its entries is reachable. */
     public get canOpenFrameworkMenu(): boolean {
         return this.frameworkMenuRights.some(right => this.permissionService.canAccess([right]));
+    }
+
+
+    /** Hides the Settings menu when none of its entries is reachable. */
+    public get canOpenSettingsMenu(): boolean {
+        const rights = this.isCloudMode
+            ? this.settingsMenuRights
+            : [...this.settingsMenuRights, ...this.onPremiseSettingsMenuRights];
+
+        return this.canOpenAccessDataRules
+            || this.canStartProductTour
+            || rights.some(right => this.permissionService.canAccess([right]));
+    }
+
+
+    public get canStartProductTour(): boolean {
+        return this.permissionService.canAccess(['base.framework.type.add', 'base.framework.category.add']);
     }
 
 
