@@ -24,6 +24,8 @@ reviewed and listed. Read with ``ast``, so every module is covered whether or no
 """
 import ast
 from pathlib import Path
+
+from tests.utils.source_tree import parse_source, python_files, source_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 CMDB_ROOT: Path = Path(__file__).resolve().parents[2] / 'cmdb'
@@ -45,7 +47,7 @@ KNOWN_CALLERS: frozenset[str] = frozenset({
 
 def _calls_stages(path: Path) -> bool:
     """Whether the module calls ``scope_match_stages`` - by name or as an attribute"""
-    for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
+    for node in ast.walk(parse_source(source_of(path))):
         if isinstance(node, ast.Call):
             func: ast.expr = node.func
 
@@ -56,7 +58,7 @@ def _calls_stages(path: Path) -> bool:
     return False
 
 
-CALLERS: set[str] = {str(path.relative_to(CMDB_ROOT)) for path in sorted(CMDB_ROOT.rglob('*.py'))
+CALLERS: set[str] = {str(path.relative_to(CMDB_ROOT)) for path in python_files(CMDB_ROOT)
                      if not path.is_relative_to(ENGINE_DIR) and _calls_stages(path)}
 
 

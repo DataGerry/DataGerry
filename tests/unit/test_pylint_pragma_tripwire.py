@@ -31,7 +31,10 @@ pragma is not mistaken for one. That a waiver is still NEEDED is pylint's own ch
 import io
 import re
 import tokenize
+from functools import cache
 from pathlib import Path
+
+from tests.utils.source_tree import python_files, source_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 REPO_ROOT: Path = Path(__file__).resolve().parents[2]
@@ -42,6 +45,8 @@ GATED_MESSAGE: str = 'too-many-statements'
 
 # A pylint control comment, and a numeric message id inside one (C0114, R0913, W0613, ...)
 PRAGMA_PATTERN: re.Pattern[str] = re.compile(r'pylint:\s*(disable|enable|disable-next)\s*=(?P<messages>.*)')
+# The word every pragma holds
+PRAGMA_WORD: str = 'pylint'
 NUMERIC_ID_PATTERN: re.Pattern[str] = re.compile(r'\b[CRWEFI]\d{4}\b')
 
 # The smallest tree the scan must still cover, so a moved package cannot make it pass vacuously
@@ -49,9 +54,10 @@ MIN_SCANNED_MODULES: int = 2000
 MIN_PRAGMAS: int = 100
 
 
+@cache
 def _pragmas(source: str) -> list[tuple[int, str, re.Match[str]]]:
     """
-    The pylint control comments of a module
+    The pylint control comments of a module - tokenised once per source, the list shared: read it, never change it
 
     Args:
         source (str): A module's source
@@ -60,6 +66,10 @@ def _pragmas(source: str) -> list[tuple[int, str, re.Match[str]]]:
         list[tuple[int, str, re.Match[str]]]: (line, comment, the pragma's match) of every one
     """
     found: list[tuple[int, str, re.Match[str]]] = []
+
+    # A pragma is a comment naming pylint - a module without the word holds none and is not tokenised
+    if PRAGMA_WORD not in source:
+        return found
 
     for token in tokenize.generate_tokens(io.StringIO(source).readline):
         if token.type != tokenize.COMMENT:
@@ -123,7 +133,7 @@ def _count_pragmas(source: str) -> int:
 
 def _modules() -> list[Path]:
     """Every Python module under the scanned roots."""
-    return [path for root in SCANNED_ROOTS for path in sorted(root.rglob('*.py'))]
+    return [path for root in SCANNED_ROOTS for path in python_files(root)]
 
 
 def test_the_scan_covers_the_tree() -> None:
@@ -131,7 +141,7 @@ def test_the_scan_covers_the_tree() -> None:
     modules = _modules()
 
     assert len(modules) >= MIN_SCANNED_MODULES
-    assert sum(_count_pragmas(path.read_text(encoding='utf-8')) for path in modules) >= MIN_PRAGMAS
+    assert sum(_count_pragmas(source_of(path)) for path in modules) >= MIN_PRAGMAS
 
 
 def test_no_pragma_names_a_message_by_number() -> None:
@@ -139,7 +149,7 @@ def test_no_pragma_names_a_message_by_number() -> None:
     offenders: list[str] = [
         f'{path.relative_to(REPO_ROOT)}:{line}: {comment}'
         for path in _modules()
-        for line, comment in numeric_pragmas(path.read_text(encoding='utf-8'))
+        for line, comment in numeric_pragmas(source_of(path))
     ]
 
     assert not offenders, 'spell the message symbolically:\n' + '\n'.join(offenders)
@@ -162,8 +172,8 @@ def test_no_module_waives_the_statement_gate() -> None:
     """Names every waiver of too-many-statements under cmdb/, by file and line"""
     offenders: list[str] = [
         f'{path.relative_to(REPO_ROOT)}:{line}: {comment}'
-        for path in sorted(GATED_ROOT.rglob('*.py'))
-        for line, comment in waivers_of(path.read_text(encoding='utf-8'), GATED_MESSAGE)
+        for path in python_files(GATED_ROOT)
+        for line, comment in waivers_of(source_of(path), GATED_MESSAGE)
     ]
 
     assert not offenders, 'split the function into steps instead:\n' + '\n'.join(offenders)

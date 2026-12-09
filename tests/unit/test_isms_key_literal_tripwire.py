@@ -37,6 +37,8 @@ from enum import Enum
 from pathlib import Path
 
 import pytest
+
+from tests.utils.source_tree import parse_source
 # -------------------------------------------------------------------------------------------------------------------- #
 
 REPO_ROOT: Path = Path(__file__).resolve().parents[2]
@@ -120,7 +122,7 @@ def find_literal_keys(relative_path: str, key_values: dict[str, list[str]]) -> l
     Returns:
         list[str]: One `path:line: 'key' -> Enum.MEMBER` line per literal
     """
-    tree = ast.parse((REPO_ROOT / relative_path).read_text(encoding='utf-8'))
+    tree = parse_source((REPO_ROOT / relative_path).read_text(encoding='utf-8'))
 
     return [
         f"{relative_path}:{node.lineno}: '{node.value}' -> {' / '.join(key_values[node.value])}"

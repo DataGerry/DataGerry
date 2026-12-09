@@ -41,6 +41,8 @@ import ast
 from pathlib import Path
 
 import pytest
+
+from tests.utils.source_tree import parse_source
 # -------------------------------------------------------------------------------------------------------------------- #
 
 REPO_ROOT: Path = Path(__file__).resolve().parents[2]
@@ -96,7 +98,7 @@ def find_raw_stages(relative_path: str) -> list[str]:
     Returns:
         list[str]: One `path:line: '$stage' -> Builder.constructor_` line per hand-written stage
     """
-    tree = ast.parse((REPO_ROOT / relative_path).read_text(encoding='utf-8'))
+    tree = parse_source((REPO_ROOT / relative_path).read_text(encoding='utf-8'))
     parents: dict[int, ast.AST] = {
         id(child): node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)
     }

@@ -29,6 +29,8 @@ import ast
 from pathlib import Path
 
 import pytest
+
+from tests.utils.source_tree import parse_source, python_files, source_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 CMDB_ROOT: Path = Path(__file__).resolve().parents[2] / 'cmdb'
@@ -78,7 +80,7 @@ class EnumIndex:
             sources (dict[Path, str]): Every module of the tree by its path
         """
         self.root: Path = root
-        self.trees: dict[Path, ast.Module] = {path: ast.parse(source) for path, source in sources.items()}
+        self.trees: dict[Path, ast.Module] = {path: parse_source(source) for path, source in sources.items()}
         # Answers already worked out - every module asks about the same few enums
         self._resolved: dict[tuple[str, Path], tuple[Path, ast.ClassDef] | str | None] = {}
         self._formatting: dict[tuple[Path, str], tuple[bool, bool]] = {}
@@ -236,8 +238,8 @@ class EnumIndex:
         return count
 
 
-MODULES: list[Path] = sorted(CMDB_ROOT.rglob('*.py'))
-INDEX: EnumIndex = EnumIndex(CMDB_ROOT.parent, {path: path.read_text(encoding='utf-8') for path in MODULES})
+MODULES: tuple[Path, ...] = python_files(CMDB_ROOT)
+INDEX: EnumIndex = EnumIndex(CMDB_ROOT.parent, {path: source_of(path) for path in MODULES})
 
 ENUMS_MODULE: str = (
     "from enum import Enum, IntEnum, StrEnum\n"

@@ -31,6 +31,8 @@ import ast
 from pathlib import Path
 
 import pytest
+
+from tests.utils.source_tree import parse_source, python_files, source_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 ROUTES_ROOT: Path = Path(__file__).resolve().parents[5] / 'cmdb' / 'interface' / 'rest_api' / 'routes'
@@ -63,8 +65,8 @@ def _routes() -> list[tuple[str, str, list[str]]]:
     """Every route function: (file, function name, decorator names top-down)."""
     found: list[tuple[str, str, list[str]]] = []
 
-    for path in sorted(ROUTES_ROOT.rglob('*.py')):
-        for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
+    for path in python_files(ROUTES_ROOT):
+        for node in ast.walk(parse_source(source_of(path))):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 names = [_decorator_name(decorator) for decorator in node.decorator_list]
 

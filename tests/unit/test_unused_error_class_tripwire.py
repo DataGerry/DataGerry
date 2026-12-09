@@ -35,6 +35,8 @@ import ast
 from pathlib import Path
 
 import pytest
+
+from tests.utils.source_tree import parse_source, python_files, source_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 PROJECT_ROOT: Path = Path(__file__).resolve().parents[2]
@@ -64,7 +66,7 @@ def defined_error_classes(source: str) -> list[str]:
     Returns:
         list[str]: The class names, in source order
     """
-    return [node.name for node in ast.parse(source).body if isinstance(node, ast.ClassDef)]
+    return [node.name for node in parse_source(source).body if isinstance(node, ast.ClassDef)]
 
 
 def extended_names(source: str) -> set[str]:
@@ -79,7 +81,7 @@ def extended_names(source: str) -> set[str]:
     """
     bases: set[str] = set()
 
-    for node in ast.walk(ast.parse(source)):
+    for node in ast.walk(parse_source(source)):
         if isinstance(node, ast.ClassDef):
             for base in node.bases:
                 if isinstance(base, ast.Name):
@@ -102,7 +104,7 @@ def error_map_entries(source: str) -> list[tuple[str, str]]:
     """
     entries: list[tuple[str, str]] = []
 
-    for node in ast.walk(ast.parse(source)):
+    for node in ast.walk(parse_source(source)):
         if isinstance(node, ast.Dict):
             for key, value in zip(node.keys, node.values):
                 if isinstance(key, ast.Constant) and isinstance(key.value, str) and isinstance(value, ast.Name):
@@ -128,7 +130,7 @@ def read_map_keys(source: str) -> set[str]:
     """
     keys: set[str] = set()
 
-    for node in ast.walk(ast.parse(source)):
+    for node in ast.walk(parse_source(source)):
         if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == DICT_GET
                 and _is_exception_map(node.func.value) and node.args
                 and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)):
@@ -152,7 +154,7 @@ def referenced_names(source: str) -> set[str]:
     """
     names: set[str] = set()
 
-    for node in ast.walk(ast.parse(source)):
+    for node in ast.walk(parse_source(source)):
         if isinstance(node, ast.Name):
             names.add(node.id)
         elif isinstance(node, ast.Attribute):
@@ -214,10 +216,10 @@ def find_unread_map_keys(error_sources: dict[str, str], read_keys: set[str]) -> 
 
 
 ERROR_SOURCES: dict[str, str] = {
-    str(path.relative_to(PROJECT_ROOT)): path.read_text(encoding='utf-8') for path in sorted(ERRORS_ROOT.rglob('*.py'))
+    str(path.relative_to(PROJECT_ROOT)): source_of(path) for path in python_files(ERRORS_ROOT)
 }
 OTHER_SOURCES: list[str] = [
-    path.read_text(encoding='utf-8') for path in sorted(CMDB_ROOT.rglob('*.py')) if ERRORS_ROOT not in path.parents
+    source_of(path) for path in python_files(CMDB_ROOT) if ERRORS_ROOT not in path.parents
 ]
 READ_KEYS: set[str] = set().union(*(read_map_keys(source) for source in OTHER_SOURCES))
 

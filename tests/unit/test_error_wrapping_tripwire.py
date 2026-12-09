@@ -33,6 +33,8 @@ import ast
 from pathlib import Path
 
 import pytest
+
+from tests.utils.source_tree import parse_source, python_files, source_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 CMDB_ROOT: Path = Path(__file__).resolve().parents[2] / 'cmdb'
@@ -67,7 +69,7 @@ def find_stringified_wraps(source: str) -> list[int]:
     """
     found: list[int] = []
 
-    for handler in ast.walk(ast.parse(source)):
+    for handler in ast.walk(parse_source(source)):
         if not isinstance(handler, ast.ExceptHandler) or not handler.name:
             continue
 
@@ -93,7 +95,7 @@ def count_wrapping_raises(source: str) -> int:
     """
     count: int = 0
 
-    for handler in ast.walk(ast.parse(source)):
+    for handler in ast.walk(parse_source(source)):
         if not isinstance(handler, ast.ExceptHandler) or not handler.name:
             continue
 
@@ -105,7 +107,7 @@ def count_wrapping_raises(source: str) -> int:
     return count
 
 
-MODULES: list[Path] = sorted(CMDB_ROOT.rglob('*.py'))
+MODULES: tuple[Path, ...] = python_files(CMDB_ROOT)
 
 
 class TestTheDetector:
@@ -136,7 +138,7 @@ class TestTheDetector:
 def test_the_scan_covers_the_tree() -> None:
     """Guards the census itself: the tree is there and it does wrap errors."""
     assert len(MODULES) > MIN_SCANNED_MODULES
-    assert sum(count_wrapping_raises(path.read_text(encoding='utf-8')) for path in MODULES) > MIN_WRAPPING_RAISES
+    assert sum(count_wrapping_raises(source_of(path)) for path in MODULES) > MIN_WRAPPING_RAISES
 
 
 def test_no_module_wraps_an_error_as_its_text() -> None:
@@ -144,7 +146,7 @@ def test_no_module_wraps_an_error_as_its_text() -> None:
     offenders: list[str] = [
         f'{path.relative_to(CMDB_ROOT.parent)}:{line}'
         for path in MODULES
-        for line in find_stringified_wraps(path.read_text(encoding='utf-8'))
+        for line in find_stringified_wraps(source_of(path))
     ]
 
     assert not offenders, f'raise XxxError(err) from err, not str(err): {offenders}'

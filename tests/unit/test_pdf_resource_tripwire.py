@@ -25,6 +25,8 @@ Read with ``ast`` over every module under ``cmdb/``.
 """
 import ast
 from pathlib import Path
+
+from tests.utils.source_tree import parse_source, python_files, source_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 CMDB_ROOT: Path = Path(__file__).resolve().parents[2] / 'cmdb'
@@ -49,7 +51,7 @@ def conversions(source: str) -> list[tuple[int, bool]]:
     """
     found: list[tuple[int, bool]] = []
 
-    for node in ast.walk(ast.parse(source)):
+    for node in ast.walk(parse_source(source)):
         if not isinstance(node, ast.Call):
             continue
 
@@ -65,9 +67,9 @@ def conversions(source: str) -> list[tuple[int, bool]]:
     return found
 
 
-def _modules() -> list[Path]:
+def _modules() -> tuple[Path, ...]:
     """Every module under cmdb/"""
-    return sorted(CMDB_ROOT.rglob('*.py'))
+    return python_files(CMDB_ROOT)
 
 
 def test_the_scan_covers_the_tree() -> None:
@@ -77,7 +79,7 @@ def test_the_scan_covers_the_tree() -> None:
 
 def test_there_is_a_conversion_to_guard() -> None:
     """The one conversion is found - a renamed call would otherwise pass the next test vacuously"""
-    assert any(conversions(path.read_text(encoding='utf-8')) for path in _modules())
+    assert any(conversions(source_of(path)) for path in _modules())
 
 
 def test_every_conversion_passes_the_resource_policy() -> None:
@@ -85,7 +87,7 @@ def test_every_conversion_passes_the_resource_policy() -> None:
     unguarded: list[str] = [
         f'{path.relative_to(CMDB_ROOT.parent)}:{line}'
         for path in _modules()
-        for line, guarded in conversions(path.read_text(encoding='utf-8'))
+        for line, guarded in conversions(source_of(path))
         if not guarded
     ]
 

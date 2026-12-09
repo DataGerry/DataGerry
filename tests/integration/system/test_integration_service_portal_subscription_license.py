@@ -36,6 +36,9 @@ from cmdb.manager.system_manager.dg_service_portal_constants import SUBSCRIPTION
 from cmdb.manager.system_manager.dg_service_portal_manager import DgServicePortalManager
 # -------------------------------------------------------------------------------------------------------------------- #
 
+# How often the test server looks for its shutdown - the default half second is waited out on every teardown
+RECEIVER_POLL_SECONDS: float = 0.05
+
 MANAGER_PATH: str = 'cmdb.manager.system_manager.dg_service_portal_manager'
 LOOPBACK: str = '127.0.0.1'
 ACCESS_TOKEN: str = 'integration-access-token'
@@ -85,7 +88,7 @@ def fixture_portal() -> Iterator[tuple[_Portal, str]]:
     """A running stub portal and its base URL"""
     portal = _Portal()
     server = ThreadingHTTPServer((LOOPBACK, 0), _handler(portal))
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=server.serve_forever, kwargs={'poll_interval': RECEIVER_POLL_SECONDS}, daemon=True)
     thread.start()
     yield portal, f'http://{LOOPBACK}:{server.server_address[1]}'
     server.shutdown()

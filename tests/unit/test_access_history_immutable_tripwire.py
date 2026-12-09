@@ -24,6 +24,8 @@ import ast
 from pathlib import Path
 
 import pytest
+
+from tests.utils.source_tree import parse_source, source_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 CMDB_ROOT: Path = Path(__file__).resolve().parents[2] / 'cmdb'
@@ -37,7 +39,7 @@ def _offences(path: Path) -> list[str]:
     """The changing calls on a receiver named after the access history"""
     offences: list[str] = []
 
-    for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
+    for node in ast.walk(parse_source(source_of(path))):
         if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
             continue
 

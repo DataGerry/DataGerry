@@ -30,6 +30,8 @@ from pathlib import Path
 
 import pycodestyle
 import pytest
+
+from tests.utils.source_tree import python_files
 # -------------------------------------------------------------------------------------------------------------------- #
 
 REPO_ROOT: Path = Path(__file__).resolve().parents[2]
@@ -77,7 +79,7 @@ def spacing_findings(paths: list[Path]) -> tuple[list[str], int]:
 
 def test_the_tree_holds_the_spacing_rules() -> None:
     """Every module under cmdb/ - no finding of E251, E261 or E203"""
-    modules: list[Path] = sorted(SCANNED_ROOT.rglob('*.py'))
+    modules: tuple[Path, ...] = python_files(SCANNED_ROOT)
     findings, scanned = spacing_findings(modules)
 
     assert scanned >= MIN_SCANNED_MODULES

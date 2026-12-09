@@ -27,6 +27,8 @@ import re
 from pathlib import Path
 
 import pytest
+
+from tests.utils.source_tree import parse_source, python_files, source_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 ROUTES_ROOT: Path = Path(__file__).resolve().parents[5] / 'cmdb' / 'interface' / 'rest_api' / 'routes'
@@ -53,10 +55,10 @@ def _iteration_error_arms() -> list[tuple[str, int, ast.ExceptHandler]]:
     """Every except of a manager iteration error in the routes: (file, line, handler)"""
     found: list[tuple[str, int, ast.ExceptHandler]] = []
 
-    for path in sorted(ROUTES_ROOT.rglob('*.py')):
+    for path in python_files(ROUTES_ROOT):
         relative = str(path.relative_to(ROUTES_ROOT))
 
-        for handler in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
+        for handler in ast.walk(parse_source(source_of(path))):
             if not isinstance(handler, ast.ExceptHandler) or handler.type is None:
                 continue
 
@@ -103,7 +105,7 @@ def _handler_of(body: str) -> ast.ExceptHandler:
     """The except arm of a one-arm try whose arm runs ``body``"""
     source: str = f'try:\n    pass\nexcept ObjectsManagerIterationError as err:\n    {body}\n'
 
-    return next(node for node in ast.walk(ast.parse(source)) if isinstance(node, ast.ExceptHandler))
+    return next(node for node in ast.walk(parse_source(source)) if isinstance(node, ast.ExceptHandler))
 
 
 @pytest.mark.parametrize(('body', 'expected'), [

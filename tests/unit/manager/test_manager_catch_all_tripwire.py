@@ -33,6 +33,7 @@ import ast
 from pathlib import Path
 
 from tests.utils.catch_all_scan import MODULE_LEVEL, is_catch_all, owner_of, parent_map
+from tests.utils.source_tree import parse_source, python_files, source_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 MANAGER_ROOT: Path = Path(__file__).resolve().parents[3] / 'cmdb' / 'manager'
@@ -51,7 +52,7 @@ def catch_all_census(source: str) -> dict[str, int]:
     Returns:
         dict[str, int]: owner -> how many arms it has
     """
-    tree: ast.Module = ast.parse(source)
+    tree: ast.Module = parse_source(source)
     parents: dict[ast.AST, ast.AST] = parent_map(tree)
     census: dict[str, int] = {}
 
@@ -66,10 +67,10 @@ def catch_all_census(source: str) -> dict[str, int]:
 def _tree_census() -> tuple[dict[str, int], int]:
     """Every arm of cmdb/manager/, keyed ``<file>::<owner>``, and how many modules were scanned"""
     census: dict[str, int] = {}
-    modules: list[Path] = sorted(MANAGER_ROOT.rglob('*.py'))
+    modules: tuple[Path, ...] = python_files(MANAGER_ROOT)
 
     for path in modules:
-        for owner, count in catch_all_census(path.read_text(encoding='utf-8')).items():
+        for owner, count in catch_all_census(source_of(path)).items():
             census[f'{path.relative_to(MANAGER_ROOT).as_posix()}::{owner}'] = count
 
     return census, len(modules)

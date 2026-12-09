@@ -18,8 +18,8 @@ Integration tests for the two rights the DocAPI render requires, against real gr
 
 `user_has_right` - the check behind each `.protect` - reads the caller's group from the database. For a group
 per combination of the two rights it answers each right as the group holds it, so the render's stacked gate
-passes exactly the group holding both. The seeded default `user` group holds both, which is why the frontend's
-users notice no change
+passes exactly the group holding both. The seeded default `user` group holds the object right alone, so its members
+do not render documents until an administrator grants their group the template right
 """
 from datetime import datetime, timezone
 
@@ -79,6 +79,7 @@ def test_the_gate_passes_exactly_the_groups_holding_both(group_id: int, rights: 
     assert all(user_has_right(right, _member(group_id)) for right in RENDER_RIGHTS) is passes
 
 
-def test_the_seeded_user_group_holds_both() -> None:
-    """The default group's members render as before"""
-    assert all(user_has_right(right, _member(USER_GROUP_ID)) for right in RENDER_RIGHTS)
+def test_the_seeded_user_group_holds_the_object_right_alone() -> None:
+    """The default group's members view objects but do not render documents"""
+    assert user_has_right(RENDER_OBJECT_RIGHT, _member(USER_GROUP_ID))
+    assert not user_has_right(DocapiTemplateRight.VIEW.value, _member(USER_GROUP_ID))

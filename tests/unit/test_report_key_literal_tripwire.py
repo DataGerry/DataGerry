@@ -28,6 +28,8 @@ from pathlib import Path
 import pytest
 
 from cmdb.models.reports_model.report_constants import ReportCategoryKey, ReportKey
+
+from tests.utils.source_tree import parse_source
 # -------------------------------------------------------------------------------------------------------------------- #
 
 REPO_ROOT: Path = Path(__file__).resolve().parents[2]
@@ -109,7 +111,7 @@ def _scope(relative_target: str) -> ast.AST:
         ast.AST: The tree to scan
     """
     path, _, function = relative_target.partition(FUNCTION_SEPARATOR)
-    tree: ast.AST = ast.parse((REPO_ROOT / path).read_text(encoding='utf-8'))
+    tree: ast.AST = parse_source((REPO_ROOT / path).read_text(encoding='utf-8'))
 
     if not function:
         return tree

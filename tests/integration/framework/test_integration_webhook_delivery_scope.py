@@ -47,6 +47,9 @@ from tests.utils.ipam_doc_builders import make_field, make_object_doc, make_type
 from tests.utils.type_access_seed import SeededAccess, remove_type_access, seed_type_access
 # -------------------------------------------------------------------------------------------------------------------- #
 
+# How often the test server looks for its shutdown - the default half second is waited out on every teardown
+RECEIVER_POLL_SECONDS: float = 0.05
+
 LOOPBACK: str = '127.0.0.1'
 LOOPBACK_NETWORK: str = '127.0.0.0/8'
 ADMIN_USER_ID: int = 1
@@ -78,7 +81,7 @@ def _receiver() -> tuple[HTTPServer, list[dict[str, Any]]]:
             """Silent"""
 
     server = HTTPServer((LOOPBACK, 0), _Handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(target=server.serve_forever, kwargs={'poll_interval': RECEIVER_POLL_SECONDS}, daemon=True).start()
 
     return server, received
 

@@ -28,11 +28,14 @@ import ast
 from pathlib import Path
 
 from tests.utils.pylint_limits import REPO_ROOT
+from tests.utils.source_tree import files_containing, parse_source, source_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 TESTS_ROOT: Path = REPO_ROOT / 'tests'
 FIXTURES_ROOT: Path = TESTS_ROOT / 'fixtures'
 CONTEXT_CALL: str = 'rest_api.application.app_context()'
+# A copy names it, so a test file without the word is not parsed
+CONTEXT_WORD: str = 'app_context'
 SHARED_FIXTURE_MODULE: str = 'fixture_rest_api.py'
 
 # The smallest tree the scan must still cover, so a moved folder cannot make it pass vacuously
@@ -67,8 +70,8 @@ def context_fixture_copies(root: Path, allowed: Path | None = None) -> list[str]
     """
     return [
         f'{path.relative_to(root).as_posix()}:{node.lineno}'
-        for path in sorted(root.rglob('*.py')) if allowed is None or allowed not in path.parents
-        for node in ast.walk(ast.parse(path.read_text(encoding='utf-8')))
+        for path in files_containing(root, CONTEXT_WORD) if allowed is None or allowed not in path.parents
+        for node in ast.walk(parse_source(source_of(path)))
         if isinstance(node, ast.FunctionDef) and _is_context_copy(node)
     ]
 

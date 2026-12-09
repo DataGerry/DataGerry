@@ -27,6 +27,8 @@ Import-free: the route modules are parsed with ``ast``
 """
 import ast
 from pathlib import Path
+
+from tests.utils.source_tree import parse_source, python_files, source_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 REPO_ROOT: Path = Path(__file__).resolve().parents[5]
@@ -54,8 +56,8 @@ def _updates_answering_a_parameter() -> list[str]:
     """path::function for every UpdateSingleResponse built from a parameter of its own route function."""
     offenders: list[str] = []
 
-    for path in sorted(ROUTES_ROOT.rglob('*.py')):
-        tree = ast.parse(path.read_text(encoding='utf-8'))
+    for path in python_files(ROUTES_ROOT):
+        tree = parse_source(source_of(path))
 
         for function in ast.walk(tree):
             if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -75,7 +77,7 @@ def _updates_answering_a_parameter() -> list[str]:
 
 def test_the_scan_sees_the_update_responses() -> None:
     """A scan that parses nothing would pass the rule below for the wrong reason."""
-    sources = [path.read_text(encoding='utf-8') for path in ROUTES_ROOT.rglob('*.py')]
+    sources = [source_of(path) for path in ROUTES_ROOT.rglob('*.py')]
 
     assert sum(source.count(f'{RESPONSE_CLASS}(') for source in sources) > 20
 
@@ -84,7 +86,7 @@ def test_the_scan_catches_a_route_that_echoes_its_body(tmp_path: Path) -> None:
     """The detector itself: a route answering its `data` parameter is found."""
     route = tmp_path / 'echo_route.py'
     route.write_text('def update(public_id, data):\n    return UpdateSingleResponse(data).make_response()\n')
-    function = ast.parse(route.read_text()).body[0]
+    function = parse_source(route.read_text()).body[0]
     call = next(node for node in ast.walk(function) if isinstance(node, ast.Call) and _answered_names(node))
 
     assert _parameter_names(function).intersection(_answered_names(call)) == {'data'}

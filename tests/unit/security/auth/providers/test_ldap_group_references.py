@@ -30,6 +30,7 @@ from cmdb.security.auth.providers.ldap_group_references import (
     LdapGroupReference,
     as_group_id,
     ldap_group_references,
+    ldap_synced_group_ids,
 )
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -97,6 +98,40 @@ class TestLdapGroupReferences:
     def test_a_config_that_is_no_document_still_has_the_default(self) -> None:
         """The provider's own default"""
         assert ldap_group_references(_section('x')) == [LdapGroupReference(PROVIDER_DEFAULT)]
+
+
+class TestLdapSyncedGroupIds:
+    """ldap_synced_group_ids - the groups a directory login replaces"""
+
+    def test_with_the_group_sync_on_the_default_and_every_usable_mapped_group(self) -> None:
+        """A row naming no usable id names no group"""
+        config = {'default_group': DEFAULT_GROUP, 'groups': {'active': True, 'mapping': [
+            {'group_dn': GROUP_DN, 'group_id': MAPPED_GROUP}, {'group_dn': OTHER_DN, 'group_id': 'x'},
+        ]}}
+
+        assert ldap_synced_group_ids(_section(config)) == {DEFAULT_GROUP, MAPPED_GROUP}
+
+    @pytest.mark.parametrize('active', [False, None, 'true'], ids=['off', 'missing', 'not-a-boolean'])
+    def test_with_the_group_sync_off_none(self, active: Any) -> None:
+        """A login without the group sync leaves the user's groups alone"""
+        config = {'default_group': DEFAULT_GROUP, 'groups': {'active': active, 'mapping': [
+            {'group_dn': GROUP_DN, 'group_id': MAPPED_GROUP}]}}
+
+        assert ldap_synced_group_ids(_section(config)) == set()
+
+    def test_the_references_carry_their_entrys_group_sync(self) -> None:
+        """Every reference of an entry with the sync on says so"""
+        config = {'default_group': DEFAULT_GROUP, 'groups': {'active': True, 'mapping': [
+            {'group_dn': GROUP_DN, 'group_id': MAPPED_GROUP}]}}
+
+        assert ldap_group_references(_section(config)) == [
+            LdapGroupReference(DEFAULT_GROUP, group_sync=True), LdapGroupReference(MAPPED_GROUP, GROUP_DN, True)]
+
+    def test_another_provider_syncs_nothing(self) -> None:
+        """Only an LDAP entry is read"""
+        config = {'default_group': DEFAULT_GROUP, 'groups': {'active': True}}
+
+        assert ldap_synced_group_ids(_section(config, LOCAL_PROVIDER)) == set()
 
 
 class TestAsGroupId:
