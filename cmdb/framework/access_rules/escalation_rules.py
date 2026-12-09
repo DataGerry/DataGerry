@@ -39,7 +39,7 @@ from cmdb.framework.access_engine import (
     grants_within_scope,
     role_operations,
 )
-from cmdb.framework.scope_compiler import scope_holds_conditions
+from cmdb.framework.scope_compiler import is_shareable_scope, scope_holds_conditions
 from cmdb.framework.access_rules.access_rule_constants import AccessRuleMessage, ReachPart
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -204,7 +204,7 @@ def delegable_scopes(grants: AccessGrants, role: Mapping[str, Any]) -> list[Any]
     for entry in grants.entries:
         conditions: list[dict[str, Any]] = list(entry.scope or [])
 
-        if scope_holds_conditions(conditions, conditions):
+        if is_shareable_scope(conditions):
             candidates.setdefault(json.dumps(conditions, sort_keys=True, default=str), conditions)
 
     within: list[list[dict[str, Any]]] = [conditions for conditions in candidates.values()

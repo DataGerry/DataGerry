@@ -22,7 +22,8 @@ whose person selectors name them. The scope blocks are computed by the real ``Ob
 resolved by the real ``ScopeResolver``, the compiler builds the filter, and the objects collection answers. Pinned:
 ``within`` reaches the location itself, its room, rack and the mounted device, not the device elsewhere - an
 unplaced location only itself; ``in_network`` by subnet, by supernet and by CIDR (the addresses inside it); the user
-tokens; an unlinked user matches nothing
+tokens; an unlinked user matches nothing. A reader naming the lists it needs fills only those - each from its own
+read, the supernet's entry alone read from a subnet
 """
 from datetime import datetime, timezone
 from typing import Any, Iterator
@@ -32,6 +33,7 @@ import pytest
 from cmdb.database import MongoDatabaseManager
 from cmdb.manager import ObjectsManager
 from cmdb.manager.object_scope_blocks import ObjectScopeBlocks
+from cmdb.models.object_model.cmdb_object_key_enum import CmdbObjectScopeKey
 from cmdb.models.location_model.cmdb_location import CmdbLocation
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.type_model import CmdbType
@@ -144,3 +146,25 @@ def test_each_block(database_manager: MongoDatabaseManager, database_name: str, 
 def test_blocks_combine(database_manager: MongoDatabaseManager, database_name: str) -> None:
     """All must hold"""
     assert _matched(database_manager, database_name, USER, {'within': SITE}, {'within': RACK}) == [RACK, MOUNTED]
+
+
+def test_a_whole_block_names_the_chain_and_the_supernet(database_manager: MongoDatabaseManager,
+                                                        database_name: str) -> None:
+    """Every list read - the supernet found through the subnet's one read field"""
+    objects: ObjectsManager = ObjectsManager(database_manager, database_name)
+    mounted, device = ObjectScopeBlocks(objects).blocks_of([_object(MOUNTED),
+                                                           _object(DEVICE_A, multi_data_sections=_interface(
+                                                               SUBNET_A, '10.1.0.5'))])
+
+    assert mounted['locations'] == [SITE, ROOM, RACK]
+    assert sorted(device['networks']) == [SUPERNET, SUBNET_A]
+
+
+def test_a_reader_for_some_lists_reads_only_those(database_manager: MongoDatabaseManager,
+                                                  database_name: str) -> None:
+    """Networks only: no location read, the chain empty; the supernet still read"""
+    objects: ObjectsManager = ObjectsManager(database_manager, database_name)
+    mounted, device = ObjectScopeBlocks(objects, {CmdbObjectScopeKey.NETWORKS}).blocks_of([
+        _object(MOUNTED), _object(DEVICE_A, multi_data_sections=_interface(SUBNET_A, '10.1.0.5'))])
+
+    assert (mounted['locations'], sorted(device['networks'])) == ([], [SUPERNET, SUBNET_A])

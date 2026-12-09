@@ -47,6 +47,7 @@ __all__: list[str] = [
     'types_overlap',
     'judge_field_rule',
     'type_change_rule_problems',
+    'every_type_rule_fields',
     'rule_set_fields',
 ]
 
@@ -265,17 +266,22 @@ def _scope_problems(rule: Mapping[str, Any], comparisons: Iterable[ScopeComparis
 
 
 def type_change_rule_problems(type_id: int | None, rules: Iterable[Mapping[str, Any]], before: dict[str, ScopeField],
-                              after: dict[str, ScopeField]) -> list[str]:
+                              after: dict[str, ScopeField],
+                              carrier_kinds: Mapping[str, Mapping[int, str]] | None = None) -> list[str]:
     """
     Refuses a Type change leaving an active rule covering the Type unable to set one of its fields there: the field
     gone (on a rule naming the Type), retyped to another kind, moved into a multi-data section, made a location field,
-    or no longer offering the rule's option / person kind
+    or no longer offering the rule's option / person kind. A rule on every Type also refuses a field the Type would
+    carry in another kind than the other stored Types carrying it - its value was cast to their kind (a number
+    written into a reference), and the rule could not be saved again
 
     Args:
         type_id (int | None): The Type; None for a Type being created - only a rule on every Type covers it
         rules (Iterable[Mapping[str, Any]]): The stored rules
         before (dict[str, ScopeField]): The Type's fields as stored (``field_views``); empty for a create
         after (dict[str, ScopeField]): The Type's fields as the change would store them
+        carrier_kinds (Mapping[str, Mapping[int, str]] | None): Per field a rule on every Type sets, its kind on each
+            stored Type carrying it (``every_type_rule_fields`` names them). Defaults to None (not compared)
 
     Returns:
         list[str]: A problem per rule and field
@@ -295,9 +301,14 @@ def type_change_rule_problems(type_id: int | None, rules: Iterable[Mapping[str, 
                 continue
 
             field, field_problems = _resolve(name, [(type_id, after)], False)
+            other_kinds: set[str] = {kind for carrier_id, kind in (carrier_kinds or {}).get(name, {}).items()
+                                     if carrier_id != type_id} if rule_types == ALL_TYPES else set()
 
             if field is not None and name in before and before[name].kind != field.kind:
                 field_problems = [FieldRuleMessage.FIELD_RETYPED.value.format(field=name, kind=field.kind)]
+            elif field is not None and other_kinds - {field.kind}:
+                field_problems = [FieldRuleMessage.FIELD_KIND_ELSEWHERE.value.format(
+                    field=name, kind=field.kind, kinds=', '.join(sorted(other_kinds)))]
             elif field is not None:
                 try:
                     cast_rule_value(name, field, value)
@@ -308,6 +319,21 @@ def type_change_rule_problems(type_id: int | None, rules: Iterable[Mapping[str, 
                 name=rule.get(FieldRuleKey.NAME.value), field=name, problem=problem) for problem in field_problems]
 
     return problems
+
+
+def every_type_rule_fields(rules: Iterable[Mapping[str, Any]]) -> set[str]:
+    """
+    The fields the active rules on every Type set - whose kind a Type change compares with the other Types
+
+    Args:
+        rules (Iterable[Mapping[str, Any]]): The stored rules
+
+    Returns:
+        set[str]: Their names
+    """
+    return {name for rule in rules
+            if rule.get(FieldRuleKey.ACTIVE.value) is not False and rule.get(FieldRuleKey.TYPES.value) == ALL_TYPES
+            for name in rule.get(FieldRuleKey.SET.value) or {}}
 
 
 def rule_set_fields(rules: Iterable[Mapping[str, Any]], types: Any) -> dict[str, list[int]]:

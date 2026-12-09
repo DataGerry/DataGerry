@@ -25,8 +25,8 @@ held.
 conditional assignment (its Types AND its compiled scope) beside the Types granted in full. Everything Type-level stays
 on the full grants - ``denied_types`` / ``denied_type_ids`` / ``record_scope_filter`` treat a Type
 held only conditionally as denied (fail closed: the id-list paths, history and the other collections) -
-except the "on some objects" answers: ``permitted_types_criteria`` (the Type lists), ``type_reachable`` and
-``operations_on_types`` (``allowed_operations``)
+except the "on some objects" answers: ``permitted_types_criteria`` (the Type lists), ``type_reachable``,
+``unreachable_type_ids`` and ``operations_on_types`` (``allowed_operations``)
 
 **Read failures**: every function here answers a failed read of the grants, the Types or a conditional assignment's
 references as a ``BaseManagerGetError`` carrying it (``engine_read_errors``) - the error its callers wrap
@@ -49,7 +49,6 @@ from cmdb.framework.access_engine.access_denial import (
     type_criteria,
 )
 from cmdb.framework.access_engine.access_grants_reads import load_grants
-from cmdb.framework.access_engine.access_decision import object_render_access
 from cmdb.framework.access_engine.engine_read_errors import as_manager_read_error
 from cmdb.framework.access_engine.access_denial import denied_for, operation_list
 from cmdb.framework.access_engine.access_grants import AccessGrants
@@ -350,23 +349,3 @@ def allowed_operation_values(user: CmdbUser, type_ids: Iterable[int]) -> dict[in
     """
     return {type_id: [operation.value for operation in operations]
             for type_id, operations in operations_on_types(user, type_ids).items()}
-
-
-@as_manager_read_error
-def object_operation_values(user: CmdbUser, document: dict[str, Any]) -> list[str]:
-    """
-    The operations the user may perform on one object - the render's ``allowed_operations``: view, edit
-    and delete judged on the object (its scope conditions included, an edit as keeping the object as it is), create on
-    its Type ("on some objects")
-
-    Args:
-        user (CmdbUser): The user the request is made for
-        document (dict[str, Any]): The CmdbObject document (``type_id`` and ``fields`` read)
-
-    Raises:
-        BaseManagerGetError: When the grants or a conditional assignment's references could not be read
-
-    Returns:
-        list[str]: ``view`` / ``create`` / ``edit`` / ``delete`` as allowed, in that order
-    """
-    return object_render_access(user, document, [])[0]

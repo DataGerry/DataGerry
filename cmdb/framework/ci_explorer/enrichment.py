@@ -17,8 +17,9 @@
 Batched field-flatten enrichment for the CI Explorer
 
 Replaces the per-call ``get_summary_line`` / ``get_location`` lookups inside the route's
-per-object enrichment loop with two bulk ``$in`` queries computed once across the full
-set of objects that will appear in the response (root, linked, location-grafted).
+per-object enrichment loop with bulk ``$in`` queries computed once across the full
+set of objects that will appear in the response (root, linked, location-grafted) - only the referenced objects and
+location nodes the reader may see are resolved (the location names through ``location_names.readable_location_names``).
 Also replaces the per-call ``is_ref_field`` (which round-trips to fetch the type) with
 an in-memory lookup against the already-loaded type metadata
 
@@ -27,10 +28,12 @@ in-place mutation of manager-returned dicts the route does today
 """
 from typing import Any, Iterable, Mapping
 
-from cmdb.manager import LocationsManager, ObjectsManager, TypesManager
+from cmdb.manager import ObjectsManager, TypesManager
 from cmdb.manager.objects_summary_helper import PersonLabeller
 
+from cmdb.models.access_model import AccessControlPermission
 from cmdb.models.object_model.cmdb_object_key_enum import CmdbObjectFieldKey, CmdbObjectKey
+from cmdb.models.user_model import CmdbUser
 from cmdb.models.type_model.type_constants import DG_LOCATION_FIELD_NAME
 from cmdb.models.type_model.type_schema_key_enum import TypeSchemaKey
 from cmdb.framework.ipam.reference_disclosure import HiddenObjects
@@ -118,61 +121,33 @@ def build_summary_lookup(
     objects_manager: ObjectsManager,
     ref_ids: set[int],
     labeller: PersonLabeller | None = None,
+    user: CmdbUser | None = None,
 ) -> dict[int, str]:
     """
     Resolves a batch of ref public_ids to summary lines in two Mongo queries
 
     Wraps ``objects_manager.get_summary_lines_lookup`` so the enrichment module owns the
     full lookup contract: empty set short-circuits to an empty map without touching the
-    DB. Missing keys in the returned map mean the referenced object was deleted or the
-    type no longer resolves - the caller falls back to keeping the raw int value
+    DB. Missing keys in the returned map mean the referenced object was deleted, the
+    type no longer resolves or the reader may not view it - the caller falls back to keeping the raw int value
 
     Args:
         objects_manager (ObjectsManager): db interface for CmdbObjects
         ref_ids (set[int]): public_ids of referenced CmdbObjects to resolve
         labeller (PersonLabeller | None): The reader's person labeller for the lines; None leaves person values out
+        user (CmdbUser | None): The reader - only the objects their access rules let them view get a line; None (an
+            internal caller) resolves every one
 
     Returns:
         dict[int, str]: {public_id: summary_line} for every resolvable ref id; possibly
-            smaller than ``ref_ids`` when some refs are dangling
+            smaller than ``ref_ids`` when some refs are dangling or hidden
     """
     if not ref_ids:
         return {}
 
-    return objects_manager.get_summary_lines_lookup(list(ref_ids), labeller=labeller)
-
-
-def build_location_name_lookup(
-    locations_manager: LocationsManager,
-    location_ids: set[int],
-) -> dict[int, str]:
-    """
-    Resolves a batch of location public_ids to their display names in one Mongo query
-
-    Mirrors ``build_summary_lookup`` for the dg_location side: one ``$in`` over the
-    framework.locations collection, mapped down to ``{public_id: name}``. Replaces the
-    per-call ``locations_manager.get_location`` round-trip in the current enrichment loop
-
-    Args:
-        locations_manager (LocationsManager): db interface for CmdbLocations
-        location_ids (set[int]): public_ids of CmdbLocations to resolve
-
-    Returns:
-        dict[int, str]: {public_id: name} for every resolvable location id; ids that
-            no longer exist are absent from the returned map
-    """
-    if not location_ids:
-        return {}
-
-    docs: list[dict[str, Any]] = locations_manager.find(
-        criteria={'public_id': {'$in': list(location_ids)}},
-    )
-
-    return {
-        doc['public_id']: doc['name']
-        for doc in docs
-        if isinstance(doc.get('public_id'), int) and isinstance(doc.get('name'), str)
-    }
+    return objects_manager.get_summary_lines_lookup(
+        list(ref_ids), labeller=labeller, user=user,
+        permission=AccessControlPermission.READ if user is not None else None)
 
 
 def collect_person_ids(
@@ -247,8 +222,8 @@ def flatten_object_fields(
             object's ref field names
         summary_lookup (Mapping[int, str]): {ref_object_id: summary_line} from
             ``build_summary_lookup``
-        location_lookup (Mapping[int, str]): {location_id: name} from
-            ``build_location_name_lookup``
+        location_lookup (Mapping[int, str]): {location_id: name} of the nodes the reader may see
+            (``location_names.readable_location_names``)
         person_lookup (Mapping[int, dict[str, Any]]): {object_id: selection} from
             ``build_person_lookup`` - only the ids the reader may see
 

@@ -44,6 +44,7 @@ from cmdb.framework.scope_compiler import (
     type_change_problems,
     type_write_problems,
 )
+from cmdb.framework.access_rules import type_documents
 from cmdb.interface.rest_api.routes.routes_helper import abort_on_problems
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -60,9 +61,6 @@ __all__: list[str] = [
 NEW_TYPE_LABEL: str = 'The new Type'
 EXISTING_TYPE_LABEL: str = 'Type {type_id}'
 
-# The parts of a Type a scope condition reads
-_TYPE_FIELDS_PROJECTION: dict[str, int] = {'_id': 0, TypeSchemaKey.PUBLIC_ID.value: 1, TypeSchemaKey.FIELDS.value: 1,
-                                           TypeSchemaKey.RENDER_META.value: 1}
 
 
 def _conditional_assignments(request_user: CmdbUser) -> list[dict[str, Any]]:
@@ -220,9 +218,7 @@ def _type_write_problems(request_user: CmdbUser, assignments: list[dict[str, Any
     listed: set[int] = set() if every_type else {type_id for types in role_types.values() for type_id in types}
     others: dict[int, dict[str, ScopeField]] = {
         document[TypeSchemaKey.PUBLIC_ID.value]: field_views_of_document(document)
-        for document in types_manager.find(
-            criteria={} if every_type else {TypeSchemaKey.PUBLIC_ID.value: {'$in': sorted(listed)}},
-            projection=_TYPE_FIELDS_PROJECTION)
+        for document in type_documents(types_manager, ALL_TYPES if every_type else listed)
         if document.get(TypeSchemaKey.PUBLIC_ID.value) != type_id}
 
     def views(role_id: int, written: dict[str, Any] | None) -> list[dict[str, ScopeField]]:
@@ -330,10 +326,7 @@ def guard_role_scope_change(request_user: CmdbUser, role_id: int, written_role: 
         return
 
     types_manager: TypesManager = ManagerProvider.get_manager(ManagerType.TYPES, request_user)
-    role_types: Any = written_role.get(ScopeRoleKey.TYPES.value)
-    criteria: dict[str, Any] = {} if role_types == ALL_TYPES else \
-        {TypeSchemaKey.PUBLIC_ID.value: {'$in': list(role_types or [])}}
-    documents: list[dict[str, Any]] = types_manager.find(criteria=criteria, projection=_TYPE_FIELDS_PROJECTION)
+    documents: list[dict[str, Any]] = type_documents(types_manager, written_role.get(ScopeRoleKey.TYPES.value))
 
     abort_on_problems(role_change_problems(role_id, assignments,
                                            [field_views_of_document(document) for document in documents]))

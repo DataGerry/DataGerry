@@ -24,7 +24,7 @@ assignments grants beyond the caller's access within that assignment's scope (``
 for every target account - limiting it to the caller's own would be undone by creating a second account.
 Administrators are exempt, as for the access rule writes: they must always be able to administer every group
 """
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from flask import abort
@@ -32,7 +32,7 @@ from flask import abort
 from cmdb.manager import AccessAssignmentsManager, GroupsManager, ScopeRolesManager
 from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
 from cmdb.models.access_model import UNCONDITIONAL_SCOPE, AccessAssignmentKey, ScopeRoleKey
-from cmdb.models.group_model import CmdbUserGroup, EffectiveRights, in_administrator_group
+from cmdb.models.group_model import EffectiveRights, in_administrator_group
 from cmdb.models.user_model import CmdbUser
 from cmdb.framework.access_engine import AccessGrants, grants_within_scope, load_grants
 from cmdb.framework.access_rules import beyond_reach
@@ -96,17 +96,21 @@ def group_beyond_caller(held: EffectiveRights, grants: AccessGrants | None, righ
     return parts
 
 
-def abort_if_adding_groups_beyond(request_user: CmdbUser, group_ids: Iterable[int]) -> None:
+def abort_if_adding_groups_beyond(request_user: CmdbUser, group_ids: Iterable[int],
+                                  saved_rights: Mapping[int, list[str]] | None = None) -> None:
     """
     Refuses a write adding users to user groups that hold more than the caller
 
-    Reads nothing for an administrator or when no group is added; else the added groups (one read), their
-    assignments and roles (one read each, only when there are any), and the caller's rights and grants (request-cached)
+    Reads nothing for an administrator or when no group is added; else the added groups not in ``saved_rights`` (one
+    read), their assignments and roles (one read each, only when there are any), and the caller's rights and grants
+    (request-cached)
 
     Args:
         request_user (CmdbUser): The caller
         group_ids (Iterable[int]): The groups the write adds - ``added_group_ids`` of an update, every group of a
             create, the target of a ``MOVE``
+        saved_rights (Mapping[int, list[str]] | None): The right names a group will hold once the same request has
+            saved it (a group update carrying its members), judged instead of the stored ones
 
     Raises:
         HTTPException: 403 naming each group and what it holds beyond the caller
@@ -117,19 +121,26 @@ def abort_if_adding_groups_beyond(request_user: CmdbUser, group_ids: Iterable[in
     if not added or in_administrator_group(request_user.group_ids):
         return
 
-    groups_manager: GroupsManager = ManagerProvider.get_manager(ManagerType.GROUPS, request_user)
-    groups: list[CmdbUserGroup] = groups_manager.get_groups(added)
+    rights_of: dict[int, list[str]] = {group_id: list(rights) for group_id, rights in (saved_rights or {}).items()
+                                       if group_id in added}
+    stored_ids: list[int] = [group_id for group_id in added if group_id not in rights_of]
+
+    if stored_ids:
+        groups_manager: GroupsManager = ManagerProvider.get_manager(ManagerType.GROUPS, request_user)
+        rights_of.update({group.public_id: [right.name for right in group.rights]
+                          for group in groups_manager.get_groups(stored_ids)})
+
     roles_by_group: dict[int, list[tuple[dict[str, Any], Any]]] = _roles_by_group(request_user, added)
     grants: AccessGrants | None = load_grants(request_user) if roles_by_group else None
     held: EffectiveRights = request_groups(request_user)
     details: list[str] = []
 
-    for group in groups:
-        parts: list[str] = group_beyond_caller(held, grants, [right.name for right in group.rights],
-                                               roles_by_group.get(group.public_id, []))
+    # A group no longer stored adds nothing
+    for group_id in (group_id for group_id in added if group_id in rights_of):
+        parts: list[str] = group_beyond_caller(held, grants, rights_of[group_id], roles_by_group.get(group_id, []))
 
         if parts:
-            details.append(MEMBERSHIP_GROUP_PART.format(group_id=group.public_id,
+            details.append(MEMBERSHIP_GROUP_PART.format(group_id=group_id,
                                                         beyond=MEMBERSHIP_PART_SEPARATOR.join(parts)))
 
     if details:

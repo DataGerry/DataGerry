@@ -17,9 +17,11 @@
 Computes and stores the objects' materialised scope blocks (``_scope``) - the reads behind them
 
 A block (``cmdb.models.object_model.object_scope_block``) needs three facts outside the object: the location chain
-above the node the object is placed under, read from the CmdbLocation tree in one ``$graphLookup``, the supernet of
-each subnet its interface rows name, and the object relations naming the object (its ``related`` list). All three
-are memoised per instance, so one instance serves a request or a batch.
+above the node the object is placed under (the node itself read first when the object carries no location field),
+read from the CmdbLocation tree in one ``$graphLookup``, the supernet of each subnet its interface rows name, and the
+object relations naming the object (its ``related`` list). Every read is memoised per instance, so one instance serves
+a request or a batch. An instance judging scope conditions may name the block lists it needs - the others are not read
+(and come out empty); a block that is stored is always computed whole.
 
 The stored blocks are kept current synchronously: the object writes compute the block (``stamp`` before an
 insert or a replace, ``refresh`` after an update), and the writes that change what other objects' blocks are built from
@@ -41,6 +43,7 @@ from cmdb.manager.locations_manager_constants import LocationLookupField
 from cmdb.models.location_model.cmdb_location import CmdbLocation
 from cmdb.models.location_model.location_constants import LocationKey
 from cmdb.models.object_model.cmdb_object_key_enum import (
+    CmdbObjectFieldKey,
     CmdbObjectKey,
     CmdbObjectScopeKey,
     CmdbObjectScopeRelatedKey,
@@ -104,12 +107,15 @@ class ObjectScopeBlocks:
 
     Built on the objects' manager (``ObjectsManager``); the location tree is read through its ``collection`` argument
     """
-    def __init__(self, objects_manager: BaseManager) -> None:
+    def __init__(self, objects_manager: BaseManager, keys: Collection[CmdbObjectScopeKey] | None = None) -> None:
         """
         Args:
             objects_manager (BaseManager): The manager of ``framework.objects``
+            keys (Collection[CmdbObjectScopeKey] | None): The naming lists read (``NAMING_KEYS``) - only for judging
+                conditions, never for a block that is stored. Defaults to None (every list)
         """
         self.manager: BaseManager = objects_manager
+        self.keys: frozenset[CmdbObjectScopeKey] = frozenset(NAMING_KEYS if keys is None else keys)
         self._chains: dict[int, list[int]] = {}
         self._supernets: dict[int, int | None] = {}
         self._placements: dict[int, int | None] = {}
@@ -134,7 +140,8 @@ class ObjectScopeBlocks:
 
     def blocks_of(self, documents: list[Mapping[str, Any]]) -> list[dict[str, list[Any]]]:
         """
-        The blocks of several documents, with at most three reads for all of them
+        The blocks of several documents, with at most four reads for all of them - a list not among the instance's
+        keys neither read nor filled
 
         Args:
             documents (list[Mapping[str, Any]]): Object documents or states
@@ -145,12 +152,21 @@ class ObjectScopeBlocks:
         Returns:
             list[dict[str, list[Any]]]: The blocks, in the order of the documents
         """
-        self._read_placements([document.get(CmdbObjectKey.PUBLIC_ID.value) for document in documents
-                               if not location_entry(document)[0]])
-        parents: list[int | None] = [self._parent_of(document) for document in documents]
+        locations: bool = CmdbObjectScopeKey.LOCATIONS in self.keys
+
+        if locations:
+            self._read_placements([document.get(CmdbObjectKey.PUBLIC_ID.value) for document in documents
+                                   if not location_entry(document)[0]])
+
+        parents: list[int | None] = [self._parent_of(document) if locations else None for document in documents]
         self._read_chains([parent for parent in parents if parent is not None])
-        self._read_supernets([subnet for document in documents for subnet in interface_subnets(document)])
-        self._read_related([document.get(CmdbObjectKey.PUBLIC_ID.value) for document in documents])
+
+        if CmdbObjectScopeKey.NETWORKS in self.keys:
+            self._read_supernets([subnet for document in documents for subnet in interface_subnets(document)])
+
+        if CmdbObjectScopeKey.RELATED in self.keys:
+            self._read_related([document.get(CmdbObjectKey.PUBLIC_ID.value) for document in documents])
+
         supernets: dict[int, int] = {subnet: supernet for subnet, supernet in self._supernets.items()
                                      if supernet is not None}
 
@@ -268,11 +284,12 @@ class ObjectScopeBlocks:
                        keys: tuple[CmdbObjectScopeKey, ...] = NAMING_KEYS) -> int:
         """
         Refreshes objects and every object whose stored block names one of them - the objects placed below a location,
-        the objects in a network
+        the objects in a network, the objects related to one
 
         Args:
             object_ids (Collection[int]): The objects that changed
-            keys (tuple[CmdbObjectScopeKey, ...]): The block lists to look the ids up in. Defaults to both
+            keys (tuple[CmdbObjectScopeKey, ...]): The block lists to look the ids up in. Defaults to all three
+                (``NAMING_KEYS``: locations, networks, related)
 
         Raises:
             BaseManagerGetError: If the naming objects could not be listed
@@ -338,7 +355,8 @@ class ObjectScopeBlocks:
 
         Args:
             object_ids (Collection[int]): The objects that changed
-            keys (tuple[CmdbObjectScopeKey, ...]): The block lists to look the ids up in. Defaults to both
+            keys (tuple[CmdbObjectScopeKey, ...]): The block lists to look the ids up in. Defaults to all three
+                (``NAMING_KEYS``: locations, networks, related)
 
         Returns:
             bool: False when the blocks could not be refreshed and stay stale
@@ -471,9 +489,12 @@ class ObjectScopeBlocks:
         if not missing:
             return
 
+        # Only the supernet's entry of each subnet's fields
         subnets: list[dict[str, Any]] = self.manager.aggregate_all([
             Builder.match_({CmdbObjectKey.PUBLIC_ID.value: {'$in': missing}}),
-            Builder.project_({_MONGO_ID: 0, CmdbObjectKey.PUBLIC_ID.value: 1, CmdbObjectKey.FIELDS.value: 1}),
+            Builder.project_({_MONGO_ID: 0, CmdbObjectKey.PUBLIC_ID.value: 1, CmdbObjectKey.FIELDS.value: {'$filter': {
+                'input': f'${CmdbObjectKey.FIELDS.value}',
+                'cond': {'$eq': [f'$$this.{CmdbObjectFieldKey.NAME.value}', SubnetField.PARENT_SUPERNET.value]}}}}),
         ])
         self._supernets.update({subnet: None for subnet in missing})
 

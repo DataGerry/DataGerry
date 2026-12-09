@@ -77,14 +77,14 @@ def _request(**query: str) -> Any:
 
 @pytest.fixture(name='recorded')
 def fixture_recorded(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
-    """Every outside call of the cascade module, on one recorder: rights, guard, history, grants"""
+    """Every outside call of the cascade module, on one recorder: rights, guards, history, grants"""
     recorder = MagicMock()
     recorder.user_has_right.return_value = True
     recorder.concerned_groups_each.side_effect = lambda _context, changes: [
         {before.get('group_id', 0)} for before, _after in changes]
 
-    for name in ('user_has_right', 'record_changes',
-                 'concerned_groups_each', 'forget_grants', 'fields_carrying_class', 'strip_field_class'):
+    for name in ('user_has_right', 'record_changes', 'concerned_groups_each', 'forget_grants', 'fields_carrying_class',
+                 'strip_field_class', 'abort_unless_class_fields_within_reach'):
         monkeypatch.setattr(access_delete_cascade, name, getattr(recorder, name))
 
     return recorder
@@ -158,6 +158,11 @@ class TestTheScopeRoleCascade:
 
         managers['ACCESS_ASSIGNMENTS'].assignments_of_role.assert_called_once_with(PUBLIC_ID, with_mongo_id=True)
         recorded.user_has_right.assert_called_once_with(AccessRightName.ASSIGNMENT_EDIT.value, USER)
+
+    @pytest.mark.usefixtures('recorded', 'managers')
+    def test_it_carries_the_groups_holding_the_role(self) -> None:
+        """Its assignments' groups - the role's delete entry reads them not again"""
+        assert scope_role_cascade(USER, PUBLIC_ID, COMMENT).group_ids == frozenset({4, 5})
 
     @pytest.mark.usefixtures('managers')
     def test_a_missing_assignment_right_runs_nothing(self, recorded: MagicMock) -> None:
@@ -245,6 +250,38 @@ class TestTheFieldClassCascade:
         assert [(document_id, after['field_classes']) for _action, document_id, _before, after, _groups
                 in changes] == [(41, ['other']), (42, [])]
 
+    def test_the_carrying_fields_are_judged_on_the_caller_s_reach(self, recorded: MagicMock,
+                                                                   managers: dict[str, MagicMock]) -> None:
+        """Read with their reach, judged before anything runs"""
+        del managers
+        recorded.fields_carrying_class.return_value = FIELDS
+
+        field_class_cascade(USER, CLASS_STORED, COMMENT)
+
+        recorded.fields_carrying_class.assert_called_once_with(USER, CLASS_NAME, with_reach=True)
+        recorded.abort_unless_class_fields_within_reach.assert_called_once_with(USER, CLASS_NAME, FIELDS)
+
+    def test_a_field_beyond_the_reach_refuses_the_delete(self, recorded: MagicMock,
+                                                         managers: dict[str, MagicMock]) -> None:
+        """The 403 answers before the cascade is built"""
+        del managers
+        recorded.fields_carrying_class.return_value = FIELDS
+        recorded.abort_unless_class_fields_within_reach.side_effect = Forbidden('beyond')
+
+        with pytest.raises(Forbidden):
+            field_class_cascade(USER, CLASS_STORED, COMMENT)
+
+        recorded.strip_field_class.assert_not_called()
+
+    def test_it_carries_the_groups_holding_a_granting_role(self, recorded: MagicMock,
+                                                           managers: dict[str, MagicMock]) -> None:
+        """The roles' groups together - the class's delete entry reads them not again"""
+        del managers
+        recorded.fields_carrying_class.return_value = []
+        recorded.concerned_groups_each.side_effect = lambda _context, changes: [{4}, {4, 6}][:len(changes)]
+
+        assert field_class_cascade(USER, CLASS_STORED, COMMENT).group_ids == frozenset({4, 6})
+
     def test_the_only_field_choice_of_a_writing_role_is_refused(self, recorded: MagicMock,
                                                                 managers: dict[str, MagicMock]) -> None:
         """400 naming only the roles left without a choice; nothing to run"""
@@ -325,3 +362,17 @@ class TestTheDeleteRunsTheCascade:
             response = delete_response(MagicMock(), dict(CLASS_STORED), ChangeContext(USER, HistoryKind.FIELD_CLASS))
 
         assert 'changed_role_ids' not in json.loads(response.get_data())
+
+    def test_known_groups_are_not_read_again(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The cascade's groups go into the entry; concerned_groups is not asked"""
+        asked = MagicMock(return_value=set())
+        entry = MagicMock()
+        monkeypatch.setattr(access_routes_helper, 'concerned_groups', asked)
+        monkeypatch.setattr(access_routes_helper, 'record_change', entry)
+
+        with _request():
+            delete_response(MagicMock(), dict(CLASS_STORED), ChangeContext(USER, HistoryKind.FIELD_CLASS), None,
+                            frozenset({4, 6}))
+
+        asked.assert_not_called()
+        assert entry.call_args.args[5] == {4, 6}

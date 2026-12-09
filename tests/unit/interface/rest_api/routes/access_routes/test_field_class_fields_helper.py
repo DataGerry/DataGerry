@@ -24,7 +24,7 @@ first, with one history entry per field and one concerned-groups read for all of
 """
 from http import HTTPStatus
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, call
 
 import pytest
 from werkzeug.exceptions import Forbidden, HTTPException
@@ -115,9 +115,10 @@ class TestTheProblems:
 def fixture_managers(monkeypatch: pytest.MonkeyPatch) -> dict[str, MagicMock]:
     """The Types and the templates - the template carried by two Types - and the right check passing"""
     types, templates = MagicMock(), MagicMock()
-    types.find.return_value = [TYPE_DOC]
+    # The sources read, then the ids of the Types using the template
+    types.find.side_effect = lambda criteria, **_kwargs: [TYPE_DOC] if 'public_id' in criteria else [
+        {'public_id': OTHER_TYPE_ID}, {'public_id': TYPE_ID}]
     templates.find.return_value = [TEMPLATE_DOC]
-    templates.get_types_using_template.return_value = [MagicMock(public_id=OTHER_TYPE_ID), MagicMock(public_id=TYPE_ID)]
     by_kind: dict[str, MagicMock] = {'TYPES': types, 'SECTION_TEMPLATES': templates}
     monkeypatch.setattr(field_class_fields_helper.ManagerProvider, 'get_manager',
                         lambda kind, _user: by_kind[kind.name])
@@ -156,9 +157,10 @@ class TestTheJudge:
                             SelectedField('template', TEMPLATE_ID, 'note', TEMPLATE_DOC['fields'][0],
                                           [TYPE_ID, OTHER_TYPE_ID])]
         assert sources == {('type', TYPE_ID): TYPE_DOC, ('template', TEMPLATE_ID): TEMPLATE_DOC}
-        managers['types'].find.assert_called_once_with(criteria={'public_id': {'$in': [TYPE_ID]}})
+        assert managers['types'].find.call_args_list == [
+            call(criteria={'public_id': {'$in': [TYPE_ID]}}),
+            call(criteria={'global_template_ids': TEMPLATE_NAME}, projection={'_id': 0, 'public_id': 1})]
         managers['templates'].find.assert_called_once_with(criteria={'public_id': {'$in': [TEMPLATE_ID]}})
-        managers['templates'].get_types_using_template.assert_called_once_with(TEMPLATE_NAME)
 
     def test_the_reach_is_judged_on_the_regular_field(self, managers: dict[str, MagicMock]) -> None:
         """Old and new class None - the new class is granted by no role yet"""

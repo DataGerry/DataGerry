@@ -57,6 +57,8 @@ SERVER, OTHER = 11, 12
 GROUP: int = 21
 CONDITIONAL, FULL, MEMBER = 1, 2, 3
 NOW: datetime = datetime(2026, 11, 26, tzinfo=timezone.utc)
+CREATOR_ID: int = 31
+CREATED: datetime = datetime(2026, 11, 27, 8, 0, tzinfo=timezone.utc)
 VIEW, CREATE, EDIT, DELETE = ScopeOperation.VIEW, ScopeOperation.CREATE, ScopeOperation.EDIT, ScopeOperation.DELETE
 SCOPE: list[dict[str, Any]] = [{'field': 'site', 'op': 'equals', 'value': 'fulda'},
                                {'field': 'size', 'op': 'gt', 'value': 10}]
@@ -110,12 +112,14 @@ class TestStates:
     def test_the_states(self) -> None:
         """View / delete the stored object, create an object like it (without an id), edit it unchanged"""
         document: dict[str, Any] = _object()
-        new: dict[str, Any] = {key: value for key, value in document.items() if key != 'public_id'}
+        new: dict[str, Any] = {**{key: value for key, value in document.items() if key != 'public_id'},
+                               'author_id': CREATOR_ID, 'editor_id': None, 'creation_time': CREATED,
+                               'last_edit_time': None}
 
         assert explained_states(VIEW, document) == (document, None)
         assert explained_states(DELETE, document) == (document, None)
-        assert explained_states(CREATE, document) == (None, new)
-        assert explained_states(CREATE, document, {'size': 'system'}) == (
+        assert explained_states(CREATE, document, None, CREATOR_ID, CREATED) == (None, new)
+        assert explained_states(CREATE, document, {'size': 'system'}, CREATOR_ID, CREATED) == (
             None, {**new, 'fields': [{'name': 'site', 'value': 'fulda'}]})
         assert explained_states(EDIT, document) == (document, document)
 
@@ -281,6 +285,16 @@ class TestTheCreateIsExplainedOnANewObjectLikeIt:
         _before, after = explained_states(ScopeOperation.CREATE, {'public_id': 5, 'type_id': 7, 'fields': []})
 
         assert 'public_id' not in after and after['type_id'] == 7
+
+    def test_the_new_object_is_stamped_like_a_real_create(self) -> None:
+        """The stored author, editor and times never decide a create: a condition on the author meets the creator"""
+        stored: dict[str, Any] = {'public_id': 5, 'type_id': 7, 'fields': [], 'author_id': 99, 'editor_id': 98,
+                                  'creation_time': datetime(2020, 1, 1), 'last_edit_time': datetime(2021, 1, 1)}
+
+        _before, after = explained_states(ScopeOperation.CREATE, stored, None, CREATOR_ID)
+
+        assert (after['author_id'], after['editor_id'], after['last_edit_time']) == (CREATOR_ID, None, None)
+        assert after['creation_time'] > datetime(2026, 1, 1, tzinfo=timezone.utc)
 
     def test_the_stored_object_is_not_changed(self) -> None:
         """A copy"""

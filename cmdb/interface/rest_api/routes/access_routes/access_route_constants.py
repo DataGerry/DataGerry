@@ -212,6 +212,7 @@ ASSIGNMENT_SEARCHABLE_FIELDS: tuple[str, ...] = (
     AccessAssignmentKey.PUBLIC_ID.value, AccessAssignmentKey.DESCRIPTION.value,
 )
 
+
 class FieldRuleCheckKey(BaseStrEnum):
     """
     The keys of a Field Rule check (``POST /access/field_rules/check``): the rule as it would be stored, and what it

@@ -31,6 +31,7 @@ from .rule_engine import RuleApplication, apply_rules, rules_on_type
 from .rule_judge import (
     FORBIDDEN_KINDS,
     ScopeComparison,
+    every_type_rule_fields,
     judge_field_rule,
     rule_set_fields,
     type_change_rule_problems,
@@ -62,6 +63,7 @@ __all__: list[str] = [
     'types_overlap',
     'rule_set_fields',
     'type_change_rule_problems',
+    'every_type_rule_fields',
     'group_may_trigger',
     'reach_problems',
     'apply_field_rules_or_refuse',

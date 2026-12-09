@@ -107,7 +107,7 @@ def fixture_db(database_manager: MongoDatabaseManager, database_name: str) -> It
     database[CmdbScopeRole.COLLECTION].delete_many({})
     database[CmdbAccessAssignment.COLLECTION].delete_many({})
     database[CmdbObject.COLLECTION].delete_many({'type_id': SERVER})
-    database[CmdbMetaLog.COLLECTION].delete_many({'object_id': OBJECT_ID})
+    database[CmdbMetaLog.COLLECTION].delete_many({'$or': [{'object_id': OBJECT_ID}, {'type_id': SERVER}]})
 
 
 def _as(user_id: int, group_id: int) -> dict[str, Any]:
@@ -201,6 +201,18 @@ class TestExplainingAUser:
 
         assert (viewed == HTTPStatus.OK) is steps['view'][0]
         assert (edited == HTTPStatus.ACCEPTED) is steps['edit'][0]
+
+    def test_a_create_is_judged_with_the_explained_user_as_its_author(self, rest_api, db) -> None:
+        """The operator may create only what it authors: the stored author (1) does not decide - as the real create,
+        which stamps the operator, succeeds"""
+        db[CmdbAccessAssignment.COLLECTION].update_one({'public_id': OPERATOR_ASSIGNMENT}, {'$set': {'scope': [
+            {'field': 'author_id', 'op': 'equals', 'value': {'user': 'me'}}]}})
+        steps: dict[str, tuple[bool, str]] = _steps(_explain(rest_api, OPERATOR).get_json()['result'])
+        created: int = rest_api.post('/objects/', json={'type_id': SERVER, 'active': True, 'fields': [
+            {'name': 'host', 'value': 'c'}]}, **_as(OPERATOR, OPERATORS)).status_code
+
+        assert (steps['create'][0], steps['edit'][0]) == (True, False)
+        assert created == HTTPStatus.OK
 
     def test_the_reader_holds_view_only(self, rest_api) -> None:
         """Unconditional: matched, no conditions"""

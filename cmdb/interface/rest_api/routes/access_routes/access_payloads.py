@@ -208,8 +208,8 @@ def abort_if_beyond_own_reach(request_user: CmdbUser, role_id: int | str, role: 
     """
     Refuses a scope role reaching one of the caller's own user groups with more than the caller holds - nobody
     assigns themselves beyond their own rights, not through a group they are in either. The caller's grants are read
-    only when one of its groups is reached. An administrator (a member of the administrator group) is exempt: they
-    must always be able to re-grant themselves a Type an assignment hid from them, or one the migration locked
+    only when one of its groups is reached. An administrator (a member of the administrator group) is exempt - the
+    administrator group holds every Type anyway
 
     Args:
         request_user (CmdbUser): The caller

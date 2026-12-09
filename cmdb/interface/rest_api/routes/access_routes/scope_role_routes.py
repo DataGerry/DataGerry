@@ -27,10 +27,17 @@ from werkzeug import Response
 from cmdb.manager import AccessAssignmentsManager, FieldClassesManager, ScopeRolesManager, TypesManager
 from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
 from cmdb.models.user_model import CmdbUser
-from cmdb.models.access_model import AccessAssignmentKey, CmdbAccessAssignment, CmdbScopeRole, ScopeRoleKey
+from cmdb.models.access_model import (
+    AccessAssignmentKey,
+    CmdbAccessAssignment,
+    CmdbScopeRole,
+    HistoryKind,
+    ScopeRoleKey,
+)
 from cmdb.utils import keep_omitted_keys
 from cmdb.framework.access_rules import AccessRuleMessage, conditional_only
 from cmdb.interface.rest_api.routes.access_routes.access_delete_cascade import (
+    Cascade,
     abort_unless_confirmed,
     scope_role_cascade,
 )
@@ -41,7 +48,6 @@ from cmdb.interface.rest_api.routes.access_routes.access_delegation import (
 from cmdb.interface.rest_api.routes.access_routes.access_scope_guard import guard_role_scope_change
 from cmdb.interface.rest_api.routes.access_routes.field_rule_guard import guard_role_rule_change
 from cmdb.interface.rest_api.routes.access_routes.access_payloads import abort_if_beyond_own_reach, scope_role_payload
-from cmdb.models.access_model import HistoryKind
 from cmdb.interface.blueprints import APIBlueprint
 from cmdb.interface.rest_api.routes.access_routes.access_history_helper import (
     ChangeContext,
@@ -284,7 +290,9 @@ def update_scope_role(public_id: int, data: dict[str, Any], request_user: CmdbUs
     guard_role_scope_change(request_user, public_id, payload, conditional)
     guard_role_rule_change(request_user, payload, conditional)
 
-    return update_response(manager, CmdbScopeRole, public_id, payload, _name_taken(payload), change, stored)
+    # The role concerns the groups holding it - already read
+    return update_response(manager, CmdbScopeRole, public_id, payload, _name_taken(payload), change, stored,
+                           holders)
 
 # --------------------------------------------------- CRUD - DELETE -------------------------------------------------- #
 
@@ -314,4 +322,7 @@ def delete_scope_role(public_id: int, request_user: CmdbUser) -> Response:
     stored: dict[str, Any] = load_or_404(manager, public_id, LABEL)
     abort_unless_confirmed(LABEL, public_id, stored[ScopeRoleKey.NAME.value])
 
-    return delete_response(manager, stored, change, scope_role_cascade(request_user, public_id, change.comment))
+    cascade: Cascade | None = scope_role_cascade(request_user, public_id, change.comment)
+
+    # Without a cascade no group holds the role
+    return delete_response(manager, stored, change, cascade, cascade.group_ids if cascade else frozenset())

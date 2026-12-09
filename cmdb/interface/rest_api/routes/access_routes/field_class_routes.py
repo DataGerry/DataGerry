@@ -28,9 +28,10 @@ from werkzeug import Response
 from cmdb.manager import FieldClassesManager, ScopeRolesManager
 from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
 from cmdb.models.user_model import CmdbUser
-from cmdb.models.access_model import CmdbFieldClass, CmdbScopeRole, FieldClassKey
+from cmdb.models.access_model import CmdbFieldClass, CmdbScopeRole, FieldClassKey, HistoryKind
 from cmdb.framework.access_rules import AccessRuleMessage
 from cmdb.interface.rest_api.routes.access_routes.access_delete_cascade import (
+    Cascade,
     abort_unless_confirmed,
     field_class_cascade,
 )
@@ -44,7 +45,6 @@ from cmdb.interface.rest_api.routes.access_routes.access_payloads import (
     field_class_create_payload,
     field_class_update_payload,
 )
-from cmdb.models.access_model import HistoryKind
 from cmdb.interface.blueprints import APIBlueprint
 from cmdb.interface.rest_api.routes.access_routes.access_history_helper import (
     ChangeContext,
@@ -271,4 +271,7 @@ def delete_field_class(public_id: int, request_user: CmdbUser) -> Response:
     stored: dict[str, Any] = load_or_404(manager, public_id, LABEL)
     abort_unless_confirmed(LABEL, public_id, stored[FieldClassKey.NAME.value])
 
-    return delete_response(manager, stored, change, field_class_cascade(request_user, stored, change.comment))
+    cascade: Cascade | None = field_class_cascade(request_user, stored, change.comment)
+
+    # Without a cascade no role grants the class
+    return delete_response(manager, stored, change, cascade, cascade.group_ids if cascade else frozenset())

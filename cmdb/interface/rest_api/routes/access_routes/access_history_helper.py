@@ -37,7 +37,6 @@ from cmdb.manager import (
 )
 from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
 from cmdb.models.access_model import (
-    ALL_TYPES,
     HISTORY_COMMENT_KEY,
     MAX_HISTORY_COMMENT_LENGTH,
     AccessAssignmentKey,
@@ -49,13 +48,18 @@ from cmdb.models.access_model import (
     HistorySource,
     ScopeRoleKey,
 )
-from cmdb.models.type_model import TypeSchemaKey
 from cmdb.models.cmdb_dao import CmdbDAO
 from cmdb.models.user_model import CmdbUser
 from cmdb.framework.write_ledger import WriteLedger
 from cmdb.framework.access_engine import AccessGrants, build_grants
 from cmdb.framework.access_engine.access_grants_reads import load_access_rules
-from cmdb.framework.access_rules import HistoryChange, assignment_groups, groups_writing_field, history_entry
+from cmdb.framework.access_rules import (
+    HistoryChange,
+    assignment_groups,
+    groups_writing_field,
+    history_entry,
+    rule_type_documents,
+)
 from cmdb.framework.field_rules import group_may_trigger
 from cmdb.interface.rest_api.routes.routes_helper import undone_on_failure
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -78,7 +82,6 @@ COMMENT_TOO_LONG_MESSAGE: str = "A comment holds at most {limit} characters!"
 PULL_UNDO_INCOMPLETE_MESSAGE: str = (
     "Taking the Type ids out of the access rules failed and could not be undone: {residue}"
 )
-_TYPE_PROJECTION: dict[str, int] = {'_id': 0, TypeSchemaKey.PUBLIC_ID.value: 1, TypeSchemaKey.FIELDS.value: 1}
 _GROUP_ID_PROJECTION: dict[str, int] = {'_id': 0, CmdbDAO.PUBLIC_ID_KEY: 1}
 
 
@@ -203,19 +206,7 @@ def _rule_groups_each(request_user: CmdbUser, rule_sets: list[list[Mapping[str, 
         return [set() for _ in rule_sets]
 
     types: TypesManager = ManagerProvider.get_manager(ManagerType.TYPES, request_user)
-    every_type: bool = any(rule.get(FieldRuleKey.TYPES.value) == ALL_TYPES for rule in states)
-    named: list[int] = sorted({type_id for rule in states if rule.get(FieldRuleKey.TYPES.value) != ALL_TYPES
-                               for type_id in rule.get(FieldRuleKey.TYPES.value) or []})
-    criteria: dict[str, Any] = {} if every_type else {TypeSchemaKey.PUBLIC_ID.value: {'$in': named}}
-    documents: list[dict[str, Any]] = types.find(criteria=criteria, projection=_TYPE_PROJECTION) \
-        if every_type or named else []
-
-    def documents_of(rule: Mapping[str, Any]) -> list[dict[str, Any]]:
-        listed: Any = rule.get(FieldRuleKey.TYPES.value)
-
-        return documents if listed == ALL_TYPES else [document for document in documents
-                                                      if document[TypeSchemaKey.PUBLIC_ID.value] in (listed or [])]
-
+    documents_of: Callable[[Mapping[str, Any]], list[dict[str, Any]]] = rule_type_documents(types, states)
     grants_by_group: dict[int, AccessGrants] = _grants_by_group(request_user)
 
     return [{group_id for group_id, grants in grants_by_group.items()

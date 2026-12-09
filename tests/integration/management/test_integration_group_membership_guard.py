@@ -18,7 +18,8 @@ Integration tests for group_membership_guard.abort_if_adding_groups_beyond again
 
 The real reads: the added groups, their assignments and roles, the caller's rights and grants. A group whose
 assignment views a Type the caller may not is refused with that reach; one holding an unheld right with it; a group
-whose assignment the caller holds itself passes; an administrator passes
+whose assignment the caller holds itself passes; an administrator passes. Rights saved in the same request are judged
+instead of the stored ones - the stored assignments still are
 """
 from http import HTTPStatus
 from typing import Iterator
@@ -112,3 +113,21 @@ def test_a_caller_holding_the_view_passes_the_reach(database_manager: MongoDatab
 
     assert raised.value.description == MEMBERSHIP_BEYOND_MSG.format(details=MEMBERSHIP_GROUP_PART.format(
         group_id=REACHING_GROUP_ID, beyond=MEMBERSHIP_RIGHTS_PART.format(names=[UNHELD_RIGHT])))
+
+
+def test_saved_rights_replace_the_stored_ones_but_not_the_assignments() -> None:
+    """The unheld right dropped by the save is not named; the stored assignment's reach still is"""
+    with pytest.raises(HTTPException) as raised:
+        abort_if_adding_groups_beyond(CALLER, [REACHING_GROUP_ID], {REACHING_GROUP_ID: []})
+
+    assert raised.value.description == MEMBERSHIP_BEYOND_MSG.format(details=MEMBERSHIP_GROUP_PART.format(
+        group_id=REACHING_GROUP_ID, beyond=f'view on Types [{TYPE_ID}]'))
+
+
+def test_a_saved_unheld_right_is_refused_on_a_group_stored_without_it() -> None:
+    """The shared group stores nothing beyond the caller - the right the save gives it is"""
+    with pytest.raises(HTTPException) as raised:
+        abort_if_adding_groups_beyond(CALLER, [SHARED_GROUP_ID], {SHARED_GROUP_ID: [UNHELD_RIGHT]})
+
+    assert raised.value.description == MEMBERSHIP_BEYOND_MSG.format(details=MEMBERSHIP_GROUP_PART.format(
+        group_id=SHARED_GROUP_ID, beyond=MEMBERSHIP_RIGHTS_PART.format(names=[UNHELD_RIGHT])))
