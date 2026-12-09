@@ -1,8 +1,8 @@
 <dg-modal
     icon="fas fa-user-shield"
-    eyebrow="Right"
+    eyebrow="Permission"
     [title]="$safeNavigationMigration(right?.label)"
-    subtitle="Groups that hold this right"
+    subtitle="Groups that hold this permission"
     (dismiss)="activeModal.dismiss('Cross click')">
 
     <cmdb-table [id]="'right-groups-table'" [columns]="columns" [items]="right.groups"

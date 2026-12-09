@@ -20,16 +20,16 @@ import { ChangeDetectionStrategy, Component, inject, input, OnDestroy } from '@a
 import { NgbModal, NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 
 import { RightOverview } from '../../../models/right';
-import { RightGroupsModalComponent } from '../../modals/right-groups-modal/right-groups-modal.component';
+import { PermissionGroupsModalComponent } from '../../modals/permission-groups-modal/permission-groups-modal.component';
 
 @Component({
-    selector: 'cmdb-right-table-groups-cell',
-    templateUrl: './right-table-groups-cell.component.html',
-    styleUrls: ['./right-table-groups-cell.component.scss'],
+    selector: 'cmdb-permission-table-groups-cell',
+    templateUrl: './permission-table-groups-cell.component.html',
+    styleUrls: ['./permission-table-groups-cell.component.scss'],
     changeDetection: ChangeDetectionStrategy.OnPush,
     standalone: false
 })
-export class RightTableGroupsCellComponent implements OnDestroy {
+export class PermissionTableGroupsCellComponent implements OnDestroy {
 
   public readonly right = input.required<RightOverview>();
 
@@ -42,7 +42,7 @@ export class RightTableGroupsCellComponent implements OnDestroy {
   private modalRef: NgbModalRef;
 
   public openGroupListModal(): void {
-    this.modalRef = this.modalService.open(RightGroupsModalComponent, {
+    this.modalRef = this.modalService.open(PermissionGroupsModalComponent, {
       size: 'lg',
       windowClass: 'dg-modal-window',
       backdropClass: 'dg-modal-window-backdrop'

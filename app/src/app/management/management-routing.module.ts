@@ -58,13 +58,18 @@ const routes: Routes = [
         loadChildren: () => import('./groups/groups.module').then(m => m.GroupsModule)
     },
     {
-        path: 'rights',
+        path: 'permissions',
         canActivateChild: [PermissionGuard],
         data: {
-            breadcrumb: 'Rights',
+            breadcrumb: 'Permissions',
             right: 'base.user-management.group.view'
         },
-        loadChildren: () => import('./rights/rights.module').then(m => m.RightsModule)
+        loadChildren: () => import('./permissions/permissions.module').then(m => m.PermissionsModule)
+    },
+    {
+        path: 'rights',
+        redirectTo: 'permissions',
+        pathMatch: 'full'
     }
 ];
 
