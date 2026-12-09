@@ -69,3 +69,43 @@ describe('PermissionService.canAccess', () => {
         expect(service.canAccess(['base.framework.object.delete'], ['delete'], 'delete')).toBeFalse();
     });
 });
+
+
+describe('PermissionService.canAccessAny', () => {
+    let service: PermissionService;
+
+    function grant(...names: string[]): void {
+        service.storeUserRights(names.map(name => ({ name }) as Right));
+    }
+
+    beforeEach(() => {
+        service = new PermissionService({} as ApiCallService);
+    });
+
+    afterEach(() => service.clearUserRightStorage());
+
+    it('needs only one of the named rights', () => {
+        grant('base.isms.risk.view');
+
+        expect(service.canAccessAny(['base.isms.threat.view', 'base.isms.risk.view'])).toBeTrue();
+        expect(service.canAccessAny(['base.isms.threat.view', 'base.isms.report.view'])).toBeFalse();
+    });
+
+    it('accepts a wildcard right on a parent', () => {
+        grant('base.isms.*');
+
+        expect(service.canAccessAny(['base.isms.risk.view'])).toBeTrue();
+    });
+
+    it('does not let a wildcard reach a sibling area', () => {
+        grant('base.isms.risk.*');
+
+        expect(service.canAccessAny(['base.isms.riskAssessment.view'])).toBeFalse();
+    });
+
+    it('refuses an empty right list', () => {
+        grant('base.*');
+
+        expect(service.canAccessAny([])).toBeFalse();
+    });
+});
