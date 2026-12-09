@@ -400,6 +400,34 @@ class TestFindDefaultValueErrors:
 
         assert len(find_default_errors(CODE_FIELD, 'x' * (TEXT_VALUE_MAX_LENGTH + 1), rule)) == 2
 
+    def test_the_default_key_is_judged_like_the_value(self) -> None:
+        """The form reads ``default`` ahead of ``value`` - a javascript: link there is refused too"""
+        field: dict[str, Any] = {'type': FieldType.LINK.value, 'name': 'a-link', 'default': 'javascript:alert(1)'}
+
+        assert find_default_value_errors([field]) == {
+            'a-link': [FieldDefaultError.NOT_A_LINK.format(field='a-link', problem=UrlProblem.SCHEME.value)]}
+
+    def test_a_good_default_key_passes(self) -> None:
+        """A safe address, or nothing"""
+        assert find_default_value_errors([
+            {'type': FieldType.LINK.value, 'name': 'a-link', 'default': 'https://example.com'},
+            {'type': FieldType.LINK.value, 'name': 'b-link', 'default': None, 'value': ''}]) == {}
+
+    def test_one_message_when_both_keys_break_the_same_rule(self) -> None:
+        """The same default under both spellings is named once"""
+        field: dict[str, Any] = {'type': FieldType.LINK.value, 'name': 'a-link', 'value': 'javascript:x',
+                                 'default': 'javascript:x'}
+
+        assert len(find_default_value_errors([field])['a-link']) == 1
+
+    def test_each_key_breaking_a_different_rule_is_named(self) -> None:
+        """value over the cap, default no web address"""
+        field: dict[str, Any] = {'type': FieldType.LINK.value, 'name': 'a-link',
+                                 'value': 'https://example.com/' + 'x' * LINK_VALUE_MAX_LENGTH,
+                                 'default': 'javascript:x'}
+
+        assert len(find_default_value_errors([field])['a-link']) == 2
+
 
 # -------------------------------------------------------------------------------------------------------------------- #
 #                                                 the link shape                                                       #

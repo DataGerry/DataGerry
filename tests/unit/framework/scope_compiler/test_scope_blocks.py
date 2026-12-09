@@ -52,6 +52,7 @@ from cmdb.errors.scope_compiler import ScopeResolutionError
 NOW: datetime = datetime(2026, 11, 25, tzinfo=timezone.utc)
 PERSON: dict[str, str] = {'user': 'person'}
 GROUPS: dict[str, str] = {'user': 'groups'}
+ME: dict[str, str] = {'user': 'me'}
 OWNER: ScopeField = ScopeField('person', selectable=frozenset({'PERSON'}))
 TEAM: ScopeField = ScopeField(MULTIPLE_PERSON_KIND, selectable=frozenset({'PERSON', 'PERSON_GROUP'}))
 
@@ -80,9 +81,15 @@ class TestShape:
         ({'field': 'o', 'op': 'equals', 'value': {'user': 'admin'}},
          ScopeMessage.BAD_TOKEN.value.format(position=1, value='{"user": "admin"}')),
         ({'field': 'o', 'op': 'not_equals', 'value': PERSON},
-         ScopeMessage.TOKEN_NOT_FOR_OPERATOR.value.format(position=1)),
+         ScopeMessage.TOKEN_NOT_FOR_OPERATOR.value.format(position=1, token='person')),
+        ({'field': 'author_id', 'op': 'contains', 'value': ME},
+         ScopeMessage.ME_NOT_FOR_OPERATOR.value.format(position=1)),
         ({'field': 'o', 'op': 'in', 'value': [PERSON]},
-         ScopeMessage.NOT_A_SCALAR.value.format(position=1, value='{"user": "person"}')),
+         ScopeMessage.TOKEN_IN_LIST.value.format(position=1, token='person')),
+        ({'field': 'author_id', 'op': 'in', 'value': [ME, 1]},
+         ScopeMessage.TOKEN_IN_LIST.value.format(position=1, token='me')),
+        ({'field': 'o', 'op': 'in', 'value': [{'user': 'admin'}]},
+         ScopeMessage.NOT_A_SCALAR.value.format(position=1, value='{"user": "admin"}')),
         ({'related_to': 0}, ScopeMessage.BAD_RELATED_TO.value.format(position=1)),
         ({'related_to': 'srv'}, ScopeMessage.BAD_RELATED_TO.value.format(position=1)),
         ({'related_to': 9, 'relation': True}, ScopeMessage.BAD_RELATED_TO.value.format(position=1)),
@@ -91,8 +98,8 @@ class TestShape:
                                                                                  keys=['related_to', 'within'])),
         ({'relation': 2}, ScopeMessage.UNKNOWN_KEYS.value.format(position=1, keys=['relation'])),
     ], ids=['zero', 'boolean', 'a-name', 'no-prefix', 'bad-prefix', 'two-keys', 'unknown-token', 'token-negation',
-            'token-in-a-list', 'related-zero', 'related-a-name', 'relation-boolean', 'relation-null',
-            'related-and-within', 'relation-alone'])
+            'me-contains', 'token-in-a-list', 'me-in-a-list', 'unknown-token-in-a-list', 'related-zero',
+            'related-a-name', 'relation-boolean', 'relation-null', 'related-and-within', 'relation-alone'])
     def test_malformed_blocks(self, block: dict[str, Any], expected: str) -> None:
         """Named by position"""
         assert scope_shape_problems([block]) == [expected]

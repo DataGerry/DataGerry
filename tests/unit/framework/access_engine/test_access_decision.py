@@ -18,7 +18,8 @@ Unit tests for cmdb.framework.access_engine.access_decision
 
 Each operation is judged on its states - view and delete the stored object, create the new one, edit both; a missing
 state is a caller's mistake (ValueError). A denied Type answers the scope step with that Type; a write changing a field
-the granting roles may not write answers the field step with the refused names - an unchanged form passes. A Type
+the granting roles may not write answers the field step with the refused names - an unchanged form passes, and so does
+an edit only filling an empty field with its declared default (the Type's defaults read only then). A Type
 nothing grants is denied (deny by default); an administrator is allowed every operation on every Type by the
 administrator step and writes every field but a system one. A trace names the granting assignments; can() reads the
 grants once
@@ -307,6 +308,81 @@ def test_decide_takes_the_changed_fields_it_is_handed() -> None:
     assert decide(GRANTS, EDIT, state, dict(state), changed=['hostname']) == AccessDecision(
         False, EDIT, FIELD_CLASS, ROUTER_TYPE_ID, ('hostname',))
     assert decide(GRANTS, EDIT, state, dict(state), changed=[]).allowed
+
+
+DEFAULT_HOST: str = 'srv-default'
+EDITOR: CmdbUser = CmdbUser(public_id=51, user_name='editor', active=True, group_ids=[USER_GROUP_ID])
+
+
+@pytest.fixture(name='defaults')
+def fixture_defaults(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+    """The routers' hostname declares a default; the grants are GRANTS (no regular field written on routers)"""
+    read = MagicMock(return_value={'hostname': DEFAULT_HOST})
+    monkeypatch.setattr(access_decision, 'load_grants', lambda _reader: GRANTS)
+    monkeypatch.setattr(access_decision, 'type_field_defaults', read)
+
+    return read
+
+
+class TestDefaultFills:
+    """A form fills the declared default into a field an API or import write left empty"""
+
+    @pytest.mark.parametrize('stored', [None, '', []], ids=['null', 'empty-text', 'empty-list'])
+    def test_filling_the_default_writes_no_field(self, defaults: MagicMock, stored: Any) -> None:
+        """Allowed without the right to write the field - the Type's defaults read for it"""
+        decision = can(EDITOR, EDIT, before=_object(ROUTER_TYPE_ID, stored),
+                       after=_object(ROUTER_TYPE_ID, DEFAULT_HOST), field_classes={})
+
+        assert decision.allowed
+        defaults.assert_called_once_with(EDITOR, ROUTER_TYPE_ID)
+
+    def test_a_missing_entry_filled_with_the_default_writes_no_field(self, defaults: MagicMock) -> None:
+        """The stored object has no entry at all"""
+        before: dict[str, Any] = {'public_id': 61, 'type_id': ROUTER_TYPE_ID, 'fields': []}
+
+        assert can(EDITOR, EDIT, before=before, after=_object(ROUTER_TYPE_ID, DEFAULT_HOST), field_classes={}).allowed
+
+    def test_another_value_is_a_write(self, defaults: MagicMock) -> None:
+        """Empty before, not the default after"""
+        decision = can(EDITOR, EDIT, before=_object(ROUTER_TYPE_ID, None), after=_object(ROUTER_TYPE_ID, 'mine'),
+                       field_classes={})
+
+        assert decision == AccessDecision(False, EDIT, FIELD_CLASS, ROUTER_TYPE_ID, ('hostname',))
+
+    def test_a_stored_value_changed_to_the_default_is_a_write(self, defaults: MagicMock) -> None:
+        """Not empty before - no Type read needed"""
+        decision = can(EDITOR, EDIT, before=_object(ROUTER_TYPE_ID, 'old'),
+                       after=_object(ROUTER_TYPE_ID, DEFAULT_HOST), field_classes={})
+
+        assert decision.refused_fields == ('hostname',)
+        defaults.assert_not_called()
+
+    def test_a_field_without_a_default_is_a_write(self, defaults: MagicMock) -> None:
+        """The Type declares none for it"""
+        defaults.return_value = {}
+
+        assert not can(EDITOR, EDIT, before=_object(ROUTER_TYPE_ID, None), after=_object(ROUTER_TYPE_ID, DEFAULT_HOST),
+                       field_classes={}).allowed
+
+    def test_only_the_filled_field_is_exempt(self, defaults: MagicMock) -> None:
+        """Beside it, another changed field still counts"""
+        decision = can(EDITOR, EDIT, before=_object(ROUTER_TYPE_ID, None, {'note': 'a'}),
+                       after=_object(ROUTER_TYPE_ID, DEFAULT_HOST, {'note': 'b'}), field_classes={})
+
+        assert decision.refused_fields == ('note',)
+
+    def test_an_allowed_edit_reads_no_default(self, defaults: MagicMock) -> None:
+        """Servers write regular fields - nothing refused, nothing to exempt"""
+        assert can(EDITOR, EDIT, before=_object(SERVER_TYPE_ID, None), after=_object(SERVER_TYPE_ID, DEFAULT_HOST),
+                   field_classes={}).allowed
+        defaults.assert_not_called()
+
+    def test_a_create_is_judged_as_before(self, defaults: MagicMock) -> None:
+        """Create fills defaults on the server - the client's values are its own"""
+        decision = can(EDITOR, CREATE, after=_object(SERVER_TYPE_ID, DEFAULT_HOST), field_classes={})
+
+        assert decision.allowed
+        defaults.assert_not_called()
 
 
 class TestRefusalMessage:

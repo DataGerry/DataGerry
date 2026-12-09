@@ -49,7 +49,7 @@ from cmdb.framework.section_templates.global_template_reconcile import (
     reconcile_type_with_global_templates,
     resolve_global_templates,
 )
-from cmdb.framework.object_field_value_rules import find_default_value_errors
+from cmdb.framework.object_field_value_rules import DEFAULT_VALUE_KEYS, find_default_value_errors
 from cmdb.framework.object_icon_values import store_icon_defaults
 from cmdb.models.type_model.type_structure_rules import TypeStructure, read_type_structure
 from cmdb.interface.rest_api.routes.importer_routes.importer_type_constants import (
@@ -154,8 +154,8 @@ def clear_invalid_field_defaults(type_entry: Any) -> list[str]:
     A default is what every new object of the Type starts from, and it has to pass its field's own rules
     (the text / textarea cap, the field's ``regex``) - the type routes refuse one that does not. An upload
     is repaired instead of refused: the default belonged to the system the type came from, and a field
-    without a default is an ordinary state to start in. Only the default is dropped; the field and its
-    rules stay
+    without a default is an ordinary state to start in. Only the default is dropped - each spelling of it
+    (``value``, ``default``) the rules refuse, the other kept; the field and its rules stay
 
     Args:
         type_entry (Any): A single entry of the uploaded payload, modified in place
@@ -182,10 +182,30 @@ def clear_invalid_field_defaults(type_entry: Any) -> list[str]:
 
         if name in errors:
             LOGGER.warning("[clear_invalid_field_defaults] Dropping an unusable default: %s", '; '.join(errors[name]))
-            field[FieldKey.VALUE.value] = None
+
+            for key in _refused_default_keys(field):
+                field[key] = None
+
             cleared.append(name)
 
     return cleared
+
+
+def _refused_default_keys(field: dict[str, Any]) -> list[str]:
+    """
+    The spellings of a field's default its own value rules refuse - each judged alone, the field's rules depend on the
+    field only
+
+    Args:
+        field (dict[str, Any]): A field definition whose default is refused
+
+    Returns:
+        list[str]: The refused keys among ``DEFAULT_VALUE_KEYS``
+    """
+    others: dict[str, Any] = {key: value for key, value in field.items() if key not in DEFAULT_VALUE_KEYS}
+
+    return [key for key in DEFAULT_VALUE_KEYS
+            if key in field and find_default_value_errors([{**others, key: field[key]}])]
 
 
 def clear_dangling_ci_explorer_label(type_entry: Any) -> str | None:

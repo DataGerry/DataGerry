@@ -29,11 +29,13 @@ Every route answers a log in one shape, the model's (`serialize_object_log`), wh
 read as a stored document, its snapshot masked for the caller (`logs_snapshot_helper.mask_log_snapshots`).
 
 It also holds the read rule every log route applies: **a log is read through the caller's access rules for the
-type of the object it records**, by the `type_id` the writer stamps on it - which is what still judges a log once its
-object is gone. The lists pass the caller's READ to the manager (the access engine's filter then matches `type_id`),
-a single log is judged by `is_log_readable` / `abort_unless_log_readable` with the same denial (a gone or absent type
-denied unless the caller holds every Type), and the logs of an existing object the caller may not read are refused
-like the object itself (`objects_access_helper.read_object_or_abort`).
+object it records** - by the `type_id` the writer stamps on it where the caller holds that Type in full, and else by the
+object itself as it is stored now, where a conditional assignment opens it to the caller. A log of a gone object of a
+Type held only conditionally stays hidden (fail closed: no object state is left to judge the condition on). The lists
+narrow their criteria by the access engine's `object_record_scope_filter`, a single log is judged by `is_log_readable` /
+`abort_unless_log_readable` with the same rule (a gone or absent type denied unless the caller holds every Type), and
+the logs of an existing object the caller may not read are refused like the object itself
+(`objects_access_helper.read_object_or_abort`).
 
 NOTE the caller's ``filter`` collection parameter is NOT merged into the query here - it is parsed by
 the route decorator and then ignored, which is a known gap, not a decision this helper makes on
@@ -46,9 +48,9 @@ from flask import Request, abort
 from werkzeug import Response
 
 from cmdb.database.database_constants import QUERY_TIME_LIMIT_MS
-from cmdb.manager import LogsManager, UsersManager
+from cmdb.manager import LogsManager, ObjectsManager, UsersManager
 from cmdb.manager.query_builder import BuilderParameters
-from cmdb.utils import Builder
+from cmdb.utils import Builder, is_strict_int
 from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
 
 from cmdb.models.user_model import CmdbUser
@@ -56,7 +58,10 @@ from cmdb.models.object_model import CmdbObject
 from cmdb.models.log_model.log_action_enum import LogAction
 from cmdb.models.log_model.cmdb_object_log import CmdbObjectLog
 from cmdb.models.log_model.object_log_constants import OBJECT_LOG_TYPE
-from cmdb.framework.access_engine import denied_types
+from cmdb.errors.security import AccessDeniedError
+from cmdb.errors.manager import BaseManagerGetError
+from cmdb.errors.manager.objects_manager import ObjectsManagerGetError
+from cmdb.framework.access_engine import denied_types, object_record_scope_filter
 from cmdb.models.access_model import AccessControlPermission, ScopeOperation
 from cmdb.interface.rest_api.responses import GetMultiResponse
 from cmdb.interface.rest_api.routes.routes_helper import read_boolean_value, request_wants_body
@@ -316,7 +321,8 @@ def build_object_logs_response(logs_manager: LogsManager,
 
     Shared by every CmdbLog list endpoint: each only differs by the ``query`` it passes, so the
     iterate -> serialize -> GetMultiResponse assembly lives here once. Every list is read through the
-    caller's access rules: a log whose stamped type the caller may not view is neither returned nor counted.
+    caller's access rules: a log the caller may not view - by its stamped Type, or by its object where a conditional
+    assignment opens it - is neither returned nor counted.
     When the request sets ``?include_users=true`` the ``results`` payload becomes ``{logs, users}`` - the same paginated
     envelope (total/count/pager) with the referenced users resolved server-side under ``users`` so the
     frontend does not fetch each log's user separately. Without the flag the payload stays the plain
@@ -335,8 +341,14 @@ def build_object_logs_response(logs_manager: LogsManager,
     """
     builder_params = BuilderParameters(query, params.limit, params.skip, params.sort, params.order)
 
-    # The access stage matches the type each log is stamped with, ahead of the paging
-    iteration_result = logs_manager.iterate(builder_params, request_user, AccessControlPermission.READ)
+    # The access rule narrows the criteria both the page and its count read: the stamped Type, or the logged object
+    access_criteria: dict[str, Any] = object_record_scope_filter(request_user, ScopeOperation.VIEW,
+                                                                 LogKey.OBJECT_ID.value)
+
+    if access_criteria:
+        builder_params.add_criteria(access_criteria)
+
+    iteration_result = logs_manager.iterate(builder_params)
     logs = [serialize_object_log(log) for log in iteration_result.results]
     # What each snapshot shows of other objects, judged for the caller
     mask_log_snapshots(logs, request_user)
@@ -362,24 +374,40 @@ def build_object_logs_response(logs_manager: LogsManager,
 
 def is_log_readable(log: dict[str, Any], request_user: CmdbUser) -> bool:
     """
-    Decides whether the caller may read one log, by the type the log is stamped with
+    Decides whether the caller may read one log: by the Type the log is stamped with, else by its object
 
-    The same decision the list routes' filter makes (``access_engine.scope_filter``): hidden when the caller may not
-    view objects of its type. A log without a type (one the backfill could not attribute) or of a type that no longer
-    exists is denied unless the caller holds every Type, like an object of a gone Type. Reads the
-    caller's grants only (once per request), no Type
+    The same decision the list routes' filter makes (``access_engine.object_record_scope_filter``): readable when the
+    caller views objects of its Type in full, or may view the logged object as it is stored now (a conditional
+    assignment matching it). A log without a type (one the backfill could not attribute) or of a type that no longer
+    exists is denied unless the caller holds every Type, like an object of a gone Type; so is a log of a gone object of
+    a Type held only conditionally
 
     Args:
         log (dict[str, Any]): The stored log document
         request_user (CmdbUser): The caller
 
     Raises:
-        BaseManagerGetError: When the caller's grants could not be read
+        BaseManagerGetError: When the caller's grants or the logged object could not be read
 
     Returns:
         bool: True when the caller may read the log
     """
-    return not denied_types(request_user, ScopeOperation.VIEW).denies(log.get(LogKey.TYPE_ID.value))
+    if not denied_types(request_user, ScopeOperation.VIEW).denies(log.get(LogKey.TYPE_ID.value)):
+        return True
+
+    object_id: Any = log.get(LogKey.OBJECT_ID.value)
+
+    if not is_strict_int(object_id):
+        return False
+
+    objects_manager: ObjectsManager = ManagerProvider.get_manager(ManagerType.OBJECTS, request_user)
+
+    try:
+        return objects_manager.get_object(object_id, request_user, AccessControlPermission.READ) is not None
+    except AccessDeniedError:
+        return False
+    except ObjectsManagerGetError as err:
+        raise BaseManagerGetError(err) from err
 
 
 def abort_unless_log_readable(log: dict[str, Any], request_user: CmdbUser) -> None:

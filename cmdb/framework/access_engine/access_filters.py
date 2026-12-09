@@ -26,7 +26,8 @@ conditional assignment (its Types AND its compiled scope) beside the Types grant
 on the full grants - ``denied_types`` / ``denied_type_ids`` / ``record_scope_filter`` treat a Type
 held only conditionally as denied (fail closed: the id-list paths, history and the other collections) -
 except the "on some objects" answers: ``permitted_types_criteria`` (the Type lists), ``type_reachable``,
-``unreachable_type_ids`` and ``operations_on_types`` (``allowed_operations``)
+``unreachable_type_ids`` and ``operations_on_types`` (``allowed_operations``), and ``object_record_scope_filter``,
+which opens a record naming an object (an object log) wherever the user may access that object
 
 **Read failures**: every function here answers a failed read of the grants, the Types or a conditional assignment's
 references as a ``BaseManagerGetError`` carrying it (``engine_read_errors``) - the error its callers wrap
@@ -271,6 +272,47 @@ def record_scope_filter(user: CmdbUser, operations: ScopeOperation | Iterable[Sc
         return object_criteria(denied)
 
     return no_object_criteria() if denied.denies(type_id) else {}
+
+
+@as_manager_read_error
+def object_record_scope_filter(user: CmdbUser, operations: ScopeOperation | Iterable[ScopeOperation],
+                               object_key: str) -> dict[str, Any]:
+    """
+    The filter on a record that names an object beside its stamped ``type_id`` (an object log): the records of the
+    Types granted in full, and the records of every object the user may perform the operations on through a
+    conditional assignment - that object judged as it is stored now. A record of a gone object of a Type held only
+    conditionally stays denied (fail closed), as ``record_scope_filter`` decides it
+
+    Args:
+        user (CmdbUser): The user the request is made for
+        operations (ScopeOperation | Iterable[ScopeOperation]): The operation, or every operation that must be held
+        object_key (str): The record's key holding the object's public_id
+
+    Raises:
+        ValueError: When no operation is given
+        BaseManagerGetError: When the grants, a conditional assignment's references or the objects' ids could not
+            be read
+
+    Returns:
+        dict[str, Any]: The filter - empty when nothing is denied
+    """
+    listed: list[ScopeOperation] = operation_list(operations)
+    by_type: dict[str, Any] = record_scope_filter(user, listed)
+
+    if not by_type or not any(load_grants(user).conditional_entries(operation) for operation in listed):
+        return by_type
+
+    # The objects of the Types not granted in full that a conditional assignment opens
+    conditional_objects: dict[str, Any] = {'$and': [{'$nor': [by_type]}, scope_filter(user, listed)]}
+    objects_manager: ObjectsManager = ManagerProvider.get_manager(ManagerType.OBJECTS, user)
+    object_ids: list[int] = sorted(
+        public_id for public_id in objects_manager.get_distinct(CmdbObjectKey.PUBLIC_ID.value, conditional_objects)
+        if is_strict_int(public_id))
+
+    if not object_ids:
+        return by_type
+
+    return {'$or': [by_type, {object_key: {'$in': object_ids}}]}
 
 
 @as_manager_read_error

@@ -63,7 +63,7 @@ ALLOWED_CALLERS: dict[tuple[str, str], str] = {
     ('interface/rest_api/routes/relation_routes/relations_helper.py', 'hidden_types_from'):
         'only when no conditional assignment grants VIEW - the stamped Types then decide exactly',
     ('interface/rest_api/routes/framework_routes/cmdb_logs/logs_helper.py', 'denied_types'):
-        'object logs are history: judged by the stamped Type',
+        'a single object log: its stamped Type held in full opens it at once - else the logged object decides',
     ('interface/view_denial_answer.py', 'denied_types'):
         'object-relation logs (history) and webhook delivery events (a ledger) are judged by their stamped Types',
     ('manager/types_manager.py', 'denied_type_ids'):

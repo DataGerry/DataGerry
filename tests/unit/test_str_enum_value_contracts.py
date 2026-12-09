@@ -461,6 +461,7 @@ VALUE_CONTRACTS: list[tuple[type[Enum], dict[str, str]]] = [
         'REF_TYPES': 'ref_types',
         'OPTIONS': 'options',
         'VALUE': 'value',
+        'DEFAULT': 'default',
         'SUMMARIES': 'summaries',
         'OPTION_TYPE': 'option_type',
         'SELECTABLE': 'selectable',

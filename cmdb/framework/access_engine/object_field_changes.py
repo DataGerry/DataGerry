@@ -84,6 +84,36 @@ def changed_field_names(before: Mapping[str, Any] | None, after: Mapping[str, An
     return sorted(name for name in old.keys() | new.keys() if not _same_values(old.get(name, {}), new.get(name, {})))
 
 
+def filled_values(before: Mapping[str, Any] | None, after: Mapping[str, Any] | None,
+                  names: list[str]) -> dict[str, list[Any]]:
+    """
+    The fields among the named ones that an edit only fills: every place whose value differs was empty in the stored
+    state - with the values the edit puts there
+
+    Args:
+        before (Mapping[str, Any] | None): The stored object
+        after (Mapping[str, Any] | None): The object as it would be stored
+        names (list[str]): The changed field names
+
+    Returns:
+        dict[str, list[Any]]: ``{name: the new values at its differing places}`` for every field only filled
+    """
+    old: dict[str, dict[tuple[Any, Any], Any]] = field_values(before)
+    new: dict[str, dict[tuple[Any, Any], Any]] = field_values(after)
+    filled: dict[str, list[Any]] = {}
+
+    for name in names:
+        old_places: dict[tuple[Any, Any], Any] = old.get(name, {})
+        new_places: dict[tuple[Any, Any], Any] = new.get(name, {})
+        differing: list[tuple[Any, Any]] = [place for place in old_places.keys() | new_places.keys()
+                                            if not same_value(old_places.get(place), new_places.get(place))]
+
+        if differing and all(is_value_missing(old_places.get(place)) for place in differing):
+            filled[name] = [new_places.get(place) for place in differing]
+
+    return filled
+
+
 def same_value(old: Any, new: Any) -> bool:
     """
     Whether two field values are the same - two empty values are

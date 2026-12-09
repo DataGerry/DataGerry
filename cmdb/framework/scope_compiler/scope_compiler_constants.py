@@ -264,7 +264,14 @@ class ScopeMessage(BaseStrEnum):
     BAD_TOKEN = (
         "Condition {position}: a user token is {{user: person}}, {{user: groups}} or {{user: me}} - not {value}!"
     )
-    TOKEN_NOT_FOR_OPERATOR = "Condition {position}: a user token stands only in 'equals', 'in' or 'contains'!"
+    TOKEN_NOT_FOR_OPERATOR = (
+        "Condition {position}: the user token {{user: {token}}} stands only in 'equals', 'in' or 'contains'!"
+    )
+    ME_NOT_FOR_OPERATOR = "Condition {position}: the user token {{user: me}} stands only in 'equals' or 'in'!"
+    TOKEN_IN_LIST = (
+        "Condition {position}: the user token {{user: {token}}} is the whole value, never inside a list - compare "
+        "with the token alone, and grant the other values through an assignment of their own!"
+    )
     NOW_NOT_FOR_OPERATOR = (
         "The field '{field}' is compared with '{token}' only by lt, lte, gt, gte or between - today is "
         "{{days_ago: 0}}!"

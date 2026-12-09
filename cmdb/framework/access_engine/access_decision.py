@@ -28,6 +28,9 @@ matches - judged in memory (``scope_matcher``) on each judged state, so an edit 
 user's scope nor into it from outside; the changed fields are judged against the assignments matching each judged
 state - an edit writes a field only where the stored and the new state both allow it, so moving an object into a wider
 scope does not unlock what the stored state forbids
+
+An edit that only **fills an empty field with its declared default** does not write that field: a form fills the default
+into a field an API or import write left empty and sends it back unchanged by the user (``_without_default_fills``)
 """
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -39,6 +42,7 @@ from cmdb.models.type_model.field_key_enum import FieldKey
 from cmdb.models.user_model import CmdbUser
 from cmdb.framework.access_engine.edit_stamp_states import with_stored_edit_stamp
 from cmdb.framework.access_engine.field_class_lookup import classes_of_fields, type_field_classes
+from cmdb.framework.access_engine.field_default_lookup import type_field_defaults
 from cmdb.framework.access_engine.engine_read_errors import as_manager_read_error
 from cmdb.framework.access_engine.access_engine_constants import (
     FieldAccess,
@@ -52,7 +56,7 @@ from cmdb.framework.access_engine.access_engine_constants import (
 )
 from cmdb.framework.access_engine.access_grants import AccessGrants
 from cmdb.framework.access_engine.access_grants_reads import load_grants
-from cmdb.framework.access_engine.object_field_changes import changed_field_names
+from cmdb.framework.access_engine.object_field_changes import changed_field_names, filled_values, same_value
 from cmdb.framework.access_engine.scope_evaluation import ConditionalGrant, ScopeEvaluation, load_scope_evaluation
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -254,6 +258,36 @@ def _written_names(operation: ScopeOperation, before: Mapping[str, Any] | None,
     return changed_field_names(before if operation is ScopeOperation.EDIT else None, after)
 
 
+def _without_default_fills(user: CmdbUser, before: Mapping[str, Any] | None, after: Mapping[str, Any] | None,
+                           changed: list[str]) -> list[str]:
+    """
+    An edit's changed fields without those it only fills with their declared default - each place that differs was
+    empty in the stored state and holds the field's default now. Asked only for an edit refused for its fields; the
+    Type's defaults are read only when a field is filled at all
+
+    Args:
+        user (CmdbUser): The user the request is made for (the Type is read for it)
+        before (Mapping[str, Any] | None): The stored object
+        after (Mapping[str, Any] | None): The object as it would be stored
+        changed (list[str]): The changed field names
+
+    Raises:
+        TypesManagerGetError | BaseManagerGetError: When the Type's defaults could not be read
+
+    Returns:
+        list[str]: The changed field names the edit writes, ascending
+    """
+    filled: dict[str, list[Any]] = filled_values(before, after, changed)
+
+    if not filled:
+        return changed
+
+    defaults: dict[str, Any] = type_field_defaults(user, (after or {}).get(CmdbObjectKey.TYPE_ID.value))
+
+    return [name for name in changed if not (name in filled and name in defaults and all(
+        same_value(defaults[name], value) for value in filled[name]))]
+
+
 def _distinct_states(states: list[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     """
     The judged states, a state given twice as the very same object judged once - an edit asked "as kept" (the render's
@@ -422,8 +456,16 @@ def can(user: CmdbUser, operation: ScopeOperation, before: Mapping[str, Any] | N
     changed: list[str] = _written_names(operation, before, after) if operation in FIELD_WRITING_OPERATIONS else []
     classes: Mapping[str, str] = field_classes if field_classes is not None else type_field_classes(
         user, (after or {}).get(CmdbObjectKey.TYPE_ID.value)) if changed else {}
+    decision: AccessDecision = decide(grants, operation, before, after, trace, evaluation, classes, changed)
 
-    return decide(grants, operation, before, after, trace, evaluation, classes, changed)
+    # Only an edit refused for its fields asks whether some of them were only filled with their default
+    if operation is ScopeOperation.EDIT and decision.refused_fields:
+        written: list[str] = _without_default_fills(user, before, after, changed)
+
+        if written != changed:
+            decision = decide(grants, operation, before, after, trace, evaluation, classes, written)
+
+    return decision
 
 
 @as_manager_read_error
