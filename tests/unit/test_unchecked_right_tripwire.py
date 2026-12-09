@@ -43,6 +43,8 @@ import pytest
 import cmdb
 from cmdb.models.right_model.all_rights import ALL_RIGHTS_FLAT
 from cmdb.models.right_model.right_constants import GLOBAL_RIGHT_IDENTIFIER
+
+from tests.utils.source_tree import parse_source, python_files, source_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 PROJECT_ROOT: Path = Path(__file__).resolve().parents[2]
@@ -86,7 +88,7 @@ def scanned_sources() -> list[str]:
         list[str]: One source per module
     """
     return [
-        path.read_text(encoding='utf-8') for path in sorted(CMDB_ROOT.rglob('*.py'))
+        source_of(path) for path in python_files(CMDB_ROOT)
         if not any(path.is_relative_to(excluded) for excluded in EXCLUDED_PATHS)
     ]
 
@@ -100,7 +102,7 @@ def _constant_assignments(module: Any) -> set[str]:
 
     names: set[str] = set()
 
-    for node in ast.parse(Path(source_file).read_text(encoding='utf-8')).body:
+    for node in parse_source(source_of(Path(source_file))).body:
         targets: list[ast.expr] = node.targets if isinstance(node, ast.Assign) else \
             [node.target] if isinstance(node, ast.AnnAssign) else []
         names.update(target.id for target in targets if isinstance(target, ast.Name))
@@ -186,7 +188,7 @@ def source_uses(source: str, rights: set[str]) -> tuple[set[str], set[Holder]]:
         tuple[set[str], set[Holder]]: The rights named by a literal that is no definition's value, and every
             ``(owner, attribute)`` / ``(None, name)`` the module references
     """
-    tree: ast.AST = ast.parse(source)
+    tree: ast.AST = parse_source(source)
     definitions: set[int] = _defined_values(tree)
     literals: set[str] = set()
     references: set[Holder] = set()

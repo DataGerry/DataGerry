@@ -34,6 +34,8 @@ import cmdb
 from cmdb.manager.rights_manager import RightsManager
 from cmdb.models.right_model.framework_rights import ObjectRight
 from cmdb.models.right_model.right_constants import GLOBAL_RIGHT_IDENTIFIER, ObjectRightName
+
+from tests.utils.source_tree import python_files, source_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 EXPECTED_WILDCARD: str = '*'
@@ -88,8 +90,8 @@ class TestNoModuleSpellsAnObjectRight:
         """Every surface guarded by an object right names it through ObjectRightName - the frozen updates aside"""
         offenders: list[str] = [
             f'{path.relative_to(CMDB_ROOT)}:{number}'
-            for path in sorted(CMDB_ROOT.rglob('*.py')) if path != ENUM_MODULE and UPDATER_ROOT not in path.parents
-            for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), start=1)
+            for path in python_files(CMDB_ROOT) if path != ENUM_MODULE and UPDATER_ROOT not in path.parents
+            for number, line in enumerate(source_of(path).splitlines(), start=1)
             if OBJECT_RIGHT_LITERAL.search(line)
         ]
 

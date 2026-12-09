@@ -16,9 +16,10 @@
 """
 HTTP routes for the CmdbUserGroup resource
 
-Six endpoints: POST / (create), GET|HEAD / (list), GET|HEAD /<id> (single), GET /<id>/usage (where the group is
-still used - the delete's pre-check), PUT|PATCH /<id> (update), DELETE /<id> (delete with optional
-user-redistribution). Every endpoint requires an
+Seven endpoints: POST / (create), GET|HEAD / (list), GET|HEAD /<id> (single), GET /<id>/usage (where the group is
+still used - the delete's pre-check), PUT|PATCH /<id> (update), PATCH /<id>/members (add and remove users - the user
+edit right at ApiLevel.SUPER_ADMIN, since it writes the users), DELETE /<id> (delete with optional
+user-redistribution). Every other endpoint requires an
 authenticated user with API level ADMIN; per-route ``protect`` decorators check the matching
 ``base.user-management.group.*`` right. Both writes accept only right names the right tree knows
 and store them in one form, as name strings in tree order (``GroupsManager.canonical_right_names`` on
@@ -63,6 +64,7 @@ from cmdb.framework.person_sync.sync_engine import (
 )
 from cmdb.models.group_model import ADMIN_GROUP_ID, CmdbUserGroup, GroupDeleteMode, GroupKey
 from cmdb.models.user_model import CmdbUser
+from cmdb.models.security_models.auth_settings_constants import AUTH_SETTINGS_ID
 from cmdb.class_schema.write_schema_helper import build_write_schema
 from cmdb.interface.blueprints import APIBlueprint
 from cmdb.interface.rest_api.responses.response_parameters import (
@@ -79,6 +81,7 @@ from cmdb.interface.route_utils import (
 from cmdb.interface.rest_api.api_level_enum import ApiLevel
 
 from cmdb.interface.rest_api.responses import (
+    DefaultResponse,
     DeleteSingleResponse,
     UpdateSingleResponse,
     InsertSingleResponse,
@@ -97,7 +100,10 @@ from cmdb.errors.manager.users_manager import (
     UsersManagerGetError,
 )
 
-from cmdb.interface.rest_api.routes.user_management_routes.users_constants import ASSIGN_ADMIN_GROUP_ACTION
+from cmdb.interface.rest_api.routes.user_management_routes.users_constants import (
+    ASSIGN_ADMIN_GROUP_ACTION,
+    UserAccessRight,
+)
 from cmdb.interface.rest_api.routes.user_management_routes.users_helper import abort_unless_administrator
 from cmdb.interface.rest_api.routes.user_management_routes.person_sync_hook_helper import (
     sync_regrouped_users,
@@ -112,6 +118,10 @@ from cmdb.interface.rest_api.routes.user_management_routes.cmdb_groups.groups_co
     GROUPS_COLLECTION_ROUTE,
     GROUP_ITEM_ROUTE,
     GROUP_USAGE_ROUTE,
+    GROUP_MEMBERS_ROUTE,
+    GROUP_MEMBERS_SCHEMA,
+    GROUP_MEMBERS_UNDO_INCOMPLETE_MSG,
+    GroupMembersKey,
     GROUP_ADMIN_MEMBER_MSG,
     GROUP_CREATED_NOT_READABLE_MSG,
     GROUP_DELETE_UNDO_INCOMPLETE_MSG,
@@ -123,6 +133,15 @@ from cmdb.interface.rest_api.routes.user_management_routes.cmdb_groups.group_usa
     abort_if_group_in_use,
     add_access_usage,
     read_group_usage,
+)
+from cmdb.interface.rest_api.routes.user_management_routes.cmdb_groups.group_members_helper import (
+    MembersChange,
+    abort_if_in_both,
+    abort_if_unknown_users,
+    judge_members_change,
+    ldap_managed_ids,
+    split_members_change,
+    write_members_change,
 )
 from cmdb.interface.rest_api.routes.user_management_routes.cmdb_groups.groups_helper import (
     abort_if_protected_group,
@@ -462,6 +481,83 @@ def update_cmdb_user_group(public_id: int, data: dict[str, Any], request_user: C
         return UpdateSingleResponse(CmdbUserGroup.to_json(group)).make_response()
     except GroupsManagerGetError as err:
         LOGGER.error("[update_cmdb_user_group] %s", err, exc_info=True)
+        abort_on_manager_error(err, f"Failed to retrieve the UserGroup with ID:{public_id}!")
+
+# ------------------------------------------------------ MEMBERS -------------------------------------------------------
+
+@groups_blueprint.route(GROUP_MEMBERS_ROUTE, methods=['PATCH'])
+@insert_request_user
+@verify_api_access(required_api_level=ApiLevel.SUPER_ADMIN)
+@groups_blueprint.protect(auth=True, right=UserAccessRight.EDIT.value)
+@groups_blueprint.validate(GROUP_MEMBERS_SCHEMA)
+@handle_route_errors("while changing the members of the UserGroup with ID:{public_id}")
+def patch_cmdb_user_group_members(public_id: int, data: dict[str, Any], request_user: CmdbUser) -> Response:
+    """
+    HTTP ``PATCH`` route adding users to a CmdbUserGroup and taking users out of it - ``{add: [...], remove: [...]}``
+
+    Writes the users' ``group_ids``, so it asks what changing a user's groups asks: the user edit right and
+    ApiLevel.SUPER_ADMIN. All or nothing: the whole change is judged first (``judge_members_change``) and every
+    refused user named in one answer; the writes touch only this group in each list and are taken back, with the
+    users' persons, when the person sync fails. A user already where the change would put them is reported, not
+    refused, so a retry is harmless
+
+    Status codes:
+        200 OK: ``{group_id, added, removed, unchanged, ldap_managed}`` - ``ldap_managed`` names the changed users
+            whose membership their next LDAP login replaces
+        400 BAD_REQUEST: The body fails the schema, names a user both to add and to remove or a user that does not
+            exist, a user cannot take the change (its only group, the group limit, the bootstrap administrator), or
+            the administrator group would be left without an active member
+        403 FORBIDDEN: A non-administrator adds to the administrator group or changes an administrator's groups, or
+            the group holds more than the caller
+        404 NOT_FOUND: No group with the given public_id exists
+        500: A read or write failed, the person sync failed (everything taken back), or an unexpected error
+
+    Args:
+        public_id (int): public_id of the CmdbUserGroup
+        data (dict[str, Any]): The users to add and to remove
+        request_user (CmdbUser): User making the request (injected by ``@insert_request_user``)
+
+    Returns:
+        Response: ``DefaultResponse`` carrying what changed
+    """
+    try:
+        groups_manager: GroupsManager = ManagerProvider.get_manager(ManagerType.GROUPS, request_user)
+        users_manager: UsersManager = ManagerProvider.get_manager(ManagerType.USERS, request_user)
+
+        if not groups_manager.group_exists(public_id):
+            abort(404, f"The UserGroup with ID:{public_id} was not found!")
+
+        add: set[int] = set(data.get(GroupMembersKey.ADD.value) or [])
+        remove: set[int] = set(data.get(GroupMembersKey.REMOVE.value) or [])
+        abort_if_in_both(add, remove)
+
+        stored: dict[int, CmdbUser] = users_manager.get_user_lookup(sorted(add | remove)) if add | remove else {}
+        abort_if_unknown_users(add | remove, stored)
+
+        change: MembersChange = split_members_change(public_id, add, remove, stored)
+        judge_members_change(request_user, users_manager, public_id, change, stored)
+
+        settings_manager: SettingsManager = ManagerProvider.get_manager(ManagerType.SETTINGS, request_user)
+        ldap_managed: list[int] = ldap_managed_ids(
+            public_id, [stored[user_id] for user_id in change.added + change.removed],
+            settings_manager.get_all_values_from_section(AUTH_SETTINGS_ID, default={}),
+        )
+
+        if change.added or change.removed:
+            def _change_and_sync(ledger: WriteLedger, context: SyncContext) -> SyncResult:
+                write_members_change(ledger, users_manager, public_id, change)
+
+                # The changed users' persons follow their groups
+                return sync_regrouped_users(context, ledger, sorted(change.added + change.removed), [])
+
+            write_with_person_sync(request_user, _change_and_sync, GROUP_MEMBERS_UNDO_INCOMPLETE_MSG)
+
+        return DefaultResponse(change.answer(public_id, ldap_managed)).make_response()
+    except UsersManagerGetError as err:
+        LOGGER.error("[patch_cmdb_user_group_members] UsersManagerGetError: %s", err, exc_info=True)
+        abort_on_manager_error(err, f"Failed to retrieve the users named for the UserGroup with ID:{public_id}!")
+    except GroupsManagerGetError as err:
+        LOGGER.error("[patch_cmdb_user_group_members] GroupsManagerGetError: %s", err, exc_info=True)
         abort_on_manager_error(err, f"Failed to retrieve the UserGroup with ID:{public_id}!")
 
 # --------------------------------------------------- CRUD - DELETE -------------------------------------------------- #

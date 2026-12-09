@@ -47,6 +47,8 @@ from pathlib import Path
 import pytest
 # A clean module is the exact value [] - asserting it (not falsiness) shows every violation on failure
 # pylint: disable=use-implicit-booleaness-not-comparison
+
+from tests.utils.source_tree import parse_source, python_files, source_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 REPO_ROOT: Path = Path(__file__).resolve().parents[2]
@@ -73,9 +75,9 @@ BARE_COLLECTIONS: frozenset[str] = frozenset({'dict', 'list', 'tuple', 'set', 'f
 NONE_ADMITTING_NAMES: frozenset[str] = frozenset({'Any', 'Optional'})
 
 
-def _scanned_files() -> list[Path]:
+def _scanned_files() -> tuple[Path, ...]:
     """Every Python module under SCANNED_ROOT, sorted"""
-    return sorted(SCANNED_ROOT.rglob('*.py'))
+    return python_files(SCANNED_ROOT)
 
 
 def _relative(path: Path) -> str:
@@ -89,7 +91,7 @@ def current_violations() -> dict[str, list[str]]:
 
     for path in _scanned_files():
         label: str = _relative(path)
-        violations: list[str] = find_violations(path.read_text(encoding='utf-8'), label)
+        violations: list[str] = find_violations(source_of(path), label)
 
         if violations:
             found[label] = violations
@@ -99,7 +101,7 @@ def current_violations() -> dict[str, list[str]]:
 
 def read_baseline() -> dict[str, int]:
     """The checked-in baseline: module path -> number of violations still allowed"""
-    return json.loads(BASELINE_PATH.read_text(encoding='utf-8'))
+    return json.loads(source_of(BASELINE_PATH))
 
 
 def write_baseline() -> dict[str, int]:
@@ -215,7 +217,7 @@ def find_violations(source: str, label: str) -> list[str]:
         list[str]: One ``<label>:<line> <function>: <rule>`` message per violation, in source order
     """
     violations: list[str] = []
-    tree: ast.Module = ast.parse(source)
+    tree: ast.Module = parse_source(source)
 
     for node in ast.walk(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):

@@ -43,17 +43,22 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Test with pytest
-        run: pytest tests --html=pytest_report_py${{ matrix.python-version }}-modb-${{ matrix.mongodb-version }}.html --self-contained-html
+      # One run answers both: the test report and the coverage report
+      - name: Test with pytest and coverage
+        run: >-
+          pytest tests
+          --html=pytest_report_py${{ matrix.python-version }}-modb-${{ matrix.mongodb-version }}.html --self-contained-html
+          --cov=cmdb --cov-config=.coveragerc
+          --cov-report=html:cov-html_py${{ matrix.python-version }}-modb-${{ matrix.mongodb-version }}
       - name: Archive pytest reports
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: pytest-reports
           path: pytest_report_py${{ matrix.python-version }}-modb-${{ matrix.mongodb-version }}.html
         continue-on-error: true
-      - name: Coverage pytest
-        run: pytest tests --cov=cmdb --cov-config=.coveragerc --cov-report=html:cov-html_py${{ matrix.python-version }}-modb-${{ matrix.mongodb-version }}
       - name: Archive pytest coverage reports
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: pytest-coverate-reports

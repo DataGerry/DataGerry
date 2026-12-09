@@ -30,6 +30,8 @@ import ast
 from pathlib import Path
 
 import pytest
+
+from tests.utils.source_tree import parse_source, source_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 CMDB_ROOT: Path = Path(__file__).resolve().parents[2] / 'cmdb'
@@ -73,7 +75,7 @@ def runtime_transport_imports(source: str) -> list[int]:
     Returns:
         list[int]: One line number per offending import, in source order
     """
-    tree: ast.Module = ast.parse(source)
+    tree: ast.Module = parse_source(source)
     annotation_only: set[int] = {
         id(inner) for node in ast.walk(tree) if _is_type_checking_block(node) for inner in ast.walk(node)
     }
@@ -105,7 +107,7 @@ class TestTheScan:
         offenders: list[str] = [
             f'{path.relative_to(CMDB_ROOT.parent)}:{line}'
             for path in _lower_layer_modules()
-            for line in runtime_transport_imports(path.read_text(encoding='utf-8'))
+            for line in runtime_transport_imports(source_of(path))
         ]
 
         assert not offenders, offenders

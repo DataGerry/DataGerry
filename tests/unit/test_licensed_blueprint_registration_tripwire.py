@@ -32,6 +32,7 @@ from pathlib import Path
 from flask import Blueprint
 
 from cmdb.interface.rest_api.init_rest_api import licensed_blueprint_groups
+from tests.utils.source_tree import parse_source, python_files, source_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 TESTS_ROOT: Path = Path(__file__).resolve().parents[1]
@@ -82,7 +83,7 @@ def direct_registrations(source: str, licensed_names: frozenset[str]) -> list[in
         list[int]: The line of every ``<app>.register_blueprint(<licensed blueprint>, ...)`` call
     """
     return sorted(
-        node.lineno for node in ast.walk(ast.parse(source))
+        node.lineno for node in ast.walk(parse_source(source))
         if isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)
         and node.func.attr == REGISTER_METHOD
@@ -120,11 +121,12 @@ app.register_blueprint(url_prefix='/x')
 def test_no_test_registers_a_licensed_blueprint_directly() -> None:
     """Every licensed blueprint a test mounts goes through ``register_as_the_factory_does``"""
     licensed_names: frozenset[str] = licensed_blueprint_names()
-    modules: list[Path] = [path for path in sorted(TESTS_ROOT.rglob('*.py')) if path != HELPER_MODULE]
+    modules: list[Path] = [path for path in python_files(TESTS_ROOT) if path != HELPER_MODULE]
+    # A registration names the method, so a module without it is not parsed
     offenders: list[str] = [
         f'{path.relative_to(TESTS_ROOT)}:{line}'
-        for path in modules
-        for line in direct_registrations(path.read_text(encoding='utf-8'), licensed_names)
+        for path in modules if REGISTER_METHOD in source_of(path)
+        for line in direct_registrations(source_of(path), licensed_names)
     ]
 
     assert len(modules) >= MIN_SCANNED_MODULES

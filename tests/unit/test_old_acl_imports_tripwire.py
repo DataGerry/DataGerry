@@ -32,6 +32,8 @@ from functools import cache
 from pathlib import Path
 
 import pytest
+
+from tests.utils.source_tree import parse_source, source_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 CMDB_ROOT: Path = Path(__file__).resolve().parents[2] / 'cmdb'
@@ -60,7 +62,7 @@ def _imported_modules(source: str) -> set[str]:
     """
     imported: set[str] = set()
 
-    for node in ast.walk(ast.parse(source)):
+    for node in ast.walk(parse_source(source)):
         if isinstance(node, ast.Import):
             imported.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.module:
@@ -96,7 +98,7 @@ def _importers(module: str) -> frozenset[str]:
         frozenset[str]: Their paths relative to cmdb/
     """
     return frozenset(path.relative_to(CMDB_ROOT).as_posix() for path in CMDB_ROOT.rglob('*.py')
-                     if _imports(path.read_text(encoding='utf-8'), module))
+                     if _imports(source_of(path), module))
 
 
 def test_the_acl_package_is_gone() -> None:

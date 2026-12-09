@@ -37,6 +37,9 @@ from cmdb.interface.rest_api.routes.webhook_routes import webhook_destination, w
 from cmdb.interface.rest_api.routes.webhook_routes.webhook_constants import WEBHOOK_NO_RESPONSE_CODE
 # -------------------------------------------------------------------------------------------------------------------- #
 
+# How often the test server looks for its shutdown - the default half second is waited out on every teardown
+RECEIVER_POLL_SECONDS: float = 0.05
+
 LOOPBACK: str = '127.0.0.1'
 LOOPBACK_NETWORK: str = '127.0.0.0/8'
 REDIRECT_STATUS: int = 307
@@ -63,7 +66,7 @@ def _receiver(answer_status: int = 200, location: str | None = None) -> tuple[HT
             """Silent"""
 
     server = HTTPServer((LOOPBACK, 0), _Handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(target=server.serve_forever, kwargs={'poll_interval': RECEIVER_POLL_SECONDS}, daemon=True).start()
 
     return server, received
 

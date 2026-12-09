@@ -25,9 +25,9 @@ The seed of the DocAPI reference tests: a root object whose document reads into 
 * DECOY - an object whose public_id is LOCATION_NODE_ID: a location field followed as an object reference would
   read this one instead of the location
 * a location node LOCATION_NODE_ID named LOCATION_NAME, a DEFAULT and an OBJECT (legacy) template reading every
-  value, and a member of the default user group (who may not read HIDDEN)
+  value, and a reader: a member of a group holding the object and the template view rights (who may not read HIDDEN)
 
-Everything is written straight into the collections, with the default user group granted VIEW on every type but HIDDEN
+Everything is written straight into the collections, with the reader's group granted VIEW on every type but HIDDEN
 """
 from datetime import datetime, timezone
 from typing import Any
@@ -36,10 +36,11 @@ from cmdb.database import MongoDatabaseManager
 from cmdb.framework.docapi.docapi_template.docapi_template import DocapiTemplate
 from cmdb.models.docapi_model.docapi_template_type_enum import DocapiTemplateType
 from cmdb.models.access_model import ScopeOperation
-from cmdb.models.group_model.group_constants import USER_GROUP_ID
+from cmdb.models.group_model import CmdbUserGroup
 from cmdb.models.location_model.cmdb_location import CmdbLocation
 from cmdb.models.location_model.location_constants import RootLocationDefault
 from cmdb.models.object_model import CmdbObject
+from cmdb.models.right_model.right_constants import ObjectRightName
 from cmdb.models.type_model import CmdbType
 from cmdb.models.type_model.field_type_enum import FieldType
 from cmdb.models.type_model.section_type_enum import SectionType
@@ -52,6 +53,9 @@ ROOT_TYPE_ID: int = 89601
 MID_TYPE_ID: int = 89602
 LEAF_TYPE_ID: int = 89603
 HIDDEN_TYPE_ID: int = 89604
+
+READER_GROUP_ID: int = 89605
+READER_RIGHTS: list[str] = [ObjectRightName.VIEW.value, 'base.docapi.template.view']
 
 ROOT_ID: int = 89611
 MID_ID: int = 89612
@@ -174,11 +178,14 @@ def _template_doc(public_id: int, template_type: DocapiTemplateType, body: str) 
 
 
 def seed(database_manager: MongoDatabaseManager, database_name: str) -> None:
-    """Writes the types, the objects, the location node, the two templates, the default-group user and its group's
+    """Writes the types, the objects, the location node, the two templates, the reader, its group and the group's
     VIEW grant."""
     purge(database_manager, database_name)
     database_manager.get_collection(CmdbType.COLLECTION, database_name).insert_many(_type_docs())
-    seed_type_access(database_manager.connector.client[database_name], USER_GROUP_ID, VISIBLE_TYPE_IDS,
+    database_manager.get_collection(CmdbUserGroup.COLLECTION, database_name).insert_one({
+        'public_id': READER_GROUP_ID, 'name': 'docref-reader', 'label': 'Doc refs reader', 'rights': READER_RIGHTS,
+    })
+    seed_type_access(database_manager.connector.client[database_name], READER_GROUP_ID, VISIBLE_TYPE_IDS,
                      [ScopeOperation.VIEW])
     database_manager.get_collection(CmdbObject.COLLECTION, database_name).insert_many([
         _object_doc(ROOT_ID, ROOT_TYPE_ID, ROOT_VALUE,
@@ -201,7 +208,7 @@ def seed(database_manager: MongoDatabaseManager, database_name: str) -> None:
         _template_doc(OBJECT_TEMPLATE_ID, DocapiTemplateType.OBJECT, OBJECT_TEMPLATE_BODY),
     ])
     database_manager.get_collection(CmdbUser.COLLECTION, database_name).insert_one({
-        'public_id': USER_ID, 'user_name': USER_NAME, 'active': True, 'group_ids': [USER_GROUP_ID],
+        'public_id': USER_ID, 'user_name': USER_NAME, 'active': True, 'group_ids': [READER_GROUP_ID],
         'registration_time': datetime.now(timezone.utc),
     })
 
@@ -218,8 +225,10 @@ def purge(database_manager: MongoDatabaseManager, database_name: str) -> None:
     database_manager.get_collection(DocapiTemplate.COLLECTION, database_name).delete_many(
         {'public_id': {'$in': ALL_TEMPLATE_IDS}})
     database_manager.get_collection(CmdbUser.COLLECTION, database_name).delete_many({'public_id': USER_ID})
+    database_manager.get_collection(CmdbUserGroup.COLLECTION, database_name).delete_many(
+        {'public_id': READER_GROUP_ID})
 
 
-def default_user() -> CmdbUser:
-    """The seeded member of the default user group - holds object view, may not read HIDDEN."""
-    return CmdbUser(public_id=USER_ID, user_name=USER_NAME, active=True, group_ids=[USER_GROUP_ID])
+def reader() -> CmdbUser:
+    """The seeded reader - holds object and template view, may not read HIDDEN."""
+    return CmdbUser(public_id=USER_ID, user_name=USER_NAME, active=True, group_ids=[READER_GROUP_ID])

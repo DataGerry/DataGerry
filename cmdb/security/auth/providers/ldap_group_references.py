@@ -35,7 +35,7 @@ from cmdb.security.auth.providers.ldap_constants import (
 )
 # -------------------------------------------------------------------------------------------------------------------- #
 
-__all__ = ['LdapGroupReference', 'as_group_id', 'ldap_group_references']
+__all__ = ['LdapGroupReference', 'as_group_id', 'ldap_group_references', 'ldap_synced_group_ids']
 
 
 @dataclass(frozen=True)
@@ -46,9 +46,12 @@ class LdapGroupReference:
     Attributes:
         value (Any): The group id as stored - an int when it is usable
         group_dn (str | None): The directory group DN of a mapping row; None for the default group
+        group_sync (bool): Whether the entry's group sync is on - then a login replaces the user's membership in
+            this group with what the directory says
     """
     value: Any
     group_dn: str | None = None
+    group_sync: bool = False
 
     @property
     def is_default(self) -> bool:
@@ -99,15 +102,34 @@ def ldap_group_references(auth_settings: Any) -> list[LdapGroupReference]:
         config = config if isinstance(config, dict) else {}
         default_group: Any = config.get(LdapConfigKey.DEFAULT_GROUP.value) or \
             LdapAuthenticationProviderConfig.DEFAULT_CONFIG_VALUES[LdapConfigKey.DEFAULT_GROUP.value]
-        references.append(LdapGroupReference(default_group))
-
         groups: Any = config.get(LdapConfigKey.GROUPS.value)
-        mapping: Any = groups.get(LdapGroupsKey.MAPPING.value) if isinstance(groups, dict) else None
+        groups = groups if isinstance(groups, dict) else {}
+        group_sync: bool = groups.get(LdapGroupsKey.ACTIVE.value) is True
+        references.append(LdapGroupReference(default_group, group_sync=group_sync))
+        mapping: Any = groups.get(LdapGroupsKey.MAPPING.value)
 
         for row in mapping if isinstance(mapping, list) else []:
             if isinstance(row, dict):
                 references.append(LdapGroupReference(
                     row.get(LdapGroupMappingKey.GROUP_ID.value), str(row.get(LdapGroupMappingKey.GROUP_DN.value) or ''),
+                    group_sync,
                 ))
 
     return references
+
+
+def ldap_synced_group_ids(auth_settings: Any) -> set[int]:
+    """
+    The groups whose membership a directory user's login replaces: those an LDAP entry with its group sync on names
+
+    Args:
+        auth_settings (Any): The auth settings section as stored
+
+    Returns:
+        set[int]: The usable group ids; empty while no LDAP entry syncs groups
+    """
+    synced: set[int | None] = {
+        as_group_id(reference.value) for reference in ldap_group_references(auth_settings) if reference.group_sync
+    }
+
+    return {group_id for group_id in synced if group_id is not None}

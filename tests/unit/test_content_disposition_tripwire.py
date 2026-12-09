@@ -25,6 +25,8 @@ Read with ``ast`` over every module under ``cmdb/``; docstrings are not code and
 """
 import ast
 from pathlib import Path
+
+from tests.utils.source_tree import parse_source, source_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 CMDB_ROOT: Path = Path(__file__).resolve().parents[2] / 'cmdb'
@@ -56,7 +58,7 @@ def hand_built_dispositions(source: str) -> list[int]:
         list[int]: Line numbers of every string literal naming ``Content-Disposition`` or starting an
             ``attachment;`` value, f-strings included
     """
-    tree = ast.parse(source)
+    tree = parse_source(source)
     prose: set[int] = _docstring_nodes(tree)
     found: list[int] = []
 
@@ -78,7 +80,7 @@ def test_no_module_builds_the_header_by_hand() -> None:
     offenders: list[str] = [
         f'{path.relative_to(CMDB_ROOT.parent)}:{line}'
         for path in modules
-        for line in hand_built_dispositions(path.read_text(encoding='utf-8'))
+        for line in hand_built_dispositions(source_of(path))
     ]
 
     assert len(modules) >= MIN_SCANNED_MODULES

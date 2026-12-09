@@ -114,8 +114,8 @@ class TestTheDefaultTemplate:
 
     def test_a_reference_the_caller_may_not_read_is_empty(self, database_manager, database_name,
                                                           template_input) -> None:
-        """The default user group may not read HIDDEN: nothing of it reaches the template"""
-        _generate(database_manager, database_name, seed.DEFAULT_TEMPLATE_ID, seed.default_user())
+        """The reader may not read HIDDEN: nothing of it reaches the template"""
+        _generate(database_manager, database_name, seed.DEFAULT_TEMPLATE_ID, seed.reader())
         fields: dict[str, Any] = template_input[-1]['root'][FIELDS]
 
         assert not fields[seed.HIDDEN_REF]
@@ -166,7 +166,7 @@ class TestTheObjectTemplate:
     def test_a_reference_the_caller_may_not_read_is_empty(self, database_manager, database_name,
                                                           template_input) -> None:
         """None, like an unset reference"""
-        _generate(database_manager, database_name, seed.OBJECT_TEMPLATE_ID, seed.default_user())
+        _generate(database_manager, database_name, seed.OBJECT_TEMPLATE_ID, seed.reader())
 
         assert template_input[-1][FIELDS][seed.HIDDEN_REF] is None
         assert seed.HIDDEN_VALUE not in repr(template_input[-1])
@@ -176,12 +176,12 @@ class TestTheResolversOwnReadsAreScoped:
     """
     The resolver loads what no prefetch held in one query per level - through the caller's READ ACL
 
-    Asked directly, so the load path is the one tested: the default user's group may not read HIDDEN's type
+    Asked directly, so the load path is the one tested: the reader's group may not read HIDDEN's type
     """
 
     def _resolver(self) -> DocumentReferenceResolver:
-        """A fresh resolver for the default user - nothing prefetched, so every id goes through the load"""
-        user: CmdbUser = seed.default_user()
+        """A fresh resolver for the reader - nothing prefetched, so every id goes through the load"""
+        user: CmdbUser = seed.reader()
 
         return DocumentReferenceResolver(user, ManagerProvider.get_manager(ManagerType.OBJECTS, user))
 
