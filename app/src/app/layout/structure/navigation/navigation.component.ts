@@ -37,6 +37,7 @@ import { OnboardingTourService } from '../../onboarding-tour/services/onboarding
 import { LoaderService } from 'src/app/core/services/loader.service';
 import { AccessDataRulesTabsService } from 'src/app/settings/access-data-rules/services/access-data-rules-tabs.service';
 import { PermissionService } from 'src/app/modules/auth/services/permission.service';
+import { ISMS_AREA_RIGHTS } from 'src/app/toolbox/isms/utils/isms-rights.utils';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 declare global {
@@ -91,6 +92,11 @@ export class NavigationComponent implements OnInit {
     /** Hides the Framework menu when none of its entries is reachable. */
     public get canOpenFrameworkMenu(): boolean {
         return this.frameworkMenuRights.some(right => this.permissionService.canAccess([right]));
+    }
+
+
+    public get canOpenIsms(): boolean {
+        return this.permissionService.canAccessAny(ISMS_AREA_RIGHTS);
     }
 
 

@@ -109,6 +109,12 @@ export class PermissionService {
     }
 
 
+    /** At least one of the rights, directly or through a wildcard. */
+    public canAccessAny(rightNames: readonly string[]): boolean {
+        return rightNames.some(right => this.hasRight(right) || this.hasExtendedRight(right));
+    }
+
+
     /** Every right, plus the Type's allowed operations when requirements are given. */
     public canAccess(
         rightNames: string[],

@@ -464,7 +464,7 @@ export class RiskAssessmentAddComponent implements OnInit {
           impactCategories: this.impactCategorySrv.getImpactCategories({ ...baseParams, sort: 'sort' }),
           impacts: this.impactSrv.getImpacts({ ...baseParams, sort: 'calculation_basis' }),
           likelihoods: this.likelihoodSrv.getLikelihoods({ ...baseParams, sort: 'calculation_basis' }),
-          implementationStates: this.extendableOptionSrv.getExtendableOptionsByType('IMPLEMENTATION_STATE'),
+          implementationStates: this.extendableOptionSrv.getOptionLabelsByType('IMPLEMENTATION_STATE'),
           riskMatrix: this.riskMatrixSrv.getRiskMatrix(1),
           riskClasses: this.riskClassSrv.getRiskClasses(baseParams),
           controlMeasures   : this.controlMeasureSrv.getControlMeasures(baseParams)
@@ -477,7 +477,7 @@ export class RiskAssessmentAddComponent implements OnInit {
           this.allObjectGroups = res.objectGroups.results;
           this.impacts = res.impacts.results;
           this.likelihoods = res.likelihoods.results;
-          this.implementationStates = res.implementationStates.results;
+          this.implementationStates = res.implementationStates;
           this.riskMatrix = res.riskMatrix;
           this.riskClasses = res.riskClasses.results;
           this.allControlMeasures  = res.controlMeasures.results;

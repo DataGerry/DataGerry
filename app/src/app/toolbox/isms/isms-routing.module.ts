@@ -21,6 +21,8 @@ import { NgModule } from '@angular/core';
 import { RouterModule, Routes } from '@angular/router';
 
 import { PermissionGuard } from 'src/app/modules/auth/guards/permission.guard';
+import { allRightsGuard, anyRightGuard } from 'src/app/modules/auth/guards/rights.guard';
+import { CONTROL_ASSIGNMENT_LIST_RIGHTS, ISMS_CONFIGURE_RIGHTS, RISK_PAGE_RIGHTS } from './utils/isms-rights.utils';
 
 import { IsmsComponent } from './isms.component';
 import { OverviewComponent } from './overview/overview.component';
@@ -56,12 +58,16 @@ const routes: Routes = [
     // data: { breadcrumb: 'ISMS' },
     canActivateChild: [PermissionGuard],
     children: [
-      // The overview only reads the ISMS configuration status, which needs no right on the backend.
+      // The ISMS shell route already requires one of the ISMS rights.
       { path: '', component: OverviewComponent, data: { breadcrumb: 'Overview' } },
       { path: 'overview',  redirectTo: '' },
-      // The wizard spans six right families and each step gates itself, so a single route right
-      // would lock out anyone holding only some of them.
-      { path: 'configure', component: ConfigureComponent, data: { breadcrumb: 'Configure ISMS Settings' } },
+      // Each wizard step gates itself, so any one step's right opens the wizard.
+      {
+        path: 'configure',
+        component: ConfigureComponent,
+        canActivate: [anyRightGuard(ISMS_CONFIGURE_RIGHTS)],
+        data: { breadcrumb: 'Configure ISMS Settings' }
+      },
 
       /* ─────────── Threats ─────────── */
       {
@@ -130,16 +136,19 @@ const routes: Routes = [
           {
             path: 'add',
             component: RiskAddComponent,
+            canActivate: [allRightsGuard(RISK_PAGE_RIGHTS)],
             data: { breadcrumb: 'Add Risk', right: 'base.isms.risk.add' }
           },
           {
             path: 'edit',
             component: RiskAddComponent,
+            canActivate: [allRightsGuard(RISK_PAGE_RIGHTS)],
             data: { breadcrumb: 'Edit Risk', right: 'base.isms.risk.edit' }
           },
           {
             path: 'view',
             component: RiskAddComponent,
+            canActivate: [allRightsGuard(RISK_PAGE_RIGHTS)],
             data: { breadcrumb: 'View Risk', right: 'base.isms.risk.view' }
           }
         ]
@@ -180,16 +189,19 @@ const routes: Routes = [
           {
             path: 'view',
             component: ControlMeasureAssignmentAddComponent,
+            canActivate: [allRightsGuard(CONTROL_ASSIGNMENT_LIST_RIGHTS)],
             data: { breadcrumb: 'View Assign Control', right: 'base.isms.controlMeasureAssignment.view' }
           },
           {
             path: 'edit',
             component: ControlMeasureAssignmentAddComponent,
+            canActivate: [allRightsGuard(CONTROL_ASSIGNMENT_LIST_RIGHTS)],
             data: { breadcrumb: 'Edit Assign Control', right: 'base.isms.controlMeasureAssignment.edit' }
           },
           {
             path: 'add',
             component: ControlMeasureAssignmentAddComponent,
+            canActivate: [allRightsGuard(CONTROL_ASSIGNMENT_LIST_RIGHTS)],
             data: { breadcrumb: 'Assign Control', right: 'base.isms.controlMeasureAssignment.add' }
           }
         ]
@@ -197,6 +209,7 @@ const routes: Routes = [
       {
         path: 'risk_assessments/:riskId/control_measure_assignments',
         component: ControlMeasureAssignmentListComponent,
+        canActivate: [allRightsGuard(CONTROL_ASSIGNMENT_LIST_RIGHTS)],
         data: {
           breadcrumb: 'Assignments for Risk',
           right: 'base.isms.controlMeasureAssignment.view'
@@ -205,6 +218,7 @@ const routes: Routes = [
       {
         path: 'risk_assessments/:riskId/control_measure_assignments/add',
         component: ControlMeasureAssignmentAddComponent,
+        canActivate: [allRightsGuard(CONTROL_ASSIGNMENT_LIST_RIGHTS)],
         data: {
           breadcrumb: 'Add Assignment to Risk',
           right: 'base.isms.controlMeasureAssignment.add'
@@ -213,6 +227,7 @@ const routes: Routes = [
       {
         path: 'control_measures/:cmId/control_measure_assignments',
         component: ControlMeasureAssignmentListComponent,
+        canActivate: [allRightsGuard(CONTROL_ASSIGNMENT_LIST_RIGHTS)],
         data: {
           breadcrumb: 'Assignments for Control',
           right: 'base.isms.controlMeasureAssignment.view'
@@ -221,6 +236,7 @@ const routes: Routes = [
       {
         path: 'control_measures/:cmId/control_measure_assignments/add',
         component: ControlMeasureAssignmentAddComponent,
+        canActivate: [allRightsGuard(CONTROL_ASSIGNMENT_LIST_RIGHTS)],
         data: {
           breadcrumb: 'Add Assign Control',
           right: 'base.isms.controlMeasureAssignment.add'

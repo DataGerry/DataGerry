@@ -20,19 +20,19 @@
 import { NgModule } from '@angular/core';
 import { RouterModule, Routes } from '@angular/router';
 
-import { PermissionGuard } from 'src/app/modules/auth/guards/permission.guard';
+import { allRightsGuard } from 'src/app/modules/auth/guards/rights.guard';
+import { RISK_ASSESSMENT_PAGE_RIGHTS } from '../utils/isms-rights.utils';
 
 import { RiskAssessmentAddComponent } from './risk-assessment-add/risk-assessment-add.component';
 import { RiskAssessmentListComponent } from './risk-assesment-list/risk-assessment-list.component';
 
-// These routes are registered as siblings of the ISMS shell route, so they are not covered
-// by its canActivateChild and each one guards itself.
+// Siblings of the ISMS shell route, so each one guards itself.
 const routes: Routes = [
   /* ➜ CREATE ------------------------------------------------------------- */
   {
     path: 'risks/:riskId/risk-assessments/add',
     component: RiskAssessmentAddComponent,
-    canActivate: [PermissionGuard],
+    canActivate: [allRightsGuard(['base.isms.riskAssessment.add', ...RISK_ASSESSMENT_PAGE_RIGHTS])],
     data: {
       breadcrumb: 'Add Risk Assessment (Risk)',
       right: 'base.isms.riskAssessment.add'
@@ -41,7 +41,7 @@ const routes: Routes = [
   {
     path: 'objects/:objectId/risk-assessments/add',
     component: RiskAssessmentAddComponent,
-    canActivate: [PermissionGuard],
+    canActivate: [allRightsGuard(['base.isms.riskAssessment.add', ...RISK_ASSESSMENT_PAGE_RIGHTS])],
     data: {
       breadcrumb: 'Add Risk Assessment (Object)',
       right: 'base.isms.riskAssessment.add'
@@ -50,7 +50,7 @@ const routes: Routes = [
   {
     path: 'object-groups/:groupId/risk-assessments/add',
     component: RiskAssessmentAddComponent,
-    canActivate: [PermissionGuard],
+    canActivate: [allRightsGuard(['base.isms.riskAssessment.add', ...RISK_ASSESSMENT_PAGE_RIGHTS])],
     data: {
       breadcrumb: 'Add Risk Assessment (Group)',
       right: 'base.isms.riskAssessment.add'
@@ -61,7 +61,7 @@ const routes: Routes = [
   {
     path: 'risks/:riskId/risk-assessments',
     component: RiskAssessmentListComponent,
-    canActivate: [PermissionGuard],
+    canActivate: [allRightsGuard(['base.isms.riskAssessment.view', ...RISK_ASSESSMENT_PAGE_RIGHTS])],
     data: {
       breadcrumb: 'Risk Assessments (Risk)',
       right: 'base.isms.riskAssessment.view'
@@ -70,7 +70,7 @@ const routes: Routes = [
   {
     path: 'objects/:objectId/risk-assessments',
     component: RiskAssessmentListComponent,
-    canActivate: [PermissionGuard],
+    canActivate: [allRightsGuard(['base.isms.riskAssessment.view', ...RISK_ASSESSMENT_PAGE_RIGHTS])],
     data: {
       breadcrumb: 'Risk Assessments (Object)',
       right: 'base.isms.riskAssessment.view'
@@ -79,7 +79,7 @@ const routes: Routes = [
   {
     path: 'object-groups/:groupId/risk-assessments',
     component: RiskAssessmentListComponent,
-    canActivate: [PermissionGuard],
+    canActivate: [allRightsGuard(['base.isms.riskAssessment.view', ...RISK_ASSESSMENT_PAGE_RIGHTS])],
     data: {
       breadcrumb: 'Risk Assessments (Group)',
       right: 'base.isms.riskAssessment.view'
@@ -90,7 +90,7 @@ const routes: Routes = [
   {
     path: 'risks/:riskId/risk-assessments/edit/:id',
     component: RiskAssessmentAddComponent,
-    canActivate: [PermissionGuard],
+    canActivate: [allRightsGuard(['base.isms.riskAssessment.edit', ...RISK_ASSESSMENT_PAGE_RIGHTS])],
     data: {
       breadcrumb: 'Edit Risk Assessment (Risk)',
       right: 'base.isms.riskAssessment.edit'
@@ -99,7 +99,7 @@ const routes: Routes = [
   {
     path: 'objects/:objectId/risk-assessments/edit/:id',
     component: RiskAssessmentAddComponent,
-    canActivate: [PermissionGuard],
+    canActivate: [allRightsGuard(['base.isms.riskAssessment.edit', ...RISK_ASSESSMENT_PAGE_RIGHTS])],
     data: {
       breadcrumb: 'Edit Risk Assessment (Object)',
       right: 'base.isms.riskAssessment.edit'
@@ -108,7 +108,7 @@ const routes: Routes = [
   {
     path: 'object-groups/:groupId/risk-assessments/edit/:id',
     component: RiskAssessmentAddComponent,
-    canActivate: [PermissionGuard],
+    canActivate: [allRightsGuard(['base.isms.riskAssessment.edit', ...RISK_ASSESSMENT_PAGE_RIGHTS])],
     data: {
       breadcrumb: 'Edit Risk Assessment (Group)',
       right: 'base.isms.riskAssessment.edit'
@@ -119,7 +119,7 @@ const routes: Routes = [
   {
     path: 'risks/:riskId/risk-assessments/view/:id',
     component: RiskAssessmentAddComponent,
-    canActivate: [PermissionGuard],
+    canActivate: [allRightsGuard(['base.isms.riskAssessment.view', ...RISK_ASSESSMENT_PAGE_RIGHTS])],
     data: {
       breadcrumb: 'View Risk Assessment (Risk)',
       right: 'base.isms.riskAssessment.view'
@@ -128,7 +128,7 @@ const routes: Routes = [
   {
     path: 'objects/:objectId/risk-assessments/view/:id',
     component: RiskAssessmentAddComponent,
-    canActivate: [PermissionGuard],
+    canActivate: [allRightsGuard(['base.isms.riskAssessment.view', ...RISK_ASSESSMENT_PAGE_RIGHTS])],
     data: {
       breadcrumb: 'View Risk Assessment (Object)',
       right: 'base.isms.riskAssessment.view'
@@ -137,7 +137,7 @@ const routes: Routes = [
   {
     path: 'object-groups/:groupId/risk-assessments/view/:id',
     component: RiskAssessmentAddComponent,
-    canActivate: [PermissionGuard],
+    canActivate: [allRightsGuard(['base.isms.riskAssessment.view', ...RISK_ASSESSMENT_PAGE_RIGHTS])],
     data: {
       breadcrumb: 'View Risk Assessment (Group)',
       right: 'base.isms.riskAssessment.view'
@@ -148,7 +148,7 @@ const routes: Routes = [
   {
     path: 'risk-assessments/edit/:id',
     component: RiskAssessmentAddComponent,
-    canActivate: [PermissionGuard],
+    canActivate: [allRightsGuard(['base.isms.riskAssessment.edit', ...RISK_ASSESSMENT_PAGE_RIGHTS])],
     data: {
       breadcrumb: 'Edit Risk Assessment',
       right: 'base.isms.riskAssessment.edit'
@@ -157,7 +157,7 @@ const routes: Routes = [
   {
     path: 'risk-assessments/view/:id',
     component: RiskAssessmentAddComponent,
-    canActivate: [PermissionGuard],
+    canActivate: [allRightsGuard(['base.isms.riskAssessment.view', ...RISK_ASSESSMENT_PAGE_RIGHTS])],
     data: {
       breadcrumb: 'View Risk Assessment',
       right: 'base.isms.riskAssessment.view'
@@ -166,7 +166,7 @@ const routes: Routes = [
   {
     path: 'risk-assessments/add',
     component: RiskAssessmentAddComponent,
-    canActivate: [PermissionGuard],
+    canActivate: [allRightsGuard(['base.isms.riskAssessment.add', ...RISK_ASSESSMENT_PAGE_RIGHTS])],
     data: {
       breadcrumb: 'Add Risk Assessment',
       right: 'base.isms.riskAssessment.add'

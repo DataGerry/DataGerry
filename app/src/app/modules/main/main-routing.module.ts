@@ -20,6 +20,8 @@ import { Routes, RouterModule } from '@angular/router';
 
 import { AuthGuard } from '../auth/guards/auth.guard';
 import { PermissionGuard } from '../auth/guards/permission.guard';
+import { anyRightGuard } from '../auth/guards/rights.guard';
+import { ISMS_AREA_RIGHTS } from '../../toolbox/isms/utils/isms-rights.utils';
 import { premiumFeatureGuard } from '../../settings/license-management/premium-feature/premium-feature.guard';
 import { LicenseFeature } from '../../settings/license-management/models/license.model';
 
@@ -88,7 +90,7 @@ const routes: Routes = [
             breadcrumb: 'ISMS',
             premiumFeature: LicenseFeature.Isms
         },
-        canActivate: [AuthGuard, premiumFeatureGuard],
+        canActivate: [AuthGuard, anyRightGuard(ISMS_AREA_RIGHTS), premiumFeatureGuard],
         canActivateChild: [AuthGuard],
         loadChildren: () => import('../../toolbox/isms/isms.module').then(m => m.ISMSModule)
     },

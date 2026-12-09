@@ -437,13 +437,13 @@ export class ControlmeasuresListComponent implements OnInit {
 
     private loadImplementationStateOptions(): void {
         this.loaderService.show();
-        this.extendableOptionService.getExtendableOptionsByType('IMPLEMENTATION_STATE')
+        this.extendableOptionService.getOptionLabelsByType('IMPLEMENTATION_STATE')
             .pipe(
                 finalize(() => this.loaderService.hide()),
                 takeUntilDestroyed(this.destroyRef)
             )
             .subscribe({
-                next: res => this.implementationStateOptions.set(res.results ?? []),
+                next: res => this.implementationStateOptions.set(res),
                 error: () => this.toast.error('The implementation states could not be loaded.')
             });
     }

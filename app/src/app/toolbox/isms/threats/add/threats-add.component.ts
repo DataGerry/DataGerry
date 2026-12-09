@@ -32,6 +32,7 @@ import { OptionType } from 'src/app/toolbox/isms/models/option-type.enum';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { ExtendableOptionManagerComponent } from 'src/app/core/components/extendable_option_manager/extendable-option-manager.component';
 
+import { MANAGE_OPTION_RIGHTS } from '../../utils/isms-rights.utils';
 @Component({
     selector: 'app-threats-add',
     templateUrl: './threats-add.component.html',
@@ -40,6 +41,7 @@ import { ExtendableOptionManagerComponent } from 'src/app/core/components/extend
     standalone: false
 })
 export class ThreatsAddComponent implements OnInit {
+  public readonly manageOptionRights = [...MANAGE_OPTION_RIGHTS];
   private readonly fb = inject(FormBuilder);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
@@ -106,11 +108,11 @@ export class ThreatsAddComponent implements OnInit {
   /** Load the source (extendable options) data */
   private loadSourceOptions(): void {
     this.loaderService.show();
-    this.extendableOptionService.getExtendableOptionsByType(OptionType.THREAT_VULNERABILITY)
+    this.extendableOptionService.getOptionLabelsByType(OptionType.THREAT_VULNERABILITY)
       .pipe(finalize(() => this.loaderService.hide()))
       .subscribe({
         next: (res) => {
-          this.sourceOptions = res.results;
+          this.sourceOptions = res;
         },
         error: (err) => this.toast.error(err?.error?.message)
       });

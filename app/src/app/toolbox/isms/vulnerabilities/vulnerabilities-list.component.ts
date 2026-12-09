@@ -145,11 +145,11 @@ export class VulnerabilitiesListComponent implements OnInit {
     */
     loadSourceOptions(): void {
         this.loaderService.show();
-        this.extendableOptionService.getExtendableOptionsByType(OptionType.THREAT_VULNERABILITY)
+        this.extendableOptionService.getOptionLabelsByType(OptionType.THREAT_VULNERABILITY)
             .pipe(finalize(() => this.loaderService.hide()))
             .subscribe({
                 next: (res) => {
-                    this.sourceOptions = res.results;
+                    this.sourceOptions = res;
                 },
                 error: (err) => this.toast.error(err?.error?.message)
             });

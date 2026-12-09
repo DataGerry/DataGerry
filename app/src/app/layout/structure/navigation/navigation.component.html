@@ -172,6 +172,7 @@
                           <span>Automations</span>
                         </a>
                       </div>
+                      @if (canOpenIsms) {
                       <div class="col">
                         <a [routerLink]="['/isms']" class="dropdown-icon-item">
                           @if (isLocked(LicenseFeature.Isms)) {
@@ -181,6 +182,7 @@
                           <span>ISMS</span>
                         </a>
                       </div>
+                      }
                       @if (featurePreviewMode) {
                       <div class="col">
                         <a class="dropdown-icon-item" (click)="goToAiPromptPage()">

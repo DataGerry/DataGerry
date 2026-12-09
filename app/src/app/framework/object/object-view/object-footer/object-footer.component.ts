@@ -22,6 +22,7 @@ import { RenderResult } from '../../../models/cmdb-render';
 import { LicenseFeature } from 'src/app/settings/license-management/models/license.model';
 import { PremiumFeatureService } from 'src/app/settings/license-management/premium-feature/premium-feature.service';
 import { PermissionService } from 'src/app/modules/auth/services/permission.service';
+import { RISK_ASSESSMENT_RIGHTS } from 'src/app/toolbox/isms/utils/isms-rights.utils';
 
 const LOG_VIEW_RIGHT = 'base.framework.log.view';
 const RELATION_LOG_VIEW_RIGHT = 'base.framework.objectRelationLog.view';
@@ -45,21 +46,22 @@ type ObjectFooterTab =
 })
 export class ObjectFooterComponent implements OnChanges {
 
+  private readonly premiumFeatureService = inject(PremiumFeatureService);
+  private readonly permissionService = inject(PermissionService);
+
   public objectID: number;
   public readonly LicenseFeature = LicenseFeature;
 
-  public activeTab: ObjectFooterTab = 'risk-assessments';
+  public readonly canViewRiskAssessments = this.hasRight(RISK_ASSESSMENT_RIGHTS.view);
+  public readonly canViewLogs = this.hasRight(LOG_VIEW_RIGHT);
+  public readonly canViewRelationLogs = this.hasRight(RELATION_LOG_VIEW_RIGHT);
+
+  public activeTab: ObjectFooterTab = this.canViewRiskAssessments ? 'risk-assessments' : 'references';
 
   /** Tab panes mount on first activation so unopened tabs never fire their API calls. */
   private readonly mountedTabs = new Set<ObjectFooterTab>([this.activeTab]);
 
   private rr: RenderResult;
-
-  private readonly premiumFeatureService = inject(PremiumFeatureService);
-  private readonly permissionService = inject(PermissionService);
-
-  public readonly canViewLogs = this.hasRight(LOG_VIEW_RIGHT);
-  public readonly canViewRelationLogs = this.hasRight(RELATION_LOG_VIEW_RIGHT);
 
   /** Risk Assessments belong to ISMS; locked editions see a "Pro" placeholder instead of the list. */
   public get ismsAvailable(): boolean {
