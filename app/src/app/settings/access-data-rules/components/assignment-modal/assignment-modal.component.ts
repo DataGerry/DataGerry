@@ -314,7 +314,8 @@ export class AssignmentModalComponent implements OnInit {
         this.previewDialog.open(
             this.simulationRequestFor({ group_id, role_id, scope, description: '' }),
             this.describeAssignment(group_id, role_id),
-            this.typeLabels
+            this.typeLabels,
+            this.assignment !== null && this.assignment.group_id !== group_id
         );
     }
 

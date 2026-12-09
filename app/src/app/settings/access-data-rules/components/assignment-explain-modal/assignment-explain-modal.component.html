@@ -7,7 +7,8 @@
     <p class="explain-scope"><span class="explain-scope__label">Objects:</span> {{ scopeText }}</p>
   }
 
-  <app-assignment-simulation [state]="simulation()" [typeLabels]="typeLabels"></app-assignment-simulation>
+  <app-assignment-simulation [state]="simulation()" [typeLabels]="typeLabels" [groupChanged]="groupChanged">
+  </app-assignment-simulation>
 
   <app-button dgModalFooter variant="outline" tone="neutral" label="Close" type="button"
     (clicked)="activeModal.dismiss()">

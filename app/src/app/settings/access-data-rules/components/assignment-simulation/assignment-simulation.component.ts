@@ -41,6 +41,8 @@ export class AssignmentSimulationComponent {
     public readonly typeLabels = input<ReadonlyMap<number, string>>(new Map());
     /** What is missing before the assignment can be counted. */
     public readonly idleMessage = input('Pick a user group and a scope role to see which objects they would reach.');
+    /** A stored assignment moved to another group: the new group gains and the old group loses. */
+    public readonly groupChanged = input(false);
 
     public readonly detailTabs = SIMULATION_DETAIL_TABS;
     public readonly activeTab = signal<SimulationDetailTab>('types');
