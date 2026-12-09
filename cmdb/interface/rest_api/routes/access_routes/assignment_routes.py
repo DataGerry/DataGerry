@@ -30,7 +30,7 @@ from cmdb.manager import AccessAssignmentsManager, GroupsManager, LocationsManag
 from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
 from cmdb.framework.access_rules import AccessRuleMessage, RoleReader
 from cmdb.models.user_model import CmdbUser
-from cmdb.models.access_model import AccessAssignmentKey, CmdbAccessAssignment
+from cmdb.models.access_model import AccessAssignmentKey, CmdbAccessAssignment, HistoryKind
 from cmdb.utils import keep_omitted_keys
 from cmdb.interface.rest_api.routes.access_routes.access_delegation import (
     DelegatedRole,
@@ -44,7 +44,6 @@ from cmdb.interface.rest_api.routes.access_routes.access_payloads import (
     checked_scope,
     assignment_payload,
 )
-from cmdb.models.access_model import HistoryKind
 from cmdb.interface.blueprints import APIBlueprint
 from cmdb.interface.rest_api.routes.access_routes.access_history_helper import (
     ChangeContext,

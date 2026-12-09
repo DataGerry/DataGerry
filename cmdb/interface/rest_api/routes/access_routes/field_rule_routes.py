@@ -29,9 +29,8 @@ from werkzeug import Response
 from cmdb.manager import FieldRulesManager
 from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
 from cmdb.models.user_model import CmdbUser
-from cmdb.models.access_model import CmdbFieldRule, FieldRuleKey
+from cmdb.models.access_model import CmdbFieldRule, FieldRuleKey, HistoryKind
 from cmdb.framework.field_rules import FieldRuleMessage
-from cmdb.models.access_model import HistoryKind
 from cmdb.interface.blueprints import APIBlueprint
 from cmdb.interface.rest_api.routes.access_routes.access_history_helper import (
     ChangeContext,

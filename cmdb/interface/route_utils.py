@@ -896,6 +896,27 @@ def authenticate_api_key_request(required_api_level: ApiLevel | None) -> CmdbUse
     return request_user
 
 
+def abort_below_api_level(required_api_level: ApiLevel) -> None:
+    """
+    Holds a cloud API-key request to a level that only part of its body needs
+
+    A route's own level is checked by ``verify_api_access``; a route whose body may carry a change needing a higher
+    level (a group write carrying its members) asks for it here, once it knows the body does. Like the decorator it
+    judges the API-key channel only: on premise and for a Bearer token (the frontend) it passes
+
+    Args:
+        required_api_level (ApiLevel): The level the cloud API key must reach
+
+    Raises:
+        HTTPException: 403 when the key is below the level; 401 / 500 as listed in ``check_api_key_credentials``
+    """
+    if not current_app.cloud_mode or __get_request_auth_method() != AuthMethod.BASIC:
+        return
+
+    if not __check_api_level(check_api_key_credentials(), required_api_level):
+        abort(403, API_LEVEL_DENIED_MESSAGE)
+
+
 def check_api_key_credentials() -> dict[str, Any]:
     """
     Checks the request's HTTP Basic credentials and `x-api-key` with the Service Portal

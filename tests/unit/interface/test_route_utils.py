@@ -1555,6 +1555,39 @@ class TestRequestHeaderPrimitives:
 
 # ================================================= __check_api_level ================================================ #
 
+class TestAbortBelowApiLevel:
+    """``abort_below_api_level`` holds the cloud API-key channel to a level part of a body needs"""
+
+    @pytest.mark.parametrize('cloud_mode, headers', [(False, {'Authorization': BASIC_HEADER}),
+                                                     (True, {'Authorization': BEARER_HEADER})],
+                             ids=['on-premise', 'bearer'])
+    def test_other_channels_pass_and_ask_no_portal(self, cloud_mode: bool, headers: dict[str, str]) -> None:
+        """On premise and the frontend's token are not judged"""
+        with patch(f'{MODULE_PATH}.check_user_in_service_portal') as portal:
+            with stub_cmdb_app(cloud_mode=cloud_mode).test_request_context(headers=headers):
+                ru.abort_below_api_level(ApiLevel.SUPER_ADMIN)
+
+        portal.assert_not_called()
+
+    @pytest.mark.parametrize('reached', [True, False], ids=['reached', 'below'])
+    def test_an_api_key_is_held_to_the_level(self, reached: bool) -> None:
+        """The portal's answer compared with the level: below is a 403"""
+        user_instance = {'subscriptions': [{'database': 'db', 'api_level': 1}], 'api_level': 1}
+
+        with patch(f'{MODULE_PATH}.check_user_in_service_portal', return_value=user_instance), \
+             patch(f'{MODULE_PATH}.__check_api_level', return_value=reached) as level:
+            with stub_cmdb_app(cloud_mode=True).test_request_context(headers=API_KEY_BASIC_HEADERS):
+                if reached:
+                    ru.abort_below_api_level(ApiLevel.SUPER_ADMIN)
+                else:
+                    with pytest.raises(HTTPException) as raised:
+                        ru.abort_below_api_level(ApiLevel.SUPER_ADMIN)
+
+                    assert (raised.value.code, raised.value.description) == (403, ru.API_LEVEL_DENIED_MESSAGE)
+
+        level.assert_called_once_with(user_instance, ApiLevel.SUPER_ADMIN)
+
+
 class TestCheckApiLevel:
     """``__check_api_level`` compares a user's API level against the requirement."""
 

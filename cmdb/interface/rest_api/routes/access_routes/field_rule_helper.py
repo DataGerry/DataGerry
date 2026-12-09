@@ -24,6 +24,7 @@ Every problem goes into one 400. An update or a delete judges the rule as stored
 check route answers the judged rule with its object count per Type; the list narrowed to a user group answers the rules
 the group's own changes can trigger
 """
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from cmdb.manager import (
@@ -35,13 +36,21 @@ from cmdb.manager import (
     TypesManager,
 )
 from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
-from cmdb.models.access_model import ALL_TYPES, SYSTEM_FIELD_CLASS, AccessAssignmentKey, FieldRuleKey, ScopeRoleKey
+from cmdb.models.access_model import (
+    ALL_TYPES,
+    SYSTEM_FIELD_CLASS,
+    AccessAssignmentKey,
+    AccessControlPermission,
+    FieldRuleKey,
+    ScopeRoleKey,
+)
 from cmdb.models.group_model import in_administrator_group
 from cmdb.models.object_model import CmdbObjectKey
 from cmdb.models.type_model import TypeSchemaKey
 from cmdb.models.user_model import CmdbUser
 from cmdb.utils import keep_omitted_keys
 from cmdb.framework.access_engine import AccessGrants, load_grants
+from cmdb.framework.access_rules import rule_type_documents, type_documents
 from cmdb.framework.scope_compiler import is_object_key, scope_field_names
 from cmdb.framework.field_rules import (
     FieldRuleMessage,
@@ -65,9 +74,6 @@ __all__: list[str] = [
     'rules_of_group',
 ]
 
-# The parts of a Type a rule is judged against
-_TYPE_PROJECTION: dict[str, int] = {'_id': 0, TypeSchemaKey.PUBLIC_ID.value: 1, TypeSchemaKey.FIELDS.value: 1,
-                                    TypeSchemaKey.RENDER_META.value: 1}
 # The key of an object count group
 _GROUP_ID: str = '_id'
 _GROUP_COUNT: str = 'count'
@@ -138,7 +144,7 @@ def judged_rule(request_user: CmdbUser, rule: dict[str, Any], own_id: int | None
         dict[str, Any]: The rule with its ``set`` cast
     """
     types: TypesManager = ManagerProvider.get_manager(ManagerType.TYPES, request_user)
-    documents: list[dict[str, Any]] = _type_documents(types, rule.get(FieldRuleKey.TYPES.value))
+    documents: list[dict[str, Any]] = type_documents(types, rule.get(FieldRuleKey.TYPES.value))
     rule_types: Any = rule.get(FieldRuleKey.TYPES.value)
 
     if rule_types != ALL_TYPES:
@@ -180,14 +186,14 @@ def abort_unless_stored_rule_within_reach(request_user: CmdbUser, stored: dict[s
         return
 
     types: TypesManager = ManagerProvider.get_manager(ManagerType.TYPES, request_user)
-    documents: list[dict[str, Any]] = _type_documents(types, stored.get(FieldRuleKey.TYPES.value))
+    documents: list[dict[str, Any]] = type_documents(types, stored.get(FieldRuleKey.TYPES.value))
     abort_on_problems(reach_problems(load_grants(request_user), stored, documents,
                                      FieldRuleMessage.STORED_BEYOND_REACH))
 
 
 def rule_reach(request_user: CmdbUser, rule: dict[str, Any]) -> dict[str, Any]:
     """
-    What a judged rule reaches: per Type of the rule its object count, and the total
+    What a judged rule reaches: per Type of the rule the count of the objects the caller may view, and the total
 
     Args:
         request_user (CmdbUser): The caller
@@ -201,10 +207,12 @@ def rule_reach(request_user: CmdbUser, rule: dict[str, Any]) -> dict[str, Any]:
     """
     types: TypesManager = ManagerProvider.get_manager(ManagerType.TYPES, request_user)
     objects: ObjectsManager = ManagerProvider.get_manager(ManagerType.OBJECTS, request_user)
-    type_ids: list[int] = sorted(document[TypeSchemaKey.PUBLIC_ID.value] for document in _type_documents(
+    type_ids: list[int] = sorted(document[TypeSchemaKey.PUBLIC_ID.value] for document in type_documents(
         types, rule.get(FieldRuleKey.TYPES.value)))
+    # Only what the caller may view - the assignment simulation counts the same way, and a count leaks nothing more
     counts: dict[Any, int] = {group[_GROUP_ID]: group[_GROUP_COUNT] for group in objects.count_objects_by_type(
-        match={CmdbObjectKey.TYPE_ID.value: {'$in': type_ids}})}
+        match={CmdbObjectKey.TYPE_ID.value: {'$in': type_ids}}, user=request_user,
+        permission=AccessControlPermission.READ)}
     per_type: list[dict[str, Any]] = [{FieldRuleCheckKey.TYPE_ID.value: type_id,
                                        FieldRuleCheckKey.OBJECTS.value: counts.get(type_id, 0)} for type_id in type_ids]
 
@@ -231,42 +239,10 @@ def rules_of_group(request_user: CmdbUser, group_id: int) -> list[int]:
     rules: FieldRulesManager = ManagerProvider.get_manager(ManagerType.FIELD_RULES, request_user)
     types: TypesManager = ManagerProvider.get_manager(ManagerType.TYPES, request_user)
     stored: list[dict[str, Any]] = rules.all_rules()
-    every_type: bool = any(rule.get(FieldRuleKey.TYPES.value) == ALL_TYPES for rule in stored)
-    named: list[int] = sorted({type_id for rule in stored if rule.get(FieldRuleKey.TYPES.value) != ALL_TYPES
-                               for type_id in rule.get(FieldRuleKey.TYPES.value) or []})
-    documents: list[dict[str, Any]] = _type_documents(types, ALL_TYPES if every_type else named)
-    by_id: dict[int, dict[str, Any]] = {document[TypeSchemaKey.PUBLIC_ID.value]: document for document in documents}
-
-    def documents_of(rule: dict[str, Any]) -> list[dict[str, Any]]:
-        rule_types: Any = rule.get(FieldRuleKey.TYPES.value)
-
-        return documents if rule_types == ALL_TYPES else [by_id[t] for t in rule_types or [] if t in by_id]
+    documents_of: Callable[[Mapping[str, Any]], list[dict[str, Any]]] = rule_type_documents(types, stored)
 
     return [rule[FieldRuleKey.PUBLIC_ID.value] for rule in stored
             if group_may_trigger(grants, rule, documents_of(rule))]
-
-
-def _type_documents(types: TypesManager, rule_types: Any) -> list[dict[str, Any]]:
-    """
-    The documents of a rule's Types - every Type for a rule on every Type, none for an empty list
-
-    Args:
-        types (TypesManager): The Types of the request's database
-        rule_types (Any): ``ALL_TYPES`` or ids
-
-    Raises:
-        TypesManagerGetError: When the read fails
-
-    Returns:
-        list[dict[str, Any]]: The documents (``public_id``, ``fields``, ``render_meta``)
-    """
-    if rule_types != ALL_TYPES and not rule_types:
-        return []
-
-    criteria: dict[str, Any] = {} if rule_types == ALL_TYPES else \
-        {TypeSchemaKey.PUBLIC_ID.value: {'$in': list(rule_types)}}
-
-    return types.find(criteria=criteria, projection=_TYPE_PROJECTION)
 
 
 def _class_names(classes: FieldClassesManager, rule: dict[str, Any]) -> set[str]:

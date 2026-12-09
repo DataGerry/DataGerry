@@ -133,7 +133,8 @@ def fixture_reads(monkeypatch: pytest.MonkeyPatch) -> dict[str, MagicMock]:
     monkeypatch.setattr(guard, 'beyond_reach', reach)
     monkeypatch.setattr(guard, 'request_groups', MagicMock(return_value=_held(HELD_RIGHT)))
 
-    return {'provider': provider, 'load': load, 'reach': reach, 'roles': roles_manager}
+    return {'provider': provider, 'load': load, 'reach': reach, 'roles': roles_manager, 'groups': groups_manager,
+            'assignments': assignments_manager}
 
 
 class TestAbortIfAddingGroupsBeyond:
@@ -172,3 +173,29 @@ class TestAbortIfAddingGroupsBeyond:
 
         reads['load'].assert_not_called()
         manager.roles_by_ids.assert_not_called()
+
+    def test_saved_rights_are_judged_instead_of_the_stored_ones(self, reads: dict[str, MagicMock]) -> None:
+        """The group saved in the same request: its stored unheld right is gone, its role still reaches beyond"""
+        with pytest.raises(HTTPException) as raised:
+            abort_if_adding_groups_beyond(CALLER, [STRONG_GROUP_ID], {STRONG_GROUP_ID: [HELD_RIGHT]})
+
+        assert raised.value.description == MEMBERSHIP_BEYOND_MSG.format(
+            details=MEMBERSHIP_GROUP_PART.format(group_id=STRONG_GROUP_ID, beyond=REACH_PART))
+        reads['groups'].get_groups.assert_not_called()
+
+    def test_saved_rights_the_caller_holds_pass(self, reads: dict[str, MagicMock]) -> None:
+        """No assignment and only held rights saved - nothing beyond"""
+        reads['assignments'].assignments_of_groups.return_value = []
+
+        abort_if_adding_groups_beyond(CALLER, [STRONG_GROUP_ID], {STRONG_GROUP_ID: [HELD_RIGHT]})
+
+        reads['load'].assert_not_called()
+
+    def test_saved_rights_of_a_group_not_added_are_ignored(self, reads: dict[str, MagicMock]) -> None:
+        """Only the added groups are read and judged"""
+        reads['groups'].get_groups.return_value = [reads['groups'].get_groups.return_value[1]]
+        reads['assignments'].assignments_of_groups.return_value = []
+
+        abort_if_adding_groups_beyond(CALLER, [WEAK_GROUP_ID], {STRONG_GROUP_ID: [UNHELD_RIGHT]})
+
+        reads['groups'].get_groups.assert_called_once_with([WEAK_GROUP_ID])

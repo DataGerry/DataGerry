@@ -365,3 +365,19 @@ class TestTheWriteCores:
                 delete_or_404(manager, PUBLIC_ID)
 
         manager.delete_item.assert_called_once_with(PUBLIC_ID)
+
+
+def test_an_update_with_known_groups_reads_them_not_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The route's groups go into the entry; concerned_groups is not asked"""
+    asked = MagicMock(return_value=set())
+    entry = MagicMock()
+    monkeypatch.setattr(access_routes_helper, 'concerned_groups', asked)
+    monkeypatch.setattr(access_routes_helper, 'record_change', entry)
+    manager = _manager()
+    manager.get_item.return_value = dict(STORED_CLASS)
+
+    with Flask(__name__).test_request_context('/'):
+        update_response(manager, CmdbFieldClass, PUBLIC_ID, dict(CLASS), TAKEN, CHANGE, dict(STORED_CLASS), [4, 6])
+
+    asked.assert_not_called()
+    assert entry.call_args.args[5] == {4, 6}

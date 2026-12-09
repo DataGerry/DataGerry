@@ -201,6 +201,15 @@ def test_a_change_answers_gained_and_lost(rest_api) -> None:
     assert answer['lost'] == {'count': 0, 'samples': []}
 
 
+def test_a_move_to_another_group_gains_and_loses_all(rest_api) -> None:
+    """The same role and scope for another group: no narrowing of one group - all gained, all the stored one lost"""
+    answer: dict[str, Any] = _simulate(rest_api, BIG, assignment_id=STORED_ID,
+                                       group_id=DELEGATE_GROUP_ID).get_json()['result']
+
+    assert answer['gained']['count'] == len(_big_ids())
+    assert answer['lost']['count'] == len([public_id for public_id in _big_ids() if SERVERS[public_id] >= 24])
+
+
 def test_a_stored_scope_that_no_longer_resolves_reaches_nothing_and_warns(rest_api, db: Any) -> None:
     """The stored scope names a field the role's Types lost - as the engine, it grants nothing: no 500, all gained"""
     db[CmdbAccessAssignment.COLLECTION].update_one({'public_id': STORED_ID},

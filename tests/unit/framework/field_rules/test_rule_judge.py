@@ -34,6 +34,7 @@ from cmdb.framework.field_rules import (
     RuleToken,
     ScopeComparison,
     group_may_trigger,
+    every_type_rule_fields,
     judge_field_rule,
     reach_problems,
     rule_set_fields,
@@ -224,6 +225,37 @@ class TestStaleness:
     def test_a_rule_on_every_type_ignores_a_type_without_the_field(self) -> None:
         """The field may be missing - only a carrier is judged"""
         assert type_change_rule_problems(CLIENT, [{**self.RULE, 'types': '*'}], {}, {}) == []
+
+    @pytest.mark.parametrize('type_id, before', [(None, {}), (CLIENT, {})], ids=['create', 'gains-the-field'])
+    def test_a_rule_on_every_type_refuses_another_kind_than_the_other_carriers(
+            self, type_id: int | None, before: dict[str, ScopeField]) -> None:
+        """The server carries level as a select: a Type carrying it as a reference is refused, naming both kinds"""
+        after: dict[str, ScopeField] = {'level': ScopeField('ref')}
+
+        problems: list[str] = type_change_rule_problems(type_id, [{**self.RULE, 'types': '*'}], before, after,
+                                                        {'level': {SERVER: 'select'}})
+
+        assert len(problems) == 1 and 'ref' in problems[0] and 'select' in problems[0]
+
+    def test_a_rule_on_every_type_accepts_the_carriers_kind(self) -> None:
+        """Same kind, its option offered; the Type's own stored kind is not another carrier"""
+        after: dict[str, ScopeField] = {'level': ScopeField('select', frozenset({'high'}))}
+        carriers: dict[str, dict[int, str]] = {'level': {SERVER: 'select', CLIENT: 'text'}}
+
+        assert type_change_rule_problems(OTHER, [{**self.RULE, 'types': '*'}], {}, after,
+                                         {'level': {SERVER: 'select'}}) == []
+        assert type_change_rule_problems(CLIENT, [{**self.RULE, 'types': '*'}], {}, after,
+                                         {'level': {SERVER: 'select'}}) == []
+        assert type_change_rule_problems(SERVER, [{**self.RULE, 'types': [SERVER]}], self.BEFORE, after,
+                                         carriers) == []
+
+    def test_the_fields_of_the_rules_on_every_type(self) -> None:
+        """Active rules on every Type only"""
+        rules: list[dict[str, Any]] = [{**self.RULE, 'types': '*'},
+                                       {**self.RULE, 'types': '*', 'active': False, 'set': {'other': 1}},
+                                       {**self.RULE, 'set': {'mine': 1}}]
+
+        assert every_type_rule_fields(rules) == {'level'}
 
     def test_the_fields_rules_set(self) -> None:
         """By field, the active rules setting it on an overlapping Type set"""

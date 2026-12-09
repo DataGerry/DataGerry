@@ -183,10 +183,10 @@ class AccessGrants:
             type_id (int): The Type's public_id
 
         Returns:
-            bool: True for a Type granted in full, or one a conditional assignment grants it on
+            bool: True for a Type granted in full, or one a conditional assignment grants it on - every assignment's
+                Types are reachable, the unconditional ones' included
         """
-        return self.allows(operation, type_id) or self.reachable[operation].contains(type_id)
-
+        return self.reachable[operation].contains(type_id)
 
     def conditional_entries(self, operation: ScopeOperation, type_id: int | None = None) -> tuple[GrantEntry, ...]:
         """

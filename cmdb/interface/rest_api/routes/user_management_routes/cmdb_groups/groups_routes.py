@@ -19,7 +19,8 @@ HTTP routes for the CmdbUserGroup resource
 Seven endpoints: POST / (create), GET|HEAD / (list), GET|HEAD /<id> (single), GET /<id>/usage (where the group is
 still used - the delete's pre-check), PUT|PATCH /<id> (update), PATCH /<id>/members (add and remove users - the user
 edit right at ApiLevel.SUPER_ADMIN, since it writes the users), DELETE /<id> (delete with optional
-user-redistribution). Every other endpoint requires an
+user-redistribution). The create and the update may carry the same members change under ``members`` - the group and
+its users saved in one call, asking the members route's right and level only then. Every other endpoint requires an
 authenticated user with API level ADMIN; per-route ``protect`` decorators check the matching
 ``base.user-management.group.*`` right. Both writes accept only right names the right tree knows
 and store them in one form, as name strings in tree order (``GroupsManager.canonical_right_names`` on
@@ -64,7 +65,6 @@ from cmdb.framework.person_sync.sync_engine import (
 )
 from cmdb.models.group_model import ADMIN_GROUP_ID, CmdbUserGroup, GroupDeleteMode, GroupKey
 from cmdb.models.user_model import CmdbUser
-from cmdb.models.security_models.auth_settings_constants import AUTH_SETTINGS_ID
 from cmdb.class_schema.write_schema_helper import build_write_schema
 from cmdb.interface.blueprints import APIBlueprint
 from cmdb.interface.rest_api.responses.response_parameters import (
@@ -121,6 +121,7 @@ from cmdb.interface.rest_api.routes.user_management_routes.cmdb_groups.groups_co
     GROUP_MEMBERS_ROUTE,
     GROUP_MEMBERS_SCHEMA,
     GROUP_MEMBERS_UNDO_INCOMPLETE_MSG,
+    GROUP_WRITE_MEMBERS_RULE,
     GroupMembersKey,
     GROUP_ADMIN_MEMBER_MSG,
     GROUP_CREATED_NOT_READABLE_MSG,
@@ -136,12 +137,11 @@ from cmdb.interface.rest_api.routes.user_management_routes.cmdb_groups.group_usa
 )
 from cmdb.interface.rest_api.routes.user_management_routes.cmdb_groups.group_members_helper import (
     MembersChange,
-    abort_if_in_both,
-    abort_if_unknown_users,
-    judge_members_change,
-    ldap_managed_ids,
-    split_members_change,
-    write_members_change,
+    abort_if_removing_from_new_group,
+    abort_unless_members_writable,
+    members_ldap_managed,
+    prepare_members_change,
+    write_and_sync_members,
 )
 from cmdb.interface.rest_api.routes.user_management_routes.cmdb_groups.groups_helper import (
     abort_if_protected_group,
@@ -172,13 +172,40 @@ GROUP_SEARCHABLE_FIELDS: tuple[str, ...] = ('public_id', 'name', 'label')
 
 groups_blueprint = APIBlueprint('groups', __name__)
 
+#: The body of a group create or update: the group, and optionally its members change
+GROUP_WRITE_SCHEMA: dict[str, Any] = {**build_write_schema(CmdbUserGroup.SCHEMA),
+                                      GroupMembersKey.MEMBERS.value: GROUP_WRITE_MEMBERS_RULE}
+
+
+def _members_answer(request_user: CmdbUser, group_id: int,
+                    prepared: tuple[MembersChange, dict[int, CmdbUser]] | None) -> dict[str, Any]:
+    """
+    The ``members`` key a group create or update answers when its body carried members
+
+    Args:
+        request_user (CmdbUser): The caller
+        group_id (int): The group written
+        prepared (tuple[MembersChange, dict[int, CmdbUser]] | None): The judged change and its users; None when the
+            body carried no members
+
+    Returns:
+        dict[str, Any]: ``{members: <the members route's answer>}``, or nothing
+    """
+    if prepared is None:
+        return {}
+
+    change, stored = prepared
+    ldap_managed: list[int] = members_ldap_managed(request_user, group_id, change, stored)
+
+    return {GroupMembersKey.MEMBERS.value: change.answer(group_id, ldap_managed)}
+
 # --------------------------------------------------- CRUD - CREATE -------------------------------------------------- #
 
 @groups_blueprint.route(GROUPS_COLLECTION_ROUTE, methods=['POST'])
 @insert_request_user
 @verify_api_access(required_api_level=ApiLevel.ADMIN)
 @groups_blueprint.protect(auth=True, right=GROUP_ADD_RIGHT)
-@groups_blueprint.validate(build_write_schema(CmdbUserGroup.SCHEMA))
+@groups_blueprint.validate(GROUP_WRITE_SCHEMA)
 @handle_route_errors("while creating the new UserGroup")
 def insert_cmdb_user_group(data: dict[str, Any], request_user: CmdbUser) -> Response:
     """
@@ -193,10 +220,19 @@ def insert_cmdb_user_group(data: dict[str, Any], request_user: CmdbUser) -> Resp
     The name is unique, compared exactly as sent: a pre-check names the clash, and the unique index
     refuses a concurrent create of the same name with the same message
 
+    An optional ``members: {add: [...]}`` puts users into the new group in the same call: it asks what
+    ``PATCH /groups/<id>/members`` asks (the user edit right, ApiLevel.SUPER_ADMIN), is judged with the group before
+    anything is written, and is written on the same ledger after the group - a refused user writes no group, a
+    failed write or sync undoes both
+
     Status codes:
-        201 CREATED: Group created; body is ``{ result_id, raw }``
+        201 CREATED: Group created; body is ``{ result_id, raw }``, plus ``members`` (the members route's answer)
+            when the body carried members
         400 BAD_REQUEST: The body fails the schema (a ``rights`` entry that is not a string included),
-            ``rights`` names a right that does not exist, or the name is taken
+            ``rights`` names a right that does not exist, the name is taken, or ``members`` removes users, names an
+            unknown user or a user who cannot join (the group limit)
+        403 FORBIDDEN: ``members`` without the user edit right or below ApiLevel.SUPER_ADMIN, or a non-administrator
+            adds an administrator
         500: The insert failed for any other reason (an outage is never reported as a taken name), the
             created row could not be read back, the person sync failed (the group undone), or an unexpected error
 
@@ -209,6 +245,11 @@ def insert_cmdb_user_group(data: dict[str, Any], request_user: CmdbUser) -> Resp
     """
     try:
         groups_manager: GroupsManager = ManagerProvider.get_manager(ManagerType.GROUPS, request_user)
+        members: dict[str, Any] | None = data.pop(GroupMembersKey.MEMBERS.value, None)
+
+        if members is not None:
+            abort_unless_members_writable(request_user)
+            abort_if_removing_from_new_group(members)
 
         name: str = data[GroupKey.NAME.value]
         taken_message: str = GROUP_NAME_TAKEN_MSG.format(name=name)
@@ -216,6 +257,11 @@ def insert_cmdb_user_group(data: dict[str, Any], request_user: CmdbUser) -> Resp
         abort_if_unknown_rights(data, groups_manager.right_names)
         abort_if_granting_unheld_rights(request_user, data.get(GroupKey.RIGHTS.value))
         abort_if_taken(groups_manager, {GroupKey.NAME.value: name}, taken_message)
+
+        users_manager: UsersManager = ManagerProvider.get_manager(ManagerType.USERS, request_user)
+        # Nobody is in a group not stored yet: every named user joins it
+        prepared: tuple[MembersChange, dict[int, CmdbUser]] | None = (
+            None if members is None else prepare_members_change(request_user, users_manager, None, members))
 
         # Stored in the form the update stores: each name once, in the order of the right tree
         data[GroupKey.RIGHTS.value] = groups_manager.canonical_right_names(data.get(GroupKey.RIGHTS.value) or [])
@@ -235,12 +281,23 @@ def insert_cmdb_user_group(data: dict[str, Any], request_user: CmdbUser) -> Resp
             ledger.inserted(groups_manager, result_id)
             created.append(require_created_item(groups_manager.get_group(result_id), GROUP_CREATED_NOT_READABLE_MSG))
 
-            # While both syncs are on, the new user group gets its person group in the default Type
-            return sync_user_group(context, ledger, created[0])
+            # While both syncs are on, the new user group gets its person group in the default Type - first, so the
+            # members' persons find it
+            result: SyncResult = sync_user_group(context, ledger, created[0])
+
+            if prepared is not None:
+                result.merge(write_and_sync_members(context, ledger, users_manager, result_id, prepared[0]))
+
+            return result
 
         write_with_person_sync(request_user, _insert_and_sync)
 
-        return InsertSingleResponse(CmdbUserGroup.to_json(created[0]), created[0].public_id).make_response()
+        return InsertSingleResponse(CmdbUserGroup.to_json(created[0]), created[0].public_id,
+                                    extra=_members_answer(request_user, created[0].public_id, prepared),
+                                    ).make_response()
+    except UsersManagerGetError as err:
+        LOGGER.error("[insert_cmdb_user_group] UsersManagerGetError: %s", err, exc_info=True)
+        abort_on_manager_error(err, "Failed to retrieve the users named for the new UserGroup!")
     except GroupsManagerGetError as err:
         # The group was created; failing to re-read it is a server-side problem, not a client error
         LOGGER.error("[insert_cmdb_user_group] %s", err, exc_info=True)
@@ -398,7 +455,7 @@ def _usage_managers(request_user: CmdbUser) -> tuple[UsersManager, SettingsManag
 @insert_request_user
 @verify_api_access(required_api_level=ApiLevel.ADMIN)
 @groups_blueprint.protect(auth=True, right=GROUP_EDIT_RIGHT)
-@groups_blueprint.validate(build_write_schema(CmdbUserGroup.SCHEMA))
+@groups_blueprint.validate(GROUP_WRITE_SCHEMA)
 @handle_route_errors("while updating the UserGroup with ID:{public_id}")
 def update_cmdb_user_group(public_id: int, data: dict[str, Any], request_user: CmdbUser) -> Response:
     """
@@ -420,13 +477,21 @@ def update_cmdb_user_group(public_id: int, data: dict[str, Any], request_user: C
     bootstrap groups are otherwise not protected against editing here (unlike the delete route,
     which refuses them outright via ``is_protected_group``).
 
+    An optional ``members: {add: [...], remove: [...]}`` changes the group's users in the same call: it asks what
+    ``PATCH /groups/<id>/members`` asks (the user edit right, ApiLevel.SUPER_ADMIN) and is judged as that route
+    judges it - against the group as this update saves it - before anything is written; the group and the members
+    are written on one ledger, a failed write or sync undoes both
+
     Status codes:
-        202 ACCEPTED: Update applied; body is the stored group, ``rights`` as full right dicts
+        202 ACCEPTED: Update applied; body is the stored group, ``rights`` as full right dicts, plus ``members``
+            (the members route's answer) when the body carried members
         400 BAD_REQUEST: The body fails the schema (a ``rights`` entry that is not a string included),
             ``rights`` names a right that does not exist, the administrator group's master right was
             dropped, the name is taken by
-            another group (by the pre-check or, under a concurrent write, by the unique index), or the
-            lookup failed at the manager layer
+            another group (by the pre-check or, under a concurrent write, by the unique index), the
+            lookup failed at the manager layer, or ``members`` is refused as the members route refuses it
+        403 FORBIDDEN: ``members`` without the user edit right or below ApiLevel.SUPER_ADMIN, or refused as the
+            members route refuses it (the administrator group or an administrator, a group beyond the caller)
         404 NOT_FOUND: No group with the given public_id exists
         500: The update failed for any other reason, or an unexpected error
 
@@ -440,6 +505,10 @@ def update_cmdb_user_group(public_id: int, data: dict[str, Any], request_user: C
     """
     try:
         groups_manager: GroupsManager = ManagerProvider.get_manager(ManagerType.GROUPS, request_user)
+        members: dict[str, Any] | None = data.pop(GroupMembersKey.MEMBERS.value, None)
+
+        if members is not None:
+            abort_unless_members_writable(request_user)
 
         # The stored document: whether it exists, the rights it grants already, the undo should the sync fail
         group_snapshot: dict[str, Any] | None = groups_manager.get_item(public_id, as_dict=True)
@@ -460,6 +529,11 @@ def update_cmdb_user_group(public_id: int, data: dict[str, Any], request_user: C
         abort_if_taken(groups_manager, {GroupKey.NAME.value: name}, taken_message, exclude_id=public_id)
 
         group: CmdbUserGroup = groups_manager.hydrate_group(data)
+        users_manager: UsersManager = ManagerProvider.get_manager(ManagerType.USERS, request_user)
+        # Judged against the group as this update saves it
+        prepared: tuple[MembersChange, dict[int, CmdbUser]] | None = (
+            None if members is None else prepare_members_change(
+                request_user, users_manager, public_id, members, [right.name for right in group.rights]))
 
         def _update_and_sync(ledger: WriteLedger, context: SyncContext) -> SyncResult:
             try:
@@ -474,11 +548,20 @@ def update_cmdb_user_group(public_id: int, data: dict[str, Any], request_user: C
             ledger.updated(groups_manager, public_id, group_snapshot or {})
 
             # A mapped person group takes the group's label as its name
-            return sync_user_group(context, ledger, group)
+            result: SyncResult = sync_user_group(context, ledger, group)
+
+            if prepared is not None:
+                result.merge(write_and_sync_members(context, ledger, users_manager, public_id, prepared[0]))
+
+            return result
 
         write_with_person_sync(request_user, _update_and_sync)
 
-        return UpdateSingleResponse(CmdbUserGroup.to_json(group)).make_response()
+        return UpdateSingleResponse(CmdbUserGroup.to_json(group),
+                                    extra=_members_answer(request_user, public_id, prepared)).make_response()
+    except UsersManagerGetError as err:
+        LOGGER.error("[update_cmdb_user_group] UsersManagerGetError: %s", err, exc_info=True)
+        abort_on_manager_error(err, f"Failed to retrieve the users named for the UserGroup with ID:{public_id}!")
     except GroupsManagerGetError as err:
         LOGGER.error("[update_cmdb_user_group] %s", err, exc_info=True)
         abort_on_manager_error(err, f"Failed to retrieve the UserGroup with ID:{public_id}!")
@@ -527,28 +610,12 @@ def patch_cmdb_user_group_members(public_id: int, data: dict[str, Any], request_
         if not groups_manager.group_exists(public_id):
             abort(404, f"The UserGroup with ID:{public_id} was not found!")
 
-        add: set[int] = set(data.get(GroupMembersKey.ADD.value) or [])
-        remove: set[int] = set(data.get(GroupMembersKey.REMOVE.value) or [])
-        abort_if_in_both(add, remove)
-
-        stored: dict[int, CmdbUser] = users_manager.get_user_lookup(sorted(add | remove)) if add | remove else {}
-        abort_if_unknown_users(add | remove, stored)
-
-        change: MembersChange = split_members_change(public_id, add, remove, stored)
-        judge_members_change(request_user, users_manager, public_id, change, stored)
-
-        settings_manager: SettingsManager = ManagerProvider.get_manager(ManagerType.SETTINGS, request_user)
-        ldap_managed: list[int] = ldap_managed_ids(
-            public_id, [stored[user_id] for user_id in change.added + change.removed],
-            settings_manager.get_all_values_from_section(AUTH_SETTINGS_ID, default={}),
-        )
+        change, stored = prepare_members_change(request_user, users_manager, public_id, data)
+        ldap_managed: list[int] = members_ldap_managed(request_user, public_id, change, stored)
 
         if change.added or change.removed:
             def _change_and_sync(ledger: WriteLedger, context: SyncContext) -> SyncResult:
-                write_members_change(ledger, users_manager, public_id, change)
-
-                # The changed users' persons follow their groups
-                return sync_regrouped_users(context, ledger, sorted(change.added + change.removed), [])
+                return write_and_sync_members(context, ledger, users_manager, public_id, change)
 
             write_with_person_sync(request_user, _change_and_sync, GROUP_MEMBERS_UNDO_INCOMPLETE_MSG)
 

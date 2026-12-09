@@ -56,7 +56,7 @@ from cmdb.manager import (
     ObjectsManager,
     TypesManager,
 )
-from cmdb.models.access_model import AccessControlPermission
+from cmdb.models.access_model import AccessControlPermission, ScopeOperation
 from cmdb.models.type_model.cmdb_type import CmdbType
 from cmdb.models.user_model import CmdbUser
 from cmdb.models.object_model import CmdbObject, CmdbObjectKey
@@ -79,7 +79,10 @@ from cmdb.interface.rest_api.routes.routes_helper import (
     request_wants_body,
 )
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_field_warnings import with_field_warnings
-from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_access_helper import abort_access_denied
+from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_access_helper import (
+    abort_access_denied,
+    abort_unless_write_allowed,
+)
 from cmdb.interface.rest_api.routes.framework_routes.cmdb_objects.objects_person_selector_helper import (
     build_person_picker_payload,
     selectable_target_ids,
@@ -953,8 +956,9 @@ def update_cmdb_object_state(public_id: int, request_user: CmdbUser) -> Response
     Updates the active state of a CmdbObject
 
     This function allows toggling the active status of a CMDB object (enabled/disabled).
-    It verifies the object's existence, ensures the state value is a boolean, and updates
-    the object accordingly. Additionally, it triggers webhook events and logs the change.
+    It verifies the object's existence, ensures the state value is a boolean, judges the edit on the object itself
+    (the access rules' EDIT on the stored and the changed state, like every edit route), and updates the object
+    accordingly. Additionally, it triggers webhook events and logs the change.
 
     The edit routes may carry ``active`` too; they ask for this route's right as well when they would change the
     stored state, and log the change with the same ACTIVE_CHANGE entry (``objects_activation_helper``)
@@ -995,9 +999,12 @@ def update_cmdb_object_state(public_id: int, request_user: CmdbUser) -> Response
             return UpdateSingleResponse(result=CmdbObject.to_json(found_object)).make_response()
 
         stored_document: dict[str, Any] = CmdbObject.to_json(found_object)
+        changed_document: dict[str, Any] = {**stored_document, CmdbObjectKey.ACTIVE.value: state}
 
-        if sync_lock_error := enforce_sync_lock(
-                objects_manager, {**stored_document, CmdbObjectKey.ACTIVE.value: state}, stored_document):
+        # The object itself, as every edit route judges it: the manager's guard below answers the Type alone
+        abort_unless_write_allowed(request_user, ScopeOperation.EDIT, stored_document, changed_document)
+
+        if sync_lock_error := enforce_sync_lock(objects_manager, changed_document, stored_document):
             abort(400, sync_lock_error)
 
         found_object.active = state

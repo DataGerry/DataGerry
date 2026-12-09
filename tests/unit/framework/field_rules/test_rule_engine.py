@@ -41,7 +41,7 @@ from cmdb.framework.scope_compiler import MULTIPLE_PERSON_KIND
 SERVER, OTHER = 11, 12
 PERSON_ID = 501
 NOW: datetime = datetime(2026, 11, 26, 13, 45, tzinfo=timezone.utc)
-MIDNIGHT: datetime = datetime(2026, 11, 26, tzinfo=timezone.utc)
+MIDNIGHT: datetime = datetime(2026, 11, 26)
 FIELDS: list[dict[str, Any]] = [
     {'name': 'status', 'type': 'text'},
     {'name': 'iso', 'type': 'checkbox', 'audit_relevant': True},
@@ -120,7 +120,7 @@ class TestValues:
 
     def test_a_literal(self) -> None:
         """A date text becomes a date, anything else stays"""
-        assert resolve_rule_value('2026-01-02', 'date', NOW, None) == datetime(2026, 1, 2, tzinfo=timezone.utc)
+        assert resolve_rule_value('2026-01-02', 'date', NOW, None) == datetime(2026, 1, 2)
         assert resolve_rule_value('x', 'text', NOW, None) == 'x'
 
 
@@ -179,8 +179,18 @@ class TestApplying:
         apply_rules([_rule(1, {'changed': ['status']}, {'reviewed': '2026-01-02'})], None, after, FIELDS, MDS_NAMES,
                     NOW, _no_person)
 
-        assert after['fields'][-1] == {'name': 'reviewed', 'value': datetime(2026, 1, 2, tzinfo=timezone.utc),
+        assert after['fields'][-1] == {'name': 'reviewed', 'value': datetime(2026, 1, 2),
                                        'type': 'date'}
+
+    def test_a_stored_date_equal_to_the_rule_s_is_no_change(self) -> None:
+        """Stored dates are read back naive: the rule's date is the same value, so nothing is recorded"""
+        before: dict[str, Any] = _object(status='old', reviewed=datetime(2026, 1, 2))
+        after: dict[str, Any] = _object(status='new', reviewed=datetime(2026, 1, 2))
+
+        application = apply_rules([_rule(1, {'changed': ['status']}, {'reviewed': '2026-01-02'})], before, after,
+                                  FIELDS, MDS_NAMES, NOW, _no_person)
+
+        assert application.changes == []
 
     def test_a_create_counts_every_filled_field(self) -> None:
         """No stored state: a filled trigger field fires"""

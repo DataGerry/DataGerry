@@ -20,7 +20,8 @@ documents, the evaluation built by ``build_scope_evaluation``
 Pinned: a conditional assignment never counts in ``granted`` (Type-level answers stay fail closed), but counts in
 ``reachable`` / ``may``; a malformed scope grants nothing; ``decide`` allows a Type held only
 conditionally on a state the condition matches - judging every state (an edit may neither leave nor enter the scope),
-field writing per matching assignment (beside a full grant too - they add up), the trace naming it; an entry whose
+field writing per matching assignment (beside a full grant too - they add up) on every judged state, so an edit cannot
+move an object into a wider scope to write what the stored state forbids, the trace naming it; an entry whose
 fields no longer resolve grants nothing; a location or network condition judges each state by the scope block computed
 for it, never by one it carries
 """
@@ -240,6 +241,52 @@ class TestDecide:
         assert decide(grants, VIEW, _object(None, ROUTER), evaluation=_evaluation(grants)).allowed
 
 
+class TestEveryStateDecidesTheFieldWrites:
+    """A changed field must be writable under the grants of the stored state and of the new one"""
+
+    @staticmethod
+    def _closed_and_open() -> tuple[AccessGrants, ScopeEvaluation]:
+        """Edit everywhere on servers; writing fields only where the status is open"""
+        grants = build_grants(
+            [_assignment(1, 31, [{'field': 'status', 'op': 'equals', 'value': 'closed'}]),
+             _assignment(2, 32, [{'field': 'status', 'op': 'equals', 'value': 'open'}])],
+            [_role(31, [SERVER], ['view', 'edit'], writes=False), _role(32, [SERVER], ['view', 'edit'])], [GROUP])
+        documents = [{'public_id': SERVER, 'fields': [{'name': 'status', 'type': 'text'},
+                                                      {'name': 'owner', 'type': 'text'}],
+                      'render_meta': {'sections': []}}]
+
+        return grants, _evaluation(grants, documents)
+
+    @staticmethod
+    def _server(status: str, owner: str) -> dict[str, Any]:
+        """A server with a status and an owner"""
+        return {'public_id': 5, 'type_id': SERVER,
+                'fields': [{'name': 'status', 'value': status}, {'name': 'owner', 'value': owner}]}
+
+    def test_reopening_an_object_does_not_unlock_its_fields(self) -> None:
+        """Closed -> open with a new owner: the closed state writes no field, so both changes are refused"""
+        grants, evaluation = self._closed_and_open()
+        decision = decide(grants, EDIT, self._server('closed', 'a'), self._server('open', 'b'), evaluation=evaluation)
+
+        assert not decision.allowed
+        assert decision.step is AccessDecisionStep.FIELD_CLASS
+        assert set(decision.refused_fields) == {'status', 'owner'}
+
+    def test_an_open_object_is_written(self) -> None:
+        """Open in both states"""
+        grants, evaluation = self._closed_and_open()
+
+        assert decide(grants, EDIT, self._server('open', 'a'), self._server('open', 'b'), evaluation=evaluation).allowed
+
+    def test_a_closed_object_stays_unwritable(self) -> None:
+        """Closed in both states"""
+        grants, evaluation = self._closed_and_open()
+        decision = decide(grants, EDIT, self._server('closed', 'a'), self._server('closed', 'b'),
+                          evaluation=evaluation)
+
+        assert decision.refused_fields == ('owner',)
+
+
 def test_an_entry_whose_fields_no_longer_resolve_grants_nothing() -> None:
     """The role's Types carry no 'site' any more - the entry is left out"""
     grants = _grants()
@@ -247,6 +294,17 @@ def test_an_entry_whose_fields_no_longer_resolve_grants_nothing() -> None:
 
     assert not evaluation.grants
     assert not decide(grants, VIEW, _object('fulda'), evaluation=evaluation).allowed
+
+
+def test_is_empty_on_a_role_over_types_without_the_field_grants_only_the_carriers() -> None:
+    """Servers carry 'site', routers do not: an empty site opens the servers without one, never a router"""
+    grants = build_grants([_assignment(1, 31, [{'field': 'site', 'op': 'is_empty'}])],
+                          [_role(31, [SERVER, ROUTER], ['view'])], [GROUP])
+    evaluation = _evaluation(grants, [*TYPE_DOCUMENTS, {'public_id': ROUTER, 'fields': [],
+                                                        'render_meta': {'sections': []}}])
+
+    assert decide(grants, VIEW, {'public_id': 5, 'type_id': SERVER, 'fields': []}, evaluation=evaluation).allowed
+    assert not decide(grants, VIEW, {'public_id': 6, 'type_id': ROUTER, 'fields': []}, evaluation=evaluation).allowed
 
 
 def test_the_evaluation_keeps_the_tokens_it_was_compiled_with() -> None:
@@ -457,3 +515,57 @@ class TestTheTypesRead:
     def test_conditions_comparing_no_field_read_no_type(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """A location condition alone"""
         assert not self._criteria(monkeypatch, [{'within': WITHIN_OBJECT_ID}], ALL_TYPES)
+
+
+class TestTheEvaluationCache:
+    """load_scope_evaluation: one compilation per request and set of conditional assignments"""
+
+    @staticmethod
+    def _stubbed(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+        """A request cache, no reads; the compilation counted"""
+        compiled = MagicMock(side_effect=lambda *_args: ScopeEvaluation())
+        cache: dict[Any, Any] = {}
+        monkeypatch.setattr(scope_evaluation, 'request_cache', lambda _key: cache)
+        monkeypatch.setattr(scope_evaluation, 'grants_cache_key', lambda _user: ('tenant',))
+        monkeypatch.setattr(scope_evaluation, '_compared_field_carriers', lambda *_args: [])
+        monkeypatch.setattr(scope_evaluation.ManagerProvider, 'get_manager', lambda *_args: MagicMock())
+        monkeypatch.setattr(scope_evaluation, 'ScopeResolver',
+                            lambda _manager: MagicMock(resolve=lambda *_args: ScopeContext()))
+        monkeypatch.setattr(scope_evaluation, 'build_scope_evaluation', compiled)
+
+        return compiled
+
+    def test_the_same_grants_compile_once(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The second ask is the cached evaluation"""
+        compiled = self._stubbed(monkeypatch)
+        user: Any = MagicMock(public_id=61)
+
+        first = scope_evaluation.load_scope_evaluation(user, _grants())
+
+        assert scope_evaluation.load_scope_evaluation(user, _grants()) is first
+        assert compiled.call_count == 1
+
+    def test_other_grants_never_meet_the_cached_evaluation(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The same user with other conditional assignments: compiled anew"""
+        compiled = self._stubbed(monkeypatch)
+        user: Any = MagicMock(public_id=61)
+        other: AccessGrants = build_grants([_assignment(9, 31, SCOPE)], [_role(31, [SERVER], ['view'], True)],
+                                           [GROUP])
+
+        scope_evaluation.load_scope_evaluation(user, _grants())
+        scope_evaluation.load_scope_evaluation(user, other)
+
+        assert compiled.call_count == 2
+
+
+@pytest.mark.parametrize('scope, keys', [
+    (SCOPE, frozenset()),
+    ([{'within': 9}], frozenset({CmdbObjectScopeKey.LOCATIONS})),
+    ([{'in_network': 9}, {'related_to': 4}], frozenset({CmdbObjectScopeKey.NETWORKS, CmdbObjectScopeKey.RELATED})),
+], ids=['fields-only', 'within', 'network-and-related'])
+def test_the_block_lists_a_scope_reads(scope: Any, keys: frozenset[CmdbObjectScopeKey]) -> None:
+    """Only the lists the conditions use - none for field comparisons"""
+    entries = tuple(entry for entry in _grants(scope).entries if entry.conditional)
+
+    assert scope_evaluation.scope_block_keys(entries) == keys
+    assert (scope_evaluation.scope_blocks_for(MagicMock(), entries) is None) is (not keys)

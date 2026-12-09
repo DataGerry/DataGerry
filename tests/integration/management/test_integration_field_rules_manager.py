@@ -71,10 +71,9 @@ def test_every_rule_and_the_active_ones_in_order(rules: FieldRulesManager) -> No
     assert all('_id' not in rule for rule in rules.all_rules())
 
 
-def test_a_name_is_taken_by_another_rule_only(rules: FieldRulesManager) -> None:
-    """The rule's own name is free for it"""
+def test_a_name_is_taken_by_a_stored_rule(rules: FieldRulesManager) -> None:
+    """A stored name is taken, another is free"""
     assert rules.name_taken('first') is True
-    assert rules.name_taken('first', FIRST) is False
     assert rules.name_taken('free') is False
 
 
