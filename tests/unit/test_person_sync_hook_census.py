@@ -29,6 +29,8 @@ from collections import Counter
 from pathlib import Path
 
 import pytest
+
+from tests.utils.source_tree import parse_source, python_files, source_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 CMDB_ROOT: Path = Path(__file__).resolve().parents[2] / 'cmdb'
@@ -36,7 +38,8 @@ CMDB_ROOT: Path = Path(__file__).resolve().parents[2] / 'cmdb'
 # The writes of UsersManager and GroupsManager that change what the sync mirrors
 WRITE_METHODS: frozenset[str] = frozenset({
     'insert_user', 'update_user', 'delete_user', 'delete_users', 'move_users', 'remove_group_from_users',
-    'restore_group_ids', 'handle_users_on_group_delete', 'insert_group', 'update_group', 'delete_group',
+    'add_group_to_users', 'restore_group_ids', 'handle_users_on_group_delete', 'insert_group', 'update_group',
+    'delete_group',
 })
 
 # Where the methods are defined and the frozen migrations: not call sites of a running system
@@ -67,6 +70,13 @@ CENSUS: dict[tuple[str, str], tuple[int, str]] = {
     ('interface/rest_api/routes/user_management_routes/cmdb_groups/groups_helper.py',
      'handle_users_on_group_delete'):
         (1, 'exempt here: called inside the group delete route\'s write_with_person_sync, which syncs the members'),
+    ('interface/rest_api/routes/user_management_routes/cmdb_groups/group_members_helper.py', 'add_group_to_users'):
+        (2, 'exempt here: the members change and its undo, inside the members route\'s write_with_person_sync, which '
+            'syncs the changed users'),
+    ('interface/rest_api/routes/user_management_routes/cmdb_groups/group_members_helper.py',
+     'remove_group_from_users'):
+        (2, 'exempt here: the members change and its undo, inside the members route\'s write_with_person_sync, which '
+            'syncs the changed users'),
     ('security/auth/providers/ldap_auth_provider.py', 'update_user'):
         (1, f'{HOOKED}: sync_user_outside_request after the group update'),
     ('security/auth/providers/ldap_auth_provider.py', 'insert_user'):
@@ -95,11 +105,11 @@ def write_calls(root: Path = CMDB_ROOT, excluded: tuple[Path, ...] = EXCLUDED) -
     """
     calls: Counter = Counter()
 
-    for path in sorted(root.rglob('*.py')):
+    for path in python_files(root):
         if any(path.is_relative_to(folder) for folder in excluded):
             continue
 
-        for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
+        for node in ast.walk(parse_source(source_of(path))):
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) \
                     and node.func.attr in WRITE_METHODS:
                 calls[(path.relative_to(root).as_posix(), node.func.attr)] += 1

@@ -29,6 +29,7 @@ from pathlib import Path
 import pytest
 
 from tests.utils.pylint_limits import REPO_ROOT, pylint_limit
+from tests.utils.source_tree import python_files, source_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 CMDB_ROOT: Path = REPO_ROOT / 'cmdb'
@@ -51,7 +52,7 @@ def module_lines(path: Path) -> int:
     Returns:
         int: Its number of lines
     """
-    return len(path.read_text(encoding='utf-8').splitlines())
+    return len(source_of(path).splitlines())
 
 
 def modules_over_limit(root: Path, limit: int) -> dict[str, int]:
@@ -67,7 +68,7 @@ def modules_over_limit(root: Path, limit: int) -> dict[str, int]:
     """
     return {
         path.relative_to(root).as_posix(): lines
-        for path in sorted(root.rglob('*.py'))
+        for path in python_files(root)
         if (lines := module_lines(path)) > limit
     }
 

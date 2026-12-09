@@ -30,6 +30,8 @@ import ast
 from pathlib import Path
 
 import pytest
+
+from tests.utils.source_tree import parse_source, python_files, source_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 CMDB_ROOT: Path = Path(__file__).resolve().parents[2] / 'cmdb'
@@ -71,7 +73,7 @@ def find_direct_bindings(source: str) -> list[int]:
     """
     return [
         node.lineno
-        for node in ast.walk(ast.parse(source))
+        for node in ast.walk(parse_source(source))
         if isinstance(node, ast.Call) and _call_name(node).endswith(CONSTRUCTOR_SUFFIXES)
         and any(_is_request_user_database(arg) for arg in [*node.args, *(kw.value for kw in node.keywords)])
     ]
@@ -79,11 +81,11 @@ def find_direct_bindings(source: str) -> list[int]:
 
 def test_no_manager_is_bound_to_request_user_database() -> None:
     """Every manager and connector takes its database from ManagerProvider.tenant_database"""
-    modules = sorted(CMDB_ROOT.rglob('*.py'))
+    modules = python_files(CMDB_ROOT)
     offenders = [
         f'{path.relative_to(CMDB_ROOT.parent)}:{line}'
         for path in modules
-        for line in find_direct_bindings(path.read_text(encoding='utf-8'))
+        for line in find_direct_bindings(source_of(path))
     ]
 
     assert len(modules) >= MIN_SCANNED_MODULES

@@ -32,6 +32,8 @@ import ast
 from pathlib import Path
 
 import pytest
+
+from tests.utils.source_tree import parse_source, source_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 ISMS_ROUTES_ROOT: Path = (
@@ -119,7 +121,7 @@ def _routes() -> list[tuple[str, ast.FunctionDef]]:
     found: list[tuple[str, ast.FunctionDef]] = []
 
     for path in sorted(ISMS_ROUTES_ROOT.glob('*.py')):
-        for node in ast.parse(path.read_text(encoding='utf-8')).body:
+        for node in parse_source(source_of(path)).body:
             if isinstance(node, ast.FunctionDef):
                 if ROUTE_DECORATOR in [_decorator_name(decorator) for decorator in node.decorator_list]:
                     found.append((path.name, node))

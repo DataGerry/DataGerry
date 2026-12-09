@@ -25,6 +25,8 @@ Read with ``ast`` over every module under ``tests/``.
 """
 import ast
 from pathlib import Path
+
+from tests.utils.source_tree import files_containing, parse_source, source_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 TESTS_ROOT: Path = Path(__file__).resolve().parents[1]
@@ -50,7 +52,7 @@ def portal_answers_with_a_top_level_database(source: str) -> tuple[int, list[int
     answers: int = 0
     offending: list[int] = []
 
-    for node in ast.walk(ast.parse(source)):
+    for node in ast.walk(parse_source(source)):
         if not isinstance(node, ast.Dict):
             continue
 
@@ -70,8 +72,9 @@ def test_no_portal_stub_names_a_top_level_database() -> None:
     total: int = 0
     offenders: list[str] = []
 
-    for path in sorted(TESTS_ROOT.rglob('*.py')):
-        answers, offending = portal_answers_with_a_top_level_database(path.read_text(encoding='utf-8'))
+    # An answer names the key, so a module without it is not parsed
+    for path in files_containing(TESTS_ROOT, SUBSCRIPTIONS_KEY):
+        answers, offending = portal_answers_with_a_top_level_database(source_of(path))
         total += answers
         offenders += [f'{path.relative_to(TESTS_ROOT)}:{line}' for line in offending]
 

@@ -31,6 +31,8 @@ import re
 from pathlib import Path
 
 import pytest
+
+from tests.utils.source_tree import parse_source, python_files, source_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 ROUTES_ROOT: Path = Path(__file__).resolve().parents[5] / 'cmdb' / 'interface' / 'rest_api' / 'routes'
@@ -64,10 +66,10 @@ def _write_error_arms() -> list[tuple[str, str, ast.ExceptHandler]]:
     """Every except of a manager insert / update error in the routes: (file, enclosing function, handler)"""
     found: dict[tuple[str, int], tuple[str, str, ast.ExceptHandler]] = {}
 
-    for path in sorted(ROUTES_ROOT.rglob('*.py')):
+    for path in python_files(ROUTES_ROOT):
         relative = str(path.relative_to(ROUTES_ROOT))
 
-        for function in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
+        for function in ast.walk(parse_source(source_of(path))):
             if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
 
@@ -102,8 +104,8 @@ def _routes() -> list[tuple[str, ast.FunctionDef]]:
     """Every route function: (file, node)"""
     found: list[tuple[str, ast.FunctionDef]] = []
 
-    for path in sorted(ROUTES_ROOT.rglob('*.py')):
-        for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
+    for path in python_files(ROUTES_ROOT):
+        for node in ast.walk(parse_source(source_of(path))):
             if isinstance(node, ast.FunctionDef) and any(
                     _name(decorator.func if isinstance(decorator, ast.Call) else decorator) == 'route'
                     for decorator in node.decorator_list):

@@ -29,6 +29,8 @@ import ast
 from pathlib import Path
 
 import pytest
+
+from tests.utils.source_tree import parse_source, python_files, source_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 CMDB_ROOT: Path = Path(__file__).resolve().parents[2] / 'cmdb'
@@ -54,11 +56,11 @@ def _reads() -> list[tuple[str, int, str]]:
     """Every ``<expression>.group_id`` in cmdb/ outside the migrations: (module, line, expression)"""
     found: list[tuple[str, int, str]] = []
 
-    for module in sorted(CMDB_ROOT.rglob('*.py')):
+    for module in python_files(CMDB_ROOT):
         if MIGRATIONS_DIR in module.relative_to(CMDB_ROOT).parts:
             continue
 
-        for node in ast.walk(ast.parse(module.read_text(encoding='utf-8'))):
+        for node in ast.walk(parse_source(source_of(module))):
             if isinstance(node, ast.Attribute) and node.attr == SINGLE_GROUP_ATTRIBUTE:
                 found.append((module.relative_to(CMDB_ROOT).as_posix(), node.lineno, ast.unparse(node.value)))
 

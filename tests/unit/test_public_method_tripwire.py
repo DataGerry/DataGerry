@@ -33,6 +33,7 @@ from pathlib import Path
 import pytest
 
 from tests.utils.pylint_limits import REPO_ROOT, pylint_limit
+from tests.utils.source_tree import parse_source, python_files, source_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 CMDB_ROOT: Path = REPO_ROOT / 'cmdb'
@@ -69,7 +70,7 @@ def public_method_counts(source: str) -> dict[str, int]:
             else:
                 _visit(child, prefix)
 
-    _visit(ast.parse(source), '')
+    _visit(parse_source(source), '')
 
     return counts
 
@@ -86,8 +87,8 @@ def tree_counts(root: Path) -> dict[str, int]:
     """
     return {
         f'{path.relative_to(root).as_posix()}::{name}': count
-        for path in sorted(root.rglob('*.py'))
-        for name, count in public_method_counts(path.read_text(encoding='utf-8')).items()
+        for path in python_files(root)
+        for name, count in public_method_counts(source_of(path)).items()
     }
 
 

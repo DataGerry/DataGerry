@@ -54,9 +54,9 @@ __ADMIN_GROUP_RIGHTS__: list[BaseRight] = [
 ]
 
 # What a new user of the default group may do: work with objects (view, add, edit - never delete or deactivate), see
-# their types, categories, relations and locations, the racks, the cabling and the CI Explorer, pick values of
-# extendable options and render documents. No change history, no user or group administration. The access rules
-# still decide per Type and object
+# their types, categories, relations and locations, the racks, the cabling, the IPAM overview and the CI Explorer and
+# pick values of extendable options. No document generation, no change history, no user or group administration. The
+# access rules still decide per Type and object
 USER_GROUP_RIGHT_NAMES: list[str] = [
     ObjectRightName.VIEW.value,
     ObjectRightName.ADD.value,
@@ -71,7 +71,7 @@ USER_GROUP_RIGHT_NAMES: list[str] = [
     'base.framework.connection.view',
     'base.framework.ciExplorer.view',
     'base.framework.extendableOption.view',
-    'base.docapi.template.view',
+    'base.framework.ipam.view',
 ]
 
 __USER_GROUP_RIGHTS__: list[BaseRight] = [rights_manager.get_right(name) for name in USER_GROUP_RIGHT_NAMES]

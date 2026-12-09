@@ -38,6 +38,9 @@ from cmdb.framework.configuration_transfer.best_practice_repository_constants im
 from tests.utils.best_practice_repository_fixture import REPOSITORY, TOKEN, build_archive
 # -------------------------------------------------------------------------------------------------------------------- #
 
+# How often the test server looks for its shutdown - the default half second is waited out on every teardown
+RECEIVER_POLL_SECONDS: float = 0.05
+
 LOOPBACK: str = '127.0.0.1'
 DOWNLOAD_TOKEN: str = 'temporary-download-token-42'
 DOWNLOAD_PATH: str = f'/codeload/{REPOSITORY}/legacy.tar.gz'
@@ -99,7 +102,7 @@ def fixture_github() -> Iterator[tuple[_GitHub, str]]:
     """A running stub GitHub and its base URL"""
     github = _GitHub()
     server = ThreadingHTTPServer((LOOPBACK, 0), _handler(github))
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=server.serve_forever, kwargs={'poll_interval': RECEIVER_POLL_SECONDS}, daemon=True)
     thread.start()
     yield github, f'http://{LOOPBACK}:{server.server_address[1]}'
     server.shutdown()

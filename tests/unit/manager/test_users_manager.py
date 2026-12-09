@@ -34,6 +34,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from pymongo import UpdateOne
 
+from cmdb.class_schema.user_model.cmdb_user_schema import MAX_GROUPS_PER_USER
 from cmdb.manager.base_manager import BaseManager
 from cmdb.manager.users_manager import UsersManager, without_password_digest
 from cmdb.manager.query_builder import BuilderParameters
@@ -731,6 +732,30 @@ class TestRemoveGroupFromUsers:
         mgr.update_many_raw.assert_not_called()
 
 
+class TestAddGroupToUsers:
+    """The group pushed into the given users' lists, kept sorted, by id."""
+
+    def test_pushes_the_group_sorted_into_users_without_it_and_below_the_limit(self) -> None:
+        """One update; a user already holding it, or holding the most groups allowed, is left alone"""
+        mgr = _mock_manager()
+
+        UsersManager.add_group_to_users(mgr, [USER_ID, OTHER_USER_ID], DST_GROUP_ID)
+
+        mgr.update_many_raw.assert_called_once_with(
+            {'public_id': {'$in': [USER_ID, OTHER_USER_ID]}, 'group_ids': {'$ne': DST_GROUP_ID},
+             f'group_ids.{MAX_GROUPS_PER_USER - 1}': {'$exists': False}},
+            {'$push': {'group_ids': {'$each': [DST_GROUP_ID], '$sort': 1}}},
+        )
+
+    def test_no_users_writes_nothing(self) -> None:
+        """No empty $in round-trip"""
+        mgr = _mock_manager()
+
+        UsersManager.add_group_to_users(mgr, [], DST_GROUP_ID)
+
+        mgr.update_many_raw.assert_not_called()
+
+
 class TestGetGroupMemberIds:
     """The members' ids, read with a projection."""
 
@@ -877,15 +902,28 @@ class TestHasGroupMembers:
 class TestHasOtherActiveMember:
     """Whether another ACTIVE member of a group remains - the last-administrator guard's question."""
 
+    @pytest.mark.parametrize('answer', [False, True], ids=['none', 'another'])
+    def test_asks_for_an_active_member_besides_the_user(self, answer: bool) -> None:
+        """The one-user form of has_active_member_besides"""
+        mgr = _mock_manager()
+        mgr.has_active_member_besides.return_value = answer
+
+        assert UsersManager.has_other_active_member(mgr, SRC_GROUP_ID, USER_ID) is answer
+        mgr.has_active_member_besides.assert_called_once_with(SRC_GROUP_ID, [USER_ID])
+
+
+class TestHasActiveMemberBesides:
+    """Whether an ACTIVE member of a group remains outside the given users - several leaving at once."""
+
     @pytest.mark.parametrize('count, expected', [(0, False), (1, True)], ids=['none', 'another'])
-    def test_answers_the_limited_count_without_the_user_itself(self, count: int, expected: bool) -> None:
-        """One limited count over the group's active members, the user left out"""
+    def test_answers_the_limited_count_without_the_users(self, count: int, expected: bool) -> None:
+        """One limited count over the group's active members, the users left out"""
         mgr = _mock_manager()
         mgr.count_documents.return_value = count
 
-        assert UsersManager.has_other_active_member(mgr, SRC_GROUP_ID, USER_ID) is expected
+        assert UsersManager.has_active_member_besides(mgr, SRC_GROUP_ID, [USER_ID, OTHER_USER_ID]) is expected
         mgr.count_documents.assert_called_once_with(
-            {'group_ids': SRC_GROUP_ID, 'active': True, 'public_id': {'$ne': USER_ID}}, limit=1)
+            {'group_ids': SRC_GROUP_ID, 'active': True, 'public_id': {'$nin': [USER_ID, OTHER_USER_ID]}}, limit=1)
 
     def test_a_failed_count_is_a_get_error_carrying_the_cause(self) -> None:
         """The original error stays reachable"""
@@ -894,7 +932,7 @@ class TestHasOtherActiveMember:
         mgr.count_documents.side_effect = cause
 
         with pytest.raises(UsersManagerGetError) as exc_info:
-            UsersManager.has_other_active_member(mgr, SRC_GROUP_ID, USER_ID)
+            UsersManager.has_active_member_besides(mgr, SRC_GROUP_ID, [USER_ID])
 
         assert exc_info.value.args[0] is cause
 
@@ -904,7 +942,7 @@ class TestHasOtherActiveMember:
         mgr.count_documents.side_effect = TypeError('bug')
 
         with pytest.raises(TypeError):
-            UsersManager.has_other_active_member(mgr, SRC_GROUP_ID, USER_ID)
+            UsersManager.has_active_member_besides(mgr, SRC_GROUP_ID, [USER_ID])
 
 
 class TestDeleteUsers:

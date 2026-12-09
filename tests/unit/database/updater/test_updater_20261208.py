@@ -34,10 +34,10 @@ from cmdb.database.updater.versions.updater_20261208 import (
     holds_an_earlier_default,
     holds_the_new_default,
 )
+from cmdb.database.updater.versions.updater_20261211 import PREVIOUS_DEFAULT
 from cmdb.errors.updater import UpdaterException
 from cmdb.models.group_model import USER_GROUP_ID, CmdbUserGroup
 from cmdb.models.right_model.all_rights import ALL_RIGHT_NAMES
-from cmdb.models.user_management_constants import USER_GROUP_RIGHT_NAMES
 # -------------------------------------------------------------------------------------------------------------------- #
 
 VERSION: int = 20261208
@@ -46,10 +46,10 @@ CUSTOMISED: list[str] = [*sorted(DEFAULT_WITH_RACKS), 'base.framework.report.vie
 
 
 def test_the_frozen_literals_match_the_code() -> None:
-    """The collection, the group id and the new default the seeding uses today; every right exists"""
+    """The collection, the group id and the default the next change starts from; every right exists"""
     assert module.GROUP_COLLECTION == CmdbUserGroup.COLLECTION
     assert module.USER_GROUP_ID == USER_GROUP_ID
-    assert NEW_DEFAULT == USER_GROUP_RIGHT_NAMES
+    assert frozenset(NEW_DEFAULT) == PREVIOUS_DEFAULT
     assert set(NEW_DEFAULT) <= set(ALL_RIGHT_NAMES)
 
 

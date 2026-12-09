@@ -30,6 +30,8 @@ import ast
 from pathlib import Path
 
 import pytest
+
+from tests.utils.source_tree import parse_source, python_files, source_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 REPO_ROOT: Path = Path(__file__).resolve().parents[2]
@@ -74,7 +76,7 @@ def find_own_flag_rules(source: str) -> list[int]:
     """
     lines: list[int] = []
 
-    for node in ast.walk(ast.parse(source)):
+    for node in ast.walk(parse_source(source)):
         if isinstance(node, ast.Compare) and _reads_a_request_value(node.left) \
                 and any(_is_true_text(comparator) for comparator in node.comparators):
             lines.append(node.lineno)
@@ -90,11 +92,11 @@ def find_own_flag_rules(source: str) -> list[int]:
 
 def test_no_flag_has_a_rule_of_its_own() -> None:
     """Every module of cmdb/ - the message names each line to move to read_boolean_query_param"""
-    modules: list[Path] = sorted(SCANNED_ROOT.rglob('*.py'))
+    modules: tuple[Path, ...] = python_files(SCANNED_ROOT)
     offences: list[str] = [
         f'{path.relative_to(REPO_ROOT)}:{line}'
         for path in modules
-        for line in find_own_flag_rules(path.read_text(encoding='utf-8'))
+        for line in find_own_flag_rules(source_of(path))
     ]
 
     assert len(modules) >= MIN_SCANNED_MODULES

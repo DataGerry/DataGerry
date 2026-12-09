@@ -33,6 +33,8 @@ import re
 from pathlib import Path
 
 import pytest
+
+from tests.utils.source_tree import parse_source, python_files, source_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 REPO_ROOT: Path = Path(__file__).resolve().parents[2]
@@ -100,8 +102,8 @@ def _unread_request_user_functions() -> list[tuple[str, str, bool]]:
     """(path, function, wrapped by insert_request_user) for every function that never reads its request_user."""
     found: list[tuple[str, str, bool]] = []
 
-    for path in sorted(CMDB_ROOT.rglob('*.py')):
-        tree = ast.parse(path.read_text(encoding='utf-8'))
+    for path in python_files(CMDB_ROOT):
+        tree = parse_source(source_of(path))
 
         for node in ast.walk(tree):
             if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):

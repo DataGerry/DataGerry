@@ -31,6 +31,7 @@ from flask import current_app
 from cmdb.interface.cmdb_app import BaseCmdbApp
 from tests.utils.cmdb_app_stub import stub_cmdb_app
 from tests.utils.pylint_limits import REPO_ROOT
+from tests.utils.source_tree import files_containing, parse_source, source_of
 # -------------------------------------------------------------------------------------------------------------------- #
 
 TESTS_ROOT: Path = REPO_ROOT / 'tests'
@@ -112,8 +113,8 @@ def app_stub_copies(root: Path) -> list[str]:
     """
     return [
         f'{path.relative_to(root).as_posix()}:{node.lineno}'
-        for path in sorted(root.rglob('*.py')) if path != STUB_MODULE
-        for node in ast.walk(ast.parse(path.read_text(encoding='utf-8')))
+        for path in files_containing(root, APP_CLASS) if path != STUB_MODULE
+        for node in ast.walk(parse_source(source_of(path)))
         if isinstance(node, ast.FunctionDef) and node.name == HELPER_NAME and _returns_a_cmdb_app(node)
     ]
 
