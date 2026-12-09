@@ -105,6 +105,13 @@ export class ObjectsByTypeComponent implements OnInit, OnDestroy {
 
     // Filter search term from table search
     public search_term: string;
+    private hasColumnSearch: boolean = false;
+
+    public get emptyMessage(): string {
+        return this.search_term || this.hasColumnSearch
+            ? 'No objects match your search.'
+            : 'There are no objects for this type yet!';
+    }
 
     private collectionFilterParameter: any[] = [];
     private objectRequestId: number = 0;
@@ -231,6 +238,7 @@ export class ObjectsByTypeComponent implements OnInit, OnDestroy {
         this.page = this.initPage;
         this.limit = this.initLimit;
         this.search_term = undefined;
+        this.hasColumnSearch = false;
         this.results = [];
         this.totalResults = 0;
         this.selectedObjects = [];
@@ -719,6 +727,8 @@ export class ObjectsByTypeComponent implements OnInit, OnDestroy {
 
 
     private applyColumnSearch(changes: Array<Array<Column>>, lookup: LocationTermLookup): void {
+        this.hasColumnSearch = changes.length > 0;
+
         if (changes.length === 0 &&
             this.objectsTableComponent &&
             !this.objectsTableComponent.columnSearchIconHidden) {
