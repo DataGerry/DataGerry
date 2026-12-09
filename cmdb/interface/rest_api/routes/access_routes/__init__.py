@@ -14,6 +14,8 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-The REST routes of the access rules: field classes, scope roles and assignments under ``/access``, and the type ACL
-migration report
+The REST routes of the access rules, all under ``/access``: the field classes, scope roles and assignments (their
+simulation and check included), the saved scope filters, the Types' assignments, the scope catalogue, the Field
+Protection, the Field Rules, the explanation of one object's access, the change history, and the one-call Rule Wizard
+(``/access/rules``)
 """

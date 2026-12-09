@@ -14,7 +14,8 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
-A UserGroup's members changed from the group's side - ``PATCH /groups/<id>/members``
+A UserGroup's members changed from the group's side - ``PATCH /groups/<id>/members``, or the ``members`` key of a
+group create or update (the group and its members saved in one call)
 
 Membership lives on the user (``CmdbUser.group_ids``). The change is judged whole before anything is written, by the
 rules a user update applies to the same change: only an administrator puts users into the administrator group or
@@ -23,7 +24,10 @@ administrator group, a user keeps at least one group and at most ``MAX_GROUPS_PE
 holding more than they do. Every refused user is named in one answer; nothing is written then.
 
 The write touches only this group in each user's list (``$push`` / ``$pull``), so a concurrent change to another
-group of the same user is never lost, and its undo is the inverse operation on the same users
+group of the same user is never lost, and its undo is the inverse operation on the same users.
+
+A members change writes the users, so it asks what a user update asks: the user edit right and ApiLevel.SUPER_ADMIN
+(``abort_unless_members_writable`` - the group routes ask it only when the body carries members)
 """
 from dataclasses import dataclass
 from http import HTTPStatus
@@ -32,14 +36,23 @@ from typing import Any
 from flask import abort
 
 from cmdb.class_schema.user_model.cmdb_user_schema import MAX_GROUPS_PER_USER
+from cmdb.framework.person_sync.sync_engine import SyncContext, SyncResult
 from cmdb.framework.write_ledger import WriteLedger
-from cmdb.manager import UsersManager
+from cmdb.manager import SettingsManager, UsersManager
+from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
 from cmdb.models.group_model import ADMIN_GROUP_ID
+from cmdb.models.security_models.auth_settings_constants import AUTH_SETTINGS_ID
 from cmdb.models.user_model import CmdbUser
+from cmdb.interface.rest_api.api_level_enum import ApiLevel
+from cmdb.interface.route_utils import abort_below_api_level, user_has_right
 from cmdb.security.auth.providers.ldap_constants import LDAP_PROVIDER_CLASS_NAME
 from cmdb.security.auth.providers.ldap_group_references import ldap_synced_group_ids
 from cmdb.interface.rest_api.routes.routes_helper import UNKNOWN_REFERENCES_MSG
-from cmdb.interface.rest_api.routes.user_management_routes.users_constants import ASSIGN_ADMIN_GROUP_ACTION
+from cmdb.interface.rest_api.routes.user_management_routes.users_constants import (
+    ASSIGN_ADMIN_GROUP_ACTION,
+    UserAccessRight,
+)
+from cmdb.interface.rest_api.routes.user_management_routes.person_sync_hook_helper import sync_regrouped_users
 from cmdb.interface.rest_api.routes.user_management_routes.users_helper import (
     abort_unless_administrator,
     is_administrator,
@@ -47,9 +60,11 @@ from cmdb.interface.rest_api.routes.user_management_routes.users_helper import (
 from cmdb.interface.rest_api.routes.user_management_routes.group_membership_guard import abort_if_adding_groups_beyond
 from cmdb.interface.rest_api.routes.user_management_routes.cmdb_groups.groups_helper import count_members_among
 from cmdb.interface.rest_api.routes.user_management_routes.cmdb_groups.groups_constants import (
+    GROUP_CREATE_MEMBERS_REMOVE_MSG,
     GROUP_MEMBERS_BOTH_MSG,
     GROUP_MEMBERS_LAST_ADMIN_MSG,
     GROUP_MEMBERS_REFUSED_MSG,
+    GROUP_MEMBERS_RIGHT_MSG,
     MEMBER_ADMINISTRATOR_REASON,
     MEMBER_BOOTSTRAP_ADMIN_REASON,
     MEMBER_GROUP_LIMIT_REASON,
@@ -68,12 +83,18 @@ __all__: list[str] = [
     'MembersChange',
     'abort_if_in_both',
     'abort_if_last_administrators_leave',
+    'abort_if_removing_from_new_group',
     'abort_if_unknown_users',
     'abort_on_member_refusals',
+    'abort_unless_members_writable',
     'judge_members_change',
     'ldap_managed_ids',
     'member_refusal',
+    'members_ldap_managed',
+    'prepare_members_change',
+    'read_members_change',
     'split_members_change',
+    'write_and_sync_members',
     'write_members_change',
 ]
 
@@ -161,13 +182,13 @@ def abort_if_unknown_users(named: set[int], stored: dict[int, CmdbUser]) -> None
         abort(HTTPStatus.BAD_REQUEST, UNKNOWN_REFERENCES_MSG.format(entity_label=USER_LABEL, unknown=unknown))
 
 
-def split_members_change(group_id: int, add: set[int], remove: set[int],
+def split_members_change(group_id: int | None, add: set[int], remove: set[int],
                          stored: dict[int, CmdbUser]) -> MembersChange:
     """
     Splits a change into the users it adds, removes and leaves as they are
 
     Args:
-        group_id (int): The group changed
+        group_id (int | None): The group changed; None for a group not stored yet - nobody is in it
         add (set[int]): The users to add
         remove (set[int]): The users to remove
         stored (dict[int, CmdbUser]): Every named user as stored, by public_id
@@ -181,12 +202,13 @@ def split_members_change(group_id: int, add: set[int], remove: set[int],
     return MembersChange(added, removed, sorted((add | remove) - set(added) - set(removed)))
 
 
-def member_refusal(group_id: int, user: CmdbUser, adding: bool, caller_is_administrator: bool) -> MemberRefusal | None:
+def member_refusal(group_id: int | None, user: CmdbUser, adding: bool,
+                   caller_is_administrator: bool) -> MemberRefusal | None:
     """
     Whether one user cannot take the change, and why
 
     Args:
-        group_id (int): The group changed
+        group_id (int | None): The group changed; None for a group not stored yet
         user (CmdbUser): The user as stored
         adding (bool): True when the user joins the group, False when it leaves it
         caller_is_administrator (bool): Whether the caller is in the administrator group
@@ -235,13 +257,13 @@ def abort_on_member_refusals(group_id: int, refusals: list[MemberRefusal]) -> No
                                                    refusals=MEMBER_REFUSAL_SEPARATOR.join(parts)))
 
 
-def abort_if_last_administrators_leave(users_manager: UsersManager, group_id: int, removed: list[int]) -> None:
+def abort_if_last_administrators_leave(users_manager: UsersManager, group_id: int | None, removed: list[int]) -> None:
     """
     Refuses taking every active member out of the administrator group - judged for the removed users together
 
     Args:
         users_manager (UsersManager): The users of the request's tenant
-        group_id (int): The group changed
+        group_id (int | None): The group changed; None for a group not stored yet
         removed (list[int]): The users leaving it
 
     Raises:
@@ -255,17 +277,23 @@ def abort_if_last_administrators_leave(users_manager: UsersManager, group_id: in
         abort(HTTPStatus.BAD_REQUEST, GROUP_MEMBERS_LAST_ADMIN_MSG.format(user_ids=removed))
 
 
-def judge_members_change(request_user: CmdbUser, users_manager: UsersManager, group_id: int,
-                         change: MembersChange, stored: dict[int, CmdbUser]) -> None:
+def judge_members_change(request_user: CmdbUser, users_manager: UsersManager, group_id: int | None,
+                         change: MembersChange, stored: dict[int, CmdbUser],
+                         saved_rights: list[str] | None = None) -> None:
     """
     Judges a members change before anything is written
+
+    A group not stored yet (a create carrying its members) holds no assignment, and the create already refused
+    rights beyond the caller - its members are judged on the users alone
 
     Args:
         request_user (CmdbUser): The caller
         users_manager (UsersManager): The users of the request's tenant
-        group_id (int): The group changed
+        group_id (int | None): The group changed; None for a group not stored yet
         change (MembersChange): The split change
         stored (dict[int, CmdbUser]): Every named user as stored, by public_id
+        saved_rights (list[str] | None): The group's right names once the same request has saved it (an update
+            carrying its members) - judged instead of the stored ones; None judges the stored group
 
     Raises:
         HTTPException: 403 when a non-administrator adds to the administrator group, changes an administrator, or
@@ -284,8 +312,9 @@ def judge_members_change(request_user: CmdbUser, users_manager: UsersManager, gr
     abort_on_member_refusals(group_id, [refusal for refusal in refusals if refusal])
     abort_if_last_administrators_leave(users_manager, group_id, change.removed)
 
-    if change.added:
-        abort_if_adding_groups_beyond(request_user, [group_id])
+    if change.added and group_id is not None:
+        abort_if_adding_groups_beyond(request_user, [group_id],
+                                      None if saved_rights is None else {group_id: saved_rights})
 
 
 def ldap_managed_ids(group_id: int, users: list[CmdbUser], auth_settings: Any) -> list[int]:
@@ -340,3 +369,138 @@ def write_members_change(ledger: WriteLedger, users_manager: UsersManager, group
             verify=lambda: count_members_among(users_manager, removed, group_id) == len(removed),
         )
         users_manager.remove_group_from_users(removed, group_id)
+
+
+def abort_unless_members_writable(request_user: CmdbUser) -> None:
+    """
+    Refuses a members change to a caller without what changing users' groups asks: the user edit right, and on the
+    cloud API-key channel ApiLevel.SUPER_ADMIN
+
+    Args:
+        request_user (CmdbUser): The caller
+
+    Raises:
+        HTTPException: 403 without the right or below the level
+        GroupsManagerGetError: When the caller's groups could not be read
+    """
+    if not user_has_right(UserAccessRight.EDIT.value, request_user):
+        abort(HTTPStatus.FORBIDDEN, GROUP_MEMBERS_RIGHT_MSG.format(right=UserAccessRight.EDIT.value))
+
+    abort_below_api_level(ApiLevel.SUPER_ADMIN)
+
+
+def abort_if_removing_from_new_group(members: dict[str, Any]) -> None:
+    """
+    Refuses a group create whose members change removes users - a new group has no members yet
+
+    Args:
+        members (dict[str, Any]): The create's validated members change
+
+    Raises:
+        HTTPException: 400 naming the users
+    """
+    removed: list[int] = sorted(set(members.get(GroupMembersKey.REMOVE.value) or []))
+
+    if removed:
+        abort(HTTPStatus.BAD_REQUEST, GROUP_CREATE_MEMBERS_REMOVE_MSG.format(ids=removed))
+
+
+def read_members_change(users_manager: UsersManager, group_id: int | None,
+                        members: dict[str, Any]) -> tuple[MembersChange, dict[int, CmdbUser]]:
+    """
+    Reads the users a members change names and splits it - a user named twice or unknown refused
+
+    Args:
+        users_manager (UsersManager): The users of the request's tenant
+        group_id (int | None): The group changed; None for a group not stored yet
+        members (dict[str, Any]): The validated ``{add, remove}``
+
+    Raises:
+        HTTPException: 400 for a user both to add and to remove, or an unknown user
+        UsersManagerGetError: When the users could not be read
+
+    Returns:
+        tuple[MembersChange, dict[int, CmdbUser]]: The split change, and every named user as stored by public_id
+    """
+    add: set[int] = set(members.get(GroupMembersKey.ADD.value) or [])
+    remove: set[int] = set(members.get(GroupMembersKey.REMOVE.value) or [])
+    abort_if_in_both(add, remove)
+
+    stored: dict[int, CmdbUser] = users_manager.get_user_lookup(sorted(add | remove)) if add | remove else {}
+    abort_if_unknown_users(add | remove, stored)
+
+    return split_members_change(group_id, add, remove, stored), stored
+
+
+def prepare_members_change(request_user: CmdbUser, users_manager: UsersManager, group_id: int | None,
+                           members: dict[str, Any],
+                           saved_rights: list[str] | None = None) -> tuple[MembersChange, dict[int, CmdbUser]]:
+    """
+    Reads and judges a members change, before anything is written
+
+    Args:
+        request_user (CmdbUser): The caller
+        users_manager (UsersManager): The users of the request's tenant
+        group_id (int | None): The group changed; None for a group not stored yet
+        members (dict[str, Any]): The validated ``{add, remove}``
+        saved_rights (list[str] | None): The group's right names once the same request has saved it
+
+    Raises:
+        HTTPException: 400 / 403 as ``read_members_change`` and ``judge_members_change`` answer
+        UsersManagerGetError: When the users could not be read or the administrators counted
+
+    Returns:
+        tuple[MembersChange, dict[int, CmdbUser]]: The judged change, and every named user as stored by public_id
+    """
+    change, stored = read_members_change(users_manager, group_id, members)
+    judge_members_change(request_user, users_manager, group_id, change, stored, saved_rights)
+
+    return change, stored
+
+
+def members_ldap_managed(request_user: CmdbUser, group_id: int, change: MembersChange,
+                         stored: dict[int, CmdbUser]) -> list[int]:
+    """
+    The changed users whose membership in the group their next LDAP login replaces - one read of the auth settings
+
+    Args:
+        request_user (CmdbUser): The caller - whose database is read
+        group_id (int): The group changed
+        change (MembersChange): The judged change
+        stored (dict[int, CmdbUser]): Every named user as stored, by public_id
+
+    Returns:
+        list[int]: The directory users among the changed ones, ascending
+    """
+    settings_manager: SettingsManager = ManagerProvider.get_manager(ManagerType.SETTINGS, request_user)
+
+    return ldap_managed_ids(group_id, [stored[user_id] for user_id in change.added + change.removed],
+                            settings_manager.get_all_values_from_section(AUTH_SETTINGS_ID, default={}))
+
+
+def write_and_sync_members(context: SyncContext, ledger: WriteLedger, users_manager: UsersManager, group_id: int,
+                           change: MembersChange) -> SyncResult:
+    """
+    Writes a judged members change and syncs the changed users' persons, on the request's ledger
+
+    Args:
+        context (SyncContext): The person sync's context
+        ledger (WriteLedger): The request's ledger
+        users_manager (UsersManager): The users of the request's tenant
+        group_id (int): The group changed
+        change (MembersChange): The judged change
+
+    Raises:
+        BaseManagerUpdateError: When a write failed
+        PersonSyncError: When the sync failed
+
+    Returns:
+        SyncResult: What the sync wrote; empty when the change changes nobody
+    """
+    if not change.added and not change.removed:
+        return SyncResult()
+
+    write_members_change(ledger, users_manager, group_id, change)
+
+    # The changed users' persons follow their groups
+    return sync_regrouped_users(context, ledger, sorted(change.added + change.removed), [])

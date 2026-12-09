@@ -19,9 +19,9 @@ Explaining access to one object - pure
 Per operation (view, create, edit, delete) the checks run in the order a request meets them: the user must be active,
 hold the operation's object right in one of its groups, and - for a write - the object's Type must be active; then the
 engine decides (``decide`` with a trace), so an explanation and the real check never part. View and delete are judged
-on the stored object, create on an object like it (its ``system`` fields left to the server), edit on an edit changing
-nothing (which fields it could change is
-the field list's answer).
+on the stored object, create on an object like it (its ``system`` fields left to the server, stamped with the explained
+user as author and the current instant as creation time), edit on an edit changing nothing (which fields it could
+change is the field list's answer).
 
 Each assignment covering the object's Type is answered with its conditions, each marked met or not met on the object
 (its scope block computed, the user's tokens resolved) - every condition met is the engine's match, one fragment of the
@@ -31,7 +31,7 @@ and the marks
 """
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from cmdb.models.access_model import SYSTEM_FIELD_CLASS, FieldRuleKey, ScopeOperation
@@ -83,14 +83,17 @@ class ExplainSubject:
     Attributes:
         active (bool): Whether they may log in (a group always may)
         holds_right (Callable[[str], bool]): Whether their groups grant a right, wildcards included
+        user_id (int | None): The user a create is stamped with as its author; None for a group, whose creator would
+            be one of its members
     """
     active: bool
     holds_right: Callable[[str], bool]
+    user_id: int | None = None
 
 
 def explained_states(operation: ScopeOperation, document: Mapping[str, Any],
-                     field_classes: Mapping[str, str] | None = None
-                     ) -> tuple[Mapping[str, Any] | None, Mapping[str, Any] | None]:
+                     field_classes: Mapping[str, str] | None = None, author_id: int | None = None,
+                     now: datetime | None = None) -> tuple[Mapping[str, Any] | None, Mapping[str, Any] | None]:
     """
     The states an operation is explained on
 
@@ -98,12 +101,15 @@ def explained_states(operation: ScopeOperation, document: Mapping[str, Any],
         operation (ScopeOperation): The operation
         document (Mapping[str, Any]): The stored object
         field_classes (Mapping[str, str] | None): The Type's classed fields. Defaults to None (none)
+        author_id (int | None): Who a create is stamped with as its author. Defaults to None (no single creator)
+        now (datetime | None): The creation time a create is stamped with. Defaults to None (the current instant)
 
     Returns:
         tuple[Mapping[str, Any] | None, Mapping[str, Any] | None]: ``before`` and ``after`` - view / delete the stored
             object, create an object like it - without its ``system`` fields, at the top level and in every
-            multi-data row (the server fills those, never a creator), and without its id (a new object has no
-            relation or placement yet) - edit the stored object unchanged
+            multi-data row (the server fills those, never a creator), without its id (a new object has no
+            relation or placement yet), and stamped as a real create stamps it (the author, the creation time, no
+            editor and no last edit) - edit the stored object unchanged
     """
     if operation is ScopeOperation.CREATE:
         system: set[str] = {name for name, field_class in (field_classes or {}).items()
@@ -112,6 +118,9 @@ def explained_states(operation: ScopeOperation, document: Mapping[str, Any],
         like_it: dict[str, Any] = {key: value for key, value in document.items()
                                    if key != CmdbObjectKey.PUBLIC_ID.value}
         like_it[CmdbObjectKey.FIELDS.value] = _without(document.get(CmdbObjectKey.FIELDS.value), system)
+        like_it.update({CmdbObjectKey.AUTHOR_ID.value: author_id, CmdbObjectKey.EDITOR_ID.value: None,
+                        CmdbObjectKey.CREATION_TIME.value: now or datetime.now(timezone.utc),
+                        CmdbObjectKey.LAST_EDIT_TIME.value: None})
 
         if isinstance(document.get(CmdbObjectKey.MULTI_DATA_SECTIONS.value), list):
             like_it[CmdbObjectKey.MULTI_DATA_SECTIONS.value] = [
@@ -174,7 +183,7 @@ def explain_operation(subject: ExplainSubject, grants: AccessGrants, evaluation:
     if operation is not ScopeOperation.VIEW and not type_active:
         return {**row, ExplainKey.STEP.value: ExplainStep.TYPE_INACTIVE.value}
 
-    before, after = explained_states(operation, document, field_classes)
+    before, after = explained_states(operation, document, field_classes, subject.user_id)
     decision: AccessDecision = decide(grants, operation, before, after, True, evaluation, field_classes)
 
     # The engine's step read as an explanation step - a step the explanation does not mirror fails here, never later

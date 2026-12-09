@@ -106,7 +106,6 @@ from cmdb.framework.ci_explorer.edges import (
     compose_relation_edge,
 )
 from cmdb.framework.ci_explorer.enrichment import (
-    build_location_name_lookup,
     build_person_lookup,
     build_summary_lookup,
     collect_person_ids,
@@ -115,6 +114,7 @@ from cmdb.framework.ci_explorer.enrichment import (
 )
 from cmdb.framework.ipam.reference_disclosure import HiddenObjects, NO_HIDDEN_OBJECTS
 from cmdb.framework.access_engine import RecordReadScope
+from cmdb.framework.location_names import readable_location_names
 from cmdb.models.object_model import CmdbObjectKey
 from cmdb.framework.person_selector.selector_labeller import person_labeller
 from cmdb.framework.ci_explorer.ipam import (
@@ -379,12 +379,13 @@ def enrich_in_scope_objects(
         in_scope_objects: list[dict[str, Any]],
         types_by_id: dict[int, dict[str, Any]],
         managers: CiExplorerManagers,
-        hidden_types: HiddenObjects) -> dict[int, dict[str, Any]]:
+        hidden_types: HiddenObjects,
+        user: CmdbUser | None = None) -> dict[int, dict[str, Any]]:
     """
     Runs the batched enrichment once over every object in scope
 
     One $in lookup for the referenced objects' summaries (with one pair for the persons their lines show), one for
-    the dg_location names and one pair for the selected persons (only the ones the reader may see are labelled),
+    the dg_location names and one pair for the selected persons - each only for what the reader may see,
     then a flatten per object - which is what
     keeps the whole graph at a fixed number of round trips
 
@@ -393,15 +394,18 @@ def enrich_in_scope_objects(
         types_by_id (dict[int, dict[str, Any]]): The CmdbTypes of those objects
         managers (CiExplorerManagers): The managers to read through
         hidden_types (HiddenObjects): The objects the reader may not see - a hidden person is left out of the labels
+        user (CmdbUser | None): The reader - a referenced object or a location node they may not see keeps its raw id
+            instead of its line or name; None (an internal caller) resolves every one
 
     Returns:
         dict[int, dict[str, Any]]: {public_id: enriched object}
     """
     ref_ids, location_field_ids = collect_ref_and_location_ids(in_scope_objects, types_by_id)
     summary_lookup: dict[int, str] = build_summary_lookup(
-        managers.objects, ref_ids, person_labeller(managers.objects, managers.types, hidden_types),
+        managers.objects, ref_ids, person_labeller(managers.objects, managers.types, hidden_types), user,
     )
-    location_name_lookup: dict[int, str] = build_location_name_lookup(managers.locations, location_field_ids)
+    location_name_lookup: dict[int, str] = readable_location_names(
+        managers.locations, sorted(location_field_ids), user) if location_field_ids else {}
     person_lookup: dict[int, dict[str, Any]] = build_person_lookup(
         managers.objects, managers.types, hidden_types, collect_person_ids(in_scope_objects, types_by_id),
     )
@@ -958,7 +962,7 @@ def build_ci_explorer_graph(
         in_scope_objects = filter_accessible_objects(in_scope_objects, loaded_hidden_ids)
 
     enriched_by_id: dict[int, dict[str, Any]] = enrich_in_scope_objects(
-        in_scope_objects, types_by_id, managers, type_scope.hidden,
+        in_scope_objects, types_by_id, managers, type_scope.hidden, user,
     )
 
     response: dict[str, Any] = {}

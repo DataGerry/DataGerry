@@ -91,6 +91,15 @@ def test_the_pipeline_of_a_change() -> None:
     assert facets['lost'][0] == {'$match': {'$and': [{'o': 1}, {'$nor': [{'n': 1}]}]}}
 
 
+def test_the_pipeline_of_a_move_to_another_group() -> None:
+    """The new group gains all it reaches, the stored group loses all it reached"""
+    stages = simulation_pipeline({}, [A, B], {'n': 1}, {'o': 1}, {}, moved=True)
+
+    facets = stages[1]['$facet']
+    assert facets['gained'][0] == {'$match': {'n': 1}}
+    assert facets['lost'][0] == {'$match': {'o': 1}}
+
+
 def test_reading_the_facets() -> None:
     """A count facet without a document is 0; the Types ascending"""
     result = {'by_type': [{'_id': 9, 'count': 2}, {'_id': 3, 'count': 5}], 'gained': [{'count': 4}], 'lost': [],

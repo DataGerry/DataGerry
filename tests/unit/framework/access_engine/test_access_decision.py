@@ -124,21 +124,21 @@ def test_unchanged_states_reads_the_object_in_every_judged_state(operation: Scop
 
 
 class TestMatchingCollected:
-    """The conditional assignments beside a full grant are evaluated for the stored-as state only"""
+    """The conditional assignments beside a full grant are evaluated for every judged state"""
 
-    def test_only_the_last_state_is_evaluated(self) -> None:
-        """An edit granted in full on both states evaluates the conditions once, on the after state"""
+    def test_every_state_is_evaluated(self) -> None:
+        """An edit granted in full on both states evaluates the conditions on each, answered per state"""
         grants = MagicMock()
         grants.allows.return_value = True
         evaluation = MagicMock()
-        evaluation.matching.return_value = ('beside',)
+        evaluation.matching.side_effect = [('before',), ('after',)]
         before, after = _object(SERVER_TYPE_ID), _object(ROUTER_TYPE_ID)
 
         # pylint: disable-next=protected-access
         answer = access_decision._judge_states(grants, evaluation, EDIT, [before, after], collect_matching=True)
 
-        assert answer == (access_decision._ALLOWED, ('beside',))  # pylint: disable=protected-access
-        evaluation.matching.assert_called_once_with(EDIT, after)
+        assert answer == (access_decision._ALLOWED, (('before',), ('after',)))  # pylint: disable=protected-access
+        assert [call.args for call in evaluation.matching.call_args_list] == [(EDIT, before), (EDIT, after)]
 
 
 class TestTheSameObjectTwice:
@@ -230,12 +230,14 @@ class TestFieldStep:
         """Servers: the edit role writes regular fields"""
         assert decide(GRANTS, EDIT, _object(SERVER_TYPE_ID, 'a'), _object(SERVER_TYPE_ID, 'b')).allowed
 
-    def test_the_fields_are_judged_on_the_type_stored_as(self) -> None:
-        """Edit is granted on both Types, but only the servers' role writes regular fields - into routers, no"""
-        decision: AccessDecision = decide(GRANTS, EDIT, _object(SERVER_TYPE_ID, 'a'), _object(ROUTER_TYPE_ID, 'b'))
+    def test_the_fields_are_judged_on_every_state(self) -> None:
+        """Edit is granted on both Types, but only the servers' role writes regular fields - a change into routers or
+        out of them is refused, the refusal naming the Type stored as"""
+        into: AccessDecision = decide(GRANTS, EDIT, _object(SERVER_TYPE_ID, 'a'), _object(ROUTER_TYPE_ID, 'b'))
+        out_of: AccessDecision = decide(GRANTS, EDIT, _object(ROUTER_TYPE_ID, 'a'), _object(SERVER_TYPE_ID, 'b'))
 
-        assert decision == AccessDecision(False, EDIT, FIELD_CLASS, ROUTER_TYPE_ID, ('hostname',))
-        assert decide(GRANTS, EDIT, _object(ROUTER_TYPE_ID, 'a'), _object(SERVER_TYPE_ID, 'b')).allowed
+        assert into == AccessDecision(False, EDIT, FIELD_CLASS, ROUTER_TYPE_ID, ('hostname',))
+        assert out_of == AccessDecision(False, EDIT, FIELD_CLASS, SERVER_TYPE_ID, ('hostname',))
 
     def test_delete_writes_no_field(self) -> None:
         """Routers may be deleted without writing fields"""
@@ -277,7 +279,7 @@ def test_can_decides_from_the_users_grants(monkeypatch: pytest.MonkeyPatch) -> N
 
 
 @pytest.mark.parametrize('operation, before, expected_calls', [
-    (EDIT, _object(ROUTER_TYPE_ID, 'r-1'), 1),
+    (EDIT, _object(SERVER_TYPE_ID, 'r-1'), 1),
     (CREATE, None, 1),
     (VIEW, _object(ROUTER_TYPE_ID, 'r-1'), 0),
 ], ids=['edit', 'create', 'view'])

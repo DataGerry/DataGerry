@@ -18,7 +18,8 @@ Keeps the stored Field Rules valid, and the fields they set apart from the scope
 
 * **A Type change** (the Type update, the type import, a global section template update copied into the Types carrying
   it) may not leave an active rule covering the Type unable to set one of its fields there
-  (``type_change_rule_problems``).
+  (``type_change_rule_problems``) - for a rule on every Type, nor give one of its fields another kind than the other
+  stored Types carry it in.
 * **A scope** may not compare a field an active rule sets on an overlapping Type set - judged on the assignment writes
   and checks, and on a scope role's change of Types (the rule side is judged when a rule is saved)
 
@@ -28,12 +29,12 @@ from typing import Any
 
 from flask import abort
 
-from cmdb.manager import FieldRulesManager, ScopeRolesManager, SectionTemplatesManager
+from cmdb.manager import FieldRulesManager, ScopeRolesManager, SectionTemplatesManager, TypesManager
 from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
 from cmdb.models.access_model import UNCONDITIONAL_SCOPE, AccessAssignmentKey, ScopeRoleKey
 from cmdb.models.section_template_model import CmdbSectionTemplate
 from cmdb.models.section_template_model.section_template_constants import SectionTemplateKey
-from cmdb.models.type_model import CmdbType, FieldKey, SectionType
+from cmdb.models.type_model import CmdbType, FieldKey, SectionType, TypeSchemaKey
 from cmdb.models.user_model import CmdbUser
 from cmdb.framework.scope_compiler import (
     ScopeField,
@@ -42,7 +43,13 @@ from cmdb.framework.scope_compiler import (
     is_object_key,
     scope_field_names,
 )
-from cmdb.framework.field_rules import FieldRuleMessage, rule_set_fields, type_change_rule_problems
+from cmdb.framework.field_rules import (
+    FieldRuleMessage,
+    every_type_rule_fields,
+    field_kind,
+    rule_set_fields,
+    type_change_rule_problems,
+)
 from cmdb.interface.rest_api.routes.routes_helper import abort_on_problems
 from cmdb.framework.access_rules import RoleReader
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -77,6 +84,44 @@ def _stored_rules(request_user: CmdbUser) -> list[dict[str, Any]]:
     return manager.all_rules()
 
 
+def _carrier_kinds(request_user: CmdbUser, rules: list[dict[str, Any]]) -> dict[str, dict[int, str]]:
+    """
+    Per field a rule on every Type sets, its kind on each stored Type carrying it - one read, only the fields' names
+    and kinds, and none at all without such a rule
+
+    Args:
+        request_user (CmdbUser): The caller - names the database
+        rules (list[dict[str, Any]]): The stored rules
+
+    Raises:
+        BaseManagerIterationError: When the read fails
+
+    Returns:
+        dict[str, dict[int, str]]: By field name, the kind by Type id
+    """
+    names: set[str] = every_type_rule_fields(rules)
+
+    if not names:
+        return {}
+
+    types: TypesManager = ManagerProvider.get_manager(ManagerType.TYPES, request_user)
+    fields_key: str = TypeSchemaKey.FIELDS.value
+    kinds: dict[str, dict[int, str]] = {}
+
+    for document in types.find({f'{fields_key}.{FieldKey.NAME.value}': {'$in': sorted(names)}},
+                               projection={TypeSchemaKey.PUBLIC_ID.value: 1,
+                                           f'{fields_key}.{FieldKey.NAME.value}': 1,
+                                           f'{fields_key}.{FieldKey.TYPE.value}': 1,
+                                           f'{fields_key}.{FieldKey.MULTIPLE.value}': 1}):
+        for field in document.get(fields_key) or []:
+            if isinstance(field, dict) and field.get(FieldKey.NAME.value) in names:
+                # The kind as the Type change's own fields are read - a person selector selecting several apart
+                kinds.setdefault(field[FieldKey.NAME.value], {})[document[TypeSchemaKey.PUBLIC_ID.value]] = \
+                    field_kind(field)
+
+    return kinds
+
+
 def rule_field_change_blocker(request_user: CmdbUser, old_type: CmdbType, new_type: CmdbType) -> str | None:
     """
     Reports why a Type change would leave a stored rule unable to set its fields on the Type
@@ -100,7 +145,8 @@ def rule_field_change_blocker(request_user: CmdbUser, old_type: CmdbType, new_ty
     before: dict[str, ScopeField] = field_views(old_type.get_fields(), old_type.get_all_mds_fields())
     after: dict[str, ScopeField] = field_views(new_type.get_fields(), new_type.get_all_mds_fields())
 
-    return ' '.join(type_change_rule_problems(new_type.public_id, rules, before, after)) or None
+    return ' '.join(type_change_rule_problems(new_type.public_id, rules, before, after,
+                                              _carrier_kinds(request_user, rules))) or None
 
 
 def guard_rule_field_change(request_user: CmdbUser, old_type: CmdbType, new_type: CmdbType) -> None:
@@ -140,7 +186,8 @@ def rule_type_create_blocker(request_user: CmdbUser, document: dict[str, Any]) -
         return None
 
     # No id yet - only a rule on every Type covers it (a rule names stored Types only)
-    return ' '.join(type_change_rule_problems(None, rules, {}, field_views_of_document(document))) or None
+    return ' '.join(type_change_rule_problems(None, rules, {}, field_views_of_document(document),
+                                              _carrier_kinds(request_user, rules))) or None
 
 
 def guard_rule_type_create(request_user: CmdbUser, document: dict[str, Any]) -> None:
@@ -182,12 +229,14 @@ def guard_template_rule_change(request_user: CmdbUser, section_templates_manager
         return
 
     name: str = params[SectionTemplateKey.NAME]
-    in_rows: bool = current_template.type == SectionType.MDS_SECTION.value
     old_names: set[Any] = {field.get(FieldKey.NAME.value) for field in current_template.fields
                            if isinstance(field, dict)}
     new_fields: list[Any] = params.get(SectionTemplateKey.FIELDS) or []
-    new_names: list[Any] = [field.get(FieldKey.NAME.value) for field in new_fields if isinstance(field, dict)]
+    # A multi-data template puts its new fields into rows
+    new_row_names: list[Any] = [field.get(FieldKey.NAME.value) for field in new_fields if isinstance(field, dict)] \
+        if current_template.type == SectionType.MDS_SECTION.value else []
     problems: list[str] = []
+    carrier_kinds: dict[str, dict[int, str]] = _carrier_kinds(request_user, rules)
 
     for a_type in section_templates_manager.get_types_using_template(name):
         if a_type.get_section(name) is None:
@@ -195,10 +244,9 @@ def guard_template_rule_change(request_user: CmdbUser, section_templates_manager
 
         kept: list[Any] = [field for field in a_type.get_fields() if field.get(FieldKey.NAME.value) not in old_names]
         mds_names: list[str] = [field for field in a_type.get_all_mds_fields() if field not in old_names]
-        after: dict[str, ScopeField] = field_views([*kept, *new_fields],
-                                                   [*mds_names, *(new_names if in_rows else [])])
+        after: dict[str, ScopeField] = field_views([*kept, *new_fields], [*mds_names, *new_row_names])
         before: dict[str, ScopeField] = field_views(a_type.get_fields(), a_type.get_all_mds_fields())
-        problems += type_change_rule_problems(a_type.public_id, rules, before, after)
+        problems += type_change_rule_problems(a_type.public_id, rules, before, after, carrier_kinds)
 
     abort_on_problems(problems)
 
@@ -218,10 +266,23 @@ def scope_rule_problems(request_user: CmdbUser, role_types: Any, scope: Any) -> 
     Returns:
         list[str]: A problem per compared field a rule sets
     """
-    if scope == UNCONDITIONAL_SCOPE or not isinstance(scope, list):
+    if not _is_condition_list(scope):
         return []
 
     return _compared_rule_fields(_stored_rules(request_user), role_types, scope)
+
+
+def _is_condition_list(scope: Any) -> bool:
+    """
+    Whether a scope compares fields at all - an unconditional scope (or one of no known shape) compares none
+
+    Args:
+        scope (Any): The scope as it would be stored
+
+    Returns:
+        bool: True for a condition list
+    """
+    return scope != UNCONDITIONAL_SCOPE and isinstance(scope, list)
 
 
 def _compared_rule_fields(rules: list[dict[str, Any]], role_types: Any, scope: Any) -> list[str]:
@@ -232,14 +293,11 @@ def _compared_rule_fields(rules: list[dict[str, Any]], role_types: Any, scope: A
     Args:
         rules (list[dict[str, Any]]): The stored rules
         role_types (Any): The scope role's Types
-        scope (Any): A condition list
+        scope (Any): A condition list (``_is_condition_list``; a conditional assignment's scope always is)
 
     Returns:
         list[str]: A problem per such field
     """
-    if scope == UNCONDITIONAL_SCOPE or not isinstance(scope, list):
-        return []
-
     setters: dict[str, list[int]] = rule_set_fields(rules, role_types)
 
     return [FieldRuleMessage.RULE_FIELD.value.format(field=name, rule_ids=setters[name])
@@ -262,11 +320,11 @@ def guard_scope_rule_fields(request_user: CmdbUser, roles: ScopeRolesManager | R
     Raises:
         HTTPException: 400 naming the fields and rules
     """
-    if scope == UNCONDITIONAL_SCOPE or not isinstance(scope, list):
+    if not _is_condition_list(scope):
         return
 
     role: dict[str, Any] = roles.get_item(role_id, as_dict=True) or {}
-    abort_on_problems(scope_rule_problems(request_user, role.get(ScopeRoleKey.TYPES.value), scope))
+    abort_on_problems(_compared_rule_fields(_stored_rules(request_user), role.get(ScopeRoleKey.TYPES.value), scope))
 
 
 def guard_role_rule_change(request_user: CmdbUser, written_role: dict[str, Any],

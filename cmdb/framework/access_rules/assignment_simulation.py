@@ -160,9 +160,14 @@ def _sample_facet(criteria: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def simulation_pipeline(view: dict[str, Any], roles: list[dict[str, Any]], reach: dict[str, Any],
-                        stored: dict[str, Any] | None, members: Mapping[int, dict[str, Any]]) -> list[dict[str, Any]]:
+                        stored: dict[str, Any] | None, members: Mapping[int, dict[str, Any]],
+                        moved: bool = False) -> list[dict[str, Any]]:
     """
     The one aggregation of a simulation: within the caller's view, the objects of the roles' Types, faceted
+
+    Gained and lost compare the change with the stored assignment. An assignment moved to another user group is no
+    narrowing or widening of one group's access: the new group gains every object it would reach, the stored group
+    loses every object it reached
 
     Args:
         view (dict[str, Any]): The caller's own view filter
@@ -170,6 +175,7 @@ def simulation_pipeline(view: dict[str, Any], roles: list[dict[str, Any]], reach
         reach (dict[str, Any]): The objects the simulated assignment would reach
         stored (dict[str, Any] | None): The objects the stored assignment reaches - None for a create
         members (Mapping[int, dict[str, Any]]): Per member counted one by one, its reach; empty without tokens
+        moved (bool): Whether the change moves the assignment to another user group. Defaults to False
 
     Returns:
         list[dict[str, Any]]: The stages
@@ -182,8 +188,8 @@ def simulation_pipeline(view: dict[str, Any], roles: list[dict[str, Any]], reach
     }
 
     if stored is not None:
-        gained: dict[str, Any] = all_of(reach, {'$nor': [stored]})
-        lost: dict[str, Any] = all_of(stored, {'$nor': [reach]})
+        gained: dict[str, Any] = reach if moved else all_of(reach, {'$nor': [stored]})
+        lost: dict[str, Any] = stored if moved else all_of(stored, {'$nor': [reach]})
         facets[SimulationFacet.GAINED.value] = _count_facet(gained)
         facets[SimulationFacet.GAINED_SAMPLES.value] = _sample_facet(gained)
         facets[SimulationFacet.LOST.value] = _count_facet(lost)

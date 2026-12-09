@@ -40,6 +40,7 @@ from cmdb.manager import (
 from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
 from cmdb.models.access_model import AccessAssignmentKey, ScopeOperation, ScopeRoleKey, UNCONDITIONAL_SCOPE
 from cmdb.models.user_model import CmdbUser, CmdbUserKey
+from cmdb.models.type_model import TypeSchemaKey
 from cmdb.framework.access_engine import scope_filter
 from cmdb.framework.access_rules import (
     MAX_LISTED_MEMBERS,
@@ -145,11 +146,22 @@ class _Simulated:
         self.type_documents: list[dict[str, Any]] = type_documents
         self.stored: dict[str, Any] | None = stored
 
+    @property
+    def moved(self) -> bool:
+        """
+        Whether the change moves the stored assignment to another user group
+
+        Returns:
+            bool: True for a change of the group; False for a create or a change within the group
+        """
+        return self.stored is not None and self.stored.get(AccessAssignmentKey.GROUP_ID.value) != self.granted_group
+
 
 def simulate_assignment(request_user: CmdbUser, data: dict[str, Any],
                         roles: ScopeRolesManager | None = None) -> dict[str, Any]:
     """
-    Simulates an assignment create, or with ``assignment_id`` the change of a stored one
+    Simulates an assignment create, or with ``assignment_id`` the change of a stored one - a change moving it to
+    another user group compares with what the stored group reaches: the new group gains all, the stored group loses all
 
     Args:
         request_user (CmdbUser): The caller
@@ -176,13 +188,17 @@ def simulate_assignment(request_user: CmdbUser, data: dict[str, Any],
     stale_problems: list[str] = []
 
     if simulated.stored is not None:
-        stored_role, stored_reach, stale_problems = _stored_reach(request_user, simulated.stored, members, now)
+        # The stored assignment reaches through its own group's members - another group's when the change moves it
+        stored_role, stored_reach, stale_problems = _stored_reach(
+            request_user, simulated.stored,
+            _members(request_user, simulated.stored[AccessAssignmentKey.GROUP_ID.value]) if simulated.moved
+            else members, now)
         role_clauses.append(role_clause(stored_role) if stored_role else any_of([]))
 
     objects: ObjectsManager = ManagerProvider.get_manager(ManagerType.OBJECTS, request_user)
     result: dict[str, Any] = objects.aggregate_within_time_limit(
         simulation_pipeline(scope_filter(request_user, ScopeOperation.VIEW), role_clauses, reach.union, stored_reach,
-                            reach.members), QUERY_TIME_LIMIT_MS)[0]
+                            reach.members, simulated.moved), QUERY_TIME_LIMIT_MS)[0]
     answer: dict[str, Any] = _answer(request_user, objects, result, simulated, fields, reach, members)
 
     if stale_problems:
@@ -238,7 +254,7 @@ def _stored_reach(request_user: CmdbUser, stored: dict[str, Any], members: list[
     Args:
         request_user (CmdbUser): The caller
         stored (dict[str, Any]): The stored assignment
-        members (list[dict[str, Any]]): Its group's members
+        members (list[dict[str, Any]]): The stored assignment's group's members
         now (datetime): The evaluation instant
 
     Returns:
@@ -355,7 +371,8 @@ def _resolved_fields(scope: Any, type_documents: list[dict[str, Any]]) -> tuple[
         return {}, []
 
     fields, problems = resolve_scope_fields(scope_field_names({AccessAssignmentKey.SCOPE.value: scope}),
-                                            [field_views_of_document(document) for document in type_documents])
+                                            {document[TypeSchemaKey.PUBLIC_ID.value]: field_views_of_document(document)
+                                             for document in type_documents})
 
     return fields, list(problems)
 

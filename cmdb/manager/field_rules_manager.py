@@ -112,28 +112,25 @@ class FieldRulesManager(GenericManager):
             raise FieldRulesManagerGetError(err) from err
 
 
-    def name_taken(self, name: str, own_id: int | None = None) -> bool:
+    def name_taken(self, name: str) -> bool:
         """
-        Whether another stored Field Rule carries a name
+        Whether a stored Field Rule carries a name - one read of at most one id. A rule's name is fixed, so only a
+        create asks
 
         Args:
-            name (str): The name
-            own_id (int | None): The rule being written, which may carry it. Defaults to None
+            name (str): The name a new rule would carry
 
         Raises:
             FieldRulesManagerGetError: When the read fails
 
         Returns:
-            bool: True when another rule carries it
+            bool: True when the name is taken
         """
         try:
-            found: list[dict[str, Any]] = self.find(criteria={FieldRuleKey.NAME.value: name},
-                                                    projection={FieldRuleKey.PUBLIC_ID.value: 1, MONGO_ID_FIELD: 0})
+            return bool(self.find(criteria={FieldRuleKey.NAME.value: name}, projection={MONGO_ID_FIELD: 1}, limit=1))
         except BaseManagerGetError as err:
             LOGGER.error("[name_taken] Exception: %s. Type: %s", err, type(err))
             raise FieldRulesManagerGetError(err) from err
-
-        return any(document[FieldRuleKey.PUBLIC_ID.value] != own_id for document in found)
 
 # --------------------------------------------------- CRUD - UPDATE -------------------------------------------------- #
 

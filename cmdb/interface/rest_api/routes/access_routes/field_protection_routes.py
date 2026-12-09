@@ -87,7 +87,7 @@ def update_field_protection_route(data: dict[str, Any], request_user: CmdbUser) 
         request_user (CmdbUser): The caller
 
     Raises:
-        HTTPException: 400 / 404 as ``field_protection_helper.update_field_protection`` names them
+        HTTPException: 400 / 403 / 404 as ``field_protection_helper.update_field_protection`` names them
 
     Returns:
         UpdateSingleResponse: 202 with the field's row as stored

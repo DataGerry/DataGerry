@@ -90,7 +90,6 @@ from .access_filters import (
     permitted_types_criteria,
     operations_on_types,
     allowed_operation_values,
-    object_operation_values,
 )
 from .object_field_changes import TOP_LEVEL, field_values, changed_field_names, same_value
 from .scope_evaluation import ConditionalGrant, ScopeEvaluation, load_scope_evaluation, warm_scope_blocks
@@ -213,7 +212,6 @@ __all__: list[str] = [
     'permitted_types_criteria',
     'operations_on_types',
     'allowed_operation_values',
-    'object_operation_values',
     'EVERY_ASSIGNMENT_KEY',
     'load_access_rules',
     'ALLOWED_OPERATIONS_KEY',

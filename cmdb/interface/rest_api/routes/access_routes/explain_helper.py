@@ -38,11 +38,11 @@ from cmdb.manager import (
 )
 from cmdb.manager.object_scope_blocks import ObjectScopeBlocks
 from cmdb.manager.manager_provider_model import ManagerProvider, ManagerType
-from cmdb.models.access_model import AccessAssignmentKey, FieldRuleKey
+from cmdb.models.access_model import ALL_TYPES, AccessAssignmentKey, FieldRuleKey
 from cmdb.models.group_model import CmdbUserGroup, EffectiveRights
 from cmdb.models.object_model import CmdbObjectKey
 from cmdb.models.object_model.cmdb_object_key_enum import CmdbObjectScopeKey
-from cmdb.models.type_model import CmdbType, TypeSchemaKey
+from cmdb.models.type_model import CmdbType
 from cmdb.models.user_model import CmdbUser
 from cmdb.framework.access_engine import (
     EXPLAINED_OPERATIONS,
@@ -68,9 +68,11 @@ from cmdb.framework.access_engine.scope_evaluation import (
     build_scope_evaluation,
     load_scope_evaluation,
     reads_scope_block,
+    scope_blocks_for,
     type_field_views,
 )
 from cmdb.framework.field_rules import load_active_rules, rules_on_type
+from cmdb.framework.access_rules import type_documents
 from cmdb.framework.scope_compiler import (
     ScopeContext,
     ScopeField,
@@ -93,8 +95,6 @@ OBJECT_DENIED_MESSAGE: str = "You may not view the Object with ID: {object_id} -
 OBJECT_MISSING_MESSAGE: str = "There is no Object with ID: {object_id}!"
 USER_MISSING_MESSAGE: str = "There is no user with ID: {user_id}!"
 TYPE_MISSING_MESSAGE: str = "The Type of the Object with ID: {object_id} does not exist!"
-_TYPE_PROJECTION: dict[str, int] = {'_id': 0, TypeSchemaKey.PUBLIC_ID.value: 1, TypeSchemaKey.FIELDS.value: 1,
-                                    TypeSchemaKey.RENDER_META.value: 1}
 
 
 class ExplainAnswerKey:
@@ -208,10 +208,9 @@ def _role_type_documents(request_user: CmdbUser, entries: Iterable[GrantEntry]) 
 
     types: TypesManager = ManagerProvider.get_manager(ManagerType.TYPES, request_user)
     every_type: bool = any(entry.types.every_type for entry in listed)
-    criteria: dict[str, Any] = {} if every_type else {TypeSchemaKey.PUBLIC_ID.value: {'$in': sorted(
-        {type_id for entry in listed for type_id in entry.types.ids})}}
 
-    return types.find(criteria=criteria, projection=_TYPE_PROJECTION)
+    return type_documents(types, ALL_TYPES if every_type else {type_id for entry in listed
+                                                                for type_id in entry.types.ids})
 
 
 def _marks(entry: GrantEntry, views: dict[int, dict[str, ScopeField]], now: datetime, context: ScopeContext,
@@ -231,8 +230,8 @@ def _marks(entry: GrantEntry, views: dict[int, dict[str, ScopeField]], now: date
     """
     conditions: list[dict[str, Any]] = list(entry.scope or ())
     fields, _ = resolve_scope_fields(scope_field_names({AccessAssignmentKey.SCOPE.value: conditions}),
-                                     [type_views for type_id, type_views in views.items()
-                                      if entry.types.contains(type_id)])
+                                     {type_id: type_views for type_id, type_views in views.items()
+                                      if entry.types.contains(type_id)})
 
     return condition_marks(conditions, fields, now, context, document)
 
@@ -346,7 +345,7 @@ def explain_user_access(request_user: CmdbUser, user_id: int, object_id: int) ->
     grants: AccessGrants = load_grants(target)
     evaluation: ScopeEvaluation | None = load_scope_evaluation(target, grants) if any(
         entry.conditional for entry in grants.entries) else None
-    subject: ExplainSubject = ExplainSubject(target.active is not False, rights.grants)
+    subject: ExplainSubject = ExplainSubject(target.active is not False, rights.grants, target.public_id)
     type_fields: list[dict[str, Any]] = object_type.get_fields() or []
     operations: list[dict[str, Any]] = explain_operations(subject, grants, evaluation, document,
                                                           object_type.active is not False,
@@ -414,7 +413,7 @@ def explain_group_access(request_user: CmdbUser, object_id: int) -> dict[str, An
     evaluable: tuple[GrantEntry, ...] = tuple(entry for grants in grants_of.values() for entry in grants.entries
                                               if entry.conditional and not names_member(entry))
     objects: ObjectsManager = ManagerProvider.get_manager(ManagerType.OBJECTS, request_user)
-    blocks: ObjectScopeBlocks | None = ObjectScopeBlocks(objects) if reads_scope_block(evaluable) else None
+    blocks: ObjectScopeBlocks | None = scope_blocks_for(objects, evaluable)
     views: dict[int, dict[str, ScopeField]] = type_field_views(_role_type_documents(request_user, evaluable))
     now: datetime = datetime.now(timezone.utc)
     context: _ObjectContext = _ObjectContext(document, _with_block(request_user, document, evaluable), object_type,

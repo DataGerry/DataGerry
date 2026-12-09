@@ -20,7 +20,8 @@ A scratch collection holds objects shaped like CmdbObjects - a field entry with 
 none at all, a number stored as text - and each operator is asked which it matches. Pinned: equality, lists,
 negations never matching an empty or missing field, exists / is_empty (a missing entry is empty), contains on text
 (escaped) and on a multi-value person field, starts_with, number order, day-granular dates and a relative date, and a
-scope as the AND of its conditions
+scope as the AND of its conditions. A role on several Types: ``is_empty`` matches a missing entry only on the Types
+carrying the field - MongoDB and the in-memory matcher alike
 """
 from datetime import datetime, timezone
 from typing import Any, Iterator
@@ -28,7 +29,7 @@ from typing import Any, Iterator
 import pytest
 
 from cmdb.database import MongoDatabaseManager
-from cmdb.framework.scope_compiler import MULTIPLE_PERSON_KIND, ScopeField, compile_scope
+from cmdb.framework.scope_compiler import MULTIPLE_PERSON_KIND, ScopeField, compile_scope, document_matches
 # -------------------------------------------------------------------------------------------------------------------- #
 
 SCRATCH: str = 'scope-compiler.objects'
@@ -100,3 +101,16 @@ def test_a_scope_is_the_and_of_its_conditions(objects: Any) -> None:
     """Both must hold"""
     assert _matched(objects, {'field': 'size', 'op': 'gt', 'value': 1},
                     {'field': 'host', 'op': 'starts_with', 'value': 'web'}) == [1]
+
+
+def test_is_empty_never_matches_an_object_of_a_type_without_the_field(objects: Any) -> None:
+    """Type 1 carries 'owner', Type 2 does not: only the Type 1 object without the entry is empty"""
+    objects.insert_many([{'public_id': 11, 'type_id': 1, 'fields': []},
+                         {'public_id': 12, 'type_id': 2, 'fields': []},
+                         {'public_id': 13, 'type_id': 1, 'fields': [{'name': 'owner', 'value': None}]}])
+    criteria: dict[str, Any] = compile_scope([{'field': 'owner', 'op': 'is_empty'}],
+                                             {'owner': ScopeField('number', carrier_type_ids=frozenset({1}))}, NOW)
+    stored: list[dict[str, Any]] = list(objects.find({'public_id': {'$in': [11, 12, 13]}}, {'_id': 0}))
+
+    assert sorted(document['public_id'] for document in objects.find(criteria)) == [11, 13]
+    assert sorted(document['public_id'] for document in stored if document_matches(document, criteria)) == [11, 13]

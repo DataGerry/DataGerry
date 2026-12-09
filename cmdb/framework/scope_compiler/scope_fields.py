@@ -26,7 +26,7 @@ The object's own keys (``ObjectScopeKey``: author, last editor, creation and las
 resolve without any Type - every object carries them - and a Type field of such a name is never compared in a scope
 """
 from dataclasses import dataclass
-from typing import Any, Iterable
+from typing import Any, Iterable, Mapping
 
 from cmdb.models.type_model import FieldKey, FieldType, SectionKey, SectionType, TypeSchemaKey
 from cmdb.models.type_model.person_selector_rules import selectable_kinds
@@ -57,11 +57,15 @@ class ScopeField:
         in_mds (bool): Whether the field sits in a multi-data section
         selectable (frozenset[str]): The special types a person selector selects (PERSON / PERSON_GROUP), else empty -
             what a user token may stand for on it
+        carrier_type_ids (frozenset[int] | None): The ids of the Types carrying the field, when the resolution knew
+            them - ``is_empty`` matches an object without the entry only on these; None when not known (an object
+            key, or a resolution that only checks the conditions)
     """
     kind: str
     options: frozenset[str] = frozenset()
     in_mds: bool = False
     selectable: frozenset[str] = frozenset()
+    carrier_type_ids: frozenset[int] | None = None
 
 
 def field_views(fields: Iterable[Any], mds_field_names: Iterable[str]) -> dict[str, ScopeField]:
@@ -114,20 +118,23 @@ def field_views_of_document(type_document: dict[str, Any]) -> dict[str, ScopeFie
     return field_views(type_document.get(TypeSchemaKey.FIELDS.value) or [], mds_names)
 
 
-def resolve_scope_fields(names: Iterable[str], types: Iterable[dict[str, ScopeField]]
+def resolve_scope_fields(names: Iterable[str],
+                         types: Iterable[dict[str, ScopeField]] | Mapping[int, dict[str, ScopeField]]
                          ) -> tuple[dict[str, ScopeField], list[str]]:
     """
     Resolves each field name across the scope role's Types
 
     Args:
         names (Iterable[str]): The field names the scope compares
-        types (Iterable[dict[str, ScopeField]]): Each of the role's Types as ``field_views``
+        types (Iterable[dict[str, ScopeField]] | Mapping[int, dict[str, ScopeField]]): Each of the role's Types as
+            ``field_views`` - by Type id when the scope is compiled, so each resolved field knows its carriers
 
     Returns:
         tuple[dict[str, ScopeField], list[str]]: The resolved fields (a refused name left out), and the problems - no
             carrier, or carriers disagreeing on the kind
     """
-    type_views: list[dict[str, ScopeField]] = list(types)
+    by_type: list[tuple[int | None, dict[str, ScopeField]]] = (
+        list(types.items()) if isinstance(types, Mapping) else [(None, views) for views in types])
     resolved: dict[str, ScopeField] = {}
     problems: list[str] = []
 
@@ -136,7 +143,9 @@ def resolve_scope_fields(names: Iterable[str], types: Iterable[dict[str, ScopeFi
             resolved[name] = ScopeField(OBJECT_KEY_KINDS[name])
             continue
 
-        carriers: list[ScopeField] = [views[name] for views in type_views if name in views]
+        carrying: list[tuple[int | None, ScopeField]] = [(type_id, views[name]) for type_id, views in by_type
+                                                          if name in views]
+        carriers: list[ScopeField] = [carrier for _, carrier in carrying]
         kinds: list[str] = sorted({carrier.kind for carrier in carriers})
 
         if not carriers:
@@ -146,9 +155,25 @@ def resolve_scope_fields(names: Iterable[str], types: Iterable[dict[str, ScopeFi
         else:
             resolved[name] = ScopeField(kinds[0], frozenset().union(*(carrier.options for carrier in carriers)),
                                         any(carrier.in_mds for carrier in carriers),
-                                        frozenset().union(*(carrier.selectable for carrier in carriers)))
+                                        frozenset().union(*(carrier.selectable for carrier in carriers)),
+                                        _carrier_ids(type_id for type_id, _ in carrying))
 
     return resolved, problems
+
+
+def _carrier_ids(type_ids: Iterable[int | None]) -> frozenset[int] | None:
+    """
+    The carriers' Type ids, when every one is known
+
+    Args:
+        type_ids (Iterable[int | None]): The carriers' Type ids, None where the resolution was given no id
+
+    Returns:
+        frozenset[int] | None: The ids; None when any is unknown
+    """
+    ids: list[int | None] = list(type_ids)
+
+    return None if any(type_id is None for type_id in ids) else frozenset(ids)
 
 
 def is_object_key(name: str) -> bool:

@@ -18,7 +18,8 @@ Compiles a cast scope into a MongoDB filter on the object's field entries
 
 The conditions must all match: the filter is an ``$and`` of one fragment per condition, each an ``$elemMatch`` on the
 named field entry (the shared ``database.field_query_fragments``). What "empty" is: no entry, ``null``, ``''`` or
-``[]`` - ``exists`` the opposite, ``is_empty`` also matching an object without the entry; ``not_equals`` and
+``[]`` - ``exists`` the opposite, ``is_empty`` also matching an object without the entry (of a Type carrying the
+field - the objects of a Type without it never match); ``not_equals`` and
 ``not_in`` never match an empty or missing field (a missing field grants no access), nor a value of another type than
 the field's (a number stored as text - a negation would otherwise grant access by a mistyped value). Dates
 compare day-granularly; a relative date ``{days_ago: n}`` is resolved against the evaluation day (UTC), ``'${now}'``
@@ -214,7 +215,7 @@ def compile_condition(block: dict[str, Any], field: ScopeField, now: datetime) -
         if is_object_key(name):
             return {name: {'$in': EMPTY_VALUES}}
 
-        return {'$or': [{FIELDS_PATH: elem_match(name, {'$in': EMPTY_VALUES})}, no_entry(name)]}
+        return {'$or': [{FIELDS_PATH: elem_match(name, {'$in': EMPTY_VALUES})}, _no_entry_on_carriers(name, field)]}
 
     if operator == ScopeOperator.EXISTS:
         return _on_field(name, {'$nin': EMPTY_VALUES})
@@ -225,6 +226,24 @@ def compile_condition(block: dict[str, Any], field: ScopeField, now: datetime) -
         return _on_field(name, _date_fragment(operator, value, now, KIND_BSON_TYPES[field.kind]))
 
     return _on_field(name, _value_fragment(operator, value, field))
+
+
+def _no_entry_on_carriers(name: str, field: ScopeField) -> dict[str, Any]:
+    """
+    An object without the field's entry - only on a Type carrying the field: the objects of a Type without it never
+    match, so a role adding such a Type does not grant them
+
+    Args:
+        name (str): The field's name
+        field (ScopeField): The resolved field
+
+    Returns:
+        dict[str, Any]: The fragment; not narrowed when the carriers are not known
+    """
+    if field.carrier_type_ids is None:
+        return no_entry(name)
+
+    return {'$and': [{CmdbObjectKey.TYPE_ID.value: {'$in': sorted(field.carrier_type_ids)}}, no_entry(name)]}
 
 
 def _on_field(name: str, value_fragment: dict[str, Any]) -> dict[str, Any]:
@@ -304,11 +323,12 @@ def _date_fragment(operator: ScopeOperator, value: Any, now: datetime, bson_type
 
     day: datetime = resolve_date(value, now)
 
+    # Equality and its negation always span the whole day - only an order comparison may need none
     if operator == ScopeOperator.EQUALS:
-        return day_granular_fragment('$eq', day) or {}
+        return day_granular_fragment('$eq', day)
 
     if operator == ScopeOperator.NOT_EQUALS:
-        return {**(day_granular_fragment('$ne', day) or {}), '$type': bson_type}
+        return {**day_granular_fragment('$ne', day), '$type': bson_type}
 
     mongo_operator: str = _ORDER_OPERATORS[operator]
 

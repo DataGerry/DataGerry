@@ -80,6 +80,15 @@ def test_the_fragment_per_operator(field: ScopeField, op: str, value: Any, expec
     assert _compiled(field, op, value) == expected
 
 
+def test_is_empty_reaches_a_missing_entry_only_on_the_carriers() -> None:
+    """With the carriers known, an object of a Type without the field never matches"""
+    field: ScopeField = ScopeField('text', carrier_type_ids=frozenset({7, 3}))
+
+    assert _compiled(field, 'is_empty') == {'$or': [
+        _match({'$in': EMPTY_VALUES}),
+        {'$and': [{'type_id': {'$in': [3, 7]}}, {'fields': {'$not': {'$elemMatch': {'name': 'f'}}}}]}]}
+
+
 @pytest.mark.parametrize('op, value, expected', [
     ('equals', '2026-11-01', {'$gte': DAY, '$lte': DAY_END}),
     ('not_equals', '2026-11-01', {'$not': {'$gte': DAY, '$lte': DAY_END}, '$type': 'date'}),

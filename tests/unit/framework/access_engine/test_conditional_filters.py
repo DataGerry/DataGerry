@@ -22,7 +22,7 @@ grants (deny by default: an ``$in`` of the Types granted in full), an ``$and`` f
 for one Type; nothing conditional is the Type-only filter; ``record_scope_filter`` never adds a condition (history and
 other collections, fail closed); the Type list
 (``permitted_types_criteria``), ``type_reachable`` and ``operations_on_types`` count a conditional grant, the
-Type-level ``denied_types`` / ``denied_type_ids`` do not; ``object_operation_values`` judges the object
+Type-level ``denied_types`` / ``denied_type_ids`` do not; ``object_render_access`` judges the object's operations
 """
 from datetime import datetime, timezone
 from typing import Any
@@ -37,7 +37,6 @@ from cmdb.framework.access_engine import (
     denied_types,
     can,
     object_field_access,
-    object_operation_values,
     object_render_access,
     operations_on_types,
     permitted_types_criteria,
@@ -122,11 +121,11 @@ class TestTypeAnswers:
 
 @pytest.mark.parametrize('site, expected', [('fulda', ['view', 'edit']), ('kassel', [])],
                          ids=['in-scope', 'out-of-scope'])
-def test_object_operation_values_judge_the_object(site: str, expected: list[str]) -> None:
+def test_the_render_s_operations_judge_the_object(site: str, expected: list[str]) -> None:
     """Create counts only when reachable - not granted here"""
     document = {'public_id': 5, 'type_id': SERVER, 'fields': [{'name': 'site', 'value': site}]}
 
-    assert object_operation_values(USER, document) == expected
+    assert object_render_access(USER, document, [])[0] == expected
 
 
 SITE_FIELDS: list[dict[str, Any]] = [{'name': 'site', 'type': 'text'}, {'name': 'host', 'type': 'text'}]

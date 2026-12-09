@@ -60,7 +60,6 @@ ENGINE_CALLS: dict[str, Callable[[], Any]] = {
     'type_reachable': lambda: access_filters.type_reachable(USER, VIEW, TYPE_ID),
     'operations_on_types': lambda: access_filters.operations_on_types(USER, [TYPE_ID]),
     'allowed_operation_values': lambda: access_filters.allowed_operation_values(USER, [TYPE_ID]),
-    'object_operation_values': lambda: access_filters.object_operation_values(USER, DOCUMENT),
     'can': lambda: access_decision.can(USER, VIEW, DOCUMENT),
     'unwritable_fields': lambda: access_decision.unwritable_fields(USER, DOCUMENT, ['host'], field_classes={}),
     'object_field_access': lambda: access_decision.object_field_access(USER, DOCUMENT,

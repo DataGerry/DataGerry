@@ -16,14 +16,15 @@
 """
 Evaluates a user's conditional assignments - once per request
 
-For the user's conditional grant entries: the Types their roles name are read (fields and sections only - every Type
-for a role on every Type), each entry's comparison fields resolved across its role's Types (``resolve_scope_fields``),
+For the user's conditional grant entries: the Types their roles name that carry a compared field are read (fields and
+sections only; no Type at all when the conditions compare no field), each entry's comparison fields resolved across
+its role's Types (``resolve_scope_fields``),
 its user tokens resolved for the user (``ScopeResolver``) and its scope compiled to one MongoDB filter. An entry whose
 fields no longer resolve grants nothing (fail closed - the stale-scope guards keep that from happening). The result
 answers the list filter's clauses (``filter_for``) and, through the in-memory matcher, which entries grant an
-operation on one object state (``matching``). A location or network condition reads the object's scope block: a list
-query the stored one, ``matching`` the block computed for the state it judges - a create's or an edit's new placement
-counts, not the stored one
+operation on one object state (``matching``). A location, network or related-object condition reads the object's
+scope block: a list query the stored one, ``matching`` the block computed for the state it judges (only the lists the
+conditions use) - a create's or an edit's new placement counts, not the stored one
 """
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
@@ -66,10 +67,18 @@ __all__: list[str] = [
     'ScopeEvaluation',
     'build_scope_evaluation',
     'load_scope_evaluation',
+    'scope_block_keys',
+    'scope_blocks_for',
     'type_field_views',
     'warm_scope_blocks',
 ]
 
+# The block list each block condition reads
+_BLOCK_LISTS: dict[ScopeBlockKind, CmdbObjectScopeKey] = {
+    ScopeBlockKind.WITHIN: CmdbObjectScopeKey.LOCATIONS,
+    ScopeBlockKind.IN_NETWORK: CmdbObjectScopeKey.NETWORKS,
+    ScopeBlockKind.RELATED_TO: CmdbObjectScopeKey.RELATED,
+}
 # The second part of the key a user's evaluation is kept under: tokens make it the user's own, not the groups'
 EVALUATION_KEY: str = 'scope-evaluation'
 # A Type's field names - the Types carrying a compared field are read
@@ -220,8 +229,37 @@ def reads_scope_block(entries: tuple[GrantEntry, ...]) -> bool:
     Returns:
         bool: True when a judged state needs its scope block
     """
-    return any(block_kind(block) in (ScopeBlockKind.WITHIN, ScopeBlockKind.IN_NETWORK, ScopeBlockKind.RELATED_TO)
-               for entry in entries for block in entry.scope or ())
+    return bool(scope_block_keys(entries))
+
+
+def scope_block_keys(entries: Iterable[GrantEntry]) -> frozenset[CmdbObjectScopeKey]:
+    """
+    The block lists the entries' conditions read - a location's chain, the networks, the related objects
+
+    Args:
+        entries (Iterable[GrantEntry]): The conditional entries
+
+    Returns:
+        frozenset[CmdbObjectScopeKey]: The lists; empty when no condition reads the block
+    """
+    return frozenset(_BLOCK_LISTS[kind] for entry in entries for block in entry.scope or ()
+                     if (kind := block_kind(block)) in _BLOCK_LISTS)
+
+
+def scope_blocks_for(objects_manager: ObjectsManager, entries: Iterable[GrantEntry]) -> ObjectScopeBlocks | None:
+    """
+    The block reader judging the entries' conditions - reading only the lists they use
+
+    Args:
+        objects_manager (ObjectsManager): The objects of the request's database
+        entries (Iterable[GrantEntry]): The conditional entries
+
+    Returns:
+        ObjectScopeBlocks | None: The reader; None when no condition reads the block
+    """
+    keys: frozenset[CmdbObjectScopeKey] = scope_block_keys(entries)
+
+    return ObjectScopeBlocks(objects_manager, keys) if keys else None
 
 
 def type_field_views(type_documents: Iterable[Mapping[str, Any]]) -> dict[int, dict[str, ScopeField]]:
@@ -245,7 +283,8 @@ def build_scope_evaluation(entries: tuple[GrantEntry, ...], type_documents: list
 
     Args:
         entries (tuple[GrantEntry, ...]): The conditional entries
-        type_documents (list[dict[str, Any]]): The Types their roles name (every Type for a role on every Type)
+        type_documents (list[dict[str, Any]]): The Types their roles name that carry a compared field
+            (``_compared_field_carriers``)
         context (ScopeContext): The user's resolved references
         now (datetime): The evaluation instant
         blocks (ObjectScopeBlocks | None): Computes a judged state's scope block. Defaults to None (none computed)
@@ -261,8 +300,8 @@ def build_scope_evaluation(entries: tuple[GrantEntry, ...], type_documents: list
     grants: list[ConditionalGrant] = []
 
     for entry in entries:
-        role_types: list[dict[str, ScopeField]] = [type_views for type_id, type_views in views.items()
-                                                   if entry.types.contains(type_id)]
+        role_types: dict[int, dict[str, ScopeField]] = {type_id: type_views for type_id, type_views in views.items()
+                                                        if entry.types.contains(type_id)}
         conditions: list[dict[str, Any]] = list(entry.scope or ())
         fields, problems = resolve_scope_fields(_compared_names(entry), role_types)
 
@@ -275,7 +314,8 @@ def build_scope_evaluation(entries: tuple[GrantEntry, ...], type_documents: list
 
 def load_scope_evaluation(user: CmdbUser, grants: AccessGrants) -> ScopeEvaluation:
     """
-    The user's conditional assignments compiled, once per request - nothing read when there is none
+    The user's conditional assignments compiled, once per request and set of assignments - nothing read when there is
+    none
 
     Args:
         user (CmdbUser): The user the request is made for
@@ -293,7 +333,9 @@ def load_scope_evaluation(user: CmdbUser, grants: AccessGrants) -> ScopeEvaluati
         return ScopeEvaluation()
 
     cache: dict[Any, Any] | None = request_cache(GRANTS_CACHE_KEY)
-    key: tuple[Any, ...] = (*grants_cache_key(user), EVALUATION_KEY, user.public_id)
+    # Keyed by the assignments compiled too: grants other than the user's own never meet a cached evaluation
+    key: tuple[Any, ...] = (*grants_cache_key(user), EVALUATION_KEY, user.public_id,
+                            tuple(entry.assignment_id for entry in entries))
 
     if cache is not None and key in cache:
         return cache[key]
@@ -304,8 +346,7 @@ def load_scope_evaluation(user: CmdbUser, grants: AccessGrants) -> ScopeEvaluati
     context: ScopeContext = ScopeResolver(objects_manager).resolve(
         user, scope_references(list(entry.scope or ()) for entry in entries))
     evaluation: ScopeEvaluation = build_scope_evaluation(
-        entries, type_documents, context, datetime.now(timezone.utc),
-        ObjectScopeBlocks(objects_manager) if reads_scope_block(entries) else None)
+        entries, type_documents, context, datetime.now(timezone.utc), scope_blocks_for(objects_manager, entries))
 
     if cache is not None:
         cache[key] = evaluation

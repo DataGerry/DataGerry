@@ -16,8 +16,8 @@
 """
 Implementation of CmdbAccessAssignment in DataGerry
 
-An assignment grants a user group a scope role within a scope. The scope is the unconditional ``UNCONDITIONAL_SCOPE``
-until the scope compiler brings the conditions; one group, role and scope are stored once
+An assignment grants a user group a scope role within a scope: the unconditional ``UNCONDITIONAL_SCOPE``, or a list
+of conditions the scope compiler judges; one group, role and scope are stored once
 
 The unique index reads the scope's canonical text (``assignment_scope_key``, stored under ``ASSIGNMENT_SCOPE_KEY``
 by the manager): an index on the scope list itself would hold per condition

@@ -21,8 +21,8 @@ problem into the one 400 of the write. The scope stored is the cast one, in cano
 from typing import Any
 
 from cmdb.manager.types_manager import TypesManager
-from cmdb.models.access_model import ALL_TYPES, UNCONDITIONAL_SCOPE, ScopeRoleKey
-from cmdb.models.type_model import TypeSchemaKey
+from cmdb.models.access_model import UNCONDITIONAL_SCOPE, ScopeRoleKey
+from cmdb.framework.access_rules.type_documents import type_documents as read_type_documents
 from cmdb.framework.scope_compiler import (
     canonical_blocks,
     cast_scope,
@@ -38,10 +38,6 @@ __all__: list[str] = [
     'judge_scope',
 ]
 
-_TYPE_FIELDS_PROJECTION: dict[str, int] = {'_id': 0, TypeSchemaKey.PUBLIC_ID.value: 1, TypeSchemaKey.FIELDS.value: 1,
-                                           TypeSchemaKey.RENDER_META.value: 1}
-
-
 def role_type_documents(role: dict[str, Any], types_manager: TypesManager) -> list[dict[str, Any]]:
     """
     The Types a scope role names, as much of them as a scope condition reads - every Type for a role on every Type
@@ -56,11 +52,7 @@ def role_type_documents(role: dict[str, Any], types_manager: TypesManager) -> li
     Returns:
         list[dict[str, Any]]: The Type documents (``public_id``, ``fields``, ``render_meta``)
     """
-    role_types: Any = role.get(ScopeRoleKey.TYPES.value)
-    criteria: dict[str, Any] = {} if role_types == ALL_TYPES else \
-        {TypeSchemaKey.PUBLIC_ID.value: {'$in': list(role_types or [])}}
-
-    return types_manager.find(criteria=criteria, projection=_TYPE_FIELDS_PROJECTION)
+    return read_type_documents(types_manager, role.get(ScopeRoleKey.TYPES.value))
 
 
 def judge_scope(scope: Any, type_documents: list[dict[str, Any]]) -> tuple[Any, list[str]]:

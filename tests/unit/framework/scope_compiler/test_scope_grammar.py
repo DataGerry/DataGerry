@@ -33,6 +33,7 @@ from cmdb.framework.scope_compiler import (
     ScopeMessage,
     canonical_blocks,
     is_relative_date,
+    is_shareable_scope,
     scope_holds_conditions,
     scope_shape_problems,
     within_location_ids,
@@ -162,6 +163,11 @@ class TestCanonicalBlocks:
         assert canonical_blocks([{'field': 'f', 'op': 'in', 'value': [16, 'b', 4, 4.0, 'a', 10]}])[0]['value'] == [
             4, 10, 16, 'a', 'b']
 
+    def test_integers_beyond_a_float_s_precision_stay_two_values(self) -> None:
+        """2**53 and 2**53 + 1 are one float - as values they are two, and not_in keeps excluding both"""
+        assert canonical_blocks([{'field': 'f', 'op': 'not_in', 'value': [2 ** 53 + 1, 2 ** 53]}])[0]['value'] == [
+            2 ** 53, 2 ** 53 + 1]
+
 
 @pytest.mark.parametrize('value, expected', [({'days_ago': 3}, True), ('2026-01-01', False), (3, False)])
 def test_is_relative_date(value: Any, expected: bool) -> None:
@@ -201,3 +207,12 @@ MINE: dict[str, Any] = {'field': 'owner', 'op': 'equals', 'value': {'user': 'per
 def test_scope_holds_conditions(scope: Any, conditions: list[dict[str, Any]], expected: bool) -> None:
     """Exact containment on the stored spelling; a user token is held by no scope"""
     assert scope_holds_conditions(scope, conditions) is expected
+
+
+@pytest.mark.parametrize('scope, expected', [
+    ('*', False), ([], False), ([{'field': 'site', 'op': 'equals', 'value': 'a'}], True),
+    ([{'field': 'owner', 'op': 'equals', 'value': {'user': 'person'}}], False),
+], ids=['unconditional', 'empty', 'conditions', 'user-token'])
+def test_a_shareable_scope(scope: Any, expected: bool) -> None:
+    """At least one condition, none comparing with a user token"""
+    assert is_shareable_scope(scope) is expected

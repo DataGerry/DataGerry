@@ -19,7 +19,9 @@ Integration tests: the in-memory matcher answers exactly as MongoDB
 A scratch collection holds objects covering the shapes that matter - typed, mistyped (a number as text), empty
 (null, '', []), missing entries, lists, dates, scope blocks - and every condition the compiler can emit (each
 operator per kind, negations, dates absolute and relative, tokens, within, in_network) is compiled and asked of both
-MongoDB and ``document_matches``. They must pick the same objects, object by object
+MongoDB and ``document_matches``. They must pick the same objects, object by object. The same holds for a role over
+two Types of which only one carries the compared fields: an object of the other Type is matched by neither, whatever
+the operator - a negation and ``is_empty`` included
 """
 from datetime import datetime, timezone
 from typing import Any, Iterator
@@ -33,6 +35,7 @@ from cmdb.framework.scope_compiler import (
     ScopeField,
     compile_scope,
     document_matches,
+    resolve_scope_fields,
 )
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -148,3 +151,47 @@ def test_combined_and_or_filters(objects: Any) -> None:
 
     assert sorted(d['public_id'] for d in stored if document_matches(d, criteria)) == sorted(
         d['public_id'] for d in objects.find(criteria))
+
+
+# A second Type of the role: it carries neither host nor size
+OTHER_TYPE_OBJECTS: list[dict[str, Any]] = [
+    {'public_id': 21, 'type_id': 2, 'fields': [{'name': 'note', 'value': 'web'}]},
+    {'public_id': 22, 'type_id': 2, 'fields': []},
+    {'public_id': 23, 'type_id': 2},
+]
+TWO_TYPE_CONDITIONS: list[dict[str, Any]] = [
+    *[{'field': 'host', 'op': op, 'value': 'web'} for op in ('equals', 'not_equals', 'contains', 'starts_with')],
+    {'field': 'host', 'op': 'not_in', 'value': ['db-01']},
+    *[{'field': name, 'op': op} for name in ('host', 'size') for op in ('exists', 'is_empty')],
+    *[{'field': 'size', 'op': op, 'value': 7} for op in ('not_equals', 'lt', 'gte')],
+    {'field': 'size', 'op': 'not_in', 'value': [4, 0]},
+]
+
+
+@pytest.fixture(name='two_types', scope='module')
+def fixture_two_types(database_manager: MongoDatabaseManager, database_name: str) -> Iterator[Any]:
+    """The objects of both Types in their own scratch collection, dropped after"""
+    collection = database_manager.connector.client[database_name][f'{SCRATCH}-two-types']
+    collection.drop()
+    collection.insert_many([dict(document) for document in [*OBJECTS, *OTHER_TYPE_OBJECTS]])
+
+    yield collection
+
+    collection.drop()
+
+
+@pytest.mark.parametrize('condition', TWO_TYPE_CONDITIONS,
+                         ids=[str(index) for index in range(len(TWO_TYPE_CONDITIONS))])
+def test_a_field_only_one_type_carries(two_types: Any, condition: dict[str, Any]) -> None:
+    """Both answer alike; no object of the Type without the field is matched"""
+    fields, problems = resolve_scope_fields([condition['field']], {1: FIELDS, 2: {'note': ScopeField('text')}})
+    assert problems == []
+    criteria: dict[str, Any] = compile_scope([condition], fields, NOW, CONTEXT)
+    stored: list[dict[str, Any]] = list(two_types.find({}, {'_id': 0}))
+
+    by_mongo: list[int] = sorted(document['public_id'] for document in two_types.find(criteria))
+    by_matcher: list[int] = sorted(document['public_id'] for document in stored
+                                   if document_matches(document, criteria))
+
+    assert by_matcher == by_mongo, condition
+    assert not {21, 22, 23} & set(by_mongo), condition

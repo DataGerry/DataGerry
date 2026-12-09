@@ -19,8 +19,9 @@ Functional tests: the confirmed, cascading deletes of the access rules
 A Type with a field carrying a class; a view role and an edit role on it, each assigned to a group; editors holding
 only one kind's edit right. Pinned over HTTP: every delete needs ``?confirm=`` - the name, case included, or the word
 for an assignment - and a refused one changes nothing; a scope role takes its assignments along (the assignment right
-asked, the lock guard judging them), a field class leaves its roles and fields (the role and field rights asked); each
-cascade writes one history entry per changed document, and a failing delete puts everything back
+asked, the lock guard judging them), a field class leaves its roles and fields (the role and field rights asked, and
+every field it frees judged on the caller's reach like a Field Protection update); each cascade writes one history
+entry per changed document, and a failing delete puts everything back
 """
 from datetime import datetime, timezone
 from http import HTTPStatus
@@ -295,6 +296,35 @@ class TestTheFieldClassCascade:
 
         assert rest_api.delete(f'{CLASSES_URL}/{CLASS_ID}', query_string={CONFIRM_PARAM: CLASS_NAME},
                                **_as(CLASS_EDITORS, CLASS_EDITOR)).status_code == HTTPStatus.ACCEPTED
+
+    def test_a_field_beyond_the_caller_s_reach_refuses_the_delete(self, rest_api, db: Any) -> None:
+        """A class editor holding the field right but writing nothing on the Type: 403 naming the field, nothing
+        changed - the delete would make the field writable to every role writing regular fields"""
+        db[CmdbScopeRole.COLLECTION].update_many({}, {'$set': {'field_classes': []}})
+        db[CmdbUserGroup.COLLECTION].update_one({'public_id': CLASS_EDITORS},
+                                                {'$push': {'rights': 'base.access.field.edit'}})
+        response = rest_api.delete(f'{CLASSES_URL}/{CLASS_ID}', query_string={CONFIRM_PARAM: CLASS_NAME},
+                                   **_as(CLASS_EDITORS, CLASS_EDITOR))
+
+        assert response.status_code == HTTPStatus.FORBIDDEN
+        assert "'iso'" in _message(response) and str(TYPE_ID) in _message(response)
+        assert (db[CmdbFieldClass.COLLECTION].count_documents({}), _iso_class(db)) == (1, CLASS_NAME)
+
+    def test_a_caller_writing_the_field_both_ways_deletes_the_class(self, rest_api, db: Any) -> None:
+        """The class editors edit the Type under the class and as regular fields: the field is freed"""
+        db[CmdbScopeRole.COLLECTION].update_many({}, {'$set': {'field_classes': []}})
+        db[CmdbUserGroup.COLLECTION].update_one({'public_id': CLASS_EDITORS},
+                                                {'$push': {'rights': 'base.access.field.edit'}})
+        db[CmdbScopeRole.COLLECTION].update_one({'public_id': EDIT_ROLE}, {'$set': {'field_classes': [CLASS_NAME]}})
+        db[CmdbAccessAssignment.COLLECTION].update_one({'public_id': EDIT_ASSIGNMENT},
+                                                       {'$set': {'group_id': CLASS_EDITORS}})
+        db[CmdbUserGroup.COLLECTION].update_one({'public_id': CLASS_EDITORS},
+                                                {'$push': {'rights': 'base.access.scoperole.edit'}})
+        response = rest_api.delete(f'{CLASSES_URL}/{CLASS_ID}', query_string={CONFIRM_PARAM: CLASS_NAME},
+                                   **_as(CLASS_EDITORS, CLASS_EDITOR))
+
+        assert response.status_code == HTTPStatus.ACCEPTED, response.get_json()
+        assert _iso_class(db) is None
 
     def test_a_failing_delete_puts_the_roles_and_the_field_back(self, rest_api, db: Any,
                                                                 monkeypatch: pytest.MonkeyPatch) -> None:
