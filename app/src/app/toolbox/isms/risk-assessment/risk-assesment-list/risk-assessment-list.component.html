@@ -1,6 +1,10 @@
 @if (!configurationIsValid) {
 <div class="alert alert-warning">
+  @if (canConfigureIsms) {
   ISMS configuration is incomplete. Please configure your settings to view the risk assessments.
+  } @else {
+  ISMS configuration is incomplete. Ask an administrator to finish the ISMS settings to view the risk assessments.
+  }
 </div>
 }
 
@@ -50,24 +54,24 @@
 
 <!-- Actions -->
 <ng-template #actionTpl let-item="item">
-  <span>
+  <span *permissionLink="viewRights">
     <app-button variant="link" tone="brand" size="xs" icon="far fa-eye icon-view" ariaLabel="View" title="View"
       (clicked)="onView(item)"></app-button>
   </span>
   @if (isEditable(item)) {
-  <span>
+  <span *permissionLink="editRights">
     <app-button variant="link" tone="brand" size="xs" icon="far fa-edit icon-edit" ariaLabel="Edit" title="Edit"
       (clicked)="onEdit(item)"></app-button>
   </span>
   }
   @if (isEditable(item) && !fromReport) {
-  <span>
+  <span *permissionLink="duplicateRights">
     <app-button variant="link" tone="brand" size="xs" icon="far fa-copy icon-copy" ariaLabel="Duplicate"
       title="Duplicate" (clicked)="onDuplicate(item)"></app-button>
   </span>
   }
   @if (isEditable(item) && !fromReport) {
-  <span>
+  <span *permissionLink="deleteRights">
     <app-button variant="link" tone="danger" size="xs" icon="far fa-trash-alt icon-delete" ariaLabel="Delete"
       title="Delete" (clicked)="onDelete(item)"></app-button>
   </span>
@@ -82,7 +86,8 @@
 <!-- Custom table buttons -->
 <ng-template #addButtonTemplate>
   @if (!fromReport && (objectId || riskId || groupId)) {
-  <app-button variant="solid" tone="brand" size="sm" label="Add" icon="fas fa-plus-circle" (clicked)="onAddAssessment()">
+  <app-button *permissionLink="addRights" variant="solid" tone="brand" size="sm" label="Add"
+    icon="fas fa-plus-circle" (clicked)="onAddAssessment()">
   </app-button>
   }
 </ng-template>

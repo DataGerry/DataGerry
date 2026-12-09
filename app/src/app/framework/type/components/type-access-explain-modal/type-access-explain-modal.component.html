@@ -1,0 +1,177 @@
+<dg-modal icon="fas fa-user-shield" [eyebrow]="'Type ' + options.typeLabel" title="Who may do what here?"
+  titleId="type-access-explain-title"
+  [subtitle]="options.showGroups
+    ? 'What you and each user group may do with the objects of this Type. A user in several groups gets everything those groups allow.'
+    : 'What you may do with the objects of this Type.'"
+  (dismiss)="activeModal.dismiss()">
+
+  <div class="explain-split">
+    <div class="explain-list">
+      <fieldset class="explain-groups">
+        <legend class="explain-groups__legend">
+          @if (options.showGroups) {
+            You and user groups <span class="explain-count">{{ groupExplanations().length }}</span>
+          } @else {
+            You
+          }
+        </legend>
+
+        <label class="explain-group" [class.explain-group--active]="selection() === 'you'">
+          <input class="visually-hidden" type="radio" name="type-explain-group" [checked]="selection() === 'you'"
+            (change)="onSelect('you')">
+          <span class="explain-avatar" aria-hidden="true"><i class="fas fa-user"></i></span>
+          <span class="explain-group__text">
+            <span class="explain-group__name">You</span>
+            <span class="explain-group__tags">
+              @for (label of yourAllowed(); track label) {
+                <span class="explain-tag explain-tag--allowed">{{ label }}</span>
+              } @empty {
+                <span class="explain-tag">No access</span>
+              }
+            </span>
+          </span>
+        </label>
+
+        @for (entry of groupExplanations(); track entry.group.group_id) {
+          <label class="explain-group" [class.explain-group--active]="selection() === entry.group.group_id">
+            <input class="visually-hidden" type="radio" name="type-explain-group"
+              [checked]="selection() === entry.group.group_id" (change)="onSelect(entry.group.group_id)">
+            <span class="explain-avatar" aria-hidden="true">{{ entry.item.initials }}</span>
+            <span class="explain-group__text">
+              <span class="explain-group__name">{{ entry.item.name }}</span>
+              <span class="explain-group__tags">
+                @for (label of entry.item.allowed; track label) {
+                  <span class="explain-tag explain-tag--allowed">{{ label }}</span>
+                }
+                @for (label of entry.item.depends; track label) {
+                  <span class="explain-tag explain-tag--depends">{{ label }} · some objects</span>
+                }
+                @if (!entry.item.allowed.length && !entry.item.depends.length) {
+                  <span class="explain-tag">No access</span>
+                }
+              </span>
+            </span>
+          </label>
+        }
+
+        @if (loadFailed()) {
+          <p class="explain-empty">The user groups could not be loaded.</p>
+        }
+      </fieldset>
+    </div>
+
+    <section class="explain-detail" aria-labelledby="type-explain-detail-title">
+      @if (selectedGroup(); as entry) {
+        <div class="explain-detail__head">
+          <span class="explain-avatar explain-avatar--lg explain-avatar--active" aria-hidden="true">
+            {{ entry.item.initials }}
+          </span>
+          <div class="explain-detail__titles">
+            <h3 id="type-explain-detail-title" class="explain-detail__title">{{ entry.item.name }}</h3>
+            <p class="explain-detail__meta">{{ entry.detail.summary }}</p>
+          </div>
+        </div>
+
+        <ng-container *ngTemplateOutlet="operationsTable; context: { $implicit: entry.detail.rows }"></ng-container>
+        <ng-container *ngTemplateOutlet="assignmentsTable; context: { $implicit: entry.group.assignments }"></ng-container>
+      } @else {
+        <div class="explain-detail__head">
+          <span class="explain-avatar explain-avatar--lg explain-avatar--active" aria-hidden="true">
+            <i class="fas fa-user"></i>
+          </span>
+          <div class="explain-detail__titles">
+            <h3 id="type-explain-detail-title" class="explain-detail__title">You</h3>
+            <p class="explain-detail__meta">{{ yourDetail().summary }}</p>
+          </div>
+        </div>
+
+        <ng-container *ngTemplateOutlet="operationsTable; context: { $implicit: yourDetail().rows }"></ng-container>
+      }
+    </section>
+  </div>
+
+  @if (options.canManageAssignments) {
+    <app-button dgModalFooter variant="outline" tone="neutral" label="Manage assignments" type="button"
+      [size]="buttonSize" (clicked)="onManageAssignments()">
+    </app-button>
+  }
+  <app-button dgModalFooter variant="outline" tone="neutral" label="Close" type="button" [size]="buttonSize"
+    (clicked)="activeModal.dismiss()">
+  </app-button>
+</dg-modal>
+
+<ng-template #operationsTable let-rows>
+  <div class="explain-panel">
+    <div class="explain-panel__head">
+      <h4 class="explain-panel__title">Actions</h4>
+    </div>
+    <div class="explain-scroll" tabindex="0" role="region" aria-label="Actions">
+      <table class="explain-table">
+        <thead>
+          <tr>
+            <th scope="col" class="explain-table__action">Action</th>
+            <th scope="col" class="explain-table__access">Access</th>
+            <th scope="col">Reason</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of rows; track row.operation) {
+            <tr>
+              <th scope="row">{{ row.label }}</th>
+              <td><span class="explain-badge" [class]="'explain-badge--' + row.tone">{{ row.verdict }}</span></td>
+              <td>
+                <div class="explain-reason">
+                  <span>{{ row.reason }}</span>
+                  @for (ref of row.assignments; track ref.assignment_id) {
+                    <span class="explain-ref"><span class="explain-ref__id">#{{ ref.assignment_id }}</span> {{ ref.label }}</span>
+                  }
+                </div>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </div>
+</ng-template>
+
+<ng-template #assignmentsTable let-assignments>
+  <div class="explain-panel">
+    <div class="explain-panel__head">
+      <h4 class="explain-panel__title">Assignments</h4>
+      <span class="explain-count">{{ assignments.length }}</span>
+    </div>
+    @if (assignments.length) {
+      <div class="explain-scroll" tabindex="0" role="region" aria-label="Assignments">
+        <table class="explain-table explain-table--wide">
+          <thead>
+            <tr>
+              <th scope="col" class="explain-table__id">No.</th>
+              <th scope="col">Scope role</th>
+              <th scope="col">Grants</th>
+              <th scope="col">Applies to</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (assignment of assignments; track assignment.public_id) {
+              <tr>
+                <td class="explain-table__muted">#{{ assignment.public_id }}</td>
+                <th scope="row">{{ roleName(assignment) }}</th>
+                <td>{{ grantsText(assignment) }}</td>
+                <td>
+                  @if (isEveryObject(assignment)) {
+                    <span class="explain-ref">Every object</span>
+                  } @else {
+                    {{ scopeText(assignment) }}
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <p class="explain-empty">No assignment covers this Type.</p>
+    }
+  </div>
+</ng-template>

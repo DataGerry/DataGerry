@@ -20,10 +20,12 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { finalize, ReplaySubject, takeUntil } from 'rxjs';
 
 import { GroupService } from '../../services/group.service';
+import { GroupMembersService } from '../services/group-members.service';
 import { ToastService } from '../../../layout/toast/toast.service';
 import { PermissionService } from '../../../modules/auth/services/permission.service';
 
-import { Group } from '../../models/group';
+import { Group, GroupMemberOption, GroupMembersChange, GroupSaveResult } from '../../models/group';
+import { memberIdsOf, membersDiff, toMemberOption, toMembersChange } from '../utils/group-members.utils';
 import { GroupFormComponent } from '../components/group-form/group-form.component';
 import { Right } from '../../models/right';
 import { LoaderService } from 'src/app/core/services/loader.service';
@@ -42,14 +44,21 @@ export class GroupEditComponent implements OnInit, OnDestroy {
     @ViewChild(GroupFormComponent, { static: true }) private groupForm: GroupFormComponent;
 
     private subscriber: ReplaySubject<void> = new ReplaySubject<void>();
+    /** A second submit while one is pending would send the members change twice. */
+    private isSaving = false;
 
     public rights: Array<Right> = [];
-    public valid: boolean = false;
     public group: Group;
     public isLoading$ = this.loaderService.isLoading$;
 
     public canViewAssignments = this.permissionService.hasRight(ACCESS_VIEW_RIGHT) ||
         this.permissionService.hasExtendedRight(ACCESS_VIEW_RIGHT);
+
+    public canEditMembers = this.groupMembersService.canEditMembers();
+
+    /** Null until the users are loaded, which keeps the Users field hidden. */
+    public memberOptions: GroupMemberOption[] | null = null;
+    public storedMemberIds: number[] = [];
 
     /* --------------------------------------------------- LIFE CYCLE --------------------------------------------------- */
 
@@ -59,7 +68,8 @@ export class GroupEditComponent implements OnInit, OnDestroy {
         private groupService: GroupService,
         private toastService: ToastService,
         private permissionService: PermissionService,
-        private loaderService: LoaderService
+        private loaderService: LoaderService,
+        private groupMembersService: GroupMembersService
     ) {
         this.rights = this.route.snapshot.data.rights as Array<Right>;
         this.group = this.route.snapshot.data.group as Group;
@@ -69,6 +79,10 @@ export class GroupEditComponent implements OnInit, OnDestroy {
     public ngOnInit(): void {
         this.groupForm.nameControl.clearAsyncValidators();
         this.groupForm.nameControl.disable();
+
+        if (this.canEditMembers) {
+            this.loadUsers();
+        }
     }
 
 
@@ -79,21 +93,56 @@ export class GroupEditComponent implements OnInit, OnDestroy {
 
     /* ------------------------------------------------ HELPER FUNCTIONS ------------------------------------------------ */
 
+    /** Group and members are saved all or nothing; a refused user keeps the page open with nothing saved. */
     public edit(group: Group): void {
+        if (this.groupForm.form.invalid || this.isSaving) {
+            return;
+        }
+
         const editGroup = Object.assign(this.group, group);
 
-        if (this.valid) {
-            this.loaderService.show();
-            this.groupService.putGroup(this.group.public_id, editGroup)
-            .pipe(takeUntil(this.subscriber), finalize(() => this.loaderService.hide()))
-                .subscribe((g: Group) => {
-                    this.toastService.success(`Group ${g.label} was updated!`);
-                    this.router.navigate(['/', 'management', 'groups']);
-                },
-                    (error) => {
-                        this.toastService.error(error?.error?.message || 'The group could not be updated.');
-                    }
-                );
+        this.isSaving = true;
+        this.loaderService.show();
+        this.groupService.putGroup(this.group.public_id, editGroup, this.membersChange()).pipe(
+            takeUntil(this.subscriber),
+            finalize(() => {
+                this.isSaving = false;
+                this.loaderService.hide();
+            })
+        ).subscribe({
+            next: (result: GroupSaveResult) => {
+                this.toastService.success(`Group ${result.group.label} was updated!`);
+                this.groupMembersService.reportChange(result.members, this.memberOptions ?? []);
+                this.router.navigate(['/', 'management', 'groups']);
+            },
+            error: (error) => {
+                this.toastService.error(error?.error?.message || 'The group could not be updated.');
+            }
+        });
+    }
+
+    /* ------------------------------------------------ PRIVATE FUNCTIONS ----------------------------------------------- */
+
+    private loadUsers(): void {
+        this.loaderService.show();
+        this.groupMembersService.loadUsers().pipe(
+            takeUntil(this.subscriber),
+            finalize(() => this.loaderService.hide())
+        ).subscribe({
+            next: (users) => {
+                this.storedMemberIds = memberIdsOf(users, this.group.public_id);
+                this.memberOptions = users.map(toMemberOption);
+            },
+            error: () => this.toastService.error('The users could not be loaded.')
+        });
+    }
+
+
+    private membersChange(): GroupMembersChange | undefined {
+        if (!this.memberOptions) {
+            return undefined;
         }
+
+        return toMembersChange(membersDiff(this.storedMemberIds, this.groupForm.membersControl.value));
     }
 }

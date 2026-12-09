@@ -43,6 +43,7 @@ export class AssignmentExplainModalComponent implements OnInit {
     public subtitle = 'The objects this assignment gives the group, counted within what you may see yourself.';
     public scopeText = '';
     public typeLabels: ReadonlyMap<number, string> = new Map();
+    public groupChanged = false;
 
     public readonly activeModal = inject(NgbActiveModal);
     private readonly assignmentService = inject(AssignmentService);

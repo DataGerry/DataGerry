@@ -63,7 +63,7 @@ describe('OnboardingAssistantComponent setup', () => {
                 { provide: LoaderService, useValue: { isLoading$: of(false), show: () => { }, hide: () => { } } },
                 { provide: SystemService, useValue: {} },
                 { provide: ImportService, useValue: {} },
-                { provide: SidebarService, useValue: jasmine.createSpyObj('SidebarService', ['loadCategoryTree']) },
+                { provide: SidebarService, useValue: jasmine.createSpyObj('SidebarService', ['loadCategoryTree', 'ReloadSideBarData']) },
                 { provide: UserSettingsDBService, useValue: jasmine.createSpyObj('UserSettingsDBService', ['syncSettings']) },
                 { provide: PremiumFeatureService, useValue: {} },
                 { provide: NgbModal, useValue: {} },

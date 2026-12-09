@@ -17,8 +17,8 @@
 */
 /* ------------------------------------------------------------------------------------------------------------------ */
 
-/** What a user may do with one field: change it, only read it, or leave it to the server. */
-export type FieldAccess = 'write' | 'read' | 'system';
+/** What a user may do with one field: change it, only read it, leave it to the server, or not see it at all. */
+export type FieldAccess = 'write' | 'read' | 'system' | 'none';
 
 /** A required field the writer left empty because they may not write its field class. */
 export interface FieldWarning {
@@ -32,7 +32,8 @@ export const SYSTEM_FIELD_CLASS = 'system';
 export const FIELD_ACCESS_LABELS: Readonly<Record<FieldAccess, string>> = {
     write: 'Write',
     read: 'Read only',
-    system: 'Set by the system'
+    system: 'Set by the system',
+    none: 'No access'
 };
 
 /** Field keys only the Field Protection routes change; a type or template write sends them as stored. */

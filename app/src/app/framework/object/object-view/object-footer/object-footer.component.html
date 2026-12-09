@@ -1,10 +1,12 @@
 <div id="object-footer" class="card">
   <div class="card-header">
     <ul class="nav nav-tabs card-header-tabs">
+      @if (canViewRiskAssessments) {
       <li class="nav-item">
         <button type="button" class="nav-link" [class.active]="activeTab === 'risk-assessments'"
           (click)="selectTab('risk-assessments')">Risk Assessments</button>
       </li>
+      }
       <li class="nav-item">
         <button type="button" class="nav-link" [class.active]="activeTab === 'references'"
           (click)="selectTab('references')">Referenced by</button>
@@ -38,7 +40,7 @@
   <div class="card-body tab-content">
     <div class="tab-pane" id="object-tab-risk-assesments-list" role="tabpanel"
       [class.active]="activeTab === 'risk-assessments'">
-      @if (isTabMounted('risk-assessments')) {
+      @if (canViewRiskAssessments && isTabMounted('risk-assessments')) {
         @if (ismsAvailable) {
         <app-risk-assessment-list [objectId]="objectID"></app-risk-assessment-list>
         } @else {

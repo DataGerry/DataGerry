@@ -42,10 +42,14 @@
         {{ simulation.members.member_count }} {{ simulation.members.member_count === 1 ? 'member' : 'members' }}
       </li>
       @if (simulation.gained) {
-        <li class="sim__stat sim__stat--gain">+{{ simulation.gained.count }} gained</li>
+        <li class="sim__stat sim__stat--gain">
+          +{{ simulation.gained.count }} {{ groupChanged() ? 'the new group gains' : 'gained' }}
+        </li>
       }
       @if (simulation.lost) {
-        <li class="sim__stat sim__stat--loss">&minus;{{ simulation.lost.count }} lost</li>
+        <li class="sim__stat sim__stat--loss">
+          &minus;{{ simulation.lost.count }} {{ groupChanged() ? 'the old group loses' : 'lost' }}
+        </li>
       }
     </ul>
 

@@ -181,7 +181,7 @@ export class ControlMeasureAssignmentAddComponent implements OnInit {
     };
 
     const requests: Record<string, any> = {
-      sts: this.srvExtOpt.getExtendableOptionsByType('IMPLEMENTATION_STATE')
+      sts: this.srvExtOpt.getOptionLabelsByType('IMPLEMENTATION_STATE')
     };
     if (!this.ctx.cmId) { requests.cms = this.srvCM.getControlMeasures(base); }
     if (!this.ctx.raId) { requests.ras = this.srvRA.getRiskAssessments(base); }
@@ -233,7 +233,7 @@ export class ControlMeasureAssignmentAddComponent implements OnInit {
           }
 
           /* ----- Implementation‑status ----- */
-          this.statusOptions = res.sts.results;
+          this.statusOptions = res.sts;
 
 
           /* ----- contextual defaults / readonly ----- */

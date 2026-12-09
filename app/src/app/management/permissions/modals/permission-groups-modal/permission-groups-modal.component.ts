@@ -23,13 +23,13 @@ import { RightOverview } from '../../../models/right';
 import { Column } from '../../../../layout/table/table.types';
 
 @Component({
-    selector: 'cmdb-right-groups-modal',
-    templateUrl: './right-groups-modal.component.html',
-    styleUrls: ['./right-groups-modal.component.scss'],
+    selector: 'cmdb-permission-groups-modal',
+    templateUrl: './permission-groups-modal.component.html',
+    styleUrls: ['./permission-groups-modal.component.scss'],
     changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
-export class RightGroupsModalComponent implements OnInit {
+export class PermissionGroupsModalComponent implements OnInit {
 
   @Input() public right: RightOverview;
 

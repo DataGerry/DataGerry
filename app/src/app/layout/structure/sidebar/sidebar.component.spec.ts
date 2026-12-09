@@ -11,6 +11,7 @@ import { APIGetMultiResponse } from '../../../services/models/api-response';
 import { CmdbType } from 'src/app/framework/models/cmdb-type';
 import { provideHttpClient, withInterceptorsFromDi, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { PermissionService } from 'src/app/modules/auth/services/permission.service';
 
 class MockElementRef extends ElementRef {
     constructor() {
@@ -126,6 +127,41 @@ describe('SidebarComponent', () => {
             fixture.detectChanges();
             expect(component.filterTerm.value).toBe('');
         }
+    });
+
+
+    describe('Networks tab', () => {
+
+        const networksTabs = (sidebar: ComponentFixture<SidebarComponent>) => sidebar.debugElement
+            .queryAll(By.css('.sb-subtab'))
+            .filter(tab => tab.nativeElement.textContent.includes('Networks'));
+
+        const createSidebar = (canViewIpam: boolean, storedMenu = 'categories') => {
+            spyOn(TestBed.inject(PermissionService), 'canAccess').and.returnValue(canViewIpam);
+            sidebarService.selectedMenu = storedMenu;
+
+            const sidebar = TestBed.createComponent(SidebarComponent);
+            sidebar.detectChanges();
+            sidebar.componentInstance.selectTopTab('navigation');
+            sidebar.detectChanges();
+
+            return sidebar;
+        };
+
+        it('is hidden without the IPAM view right', () => {
+            expect(networksTabs(createSidebar(false)).length).toBe(0);
+        });
+
+        it('is shown with the IPAM view right', () => {
+            expect(networksTabs(createSidebar(true)).length).toBe(1);
+        });
+
+        it('does not reopen a stored IPAM tab for a user without the right', () => {
+            const sidebar = createSidebar(false, 'ipam');
+
+            expect(sidebarService.selectedMenu).not.toBe('ipam');
+            expect(sidebar.componentInstance.selectedMenu).not.toBe('ipam');
+        });
     });
 
 });

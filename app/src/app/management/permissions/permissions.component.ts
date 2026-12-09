@@ -41,13 +41,13 @@ import { CollectionParameters } from '../../services/models/api-parameter';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 @Component({
-    selector: 'cmdb-rights',
-    templateUrl: './rights.component.html',
-    styleUrls: ['./rights.component.scss'],
+    selector: 'cmdb-permissions',
+    templateUrl: './permissions.component.html',
+    styleUrls: ['./permissions.component.scss'],
     changeDetection: ChangeDetectionStrategy.OnPush,
     standalone: false
 })
-export class RightsComponent implements OnInit {
+export class PermissionsComponent implements OnInit {
 
   private readonly rightService = inject(RightService);
   private readonly loaderService = inject(LoaderService);
@@ -57,7 +57,7 @@ export class RightsComponent implements OnInit {
   /**
    * Component title h1.
    */
-  public readonly title: string = 'Right';
+  public readonly title: string = 'Permissions';
 
   /**
    * Title small.
@@ -156,7 +156,7 @@ export class RightsComponent implements OnInit {
         this.rights.set(response.results);
         this.totalRights.set(response.total);
       },
-      error: () => this.toastService.error('Rights could not be loaded.')
+      error: () => this.toastService.error('Permissions could not be loaded.')
     });
   }
 }

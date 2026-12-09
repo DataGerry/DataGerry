@@ -2,14 +2,14 @@
 <hr/>
 <cmdb-table [id]="'user-right-table'" [columns]="columns" [items]="rights()" [totalItems]="totalRights()"
             [page]="params().page" [pageSize]="params().limit"
-            [searchEnabled]="false" [emptyMessage]="'Rights could not be loaded'" [stateEnabled]="false"
+            [searchEnabled]="false" [emptyMessage]="'Permissions could not be loaded'" [stateEnabled]="false"
             (pageChange)="onPageChange($event)" (pageSizeChange)="onPageSizeChange($event)"
             (sortChange)="onSortChange($event)">
 </cmdb-table>
 
 <!-- Table templates -->
 <ng-template #groupsRightTemplate let-item="item">
-  <cmdb-right-table-groups-cell [right]="item"></cmdb-right-table-groups-cell>
+  <cmdb-permission-table-groups-cell [right]="item"></cmdb-permission-table-groups-cell>
 </ng-template>
 
 

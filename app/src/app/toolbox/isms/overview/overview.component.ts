@@ -29,6 +29,7 @@ import { ToastService } from "src/app/layout/toast/toast.service";
 import { IsmsConfigValidation } from "../models/isms-config-validation.model";
 import { IsmsOverviewCard } from "../models/isms-overview-card.model";
 import { ISMSService } from "../services/isms.service";
+import { ISMS_CONFIGURE_RIGHTS } from "../utils/isms-rights.utils";
 import { finalize } from "rxjs";
 
 @Component({
@@ -55,43 +56,44 @@ export class OverviewComponent implements OnInit {
       title: 'Configure ISMS Settings',
       icon: 'fas fa-cogs',
       link: '/isms/configure',
+      rights: ISMS_CONFIGURE_RIGHTS,
       validationStatus: false
     },
     {
       title: 'Risks',
       icon: 'fas fa-exclamation-triangle',
       link: '/isms/risks',
-      right: 'base.isms.risk.view'
+      rights: ['base.isms.risk.view']
     },
     {
       title: 'Controls',
       icon: 'fas fa-shield-alt',
       link: '/isms/control-measures',
-      right: 'base.isms.controlMeasure.view'
+      rights: ['base.isms.controlMeasure.view']
     },
     {
       title: 'Catalogs',
       icon: 'fas fa-book',
       link: '/isms/catalogs',
-      right: 'base.isms.controlMeasure.view'
+      rights: ['base.isms.controlMeasure.view']
     },
     {
       title: 'Threats',
       icon: 'fas fa-bolt',
       link: '/isms/threats',
-      right: 'base.isms.threat.view'
+      rights: ['base.isms.threat.view']
     },
     {
       title: 'Vulnerabilities',
       icon: 'fas fa-bug',
       link: '/isms/vulnerabilities',
-      right: 'base.isms.vulnerability.view'
+      rights: ['base.isms.vulnerability.view']
     },
     {
       title: 'Reports',
       icon: 'fas fa-file-alt',
       link: '/isms/reports',
-      right: 'base.isms.report.view'
+      rights: ['base.isms.report.view']
     }
   ];
 
@@ -129,11 +131,7 @@ export class OverviewComponent implements OnInit {
 
 
   private canOpen(card: IsmsOverviewCard): boolean {
-    if (!card.right) {
-      return true;
-    }
-
-    return this.permissionService.hasRight(card.right) || this.permissionService.hasExtendedRight(card.right);
+    return !card.rights || this.permissionService.canAccessAny(card.rights);
   }
 
 }

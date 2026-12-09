@@ -18,7 +18,11 @@
 
 import { CmdbDao } from '../../framework/models/cmdb-dao';
 import { Right } from './right';
-import { APIDeleteSingleResponse } from '../../services/models/api-response';
+import {
+  APIDeleteSingleResponse,
+  APIInsertSingleResponse,
+  APIUpdateSingleResponse
+} from '../../services/models/api-response';
 
 export class Group implements CmdbDao {
 
@@ -51,4 +55,51 @@ export interface GroupUsage {
 
 export interface GroupDeleteResponse extends APIDeleteSingleResponse<Group> {
   assignments_deleted?: number;
+}
+
+/** Changing a group's members writes the users' groups, so it needs the user edit right. */
+export const GROUP_MEMBERS_EDIT_RIGHT = 'base.user-management.user.edit';
+
+export interface GroupMembersChange {
+  add?: number[];
+  remove?: number[];
+}
+
+export interface GroupMembersChangeResponse {
+  group_id: number;
+  added: number[];
+  removed: number[];
+  /** Already where the change puts them: added but a member, removed but not one. */
+  unchanged: number[];
+  /** Changed users whose next LDAP login replaces this membership. */
+  ldap_managed: number[];
+}
+
+/** A group create or update body; members carry only the changes. */
+export type GroupSaveBody<T = Group> = T & { members?: GroupMembersChange };
+
+/** The group create and update answers add the members block when members were sent. */
+export interface GroupInsertResponse<T = Group> extends APIInsertSingleResponse<T> {
+  members?: GroupMembersChangeResponse;
+}
+
+export interface GroupUpdateResponse<T = Group> extends APIUpdateSingleResponse<T> {
+  members?: GroupMembersChangeResponse;
+}
+
+export interface GroupSaveResult<T = Group> {
+  group: T;
+  members: GroupMembersChangeResponse | null;
+}
+
+/** A user the group's Users field offers. */
+export interface GroupMemberOption {
+  public_id: number;
+  label: string;
+}
+
+export interface GroupMembersChangeMessages {
+  success: string;
+  info: string;
+  warning: string;
 }

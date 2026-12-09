@@ -29,6 +29,7 @@ import {
   APIUpdateSingleResponse
 } from 'src/app/services/models/api-response';
 import { ExtendableOption } from 'src/app/framework/models/object-group.model';
+import { fallbackOnForbidden } from 'src/app/core/utils/forbidden-fallback.util';
 
 @Injectable({
   providedIn: 'root'
@@ -71,6 +72,14 @@ export class ExtendableOptionService<T = any> implements ApiServicePrefix {
           throw error;
         })
       );
+  }
+
+  /** Options only label values here, so a missing view right yields an empty list instead of an error. */
+  public getOptionLabelsByType(optionType: string): Observable<ExtendableOption[]> {
+    return this.getExtendableOptionsByType(optionType).pipe(
+      map(res => res?.results ?? []),
+      fallbackOnForbidden<ExtendableOption[]>([])
+    );
   }
 
   /**

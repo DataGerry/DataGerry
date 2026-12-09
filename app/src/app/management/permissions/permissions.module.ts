@@ -19,11 +19,11 @@
 import { NgModule } from '@angular/core';
 import { CommonModule } from '@angular/common';
 
-import { RightsRoutingModule } from './rights-routing.module';
-import { RightsComponent } from './rights.component';
+import { PermissionsRoutingModule } from './permissions-routing.module';
+import { PermissionsComponent } from './permissions.component';
 import { TableModule } from '../../layout/table/table.module';
-import { RightTableGroupsCellComponent } from './components/right-table-groups-cell/right-table-groups-cell.component';
-import { RightGroupsModalComponent } from './modals/right-groups-modal/right-groups-modal.component';
+import { PermissionTableGroupsCellComponent } from './components/permission-table-groups-cell/permission-table-groups-cell.component';
+import { PermissionGroupsModalComponent } from './modals/permission-groups-modal/permission-groups-modal.component';
 import { GroupsModule } from '../groups/groups.module';
 import { LayoutModule } from 'src/app/layout/layout.module';
 import { CoreModule } from 'src/app/core/core.module';
@@ -31,16 +31,16 @@ import { CoreModule } from 'src/app/core/core.module';
 @NgModule({
   imports: [
     CommonModule,
-    RightsRoutingModule,
+    PermissionsRoutingModule,
     TableModule,
     GroupsModule,
     CoreModule
   ],
   declarations: [
-    RightsComponent,
-    RightTableGroupsCellComponent,
-    RightGroupsModalComponent
+    PermissionsComponent,
+    PermissionTableGroupsCellComponent,
+    PermissionGroupsModalComponent
   ]
 })
-export class RightsModule {
+export class PermissionsModule {
 }

@@ -18,9 +18,10 @@
 import { PersonKind } from './person-selector';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
-/** Answer of `GET /types/person_field_usage/<type>/<field>`; `objects_with_several` lists at most 20. */
+/** Answer of `GET /types/person_field_usage/<type>/<field>`; `objects_with_several` lists at most 20 visible objects. */
 export interface PersonFieldUsageResponse {
     objects_with_several: number[];
+    hidden_count: number;
     kinds_used: string[];
 }
 

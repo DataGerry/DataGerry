@@ -18,6 +18,8 @@
 
 import { Component, Input, OnInit, ChangeDetectionStrategy } from '@angular/core';
 
+import { CONTROL_ASSIGNMENT_LIST_RIGHTS } from '../../utils/isms-rights.utils';
+
 @Component({
     selector: 'cmdb-control-measure-footer',
     templateUrl: './control-measure-footer.component.html',
@@ -26,6 +28,8 @@ import { Component, Input, OnInit, ChangeDetectionStrategy } from '@angular/core
     standalone: false
 })
 export class ControlMeasureFooterComponent implements OnInit {
+
+    public readonly assignmentListRights = [...CONTROL_ASSIGNMENT_LIST_RIGHTS];
 
     @Input() controlMeasureName: string;
     @Input() currentID: number;

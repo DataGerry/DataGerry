@@ -15,7 +15,7 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
-import { AfterViewInit, ChangeDetectorRef, Component, ElementRef, OnDestroy, OnInit, Renderer2, RendererStyleFlags2, ChangeDetectionStrategy } from '@angular/core';
+import { AfterViewInit, ChangeDetectorRef, Component, ElementRef, OnDestroy, OnInit, Renderer2, RendererStyleFlags2, ChangeDetectionStrategy, inject } from '@angular/core';
 import { UntypedFormControl } from '@angular/forms';
 
 import { ReplaySubject, Subscription, takeUntil } from 'rxjs';
@@ -23,6 +23,7 @@ import { ReplaySubject, Subscription, takeUntil } from 'rxjs';
 import { TypeService } from '../../../framework/services/type.service';
 import { SidebarService } from '../../services/sidebar.service';
 import { UserService } from '../../../management/services/user.service';
+import { PermissionService } from 'src/app/modules/auth/services/permission.service';
 
 import { User } from '../../../management/models/user';
 import { CmdbCategoryTree } from '../../../framework/models/cmdb-category';
@@ -31,6 +32,7 @@ import { APIGetMultiResponse } from '../../../services/models/api-response';
 import { CollectionParameters } from '../../../services/models/api-parameter';
 import { LicenseFeature } from 'src/app/settings/license-management/models/license.model';
 import { PremiumFeatureService } from 'src/app/settings/license-management/premium-feature/premium-feature.service';
+import { IPAM_VIEW_RIGHT } from './ipam-tree/models/ipam-tree.types';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 // Persists the user's collapsed-rail preference across reloads and layout re-renders.
@@ -91,6 +93,8 @@ export class SidebarComponent implements OnInit, AfterViewInit, OnDestroy {
     // Whether IPAM is unlocked for the active edition; gates the "Networks" tab and the network tree.
     public ipamAvailable = false;
 
+    public readonly canViewIpam = inject(PermissionService).canAccess([IPAM_VIEW_RIGHT]);
+
     /* --------------------------------------------------- LIFE CYCLE --------------------------------------------------- */
 
     constructor(
@@ -134,6 +138,11 @@ export class SidebarComponent implements OnInit, AfterViewInit, OnDestroy {
         }
 
         this.selectedMenu = this.sidebarService.selectedMenu;
+
+        // The stored tab outlives a logout, so it may be the previous user's.
+        if (this.selectedMenu === 'ipam' && !this.canViewIpam) {
+            this.setMenu('categories');
+        }
 
         this.premiumFeatureService.isAvailable$(LicenseFeature.Ipam)
             .pipe(takeUntil(this.subscriber))

@@ -20,7 +20,8 @@ import { CmdbDao } from './cmdb-dao';
 
 export class CmdbLog implements CmdbDao {
   public readonly public_id: number;
-  public render_state: string;
+  /** Null when the stored object picture cannot be read for this user. */
+  public render_state: string | null;
   public user_name: string;
   public user_id: number;
   public version: string;

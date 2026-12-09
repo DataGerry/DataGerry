@@ -487,6 +487,7 @@ export class OnboardingAssistantComponent implements OnInit {
     private completeImport(successMessage: string): Promise<unknown> {
         this.userSettingsDBService.syncSettings();
         this.sidebarService.loadCategoryTree();
+        this.sidebarService.ReloadSideBarData();
         this.toastService.success(successMessage);
 
         // The data model is in place either way, so a failed navigation must not read as a failed setup.
@@ -527,6 +528,7 @@ export class OnboardingAssistantComponent implements OnInit {
     private completeReset(): void {
         this.userSettingsDBService.syncSettings();
         this.sidebarService.loadCategoryTree();
+        this.sidebarService.ReloadSideBarData();
         this.toastService.success('The workspace was reset.');
 
         this.router.navigate(['/']).catch(() => false).then(() => this.activeModal.close('reset'));

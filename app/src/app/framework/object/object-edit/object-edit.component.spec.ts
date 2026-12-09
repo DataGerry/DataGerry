@@ -52,6 +52,7 @@ describe('ObjectEditComponent (PATCH flow)', () => {
         (component as any).originalSnapshot = { fields: [], multi_data_sections: [], ...snapshot };
         component.renderForm = form;
         component.activeState = true;
+        (component as any).loadedActiveState = true;
     };
 
     beforeEach(async () => {
@@ -101,7 +102,7 @@ describe('ObjectEditComponent (PATCH flow)', () => {
         expect(objectService.changeState).not.toHaveBeenCalled();
     });
 
-    it('skips PATCH but still persists state when nothing on the object changed', () => {
+    it('sends no request when nothing changed and still finishes the save', () => {
         const form = new UntypedFormGroup({
             hostname: new UntypedFormControl('same')
         });
@@ -110,13 +111,13 @@ describe('ObjectEditComponent (PATCH flow)', () => {
         component.editObject();
 
         expect(objectService.patchObject).not.toHaveBeenCalled();
-        expect(objectService.changeState).toHaveBeenCalledWith(OBJECT_ID, true);
+        expect(objectService.changeState).not.toHaveBeenCalled();
         expect(sidebarService.ReloadSideBarData).toHaveBeenCalled();
         expect(toastService.success).toHaveBeenCalled();
         expect(router.navigate).toHaveBeenCalledWith(['/framework/object/view/' + OBJECT_ID]);
     });
 
-    it('sends only the changed field and then persists state on success', () => {
+    it('sends only the changed field and skips the state update when Active was not toggled', () => {
         const form = new UntypedFormGroup({
             hostname: new UntypedFormControl('new-host'),
             os: new UntypedFormControl('linux')
@@ -128,8 +129,49 @@ describe('ObjectEditComponent (PATCH flow)', () => {
         expect(objectService.patchObject).toHaveBeenCalledWith(OBJECT_ID, {
             fields: [{ name: 'hostname', value: 'new-host' }]
         });
-        expect(objectService.changeState).toHaveBeenCalledWith(OBJECT_ID, true);
+        expect(objectService.changeState).not.toHaveBeenCalled();
         expect(router.navigate).toHaveBeenCalledWith(['/framework/object/view/' + OBJECT_ID]);
+    });
+
+    it('persists the state alone when only Active was toggled', () => {
+        const form = new UntypedFormGroup({
+            hostname: new UntypedFormControl('same')
+        });
+        seed({ fields: [{ name: 'hostname', value: 'same' }] }, form);
+        component.toggleChange();
+
+        component.editObject();
+
+        expect(objectService.patchObject).not.toHaveBeenCalled();
+        expect(objectService.changeState).toHaveBeenCalledWith(OBJECT_ID, false);
+        expect(router.navigate).toHaveBeenCalledWith(['/framework/object/view/' + OBJECT_ID]);
+    });
+
+    it('patches the fields and then persists the toggled state', () => {
+        const form = new UntypedFormGroup({
+            hostname: new UntypedFormControl('new-host')
+        });
+        seed({ fields: [{ name: 'hostname', value: 'old-host' }] }, form);
+        component.toggleChange();
+
+        component.editObject();
+
+        expect(objectService.patchObject).toHaveBeenCalled();
+        expect(objectService.changeState).toHaveBeenCalledWith(OBJECT_ID, false);
+    });
+
+    it('stays on the form when the state update fails', () => {
+        objectService.changeState.and.returnValue(throwError(() => ({ error: { message: 'No access' } })));
+        const form = new UntypedFormGroup({
+            hostname: new UntypedFormControl('same')
+        });
+        seed({ fields: [{ name: 'hostname', value: 'same' }] }, form);
+        component.toggleChange();
+
+        component.editObject();
+
+        expect(toastService.error).toHaveBeenCalledWith('No access');
+        expect(router.navigate).not.toHaveBeenCalled();
     });
 
     it('attaches the commit comment to the payload when there is a real change', () => {

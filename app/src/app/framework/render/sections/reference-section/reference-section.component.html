@@ -3,11 +3,13 @@
     <legend>{{section?.label}}</legend>
     <ng-container *ngSwitchCase="MODES.View">
       <ng-container>
-        <div class="object-renderInstance" *ngFor="let field of section?.reference?.selected_fields">
-          <cmdb-render-element [mode]="mode" [parentFormGroup]="form" [data]="getFieldByName(field)"
-                               [changeForm]="changeForm" [section]="section"
-                               [value]="getValueByName(field)"></cmdb-render-element>
-        </div>
+        <ng-container *ngFor="let field of section?.reference?.selected_fields">
+          <div class="object-renderInstance" *ngIf="getFieldByName(field) as fieldData">
+            <cmdb-render-element [mode]="mode" [parentFormGroup]="form" [data]="fieldData"
+                                 [changeForm]="changeForm" [section]="section"
+                                 [value]="getValueByName(field)"></cmdb-render-element>
+          </div>
+        </ng-container>
         <ng-container *ngIf="referenceField.value; else noSectionReferenced">
           <div *ngIf="referencedType && referenceField" class="object-reference-label">
             <small class="text-muted">from

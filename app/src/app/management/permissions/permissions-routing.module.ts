@@ -18,7 +18,7 @@
 
 import { NgModule } from '@angular/core';
 import { Routes, RouterModule } from '@angular/router';
-import { RightsComponent } from './rights.component';
+import { PermissionsComponent } from './permissions.component';
 
 const routes: Routes = [
   {
@@ -27,7 +27,7 @@ const routes: Routes = [
     data: {
       breadcrumb: 'List'
     },
-    component: RightsComponent
+    component: PermissionsComponent
   }
 ];
 
@@ -35,5 +35,5 @@ const routes: Routes = [
   imports: [RouterModule.forChild(routes)],
   exports: [RouterModule]
 })
-export class RightsRoutingModule {
+export class PermissionsRoutingModule {
 }

@@ -31,7 +31,12 @@ export class AssignmentPreviewDialogService {
 
 /* ---------------------------------------------------- FUNCTIONS --------------------------------------------------- */
 
-    public open(request: AssignmentSimulationRequest, title: string, typeLabels: ReadonlyMap<number, string>): void {
+    public open(
+        request: AssignmentSimulationRequest,
+        title: string,
+        typeLabels: ReadonlyMap<number, string>,
+        groupChanged = false
+    ): void {
         const modalRef = this.modalService.open(
             AssignmentExplainModalComponent,
             this.fullscreenModalService.withFullscreenContainer({
@@ -47,6 +52,7 @@ export class AssignmentPreviewDialogService {
         instance.title = title;
         instance.subtitle = 'The objects this assignment would give the group, counted within what you may see yourself.';
         instance.typeLabels = typeLabels;
+        instance.groupChanged = groupChanged;
 
         modalRef.result.catch(() => undefined);
     }
