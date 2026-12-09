@@ -2,7 +2,7 @@
 <div class="text-center">
   @if (numberOfUsers > 0) {
   <app-button variant="link" tone="brand" size="sm" [label]="'' + numberOfUsers"
-    [ariaLabel]="'Show the ' + numberOfUsers + ' users of this group'" (clicked)="openUserListModal(group)"></app-button>
+    [ariaLabel]="numberOfUsers === 1 ? 'Show the 1 user of this group' : 'Show the ' + numberOfUsers + ' users of this group'" (clicked)="openUserListModal(group)"></app-button>
   } @else {
   {{numberOfUsers}}
   }
