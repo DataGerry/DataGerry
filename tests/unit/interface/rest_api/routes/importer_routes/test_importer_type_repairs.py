@@ -774,6 +774,32 @@ class TestClearInvalidFieldDefaults:
         assert entry[TypeSchemaKey.FIELDS.value][0] == {'type': 'text', 'name': 'code', 'regex': '[A-Z]+', 'value': None}
         assert entry[TypeSchemaKey.FIELDS.value][1]['value'] == 'kept'
 
+    def test_an_unusable_default_key_is_dropped_and_the_value_kept(self) -> None:
+        """The form's second spelling - only the refused one goes"""
+        entry: dict[str, Any] = {TypeSchemaKey.FIELDS.value: [
+            {'type': 'link', 'name': 'docs', 'value': 'https://docs.test', 'default': 'javascript:alert(1)'}]}
+
+        assert clear_invalid_field_defaults(entry) == ['docs']
+        assert entry[TypeSchemaKey.FIELDS.value][0] == {'type': 'link', 'name': 'docs', 'value': 'https://docs.test',
+                                                        'default': None}
+
+    def test_both_spellings_refused_are_both_dropped(self) -> None:
+        """Each judged alone"""
+        entry: dict[str, Any] = {TypeSchemaKey.FIELDS.value: [
+            {'type': 'link', 'name': 'docs', 'value': 'javascript:x', 'default': 'data:x'}]}
+
+        assert clear_invalid_field_defaults(entry) == ['docs']
+        assert entry[TypeSchemaKey.FIELDS.value][0]['value'] is None
+        assert entry[TypeSchemaKey.FIELDS.value][0]['default'] is None
+
+    def test_no_default_key_is_added(self) -> None:
+        """Only the spellings the field carries"""
+        entry: dict[str, Any] = {TypeSchemaKey.FIELDS.value: [{'type': 'link', 'name': 'docs', 'value': 'javascript:x'}]}
+
+        clear_invalid_field_defaults(entry)
+
+        assert 'default' not in entry[TypeSchemaKey.FIELDS.value][0]
+
     @pytest.mark.parametrize('entry', [None, 'x', {}, {TypeSchemaKey.FIELDS.value: 'x'},
                                        {TypeSchemaKey.FIELDS.value: ['not-a-field']}],
                              ids=['none', 'string', 'no-fields', 'fields-not-a-list', 'malformed-field'])

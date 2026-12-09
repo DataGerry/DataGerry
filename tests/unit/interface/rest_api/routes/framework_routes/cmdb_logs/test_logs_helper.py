@@ -20,7 +20,8 @@ Pure tests: no Mongo and no Flask app.
 
 * ``build_object_logs_response``: the logs manager, BuilderParameters, GetMultiResponse and
   CmdbObjectLog.to_json are patched, so only the helper's own wiring is exercised - that it builds
-  the BuilderParameters from the query + pagination, serializes every iterated row, forwards the
+  the BuilderParameters from the query + pagination, narrows them by the access engine's object-log filter, serializes
+  every iterated row, forwards the
   total/url/HEAD flag to GetMultiResponse, and returns its ``make_response`` output.
 * the existence split: the deleted-object pipeline's shape, the cap on the ids read, the filter each side
   builds from them and the per-log join it falls back to. Whether MongoDB splits the logs the way the shapes
@@ -33,7 +34,9 @@ import pytest
 from werkzeug.exceptions import HTTPException
 
 from cmdb.database.database_constants import QUERY_TIME_LIMIT_MS
-from cmdb.errors.manager import BaseManagerIterationError
+from cmdb.errors.manager import BaseManagerGetError, BaseManagerIterationError
+from cmdb.errors.manager.objects_manager import ObjectsManagerGetError
+from cmdb.errors.security import AccessDeniedError
 from cmdb.framework.access_engine import DeniedTypes
 from cmdb.models.object_model import CmdbObject
 from cmdb.models.access_model import AccessControlPermission, ScopeOperation
@@ -70,6 +73,7 @@ HELPER_PATH: str = 'cmdb.interface.rest_api.routes.framework_routes.cmdb_logs.lo
 QUERY: dict[str, Any] = {'object_id': 42}
 REQUEST_URL: str = 'http://localhost/rest/logs/object/42'
 TOTAL_LOGS: int = 2
+ACCESS_CRITERIA: dict[str, Any] = {'$or': [{'type_id': {'$in': [1]}}, {'object_id': {'$in': [42]}}]}
 
 
 def _params() -> MagicMock:
@@ -111,17 +115,33 @@ def test_builds_params_serializes_rows_and_wraps_response() -> None:
     request_user = MagicMock()
 
     with patch(f'{HELPER_PATH}.BuilderParameters') as builder_cls, \
+         patch(f'{HELPER_PATH}.object_record_scope_filter', return_value=ACCESS_CRITERIA) as access_filter, \
          patch(f'{HELPER_PATH}.CmdbObjectLog.to_json', side_effect=lambda row: {'row': id(row)}) as to_json_mock, \
          patch(f'{HELPER_PATH}.GetMultiResponse') as response_cls:
         result = build_object_logs_response(manager, QUERY, params, request, request_user)
 
     builder_cls.assert_called_once_with(QUERY, params.limit, params.skip, params.sort, params.order)
-    manager.iterate.assert_called_once_with(builder_cls.return_value, request_user, AccessControlPermission.READ)
+    access_filter.assert_called_once_with(request_user, ScopeOperation.VIEW, LogKey.OBJECT_ID.value)
+    builder_cls.return_value.add_criteria.assert_called_once_with(ACCESS_CRITERIA)
+    manager.iterate.assert_called_once_with(builder_cls.return_value)
     assert to_json_mock.call_count == len(rows)
 
     serialized = [{'row': id(rows[0])}, {'row': id(rows[1])}]
     response_cls.assert_called_once_with(serialized, TOTAL_LOGS, params, REQUEST_URL, True)
     assert result is response_cls.return_value.make_response.return_value
+
+
+def test_nothing_denied_adds_no_criteria() -> None:
+    """Every Type held: the query runs as asked"""
+    manager = _manager_returning([])
+
+    with patch(f'{HELPER_PATH}.BuilderParameters') as builder_cls, \
+         patch(f'{HELPER_PATH}.object_record_scope_filter', return_value={}), \
+         patch(f'{HELPER_PATH}.CmdbObjectLog.to_json'), \
+         patch(f'{HELPER_PATH}.GetMultiResponse'):
+        build_object_logs_response(manager, QUERY, _params(), _request(), MagicMock())
+
+    builder_cls.return_value.add_criteria.assert_not_called()
 
 
 @pytest.mark.parametrize('method,expected_body', [('GET', True), ('HEAD', False)])
@@ -139,6 +159,7 @@ def test_the_body_flag_reflects_the_request_method(method: str, expected_body: b
     request = _request(method)
 
     with patch(f'{HELPER_PATH}.BuilderParameters'), \
+         patch(f'{HELPER_PATH}.object_record_scope_filter', return_value={}), \
          patch(f'{HELPER_PATH}.CmdbObjectLog.to_json'), \
          patch(f'{HELPER_PATH}.GetMultiResponse') as response_cls:
         build_object_logs_response(manager, QUERY, params, request, MagicMock())
@@ -473,6 +494,78 @@ class TestIsLogReadable:
         _denial(monkeypatch, ADMITTING_LOGGED)
 
         assert is_log_readable(_log(), REQUEST_USER_STUB) is True
+
+
+@pytest.fixture(name='logged_object')
+def fixture_logged_object(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+    """The objects manager stood in - the logged object found and viewable unless the test says otherwise"""
+    objects_manager = MagicMock()
+    objects_manager.get_object.return_value = {'public_id': LOGGED_OBJECT_ID}
+    provider = MagicMock()
+    provider.get_manager.return_value = objects_manager
+    monkeypatch.setattr(f'{HELPER_PATH}.ManagerProvider', provider)
+
+    return objects_manager
+
+
+def _object_log(object_id: Any = LOGGED_OBJECT_ID) -> dict[str, Any]:
+    """A stored log stamped with a type and naming its object"""
+    return {**_log(), LogKey.OBJECT_ID.value: object_id}
+
+
+class TestIsLogReadableByTheObject:
+    """A Type not held in full: the logged object as it is stored now decides (a conditional assignment)"""
+
+    def test_a_viewable_object_opens_its_log(self, monkeypatch: pytest.MonkeyPatch, logged_object: MagicMock) -> None:
+        """Read for the caller with READ - the object judged with its conditions"""
+        _denial(monkeypatch, DENYING_LOGGED)
+
+        assert is_log_readable(_object_log(), REQUEST_USER_STUB) is True
+        logged_object.get_object.assert_called_once_with(LOGGED_OBJECT_ID, REQUEST_USER_STUB,
+                                                         AccessControlPermission.READ)
+
+    def test_an_object_out_of_scope_hides_it(self, monkeypatch: pytest.MonkeyPatch, logged_object: MagicMock) -> None:
+        """The refusal is the answer, not a fault"""
+        _denial(monkeypatch, DENYING_LOGGED)
+        logged_object.get_object.side_effect = AccessDeniedError('no')
+
+        assert is_log_readable(_object_log(), REQUEST_USER_STUB) is False
+
+    def test_a_gone_object_hides_it(self, monkeypatch: pytest.MonkeyPatch, logged_object: MagicMock) -> None:
+        """Nothing left to judge the condition on - fail closed"""
+        _denial(monkeypatch, DENYING_LOGGED)
+        logged_object.get_object.return_value = None
+
+        assert is_log_readable(_object_log(), REQUEST_USER_STUB) is False
+
+    @pytest.mark.parametrize('object_id', [None, '42', True, 4.2], ids=['null', 'text', 'bool', 'float'])
+    def test_no_object_id_reads_no_object(self, monkeypatch: pytest.MonkeyPatch, logged_object: MagicMock,
+                                          object_id: Any) -> None:
+        """Only a whole number names an object"""
+        _denial(monkeypatch, DENYING_LOGGED)
+
+        assert is_log_readable(_object_log(object_id), REQUEST_USER_STUB) is False
+        logged_object.get_object.assert_not_called()
+
+    def test_a_type_held_in_full_reads_no_object(self, monkeypatch: pytest.MonkeyPatch,
+                                                 logged_object: MagicMock) -> None:
+        """The stamped Type decides at once"""
+        _denial(monkeypatch, DENYING_OTHER)
+
+        assert is_log_readable(_object_log(), REQUEST_USER_STUB) is True
+        logged_object.get_object.assert_not_called()
+
+    def test_a_failed_object_read_is_a_read_error(self, monkeypatch: pytest.MonkeyPatch,
+                                                  logged_object: MagicMock) -> None:
+        """A fault, not a refusal - carrying the error"""
+        _denial(monkeypatch, DENYING_LOGGED)
+        failure = ObjectsManagerGetError('down')
+        logged_object.get_object.side_effect = failure
+
+        with pytest.raises(BaseManagerGetError) as exc_info:
+            is_log_readable(_object_log(), REQUEST_USER_STUB)
+
+        assert exc_info.value.__cause__ is failure
 
 
 class TestAbortUnlessLogReadable:

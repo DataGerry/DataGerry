@@ -41,6 +41,9 @@ class FieldKey(BaseStrEnum):
     a scope role granting that class writes it. AUDIT_RELEVANT flags a field Field Rules react to. Both are set through
     the Field Protection routes only - a type or template write keeps the stored values
 
+    DEFAULT is a second spelling of the default value the form reads ahead of VALUE when it is set; a type or template
+    write judges it by the field's value rules like VALUE
+
     SELECTABLE and MULTIPLE only appear on a `FieldType.PERSON` field: SELECTABLE lists the SpecialTypes whose
     objects may be selected (PERSON and / or PERSON_GROUP), MULTIPLE whether the value is a list of ids rather than
     one id
@@ -54,6 +57,7 @@ class FieldKey(BaseStrEnum):
     REF_TYPES = 'ref_types'
     OPTIONS = 'options'
     VALUE = 'value'
+    DEFAULT = 'default'
     SUMMARIES = 'summaries'
     OPTION_TYPE = 'option_type'
     SELECTABLE = 'selectable'

@@ -25,7 +25,8 @@ Beside the comparisons stand the blocks: ``{within: <location object id>}``,
 ``{in_network: <subnet / supernet object id, or a CIDR>}`` and ``{related_to: <object id>, relation?: <relation id>}``.
 A person selector comparison may take a user token as its value - ``{user: person}`` / ``{user: groups}`` - in
 ``equals``, ``in`` (instead of the list) and ``contains``; the author and the last editor take ``{user: me}`` (the
-signed-in user themself); never inside a list
+signed-in user themself) in ``equals`` and ``in``. A token is always the whole value, never inside a list: a list naming
+a token is refused saying so (alternatives are separate assignments)
 
 The canonical form sorts the conditions and the values of ``in`` / ``not_in`` (each once) and writes a CIDR in its
 network form - two spellings of one scope are stored once under the assignments' unique index; a ``between`` pair keeps
@@ -41,6 +42,7 @@ from cmdb.models.access_model import UNCONDITIONAL_SCOPE
 from cmdb.framework.scope_compiler.scope_compiler_constants import (
     BETWEEN_BOUNDS,
     LIST_OPERATORS,
+    ME_OPERATORS,
     MAX_DAYS_AGO,
     MAX_FIELD_NAME_LENGTH,
     MAX_LIST_VALUES,
@@ -207,7 +209,7 @@ def value_problems(position: int, operator: ScopeOperator, block: dict[str, Any]
             return [ScopeMessage.NOT_A_LIST_VALUE.value.format(position=position, op=operator.value,
                                                                limit=MAX_LIST_VALUES)]
 
-        return _scalar_problems(position, value)
+        return _listed_token_problems(position, value) or _scalar_problems(position, value)
 
     if operator in PAIR_OPERATORS:
         if not isinstance(value, list) or len(value) != BETWEEN_BOUNDS:
@@ -228,16 +230,46 @@ def _token_problems(position: int, operator: ScopeOperator, value: Any) -> list[
         value (Any): The value - a document holding the ``user`` key
 
     Returns:
-        list[str]: The problems, empty for ``{user: person}`` / ``{user: groups}`` / ``{user: me}`` in an operator
-            taking one
+        list[str]: The problems, empty for ``{user: person}`` / ``{user: groups}`` in ``equals`` / ``in`` /
+            ``contains`` and ``{user: me}`` in ``equals`` / ``in`` - the message names the token's own operators
     """
     if not is_user_token(value):
         return [ScopeMessage.BAD_TOKEN.value.format(position=position, value=json.dumps(value, default=str))]
 
+    token: str = value[UserTokenKey.USER.value]
+
+    if token == UserToken.ME.value:
+        return [] if operator in ME_OPERATORS else [ScopeMessage.ME_NOT_FOR_OPERATOR.value.format(position=position)]
+
     if operator not in TOKEN_OPERATORS:
-        return [ScopeMessage.TOKEN_NOT_FOR_OPERATOR.value.format(position=position)]
+        return [ScopeMessage.TOKEN_NOT_FOR_OPERATOR.value.format(position=position, token=token)]
 
     return []
+
+
+def _listed_token_problems(position: int, values: list[Any]) -> list[str]:
+    """
+    Refuses a user token inside a list - a token is always a condition's whole value
+
+    Args:
+        position (int): The condition's position, from 1
+        values (list[Any]): The list's values
+
+    Returns:
+        list[str]: One problem per token named in the list (each once); none when the list names no token - any other
+            document is the scalar check's to refuse
+    """
+    problems: list[str] = []
+
+    for value in values:
+        if is_user_token(value):
+            problem: str = ScopeMessage.TOKEN_IN_LIST.value.format(position=position,
+                                                                   token=value[UserTokenKey.USER.value])
+
+            if problem not in problems:
+                problems.append(problem)
+
+    return problems
 
 
 def _scalar_problems(position: int, values: list[Any]) -> list[str]:

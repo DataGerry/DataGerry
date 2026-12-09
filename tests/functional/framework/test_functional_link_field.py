@@ -206,6 +206,24 @@ class TestTypeWrites:
         _refused(rest_api.post(f'{TYPES_URL}/', json=_type_payload(NEW_TYPE_ID, SCRIPT_LINK)),
                  FieldDefaultError.NOT_A_LINK.format(field=LINK_FIELD, problem=UrlProblem.SCHEME.value))
 
+    def test_a_default_key_that_is_no_web_address_is_refused(self, rest_api, db) -> None:
+        """The form reads ``default`` ahead of ``value`` - judged the same, on create and update"""
+        types, _, _ = db
+        message: str = FieldDefaultError.NOT_A_LINK.format(field=LINK_FIELD, problem=UrlProblem.SCHEME.value)
+
+        writes: list[tuple[str, str, int]] = [('post', f'{TYPES_URL}/', NEW_TYPE_ID),
+                                              ('put', f'{TYPES_URL}/{TYPE_ID}', TYPE_ID)]
+
+        for method, url, public_id in writes:
+            payload: dict[str, Any] = _type_payload(public_id)
+            next(field for field in payload['fields'] if field['name'] == LINK_FIELD)['default'] = SCRIPT_LINK
+
+            _refused(getattr(rest_api, method)(url, json=payload), message)
+
+        assert types.count_documents({'public_id': NEW_TYPE_ID}) == 0
+        assert 'default' not in next(field for field in types.find_one({'public_id': TYPE_ID})['fields']
+                                     if field['name'] == LINK_FIELD)
+
     @pytest.mark.parametrize('href', ['javascript:alert("{}")', 'mailto:{}@docs.test', 'docs.test/{}'],
                              ids=['javascript', 'mailto', 'no-scheme'])
     def test_an_external_href_that_is_never_a_web_address_is_refused(self, rest_api, db, href: str) -> None:

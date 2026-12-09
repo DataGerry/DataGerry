@@ -20,13 +20,14 @@ and the evaluation stood in
 Pinned: ``scope_filter`` adds one clause per conditional assignment (its Types AND its compiled scope) beside the full
 grants (deny by default: an ``$in`` of the Types granted in full), an ``$and`` for several operations, the clause alone
 for one Type; nothing conditional is the Type-only filter; ``record_scope_filter`` never adds a condition (history and
-other collections, fail closed); the Type list
+other collections, fail closed); ``object_record_scope_filter`` opens the records of the objects a condition matches now,
+by their ids, and reads nothing without a conditional grant; the Type list
 (``permitted_types_criteria``), ``type_reachable`` and ``operations_on_types`` count a conditional grant, the
 Type-level ``denied_types`` / ``denied_type_ids`` do not; ``object_render_access`` judges the object's operations
 """
 from datetime import datetime, timezone
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -39,6 +40,7 @@ from cmdb.framework.access_engine import (
     object_field_access,
     object_render_access,
     operations_on_types,
+    object_record_scope_filter,
     permitted_types_criteria,
     record_scope_filter,
     scope_filter,
@@ -103,6 +105,53 @@ class TestScopeFilter:
     def test_records_never_take_a_condition(self) -> None:
         """History: a Type held only conditionally is denied"""
         assert record_scope_filter(USER, VIEW) == {'type_id': {'$in': []}}
+
+
+@pytest.fixture(name='objects_manager')
+def fixture_objects_manager(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+    """The objects manager stood in: the conditionally granted objects' distinct ids"""
+    objects_manager = MagicMock()
+    objects_manager.get_distinct.return_value = [7, 3, '9', True, None]
+    provider = MagicMock()
+    provider.get_manager.return_value = objects_manager
+    monkeypatch.setattr(access_filters, 'ManagerProvider', provider)
+
+    return objects_manager
+
+
+class TestObjectRecordScopeFilter:
+    """Records naming an object: the stamped Type in full, else the object as it is stored now"""
+
+    def test_the_conditionally_granted_objects_open_their_records(self, objects_manager: MagicMock) -> None:
+        """The ids read once (whole numbers only, ascending), beside the Type filter"""
+        assert object_record_scope_filter(USER, VIEW, 'object_id') == {'$or': [
+            {'type_id': {'$in': []}}, {'object_id': {'$in': [3, 7]}}]}
+
+        key, criteria = objects_manager.get_distinct.call_args.args
+        assert key == 'public_id'
+        assert criteria == {'$and': [{'$nor': [{'type_id': {'$in': []}}]}, scope_filter(USER, [VIEW])]}
+
+    def test_no_matching_object_is_the_type_filter(self, objects_manager: MagicMock) -> None:
+        """Nothing to open"""
+        objects_manager.get_distinct.return_value = []
+
+        assert object_record_scope_filter(USER, VIEW, 'object_id') == record_scope_filter(USER, VIEW)
+
+    def test_an_operation_no_condition_grants_reads_no_object(self, objects_manager: MagicMock) -> None:
+        """Delete: the Type filter alone"""
+        assert object_record_scope_filter(USER, ScopeOperation.DELETE, 'object_id') == {'type_id': {'$in': []}}
+        objects_manager.get_distinct.assert_not_called()
+
+    def test_nothing_denied_reads_no_object(self, objects_manager: MagicMock) -> None:
+        """Every Type held - no filter"""
+        with patch.object(access_filters, 'record_scope_filter', return_value={}):
+            assert object_record_scope_filter(USER, VIEW, 'object_id') == {}
+
+        objects_manager.get_distinct.assert_not_called()
+
+    def test_the_key_names_where_the_record_holds_the_object(self, objects_manager: MagicMock) -> None:
+        """Any collection's key"""
+        assert object_record_scope_filter(USER, VIEW, 'ref')['$or'][1] == {'ref': {'$in': [3, 7]}}
 
 
 class TestTypeAnswers:

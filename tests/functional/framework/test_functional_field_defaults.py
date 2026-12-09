@@ -225,6 +225,23 @@ class TestTypeImport:
         assert code.get('value') is None
         assert code['regex'] == CODE_REGEX
 
+    def test_a_bad_default_key_is_dropped_and_the_value_kept(self, rest_api, db) -> None:
+        """The form's second spelling breaks the pattern - it goes, the usable value stays"""
+        types, _, _ = db
+        payload: dict[str, Any] = _type_payload(0)
+        payload.pop('public_id')
+        payload['name'] = IMPORTED_TYPE_NAME
+        next(field for field in payload['fields'] if field['name'] == CODE_FIELD)['default'] = 'abc'
+
+        response = rest_api.post('/import/type/create/', data={'uploadFile': json.dumps([payload], default=str)},
+                                 content_type='multipart/form-data')
+
+        assert response.status_code == HTTPStatus.OK
+        code = next(field for field in types.find_one({'name': IMPORTED_TYPE_NAME})['fields']
+                    if field['name'] == CODE_FIELD)
+        assert code.get('default') is None
+        assert code['value'] == 'ABC'
+
 
 class TestObjectImport:
     """POST /import/object fills an imported row like a create."""

@@ -237,6 +237,19 @@ class TestTheAssignmentRoutes:
         assert ScopeMessage.ME_NOT_FOR_FIELD.value.format(field='host') in message
         assert db[CmdbAccessAssignment.COLLECTION].count_documents({'group_id': GROUP_ID}) == 0
 
+    def test_a_user_token_is_refused_with_its_own_rule(self, rest_api, db: Any) -> None:
+        """me inside a list, me in contains - each named with the token's own operators; nothing stored"""
+        response = rest_api.post('/access/assignments', json={'group_id': GROUP_ID, 'role_id': ROLE_ID, 'scope': [
+            {'field': 'author_id', 'op': 'in', 'value': [{'user': 'me'}, 1]},
+            {'field': 'editor_id', 'op': 'contains', 'value': {'user': 'me'}}]})
+
+        assert response.status_code == HTTPStatus.BAD_REQUEST
+        message: str = response.get_json()['message']
+        assert ScopeMessage.TOKEN_IN_LIST.value.format(position=1, token='me') in message
+        assert ScopeMessage.ME_NOT_FOR_OPERATOR.value.format(position=2) in message
+        assert "'contains'" not in message.split('Condition 2:')[1]
+        assert db[CmdbAccessAssignment.COLLECTION].count_documents({'group_id': GROUP_ID}) == 0
+
     def test_the_simulation_counts_by_the_objects_keys(self, rest_api) -> None:
         """The objects created in the last week"""
         response = rest_api.post('/access/assignments/simulate', json={

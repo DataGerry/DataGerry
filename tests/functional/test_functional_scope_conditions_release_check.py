@@ -20,8 +20,9 @@ A user group holds a scope role on a Type through one assignment with a conditio
 administrators hold every operation on the Type unconditionally (else the lock guard refuses the conditional one).
 Objects of the Type in and out of the condition. Pinned as the user: the list answers only the matching objects, a
 single read of another one is a 403, a create in the scope passes and out of it is a 403, an edit moving an object
-out is a 403, the render answers ``allowed_operations`` per object, the Type's history is hidden; a webhook of the user
-receives an edit only while the object stays in the scope. As an administrator:
+out is a 403, the render answers ``allowed_operations`` per object, the history reads through the object (a matching
+object's logs shown, another's hidden); a webhook of the user receives an edit only while the object stays in the
+scope. As an administrator:
 the assignment routes store a condition list cast, ``/check`` judges without writing, a ``within`` naming no location
 is refused by the save, the check and the simulation, the catalogue answers, a conditional assignment on an open
 Type is the lock guard's 400. A list under ten conditional assignments is timed
@@ -204,28 +205,38 @@ class TestTheUserSeesTheMatchingObjects:
         assert operations(OUT_ID) == ['view', 'create']
         assert rest_api.get(f'/types/{TYPE_ID}', **_user()).get_json()['result']['allowed_operations'] == OPERATIONS
 
-    def test_the_types_history_is_hidden(self, rest_api) -> None:
-        """A log stamps the Type, not the object's state"""
+    def test_the_matching_objects_history_is_shown(self, rest_api) -> None:
+        """A log of an object the condition matches is read through that object"""
         response = rest_api.get(f'/logs/object/{IN_ID}', **_user())
 
         assert response.status_code == HTTPStatus.OK
+        assert LOG_ID in [log['public_id'] for log in response.get_json()['results']]
+
+    def test_another_objects_history_is_hidden(self, rest_api, db: Any) -> None:
+        """The same log moved to the object out of the condition"""
+        db[CmdbMetaLog.COLLECTION].update_one({'public_id': LOG_ID}, {'$set': {'object_id': OUT_ID}})
+
+        response = rest_api.get('/logs/object/exists', query_string={'limit': 0}, **_user())
+
+        assert response.status_code == HTTPStatus.OK
         assert LOG_ID not in [log['public_id'] for log in response.get_json()['results']]
-        assert LOG_ID in [log['public_id'] for log in rest_api.get(f'/logs/object/{IN_ID}').get_json()['results']]
+        assert rest_api.get(f'/logs/{LOG_ID}', **_user()).status_code == HTTPStatus.FORBIDDEN
 
     def test_a_log_is_never_judged_as_an_object(self, rest_api, db: Any) -> None:
-        """A within condition names the location by its id - a log carrying that id stays hidden"""
+        """A within condition names the location by its id - a log carrying that id, of another object, stays hidden"""
         db[CmdbAccessAssignment.COLLECTION].update_one({'public_id': ASSIGNMENT_ID},
                                                        {'$set': {'scope': [{'within': IN_ID}]}})
         db[CmdbLocation.COLLECTION].insert_one({
             'public_id': NODE_ID, 'name': 'scope-release', 'parent': RootLocationDefault.PUBLIC_ID, 'object_id': IN_ID,
             'type_id': TYPE_ID, 'type_label': 'T', 'type_icon': 'fa-cube', 'type_selectable': True})
-        db[CmdbMetaLog.COLLECTION].update_one({'public_id': LOG_ID}, {'$set': {'public_id': IN_ID}})
+        db[CmdbMetaLog.COLLECTION].update_one({'public_id': LOG_ID}, {'$set': {'public_id': IN_ID,
+                                                                               'object_id': OUT_ID}})
 
         try:
-            response = rest_api.get(f'/logs/object/{IN_ID}', **_user())
+            response = rest_api.get('/logs/object/exists', query_string={'limit': 0}, **_user())
 
             assert response.status_code == HTTPStatus.OK
-            assert response.get_json()['results'] == []
+            assert IN_ID not in [log['public_id'] for log in response.get_json()['results']]
         finally:
             db[CmdbLocation.COLLECTION].delete_many({'public_id': NODE_ID})
 
