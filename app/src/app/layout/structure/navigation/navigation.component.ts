@@ -36,6 +36,7 @@ import { PremiumFeatureService } from 'src/app/settings/license-management/premi
 import { OnboardingTourService } from '../../onboarding-tour/services/onboarding-tour.service';
 import { LoaderService } from 'src/app/core/services/loader.service';
 import { AccessDataRulesTabsService } from 'src/app/settings/access-data-rules/services/access-data-rules-tabs.service';
+import { PermissionService } from 'src/app/modules/auth/services/permission.service';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 declare global {
@@ -71,10 +72,25 @@ export class NavigationComponent implements OnInit {
     private readonly onboardingTourService = inject(OnboardingTourService);
     private readonly loaderService = inject(LoaderService);
     private readonly accessDataRulesTabsService = inject(AccessDataRulesTabsService);
+    private readonly permissionService = inject(PermissionService);
+    private readonly frameworkMenuRights = [
+        'base.framework.object.add',
+        'base.framework.type.view',
+        'base.framework.category.view',
+        'base.framework.sectionTemplate.view',
+        'base.framework.relation.view',
+        'base.framework.objectGroup.view',
+    ];
 
 
     public get canOpenAccessDataRules(): boolean {
         return this.accessDataRulesTabsService.canOpenArea();
+    }
+
+
+    /** Hides the Framework menu when none of its entries is reachable. */
+    public get canOpenFrameworkMenu(): boolean {
+        return this.frameworkMenuRights.some(right => this.permissionService.canAccess([right]));
     }
 
 
