@@ -22,7 +22,16 @@ import {
   ApiServicePrefix,
   resp
 } from '../../services/api-call.service';
-import { Group, GroupDeleteResponse, GroupUsage } from '../models/group';
+import {
+  Group,
+  GroupDeleteResponse,
+  GroupInsertResponse,
+  GroupMembersChange,
+  GroupSaveBody,
+  GroupSaveResult,
+  GroupUpdateResponse,
+  GroupUsage
+} from '../models/group';
 import { Observable, timer } from 'rxjs';
 import { catchError, map, switchMap } from 'rxjs/operators';
 import { HttpHeaders, HttpParams, HttpResponse } from '@angular/common/http';
@@ -30,9 +39,7 @@ import { UntypedFormControl } from '@angular/forms';
 import { CollectionParameters } from '../../services/models/api-parameter';
 import {
   APIGetMultiResponse,
-  APIGetSingleResponse,
-  APIInsertSingleResponse,
-  APIUpdateSingleResponse
+  APIGetSingleResponse
 } from '../../services/models/api-response';
 
 export const groupNameExistsValidator = (groupService: GroupService, time: number = 500) => {
@@ -141,31 +148,35 @@ export class GroupService<T = Group> implements ApiServicePrefix {
   }
 
   /**
-   * Insert a new group.
+   * Insert a new group, with its first users when members are given.
    * @param group: Data of the group.
+   * @param members: Users to add; a new group has none to remove.
    */
-  public postGroup(group: T): Observable<T> {
-    const options = this.post;
-    options.params = new HttpParams();
-    return this.api.callPost<T>(`${ this.servicePrefix }/`, group, options).pipe(
-      map((apiResponse: HttpResponse<APIInsertSingleResponse<T>>) => {
-        return apiResponse.body.raw as T;
-      })
+  public postGroup(group: T, members?: GroupMembersChange): Observable<GroupSaveResult<T>> {
+    const options = { ...this.post, params: new HttpParams() };
+
+    return this.api.callPost<T>(`${ this.servicePrefix }/`, this.withMembers(group, members), options).pipe(
+      map((apiResponse: HttpResponse<GroupInsertResponse<T>>) => ({
+        group: apiResponse.body.raw,
+        members: apiResponse.body.members ?? null
+      }))
     );
   }
 
   /**
-   * Update a existing group.
+   * Update a existing group and change its users in the same all-or-nothing save.
    * @param publicID ID of the selected group.
    * @param group Data of the new group.
+   * @param members Only the users to add and remove, not the whole list.
    */
-  public putGroup(publicID: number, group: T): Observable<T> {
-    const options = this.post;
-    options.params = new HttpParams();
-    return this.api.callPut<T>(`${ this.servicePrefix }/${ publicID }`, group, options).pipe(
-      map((apiResponse: HttpResponse<APIUpdateSingleResponse<T>>) => {
-        return apiResponse.body.result as T;
-      })
+  public putGroup(publicID: number, group: T, members?: GroupMembersChange): Observable<GroupSaveResult<T>> {
+    const options = { ...this.post, params: new HttpParams() };
+
+    return this.api.callPut<T>(`${ this.servicePrefix }/${ publicID }`, this.withMembers(group, members), options).pipe(
+      map((apiResponse: HttpResponse<GroupUpdateResponse<T>>) => ({
+        group: apiResponse.body.result,
+        members: apiResponse.body.members ?? null
+      }))
     );
   }
 
@@ -208,5 +219,9 @@ export class GroupService<T = Group> implements ApiServicePrefix {
     );
   }
 
+  /** Sending members needs the user edit right, so they are left out when nothing changes. */
+  private withMembers(group: T, members?: GroupMembersChange): GroupSaveBody<T> {
+    return members ? { ...group, members } : group;
+  }
 
 }

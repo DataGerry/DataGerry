@@ -61,6 +61,16 @@
       </div>
     </div>
   </div>
+  @if (memberOptions) {
+  <div class="row">
+    <span class="col-sm-2 col-form-label">Users:</span>
+    <div class="col-sm-10">
+      <app-form-select ariaLabel="Users" placeholder="Select users..." bindLabel="label" bindValue="public_id"
+        [items]="memberOptions" [multiple]="true" [enableSelectAll]="true" [formControl]="membersControl">
+      </app-form-select>
+    </div>
+  </div>
+  }
   <hr />
   <div class="d-flex flex-row-reverse">
     <app-button class="ms-2" variant="solid" tone="brand" label="Save" [disabled]="form.invalid"

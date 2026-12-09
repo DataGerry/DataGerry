@@ -2,7 +2,7 @@
   <h1>Add group</h1>
 </div>
 <hr />
-<cmdb-group-form [rights]="rights" (submit)="save($event)" (validation)="valid = $event"></cmdb-group-form>
+<cmdb-group-form [rights]="rights" [memberOptions]="memberOptions" (submit)="save($event)" (validation)="valid = $event"></cmdb-group-form>
 
 
 <app-loading-popup 
