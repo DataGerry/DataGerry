@@ -21,8 +21,9 @@ second ``system`` field carrying a default (``origin``); the operators edit regu
 ``set`` stored cast; every problem in one 400; the name fixed; the check answering the reach per Type, its name not
 judged; the list narrowed to a user group); an object write changing ``host`` gets ``reviewed_at`` stamped by the server
 and the log entry names the rule; an untriggered write stays as it was; an invalid rule value refuses the write naming
-the rule; a create fills the ``system`` default after the check; a Type change removing the rule's field is refused; a
-scope may not compare a field a rule sets
+the rule; a date the object already holds is no rule change; a relative date is no rule value; a create fills the
+``system`` default after the check; a Type change removing the rule's field is refused; a scope may not compare a field
+a rule sets
 """
 from datetime import datetime, timezone
 from http import HTTPStatus
@@ -154,6 +155,13 @@ class TestRoutes:
         message: str = response.get_json()['message']
         assert "'gone'" in message and "'nowhere'" in message
 
+    def test_a_relative_date_is_no_rule_value(self, rest_api) -> None:
+        """It names no day to write: 400 naming the field, nothing stored"""
+        response = _create_rule(rest_api, set={'reviewed_at': {'days_ago': 3}})
+
+        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert "'reviewed_at'" in response.get_json()['message']
+
     def test_the_name_is_unique_and_fixed(self, rest_api) -> None:
         """A second rule under the name, a rename"""
         public_id: int = _create_rule(rest_api).get_json()['result_id']
@@ -196,6 +204,17 @@ class TestRoutes:
         assert response.status_code == HTTPStatus.OK, response.get_json()
         assert rest_api.get(FIELD_RULES).get_json()['total'] == 0
 
+    def test_the_check_counts_only_what_the_caller_may_view(self, rest_api, db) -> None:
+        """The operators view only servers on host z: the server on host a is not counted, as the simulation counts"""
+        db[CmdbUserGroup.COLLECTION].update_one({'public_id': OPERATORS}, {'$push': {'rights': 'base.access.view'}})
+        db[CmdbAccessAssignment.COLLECTION].update_one({'public_id': 94971}, {'$set': {'scope': [
+            {'field': 'host', 'op': 'equals', 'value': 'z'}]}})
+
+        result: dict[str, Any] = rest_api.post(f'{FIELD_RULES}/check', json=RULE_BODY,
+                                               **_operator()).get_json()['result']
+
+        assert (result['types'], result['objects']) == ([{'type_id': SERVER, 'objects': 0}], 0)
+
     def test_the_check_needs_the_view_right(self, rest_api) -> None:
         """The operators hold the framework rights only"""
         assert rest_api.post(f'{FIELD_RULES}/check', json=RULE_BODY, **_operator()).status_code == HTTPStatus.FORBIDDEN
@@ -223,6 +242,20 @@ class TestObjectWrites:
                                                                   sort=[('public_id', -1)])
         assert [(change['rule_id'], change['rule_name'], change['field'], change['before'])
                 for change in log['rule_changes']] == [(rule_id, RULE_NAME, 'reviewed_at', None)]
+
+    def test_a_date_already_stored_is_no_rule_change(self, rest_api, db) -> None:
+        """A literal date: the first edit records it, the next one finds it stored and records nothing"""
+        _create_rule(rest_api, set={'reviewed_at': '2026-01-02'})
+
+        for host, reviewed_at in (('b', None), ('c', '2026-01-02')):
+            assert rest_api.put(f'/objects/{OBJECT_ID}', json={**_body(OBJECT_ID, host=host), 'fields': [
+                {'name': 'host', 'value': host}, {'name': 'code', 'value': 'A'},
+                {'name': 'reviewed_at', 'value': reviewed_at},
+                {'name': 'origin', 'value': None}]}, **_operator()).status_code == HTTPStatus.ACCEPTED
+
+        logs: list[dict[str, Any]] = list(db[CmdbMetaLog.COLLECTION].find({'object_id': OBJECT_ID, 'action': 1},
+                                                                           sort=[('public_id', 1)]))
+        assert [len(log.get('rule_changes') or []) for log in logs] == [1, 0]
 
     def test_an_untriggered_edit_stays(self, rest_api, db) -> None:
         """Changing code alone runs nothing"""
@@ -265,6 +298,21 @@ class TestGuards:
 
         assert response.status_code == HTTPStatus.BAD_REQUEST
         assert RULE_NAME in response.get_json()['message']
+
+    @pytest.mark.parametrize('kind, status', [('text', HTTPStatus.BAD_REQUEST), ('date', HTTPStatus.ACCEPTED)])
+    def test_a_type_gaining_a_field_of_a_rule_on_every_type_keeps_its_kind(self, rest_api, kind: str,
+                                                                          status: HTTPStatus) -> None:
+        """The rule writes a date into reviewed_at on every Type: the other Type gaining it as text is refused (the
+        value would land in a text field), gaining it as a date is not"""
+        created = _create_rule(rest_api, types='*', set={'reviewed_at': '2026-01-02'})
+        assert created.status_code == HTTPStatus.CREATED, created.get_json()
+        answered: dict[str, Any] = rest_api.get(f'/types/{OTHER}').get_json()['result']
+        answered['fields'].append({'type': kind, 'name': 'reviewed_at', 'label': 'Reviewed at'})
+        answered['render_meta']['sections'][0]['fields'].append('reviewed_at')
+
+        response = rest_api.put(f'/types/{OTHER}', json=answered)
+
+        assert response.status_code == status, response.get_json()
 
     def test_a_scope_comparing_a_rule_set_field_is_refused(self, rest_api) -> None:
         """The scope check names the rule"""

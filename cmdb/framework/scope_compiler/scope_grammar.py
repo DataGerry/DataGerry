@@ -24,7 +24,8 @@ become a database operator. Whether the field exists and the value fits it is th
 Beside the comparisons stand the blocks: ``{within: <location object id>}``,
 ``{in_network: <subnet / supernet object id, or a CIDR>}`` and ``{related_to: <object id>, relation?: <relation id>}``.
 A person selector comparison may take a user token as its value - ``{user: person}`` / ``{user: groups}`` - in
-``equals``, ``in`` (instead of the list) and ``contains``; never inside a list
+``equals``, ``in`` (instead of the list) and ``contains``; the author and the last editor take ``{user: me}`` (the
+signed-in user themself); never inside a list
 
 The canonical form sorts the conditions and the values of ``in`` / ``not_in`` (each once) and writes a CIDR in its
 network form - two spellings of one scope are stored once under the assignments' unique index; a ``between`` pair keeps
@@ -71,6 +72,7 @@ __all__: list[str] = [
     'network_value',
     'within_location_ids',
     'scope_holds_conditions',
+    'is_shareable_scope',
 ]
 
 BLOCK_KEYS: frozenset[str] = frozenset(key.value for key in ScopeBlockKey)
@@ -226,7 +228,8 @@ def _token_problems(position: int, operator: ScopeOperator, value: Any) -> list[
         value (Any): The value - a document holding the ``user`` key
 
     Returns:
-        list[str]: The problems, empty for ``{user: person}`` / ``{user: groups}`` in an operator taking one
+        list[str]: The problems, empty for ``{user: person}`` / ``{user: groups}`` / ``{user: me}`` in an operator
+            taking one
     """
     if not is_user_token(value):
         return [ScopeMessage.BAD_TOKEN.value.format(position=position, value=json.dumps(value, default=str))]
@@ -301,7 +304,7 @@ def _scalar_problem(position: int, value: Any) -> str | None:
 
 def is_user_token(value: Any) -> bool:
     """
-    Whether a value is a user token ``{user: person}`` / ``{user: groups}``
+    Whether a value is a user token ``{user: person}`` / ``{user: groups}`` / ``{user: me}``
 
     Args:
         value (Any): A condition's value
@@ -384,6 +387,20 @@ def scope_holds_conditions(scope: Any, conditions: Iterable[Mapping[str, Any]]) 
     return all(_condition_key(condition) in held for condition in needed)
 
 
+def is_shareable_scope(scope: Any) -> bool:
+    """
+    Whether a scope is a condition list another scope can carry: at least one condition, none comparing with a user
+    token (the token means whoever is judged)
+
+    Args:
+        scope (Any): The scope - ``"*"`` or a condition list
+
+    Returns:
+        bool: True for such a list
+    """
+    return scope_holds_conditions(scope, scope if isinstance(scope, list) else [])
+
+
 def _condition_key(condition: Mapping[str, Any]) -> str:
     """
     The identity of one stored condition - its keys in order
@@ -444,7 +461,7 @@ def canonical_blocks(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
         value: Any = block.get(ScopeBlockKey.VALUE.value)
 
         if block.get(ScopeBlockKey.OP.value) in LIST_OPERATORS and isinstance(value, list):
-            unique: dict[tuple[str, float, str], Any] = {}
+            unique: dict[tuple[str, int | float, str], Any] = {}
 
             for item in value:
                 unique.setdefault(_value_key(item), item)
@@ -461,18 +478,19 @@ def canonical_blocks(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return sorted(canonical, key=lambda item: json.dumps(item, sort_keys=True, default=str))
 
 
-def _value_key(value: Any) -> tuple[str, float, str]:
+def _value_key(value: Any) -> tuple[str, int | float, str]:
     """
     A sort and identity key for one scalar: its kind, then its value - numbers in numeric order (1 and 1.0 are one
-    value), everything else by its spelling; values of different kinds never compare
+    value), compared as they are, so two integers beyond a float's precision stay two values; everything else by its
+    spelling; values of different kinds never compare
 
     Args:
         value (Any): A scalar
 
     Returns:
-        tuple[str, float, str]: The key
+        tuple[str, int | float, str]: The key
     """
     if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return _NUMBER_KIND, float(value), ''
+        return _NUMBER_KIND, value, ''
 
-    return type(value).__name__, 0.0, json.dumps(value, sort_keys=True, default=str)
+    return type(value).__name__, 0, json.dumps(value, sort_keys=True, default=str)

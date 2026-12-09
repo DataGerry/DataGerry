@@ -17,16 +17,16 @@
 Unit tests for cmdb.framework.ci_explorer.enrichment
 
 Trivial helper ``collect_ref_field_names`` (single comprehension) is skipped per
-feedback_skip_trivial_methods. The two batched-lookup helpers are exercised with mock
-managers so the unit tests stay fast and DB-independent
+feedback_skip_trivial_methods. The batched-lookup helpers are exercised with mock
+managers so the unit tests stay fast and DB-independent; the summary lookup is scoped to the reader
 """
 from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
 
+from cmdb.models.access_model import AccessControlPermission
 from cmdb.framework.ci_explorer.enrichment import (
-    build_location_name_lookup,
     build_person_lookup,
     build_summary_lookup,
     collect_person_ids,
@@ -164,44 +164,25 @@ def test_build_summary_lookup_delegates_to_get_summary_lines_lookup() -> None:
     assert set(passed) == {42, 43}
 
 
-# -------------------------------------------------------------------------------------------------------------------- #
-#                                          build_location_name_lookup                                                  #
-# -------------------------------------------------------------------------------------------------------------------- #
-def test_build_location_name_lookup_short_circuits_empty_set_without_db_call() -> None:
-    """Empty input never touches the manager"""
+def test_build_summary_lookup_scopes_the_read_to_the_reader() -> None:
+    """A reader is passed with VIEW: a referenced object they may not see gets no line"""
+    manager = MagicMock()
+    reader = MagicMock()
+
+    build_summary_lookup(manager, {42}, None, reader)
+
+    kwargs = manager.get_summary_lines_lookup.call_args.kwargs
+    assert (kwargs['user'], kwargs['permission']) == (reader, AccessControlPermission.READ)
+
+
+def test_build_summary_lookup_without_a_reader_is_unscoped() -> None:
+    """An internal caller resolves every line"""
     manager = MagicMock()
 
-    assert build_location_name_lookup(manager, set()) == {}
-    manager.find.assert_not_called()
+    build_summary_lookup(manager, {42})
 
-
-def test_build_location_name_lookup_maps_public_id_to_name() -> None:
-    """The result is a {public_id: name} dict built from the find() return"""
-    manager = MagicMock()
-    manager.find.return_value = [
-        {'public_id': 1001, 'name': 'eu-west'},
-        {'public_id': 1002, 'name': 'us-east'},
-    ]
-
-    result = build_location_name_lookup(manager, {1001, 1002})
-
-    assert result == {1001: 'eu-west', 1002: 'us-east'}
-    criteria = manager.find.call_args.kwargs['criteria']
-    assert set(criteria['public_id']['$in']) == {1001, 1002}
-
-
-def test_build_location_name_lookup_drops_documents_with_invalid_shape() -> None:
-    """Docs missing a name or a non-int public_id are silently dropped"""
-    manager = MagicMock()
-    manager.find.return_value = [
-        {'public_id': 1001, 'name': 'eu-west'},
-        {'public_id': 'not-an-int', 'name': 'malformed'},
-        {'public_id': 1003},  # no name
-    ]
-
-    result = build_location_name_lookup(manager, {1001, 1003})
-
-    assert result == {1001: 'eu-west'}
+    kwargs = manager.get_summary_lines_lookup.call_args.kwargs
+    assert (kwargs['user'], kwargs['permission']) == (None, None)
 
 
 # -------------------------------------------------------------------------------------------------------------------- #

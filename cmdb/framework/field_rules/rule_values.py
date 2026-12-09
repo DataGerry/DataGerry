@@ -17,21 +17,25 @@
 The values a Field Rule sets - pure
 
 On save each value is cast to its field's kind (``cast_rule_value``): a literal the way a scope value is cast (a select
-/ radio value among the options, a date as ``YYYY-MM-DD``, a link a safe web address), ``null``, ``${now}`` on a
-date or text field, and ``${user.person}`` on a person selector selecting persons. On a write each stored value
-becomes what is written (``resolve_rule_value``): a date as a real date (midnight UTC), ``${now}`` the write's day
-(date) or instant (text, ISO),
-``${user.person}`` the person linked to the writing user - none when there is none
+/ radio value among the options, a date as ``YYYY-MM-DD`` - never a relative date, which names no day to write -, a
+link a safe web address), ``null``, ``${now}`` on a date or text field, and ``${user.person}`` on a person selector
+selecting persons. On a write each stored value becomes what is written (``resolve_rule_value``): a date as a real
+date (midnight UTC, naive - the way a stored date is read back, so a value already stored is no change), ``${now}``
+the write's day (date) or instant (text, ISO), ``${user.person}`` the person linked to the writing user - none when
+there is none
 """
 from collections.abc import Mapping
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any
 
 from cmdb.models.type_model.field_key_enum import FieldKey
 from cmdb.models.type_model.field_type_enum import FieldType
+from cmdb.models.special_type_model.special_type_enum import SpecialType
 from cmdb.utils import UrlProblem, url_problem
-from cmdb.framework.scope_compiler import MULTIPLE_PERSON_KIND, ScopeField, cast_value
+from cmdb.framework.scope_compiler import MULTIPLE_PERSON_KIND, ScopeField, cast_value, is_relative_date
+from cmdb.framework.scope_compiler.field_comparisons import naive_utc
 from cmdb.framework.scope_compiler.scope_casting import ValueMisfit
+from cmdb.framework.scope_compiler.scope_compiler_constants import DATE_FORMAT, OPTION_KINDS
 from cmdb.framework.field_rules.field_rule_constants import FieldRuleMessage, RuleToken
 # -------------------------------------------------------------------------------------------------------------------- #
 
@@ -43,10 +47,8 @@ __all__: list[str] = [
 
 _PERSON_KINDS: frozenset[str] = frozenset({FieldType.PERSON.value, MULTIPLE_PERSON_KIND})
 _TEXT_KINDS: frozenset[str] = frozenset({FieldType.TEXT.value, FieldType.TEXTAREA.value})
-_CHOICE_KINDS: frozenset[str] = frozenset({FieldType.SELECT.value, FieldType.RADIO.value})
-_PERSON_MARKER: str = 'PERSON'
-_DATE_FORMAT: str = '%Y-%m-%d'
 PERSON_LIST_EXPECTED: str = 'a list of person ids'
+RELATIVE_DATE_PROBLEM: str = 'a relative date names no day to write'
 
 
 def field_kind(definition: Mapping[str, Any]) -> Any:
@@ -92,13 +94,16 @@ def cast_rule_value(name: str, field: ScopeField, value: Any) -> Any:
         raise ValueError(FieldRuleMessage.TOKEN_NOT_FOR_FIELD.value.format(token=value, field=name, kind=field.kind))
 
     if value == RuleToken.USER_PERSON.value:
-        if field.kind in _PERSON_KINDS and _PERSON_MARKER in field.selectable:
+        if field.kind in _PERSON_KINDS and SpecialType.PERSON.value in field.selectable:
             return value
 
         raise ValueError(FieldRuleMessage.TOKEN_NOT_FOR_FIELD.value.format(token=value, field=name, kind=field.kind))
 
-    if field.kind in _CHOICE_KINDS and value not in field.options:
+    if field.kind in OPTION_KINDS and (not isinstance(value, str) or value not in field.options):
         raise ValueError(FieldRuleMessage.BAD_VALUE.value.format(field=name, problem=f"'{value}' is no option"))
+
+    if is_relative_date(value):
+        raise ValueError(FieldRuleMessage.BAD_VALUE.value.format(field=name, problem=RELATIVE_DATE_PROBLEM))
 
     try:
         if field.kind == MULTIPLE_PERSON_KIND:
@@ -135,7 +140,9 @@ def resolve_rule_value(value: Any, kind: Any, now: datetime, person_id: int | No
     """
     if value == RuleToken.NOW.value:
         if kind == FieldType.DATE.value:
-            return datetime(now.year, now.month, now.day, tzinfo=timezone.utc)
+            day: datetime = naive_utc(now)
+
+            return datetime(day.year, day.month, day.day)
 
         return now.isoformat()
 
@@ -146,6 +153,6 @@ def resolve_rule_value(value: Any, kind: Any, now: datetime, person_id: int | No
         return [person_id] if person_id is not None else []
 
     if kind == FieldType.DATE.value and isinstance(value, str):
-        return datetime.strptime(value, _DATE_FORMAT).replace(tzinfo=timezone.utc)
+        return datetime.strptime(value, DATE_FORMAT)
 
     return value

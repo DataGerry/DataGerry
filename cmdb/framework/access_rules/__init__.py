@@ -45,6 +45,7 @@ from .assignment_rules import (
 from .escalation_rules import types_beyond, beyond_reach, own_reach_problem, delegation_problem, delegable_scopes
 from .access_reference_rules import delete_group_assignments
 from .assignment_scope_rules import role_type_documents, judge_scope
+from .type_documents import TYPE_FIELDS_PROJECTION, rule_type_documents, type_documents
 from .role_reader import RoleReader
 from .field_protection_rules import (
     PROTECTION_KEYS,
@@ -129,6 +130,9 @@ __all__: list[str] = [
     'delete_group_assignments',
     'conditional_only',
     'role_type_documents',
+    'type_documents',
+    'rule_type_documents',
+    'TYPE_FIELDS_PROJECTION',
     'judge_scope',
     'RoleReader',
     'PROTECTION_KEYS',

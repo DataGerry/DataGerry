@@ -97,7 +97,7 @@ class RelativeDateKey(BaseStrEnum):
 
 class ScopeOperator(BaseStrEnum):
     """
-    The comparisons a scope block may make (concept p. 4)
+    The comparisons a scope block may make
     """
     EQUALS = 'equals'
     NOT_EQUALS = 'not_equals'

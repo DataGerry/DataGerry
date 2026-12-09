@@ -53,6 +53,7 @@ from cmdb.interface.rest_api.routes.access_routes.field_protection_helper import
     UNKNOWN_FIELD_MESSAGE,
     UNKNOWN_SOURCE_MESSAGE,
     field_change_beyond_reach,
+    reached_type_ids,
     write_template_copies_with,
 )
 # -------------------------------------------------------------------------------------------------------------------- #
@@ -243,25 +244,18 @@ def judge_selected_fields(request_user: CmdbUser, rows: list[dict[str, Any]]
     sources: dict[tuple[str, int], dict[str, Any]] = _read_sources(types, templates, rows)
     abort_on_problems(selected_field_problems(rows, sources))
 
-    reaches: dict[str, list[int]] = {}
+    reaches: dict[tuple[str, int], list[int]] = {}
     selected: list[SelectedField] = []
 
     for row in rows:
         source, source_id, name = _row_key(row)
         document: dict[str, Any] = sources[(source, source_id)]
 
-        if source == FieldSource.TYPE.value:
-            reach: list[int] = [source_id]
-        else:
-            template_name: str = document[SectionTemplateKey.NAME.value]
+        # Each source's reach read once - a template's Types for all its picked fields
+        if (source, source_id) not in reaches:
+            reaches[(source, source_id)] = reached_type_ids(types, source, source_id, document)
 
-            if template_name not in reaches:
-                reaches[template_name] = sorted(a_type.public_id for a_type in
-                                                templates.get_types_using_template(template_name))
-
-            reach = reaches[template_name]
-
-        selected.append(SelectedField(source, source_id, name, _declared(document, name), reach))
+        selected.append(SelectedField(source, source_id, name, _declared(document, name), reaches[(source, source_id)]))
 
     beyond: list[str] = [problem for field in selected
                          if (problem := field_change_beyond_reach(request_user, field.reach, field.name, None, None))]

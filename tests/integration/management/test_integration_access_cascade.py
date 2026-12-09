@@ -138,7 +138,7 @@ class TestStripFieldClass:
 
     def test_the_type_field_the_template_field_and_its_copy(self, db: Any) -> None:
         """The other class stays; one entry per defined field"""
-        rows: list[dict[str, Any]] = fields_carrying_class(CALLER, CLASS_NAME)
+        rows: list[dict[str, Any]] = fields_carrying_class(CALLER, CLASS_NAME, with_reach=True)
 
         strip_field_class(CALLER, WriteLedger(), CLASS_NAME, rows, 'gone')
 
@@ -156,7 +156,7 @@ class TestStripFieldClass:
         before: dict[tuple[str, int, str], Any] = _protections(db)
         ledger: WriteLedger = WriteLedger()
 
-        strip_field_class(CALLER, ledger, CLASS_NAME, fields_carrying_class(CALLER, CLASS_NAME), None)
+        strip_field_class(CALLER, ledger, CLASS_NAME, fields_carrying_class(CALLER, CLASS_NAME, with_reach=True), None)
 
         assert not ledger.undo()
         assert _protections(db) == before

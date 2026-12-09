@@ -124,8 +124,10 @@ USER_LABEL: str = 'User'
 
 class GroupMembersKey(BaseStrEnum):
     """
-    Keys of ``PATCH /groups/<id>/members``: the body's two lists, then the answer's
+    Keys of ``PATCH /groups/<id>/members``: the body's two lists, then the answer's; ``MEMBERS`` carries the same
+    change, and its answer, in a group create or update
     """
+    MEMBERS = 'members'
     ADD = 'add'
     REMOVE = 'remove'
     GROUP_ID = 'group_id'
@@ -141,6 +143,15 @@ GROUP_MEMBERS_SCHEMA: dict[str, Any] = {
                 'schema': {'type': 'integer'}}
     for key in (GroupMembersKey.ADD, GroupMembersKey.REMOVE)
 }
+
+# A group create or update may carry its members change - the members route's body under one key
+GROUP_WRITE_MEMBERS_RULE: dict[str, Any] = {'type': 'dict', 'required': False, 'schema': GROUP_MEMBERS_SCHEMA}
+
+# Refusal (HTTP 400) of a group create whose members change removes users - a new group has no members yet
+GROUP_CREATE_MEMBERS_REMOVE_MSG: str = "A new UserGroup has no members to remove - send only 'add': {ids}!"
+
+# Refusal (HTTP 403) of a group write carrying members without the right a members change needs
+GROUP_MEMBERS_RIGHT_MSG: str = "Changing the members of a UserGroup requires the right '{right}'!"
 
 # Refusal (HTTP 400) of a members change naming a user both to add and to remove
 GROUP_MEMBERS_BOTH_MSG: str = "A User may not be both added to and removed from a UserGroup: {ids}!"

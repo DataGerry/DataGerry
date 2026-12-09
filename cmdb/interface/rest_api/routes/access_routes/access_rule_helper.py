@@ -19,8 +19,8 @@ A whole access rule in one write - a scope role and the assignment granting it t
 The Rule Wizard collects both at once: the group, the Types and operations, the scope, the field rights. ``judge_rule``
 judges the rule exactly as the two single routes would - with the role not stored yet: a role granting the same as a
 stored one is that stored role (reused, never duplicated); a new one is judged under ``PENDING_ROLE_ID`` through a
-``PendingRoleReader``, so the assignment payload, the Field Rule guard, the lock / open guard and the simulation see it
-as it will be stored. ``write_rule`` stores the role (unless reused) and the assignment under one ledger with their
+``PendingRoleReader``, so the assignment payload, the Field Rule guard and the simulation see it as it will be
+stored. ``write_rule`` stores the role (unless reused) and the assignment under one ledger with their
 history entries - all or nothing. ``check_rule`` is the dry run: the save's 400s and the simulation, nothing written
 
 Rights: a new role needs ``base.access.scoperole.edit`` and ``base.access.assignment.edit``; a reused role is an
@@ -189,7 +189,7 @@ def _with_assignment(request_user: CmdbUser, body: dict[str, Any], types: TypesM
         reused (bool): Whether the role is a stored one
 
     Raises:
-        HTTPException: 400 naming every problem, or a Type locked or opened
+        HTTPException: 400 naming every problem
 
     Returns:
         JudgedRule: The rule
@@ -328,9 +328,6 @@ def _stored(model: type[CmdbDAO], document: dict[str, Any]) -> dict[str, Any]:
 def check_rule(request_user: CmdbUser, body: dict[str, Any]) -> dict[str, Any]:
     """
     The dry run of a rule - the save's 400s, then the simulation of the assignment with the role as it will be
-
-    The lock / open guard is not run: the simulation names the Types the rule restricts, as the assignment
-    simulation does
 
     Args:
         request_user (CmdbUser): The caller

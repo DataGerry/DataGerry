@@ -24,6 +24,7 @@ create or edit. Each kind the cascade changes asks its own edit right (403), and
 ledger with one history entry per changed document - all or nothing
 """
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 from flask import abort, request
@@ -51,6 +52,7 @@ from cmdb.interface.rest_api.routes.access_routes.access_history_helper import (
 )
 from cmdb.interface.rest_api.routes.access_routes.access_routes_helper import as_model_json
 from cmdb.interface.rest_api.routes.access_routes.field_protection_helper import (
+    abort_unless_class_fields_within_reach,
     fields_carrying_class,
     strip_field_class,
 )
@@ -69,9 +71,34 @@ __all__: list[str] = [
     'abort_unless_right',
     'scope_role_cascade',
     'field_class_cascade',
+    'Cascade',
 ]
 
-Cascade = Callable[[WriteLedger], dict[str, Any]]
+
+@dataclass(frozen=True)
+class Cascade:
+    """
+    What goes with a deleted document, judged - run in the delete's ledger
+
+    Attributes:
+        run (Callable[[WriteLedger], dict[str, Any]]): The writes, answering what the response adds
+        group_ids (frozenset[int]): The groups the document's own delete concerns - read while judging, so the delete's
+            history entry reads nothing again (``delete_response``'s ``group_ids``)
+    """
+    run: Callable[[WriteLedger], dict[str, Any]]
+    group_ids: frozenset[int]
+
+    def __call__(self, ledger: WriteLedger) -> dict[str, Any]:
+        """
+        Runs the writes
+
+        Args:
+            ledger (WriteLedger): The delete's ledger
+
+        Returns:
+            dict[str, Any]: What the response adds beside the deleted document
+        """
+        return self.run(ledger)
 
 # What the ledger's residue calls the role's assignments
 ROLE_ASSIGNMENTS_DESCRIPTION: str = "the assignments of scope role {role_id}"
@@ -180,14 +207,16 @@ def scope_role_cascade(request_user: CmdbUser, role_id: int, comment: str | None
 
         return {AccessCascadeKey.DELETED_ASSIGNMENT_IDS.value: ids}
 
-    return _cascade
+    # The role concerns the groups holding it - its assignments' groups
+    return Cascade(_cascade, frozenset(prior[AccessAssignmentKey.GROUP_ID.value] for prior in priors))
 
 
 def field_class_cascade(request_user: CmdbUser, stored: dict[str, Any], comment: str | None) -> Cascade | None:
     """
     Judges what deleting a field class changes - the roles granting it and the fields carrying it - and answers the
-    cascade to run in the delete's ledger. Judged now: the scope role and the field protection edit rights, then
-    that no role granting create or edit is left without a field choice
+    cascade to run in the delete's ledger. Judged now: the scope role and the field protection edit rights, that the
+    caller could free every field carrying the class with a Field Protection update, then that no role granting create
+    or edit is left without a field choice
 
     Args:
         request_user (CmdbUser): The caller
@@ -196,7 +225,8 @@ def field_class_cascade(request_user: CmdbUser, stored: dict[str, Any], comment:
 
     Raises:
         HTTPException: 403 without ``base.access.scoperole.edit`` (roles grant it) or ``base.access.field.edit``
-            (fields carry it); 400 when the class is the only field choice of a role granting create or edit
+            (fields carry it), or naming the fields it would free beyond the caller's reach (an administrator is
+            exempt); 400 when the class is the only field choice of a role granting create or edit
         BaseManagerGetError: When a read fails
 
     Returns:
@@ -205,7 +235,7 @@ def field_class_cascade(request_user: CmdbUser, stored: dict[str, Any], comment:
     name: str = stored[FieldClassKey.NAME.value]
     roles_manager: ScopeRolesManager = ManagerProvider.get_manager(ManagerType.SCOPE_ROLES, request_user)
     roles: list[dict[str, Any]] = roles_manager.roles_granting_class(name)
-    carrying: list[dict[str, Any]] = fields_carrying_class(request_user, name)
+    carrying: list[dict[str, Any]] = fields_carrying_class(request_user, name, with_reach=True)
 
     if not roles and not carrying:
         return None
@@ -215,6 +245,7 @@ def field_class_cascade(request_user: CmdbUser, stored: dict[str, Any], comment:
 
     if carrying:
         abort_unless_right(request_user, AccessRightName.FIELD_EDIT)
+        abort_unless_class_fields_within_reach(request_user, name, carrying)
 
     left_without_choice: list[int] = roles_left_without_field_choice(roles, name)
 
@@ -246,4 +277,5 @@ def field_class_cascade(request_user: CmdbUser, stored: dict[str, Any], comment:
         return {AccessCascadeKey.CHANGED_ROLE_IDS.value: role_ids,
                 AccessCascadeKey.CHANGED_FIELDS.value: changed_fields}
 
-    return _cascade
+    # The class concerns the groups holding a role granting it
+    return Cascade(_cascade, frozenset(set().union(*role_groups)))

@@ -19,8 +19,8 @@ changes and deletes assignments only whose scope role stays within their own acc
 after the write, so an assignment reaching beyond the delegate stays untouchable for them. Measured against everything
 the delegate's assignments grant together (``escalation_rules.delegation_problem``), for any user group. Each role is
 measured within the scope its assignment carries: a role the delegate holds only within a condition is handed on with a
-scope carrying that condition. A holder of the edit right and an administrator are not judged here; the own-reach check,
-the lock / open guard and the hidden-Type rule apply to everyone as before.
+scope carrying that condition. A holder of the edit right and an administrator are not judged here; the own-reach check
+applies to everyone as before.
 
 The same measure holds a scope role update (``abort_unless_assigned_role_within_reach``): a role already assigned to
 user groups hands its grants to them, so a caller who may not edit assignments may change such a role only within

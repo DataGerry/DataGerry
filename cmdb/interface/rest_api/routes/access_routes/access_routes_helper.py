@@ -18,7 +18,7 @@ What the access rule routes share: reading a document through its model or answe
 create / update / delete that turn a lost uniqueness race into the same 400 as the pre-check - each writing its access
 history entry under the same write ledger as the change
 """
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 from flask import abort, request
@@ -285,7 +285,8 @@ def _abort_if_gone(found: bool, public_id: int) -> None:
 
 
 def update_response(manager: GenericManager, model: type[CmdbDAO], public_id: int, payload: dict[str, Any],
-                    duplicate_message: str, change: ChangeContext, before: dict[str, Any]) -> Response:
+                    duplicate_message: str, change: ChangeContext, before: dict[str, Any],
+                    group_ids: Iterable[int] | None = None) -> Response:
     """
     Writes a judged update with its history entry and answers the document as stored; a unique index refusing it is
     the pre-check's 400
@@ -298,6 +299,8 @@ def update_response(manager: GenericManager, model: type[CmdbDAO], public_id: in
         duplicate_message (str): What a lost uniqueness race says
         change (ChangeContext): The writer, the kind and the comment - recorded in the history
         before (dict[str, Any]): The document as stored (``load_or_404``)
+        group_ids (Iterable[int] | None): The groups the change concerns when the caller already read them; None
+            reads them (``concerned_groups``). Defaults to None
 
     Raises:
         HTTPException: 400 when a unique index refused the document
@@ -307,7 +310,7 @@ def update_response(manager: GenericManager, model: type[CmdbDAO], public_id: in
     Returns:
         Response: 202 with the stored document
     """
-    group_ids: set[int] = concerned_groups(change, before, payload)
+    concerned: set[int] = set(group_ids) if group_ids is not None else concerned_groups(change, before, payload)
     prior: dict[str, Any] = _read_or_gone(manager, public_id)
 
     with undone_on_failure(HISTORY_UNDO_INCOMPLETE_MESSAGE) as ledger:
@@ -316,7 +319,7 @@ def update_response(manager: GenericManager, model: type[CmdbDAO], public_id: in
         update_or_400(manager, public_id, updated, duplicate_message)
         ledger.updated(manager, public_id, prior)
         stored: dict[str, Any] = model.to_json(updated)
-        record_change(change, HistoryAction.UPDATE, public_id, before, stored, group_ids, ledger)
+        record_change(change, HistoryAction.UPDATE, public_id, before, stored, concerned, ledger)
 
     forget_grants()
 
@@ -324,7 +327,8 @@ def update_response(manager: GenericManager, model: type[CmdbDAO], public_id: in
 
 
 def delete_response(manager: GenericManager, stored: dict[str, Any], change: ChangeContext,
-                    cascade: Callable[[WriteLedger], dict[str, Any]] | None = None) -> Response:
+                    cascade: Callable[[WriteLedger], dict[str, Any]] | None = None,
+                    group_ids: Iterable[int] | None = None) -> Response:
     """
     Deletes a document the caller read and judged, with its history entry, and answers it as it was stored
 
@@ -334,6 +338,8 @@ def delete_response(manager: GenericManager, stored: dict[str, Any], change: Cha
         change (ChangeContext): The writer, the kind and the comment - recorded in the history
         cascade (Callable[[WriteLedger], dict[str, Any]] | None): What goes with the document - run first, in the
             delete's ledger, answering what the response adds beside it; None when nothing goes with it
+        group_ids (Iterable[int] | None): The groups the delete concerns when the caller already read them; None
+            reads them (``concerned_groups``). Defaults to None
 
     Raises:
         HTTPException: 404 when the document was deleted since it was judged - the cascade is undone
@@ -344,7 +350,7 @@ def delete_response(manager: GenericManager, stored: dict[str, Any], change: Cha
         Response: 202 with the deleted document, and what the cascade answered
     """
     public_id: int = stored[CmdbDAO.PUBLIC_ID_KEY]
-    group_ids: set[int] = concerned_groups(change, stored, None)
+    concerned: set[int] = set(group_ids) if group_ids is not None else concerned_groups(change, stored, None)
     prior: dict[str, Any] = _read_or_gone(manager, public_id)
 
     extra: dict[str, Any] | None = None
@@ -355,7 +361,7 @@ def delete_response(manager: GenericManager, stored: dict[str, Any], change: Cha
 
         delete_or_404(manager, public_id)
         ledger.deleted(manager, public_id, prior)
-        record_change(change, HistoryAction.DELETE, public_id, stored, None, group_ids, ledger)
+        record_change(change, HistoryAction.DELETE, public_id, stored, None, concerned, ledger)
 
     forget_grants()
 

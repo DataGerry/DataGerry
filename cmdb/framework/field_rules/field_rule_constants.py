@@ -72,6 +72,7 @@ class FieldRuleMessage(BaseStrEnum):
         "The field '{field}' is not on Type {type_id} - a rule sets only fields every one of its Types has!"
     )
     FIELD_RETYPED = "the field '{field}' would become a {kind} field"
+    FIELD_KIND_ELSEWHERE = "the field '{field}' would be a {kind} field, but the rule's other Types carry it as {kinds}"
     NO_CARRIER = "No Type carries the field '{field}' - a rule sets only fields its Types have!"
     UNKNOWN_TYPES = "The Field Rule names Types that do not exist: {ids}"
     FIELD_KINDS_DIFFER = (

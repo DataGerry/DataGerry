@@ -40,15 +40,25 @@ from cmdb.interface.rest_api.routes.user_management_routes.cmdb_groups.group_mem
     MembersChange,
     abort_if_in_both,
     abort_if_last_administrators_leave,
+    abort_if_removing_from_new_group,
     abort_if_unknown_users,
     abort_on_member_refusals,
+    abort_unless_members_writable,
     judge_members_change,
     ldap_managed_ids,
     member_refusal,
+    members_ldap_managed,
+    read_members_change,
     split_members_change,
+    write_and_sync_members,
     write_members_change,
 )
+from cmdb.framework.person_sync.sync_engine import SyncResult
+from cmdb.interface.rest_api.api_level_enum import ApiLevel
+from cmdb.interface.rest_api.routes.user_management_routes.users_constants import UserAccessRight
 from cmdb.interface.rest_api.routes.user_management_routes.cmdb_groups.groups_constants import (
+    GROUP_CREATE_MEMBERS_REMOVE_MSG,
+    GROUP_MEMBERS_RIGHT_MSG,
     MEMBER_ADMINISTRATOR_REASON,
     MEMBER_BOOTSTRAP_ADMIN_REASON,
     MEMBER_GROUP_LIMIT_REASON,
@@ -65,6 +75,8 @@ MEMBER_ALREADY: int = 23
 NOT_A_MEMBER: int = 24
 USERS_COLLECTION: str = 'management.users'
 LOCAL_PROVIDER: str = 'LocalAuthenticationProvider'
+SAVED_RIGHT: str = 'base.framework.object.view'
+CALLER_USER: CmdbUser = CmdbUser(public_id=98, user_name='caller', active=True, group_ids=[OTHER_GROUP])
 
 
 def _user(public_id: int, group_ids: list[int], authenticator: str = LOCAL_PROVIDER) -> CmdbUser:
@@ -136,6 +148,13 @@ class TestSplitMembersChange:
                                                      {REMOVED_USER, NOT_A_MEMBER}, stored)
 
         assert change == MembersChange([ADDED_USER], [REMOVED_USER], [MEMBER_ALREADY, NOT_A_MEMBER])
+
+    def test_nobody_is_in_a_new_group(self) -> None:
+        """Every named user joins it"""
+        stored: dict[int, CmdbUser] = {ADDED_USER: _user(ADDED_USER, [GROUP]), NOT_A_MEMBER: _user(NOT_A_MEMBER, [])}
+
+        assert split_members_change(None, {ADDED_USER, NOT_A_MEMBER}, set(), stored) == MembersChange(
+            [ADDED_USER, NOT_A_MEMBER], [], [])
 
     def test_the_answer_names_every_list(self) -> None:
         """The route's body"""
@@ -296,7 +315,34 @@ class TestJudgeMembersChange:
             judge_members_change(self.EDITOR, MagicMock(spec=UsersManager), GROUP,
                                  MembersChange([ADDED_USER], [], []), stored)
 
-        beyond.assert_called_once_with(self.EDITOR, [GROUP])
+        beyond.assert_called_once_with(self.EDITOR, [GROUP], None)
+
+    def test_an_update_s_saved_rights_are_judged(self) -> None:
+        """The group as the same request saves it"""
+        stored: dict[int, CmdbUser] = {ADDED_USER: _user(ADDED_USER, [OTHER_GROUP])}
+
+        with patch.object(group_members_helper, 'abort_if_adding_groups_beyond') as beyond:
+            judge_members_change(self.EDITOR, MagicMock(spec=UsersManager), GROUP,
+                                 MembersChange([ADDED_USER], [], []), stored, [SAVED_RIGHT])
+
+        beyond.assert_called_once_with(self.EDITOR, [GROUP], {GROUP: [SAVED_RIGHT]})
+
+    def test_a_new_group_is_judged_on_the_users_alone(self) -> None:
+        """No stored group to read - the create judged its rights already"""
+        stored: dict[int, CmdbUser] = {ADDED_USER: _user(ADDED_USER, [OTHER_GROUP])}
+
+        with patch.object(group_members_helper, 'abort_if_adding_groups_beyond') as beyond:
+            judge_members_change(self.EDITOR, MagicMock(spec=UsersManager), None,
+                                 MembersChange([ADDED_USER], [], []), stored)
+
+        beyond.assert_not_called()
+
+    def test_a_new_group_still_refuses_a_user_at_the_limit(self) -> None:
+        """The user's own checks run for a new group too"""
+        full: CmdbUser = _user(ADDED_USER, list(range(100, 100 + MAX_GROUPS_PER_USER)))
+
+        assert _status(judge_members_change, self.EDITOR, MagicMock(spec=UsersManager), None,
+                       MembersChange([ADDED_USER], [], []), {ADDED_USER: full}) == HTTPStatus.BAD_REQUEST
 
     def test_a_removal_alone_is_no_escalation(self) -> None:
         """Nothing added, the caller's holdings are not read"""
@@ -404,3 +450,128 @@ class TestWriteMembersChange:
         assert not ledger.entries
         users_manager.add_group_to_users.assert_not_called()
         users_manager.remove_group_from_users.assert_not_called()
+
+
+class TestAbortUnlessMembersWritable:
+    """abort_unless_members_writable"""
+
+    def test_without_the_user_edit_right_a_403_naming_it(self) -> None:
+        """The level is not asked then"""
+        with patch.object(group_members_helper, 'user_has_right', return_value=False) as has_right, \
+                patch.object(group_members_helper, 'abort_below_api_level') as level:
+            with pytest.raises(HTTPException) as raised:
+                abort_unless_members_writable(CALLER_USER)
+
+        assert (raised.value.code, raised.value.description) == (
+            HTTPStatus.FORBIDDEN, GROUP_MEMBERS_RIGHT_MSG.format(right=UserAccessRight.EDIT.value))
+        has_right.assert_called_once_with(UserAccessRight.EDIT.value, CALLER_USER)
+        level.assert_not_called()
+
+    def test_with_the_right_the_super_admin_level_is_asked(self) -> None:
+        """The API-key channel's level, as the members route asks it"""
+        with patch.object(group_members_helper, 'user_has_right', return_value=True), \
+                patch.object(group_members_helper, 'abort_below_api_level') as level:
+            abort_unless_members_writable(CALLER_USER)
+
+        level.assert_called_once_with(ApiLevel.SUPER_ADMIN)
+
+
+class TestAbortIfRemovingFromNewGroup:
+    """abort_if_removing_from_new_group"""
+
+    @pytest.mark.parametrize('members', [{}, {'add': [ADDED_USER]}, {'remove': []}], ids=['empty', 'add', 'no-ids'])
+    def test_no_removal_passes(self, members: dict[str, Any]) -> None:
+        """Nothing to refuse"""
+        abort_if_removing_from_new_group(members)
+
+    def test_a_removal_is_a_400_naming_each_once(self) -> None:
+        """Ascending"""
+        with pytest.raises(HTTPException) as raised:
+            abort_if_removing_from_new_group({'remove': [REMOVED_USER, ADDED_USER, REMOVED_USER]})
+
+        assert (raised.value.code, raised.value.description) == (
+            HTTPStatus.BAD_REQUEST, GROUP_CREATE_MEMBERS_REMOVE_MSG.format(ids=[ADDED_USER, REMOVED_USER]))
+
+
+class TestReadMembersChange:
+    """read_members_change"""
+
+    def test_the_named_users_are_read_once_and_split(self) -> None:
+        """One lookup for both lists"""
+        users_manager = MagicMock(spec=UsersManager)
+        stored: dict[int, CmdbUser] = {ADDED_USER: _user(ADDED_USER, [OTHER_GROUP]),
+                                       REMOVED_USER: _user(REMOVED_USER, [GROUP, OTHER_GROUP])}
+        users_manager.get_user_lookup.return_value = stored
+
+        change, read = read_members_change(users_manager, GROUP, {'add': [ADDED_USER], 'remove': [REMOVED_USER]})
+
+        assert (change, read) == (MembersChange([ADDED_USER], [REMOVED_USER], []), stored)
+        users_manager.get_user_lookup.assert_called_once_with([ADDED_USER, REMOVED_USER])
+
+    def test_no_user_named_reads_nothing(self) -> None:
+        """An empty change"""
+        users_manager = MagicMock(spec=UsersManager)
+
+        assert read_members_change(users_manager, GROUP, {}) == (MembersChange([], [], []), {})
+        users_manager.get_user_lookup.assert_not_called()
+
+    def test_a_user_in_both_lists_is_refused_before_any_read(self) -> None:
+        """400"""
+        users_manager = MagicMock(spec=UsersManager)
+
+        assert _status(read_members_change, users_manager, GROUP,
+                       {'add': [ADDED_USER], 'remove': [ADDED_USER]}) == HTTPStatus.BAD_REQUEST
+        users_manager.get_user_lookup.assert_not_called()
+
+    def test_an_unknown_user_is_a_400(self) -> None:
+        """Not stored"""
+        users_manager = MagicMock(spec=UsersManager)
+        users_manager.get_user_lookup.return_value = {}
+
+        assert _status(read_members_change, users_manager, GROUP, {'add': [ADDED_USER]}) == HTTPStatus.BAD_REQUEST
+
+
+class TestMembersLdapManaged:
+    """members_ldap_managed"""
+
+    def test_the_changed_users_are_judged_on_the_stored_auth_settings(self) -> None:
+        """The unchanged ones are not named"""
+        settings_manager = MagicMock()
+        settings_manager.get_all_values_from_section.return_value = {'auth': 'settings'}
+        stored: dict[int, CmdbUser] = {user_id: _user(user_id, [GROUP])
+                                       for user_id in (ADDED_USER, REMOVED_USER, MEMBER_ALREADY)}
+
+        with patch.object(group_members_helper.ManagerProvider, 'get_manager', return_value=settings_manager), \
+                patch.object(group_members_helper, 'ldap_managed_ids', return_value=[ADDED_USER]) as managed:
+            assert members_ldap_managed(CALLER_USER, GROUP, MembersChange([ADDED_USER], [REMOVED_USER],
+                                                                          [MEMBER_ALREADY]), stored) == [ADDED_USER]
+
+        managed.assert_called_once_with(GROUP, [stored[ADDED_USER], stored[REMOVED_USER]], {'auth': 'settings'})
+
+
+class TestWriteAndSyncMembers:
+    """write_and_sync_members"""
+
+    def test_a_change_is_written_then_its_users_synced(self) -> None:
+        """The changed users, ascending"""
+        ledger, context, users_manager = WriteLedger(), MagicMock(), MagicMock(spec=UsersManager)
+        change = MembersChange([ADDED_USER], [REMOVED_USER], [])
+        synced = SyncResult(created=[5])
+
+        with patch.object(group_members_helper, 'write_members_change') as write, \
+                patch.object(group_members_helper, 'sync_regrouped_users', return_value=synced) as sync:
+            assert write_and_sync_members(context, ledger, users_manager, GROUP, change) is synced
+
+        write.assert_called_once_with(ledger, users_manager, GROUP, change)
+        sync.assert_called_once_with(context, ledger, [ADDED_USER, REMOVED_USER], [])
+
+    def test_nobody_changed_writes_and_syncs_nothing(self) -> None:
+        """An empty result"""
+        with patch.object(group_members_helper, 'write_members_change') as write, \
+                patch.object(group_members_helper, 'sync_regrouped_users') as sync:
+            result: SyncResult = write_and_sync_members(MagicMock(), WriteLedger(), MagicMock(spec=UsersManager),
+                                                        GROUP, MembersChange([], [], [MEMBER_ALREADY]))
+
+        assert result == SyncResult()
+        write.assert_not_called()
+        sync.assert_not_called()

@@ -138,6 +138,19 @@ class TestResolveScopeFields:
 
         assert fields['f'].in_mds
 
+    def test_types_by_id_name_the_carriers(self) -> None:
+        """Only the Types carrying the field; an object key keeps None"""
+        fields, _ = resolve_scope_fields(['f', 'author_id'], {3: {'f': TEXT}, 5: {}, 7: {'f': TEXT}})
+
+        assert fields['f'].carrier_type_ids == frozenset({3, 7})
+        assert fields['author_id'].carrier_type_ids is None
+
+    def test_types_without_ids_leave_the_carriers_unknown(self) -> None:
+        """A resolution that only checks the conditions"""
+        fields, _ = resolve_scope_fields(['f'], [{'f': TEXT}, {}])
+
+        assert fields['f'].carrier_type_ids is None
+
 
 class TestCastScope:
     """Each value to its field's stored type"""
