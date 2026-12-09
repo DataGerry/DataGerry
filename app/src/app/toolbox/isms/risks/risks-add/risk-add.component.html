@@ -26,7 +26,7 @@
         </ng-select>
 
         @if (!isViewMode) {
-        <app-button variant="outline" tone="neutral" size="sm" label="Manage Categories"
+        <app-button *permissionLink="manageOptionRights" variant="outline" tone="neutral" size="sm" label="Manage Categories"
           (clicked)="openCategoryManager()">
         </app-button>
         }

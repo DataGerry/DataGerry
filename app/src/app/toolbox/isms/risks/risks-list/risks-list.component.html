@@ -7,7 +7,7 @@
       [disabled]="!selectedRisks.length" (clicked)="onDeleteSelected()" title="Delete selected risks">
     </app-button>
     <!-- Add button -->
-    <app-button variant="solid" tone="brand" size="sm" label="Add" icon="fas fa-plus" *permissionLink="['base.isms.risk.add']" (clicked)="onAddNew()">
+    <app-button variant="solid" tone="brand" size="sm" label="Add" icon="fas fa-plus" *permissionLink="addRights" (clicked)="onAddNew()">
     </app-button>
   </div>
 </div>
@@ -30,9 +30,9 @@
 
 <!-- Actions Template -->
 <ng-template #actionTemplate let-data="data" let-item="item">
-  <app-button *permissionLink="['base.isms.risk.view']" variant="link" tone="brand" size="xs"
+  <app-button *permissionLink="viewRights" variant="link" tone="brand" size="xs"
     icon="far fa-eye icon-view" ariaLabel="View Risk" title="View Risk" (clicked)="onView(item)"></app-button>
-  <app-button *permissionLink="['base.isms.risk.edit']" variant="link" tone="brand" size="xs"
+  <app-button *permissionLink="editRights" variant="link" tone="brand" size="xs"
     icon="far fa-edit icon-edit" ariaLabel="Edit Risk" title="Edit Risk" (clicked)="onEdit(item)"></app-button>
   <app-button *permissionLink="['base.isms.risk.delete']" variant="link" tone="danger" size="xs"
     icon="far fa-trash-alt icon-delete" ariaLabel="Delete Risk" title="Delete Risk" (clicked)="onDelete(item)"></app-button>

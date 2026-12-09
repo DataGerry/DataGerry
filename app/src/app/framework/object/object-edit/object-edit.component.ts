@@ -63,6 +63,7 @@ export class ObjectEditComponent implements OnInit {
     public commitForm: UntypedFormGroup;
     private objectID: number;
     public activeState: boolean;
+    private loadedActiveState: boolean;
     /** A synced person is active exactly while its user is. */
     public activeLocked = false;
     public syncLockNote: string | null = null;
@@ -117,6 +118,7 @@ export class ObjectEditComponent implements OnInit {
                 this.fieldAccessNote = fieldAccessNote(applyFieldAccessLocks(rr));
                 this.renderResult = rr;
                 this.activeState = this.renderResult.object_information.active;
+                this.loadedActiveState = this.activeState;
                 this.activeLocked = isSyncedPerson(rr);
                 this.syncLockNote = syncLockNote(rr);
             },
@@ -327,21 +329,29 @@ export class ObjectEditComponent implements OnInit {
 
 
     /**
-     * Persists the active state and routes to the object view once the update is done.
+     * Persists the active state when it was toggled and routes to the object view once the update is done.
      */
     private finalizeObjectUpdate(): void {
+        if (this.activeState === this.loadedActiveState) {
+            this.completeObjectUpdate();
+            return;
+        }
+
         this.loaderService.show();
         this.objectService.changeState(this.objectID, this.activeState)
             .pipe(finalize(() => this.loaderService.hide()))
             .subscribe({
-                next: () => {
-                    this.sidebarService.ReloadSideBarData();
-                    this.toastService.success('Object was successfully updated!');
-                    this.router.navigate(['/framework/object/view/' + this.objectID]);
-                },
+                next: () => this.completeObjectUpdate(),
                 error: e => {
                     this.toastService.error(e?.error?.message || 'The object could not be updated.');
                 }
             });
+    }
+
+
+    private completeObjectUpdate(): void {
+        this.sidebarService.ReloadSideBarData();
+        this.toastService.success('Object was successfully updated!');
+        this.router.navigate(['/framework/object/view/' + this.objectID]);
     }
 }

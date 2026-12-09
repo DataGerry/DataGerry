@@ -17,8 +17,8 @@
 */
 
 import { Component, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges, ChangeDetectionStrategy } from '@angular/core';
-import { Group } from '../../../models/group';
-import { UntypedFormControl, UntypedFormGroup, Validators } from '@angular/forms';
+import { Group, GroupMemberOption } from '../../../models/group';
+import { FormControl, UntypedFormControl, UntypedFormGroup, Validators } from '@angular/forms';
 import { Subject } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
 import { groupNameExistsValidator, GroupService } from '../../../services/group.service';
@@ -49,6 +49,16 @@ export class GroupFormComponent implements OnInit, OnChanges, OnDestroy {
    * List of complete rights.
    */
   @Input() public rights: Array<Right> = [];
+
+  /** Users to pick the members from; the Users field is hidden while null. */
+  @Input() public memberOptions: GroupMemberOption[] | null = null;
+
+  @Input() public set memberIds(memberIds: number[]) {
+    this.membersControl.setValue(memberIds ?? []);
+  }
+
+  /** Kept out of the form value: members are sent as a change, not as part of the group. */
+  public readonly membersControl = new FormControl<number[]>([], { nonNullable: true });
 
   /**
    * Are rights loading.

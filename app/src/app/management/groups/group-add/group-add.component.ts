@@ -16,11 +16,14 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Component, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
+import { Component, OnDestroy, OnInit, ViewChild, ChangeDetectionStrategy } from '@angular/core';
 import { GroupService } from '../../services/group.service';
+import { GroupMembersService } from '../services/group-members.service';
 import { ActivatedRoute, Router } from '@angular/router';
 import { Right } from '../../models/right';
-import { Group } from '../../models/group';
+import { Group, GroupMemberOption, GroupMembersChange, GroupSaveResult } from '../../models/group';
+import { toMemberOption, toMembersChange } from '../utils/group-members.utils';
+import { GroupFormComponent } from '../components/group-form/group-form.component';
 import { finalize, takeUntil } from 'rxjs/operators';
 import { ReplaySubject } from 'rxjs';
 import { ToastService } from '../../../layout/toast/toast.service';
@@ -33,7 +36,9 @@ import { LoaderService } from 'src/app/core/services/loader.service';
     changeDetection: ChangeDetectionStrategy.Eager,
     standalone: false
 })
-export class GroupAddComponent implements OnDestroy {
+export class GroupAddComponent implements OnInit, OnDestroy {
+
+  @ViewChild(GroupFormComponent, { static: true }) private groupForm: GroupFormComponent;
 
   public rights: Array<Right> = [];
   public valid: boolean = false;
@@ -42,11 +47,23 @@ export class GroupAddComponent implements OnDestroy {
   private subscriber: ReplaySubject<void> = new ReplaySubject<void>();
   public isLoading$ = this.loaderService.isLoading$;
 
+  public canEditMembers = this.groupMembersService.canEditMembers();
+
+  /** Null until the users are loaded, which keeps the Users field hidden. */
+  public memberOptions: GroupMemberOption[] | null = null;
+
   constructor(private route: ActivatedRoute,
               private router: Router, private toastService: ToastService,
               private groupService: GroupService,
-              private loaderService: LoaderService) {
+              private loaderService: LoaderService,
+              private groupMembersService: GroupMembersService) {
     this.rights = this.route.snapshot.data.rights as Array<Right>;
+  }
+
+  public ngOnInit(): void {
+    if (this.canEditMembers) {
+      this.loadUsers();
+    }
   }
 
   /**
@@ -57,7 +74,7 @@ export class GroupAddComponent implements OnDestroy {
     if (this.valid && !this.isSaving) {
       this.isSaving = true;
       this.loaderService.show();
-      this.groupService.postGroup(group)
+      this.groupService.postGroup(group, this.membersChange())
         .pipe(
           takeUntil(this.subscriber),
           finalize(() => {
@@ -66,8 +83,9 @@ export class GroupAddComponent implements OnDestroy {
           })
         )
         .subscribe({
-          next: (g: Group) => {
-            this.toastService.success(`Group ${g.label} was added!`);
+          next: (result: GroupSaveResult) => {
+            this.toastService.success(`Group ${result.group.label} was added!`);
+            this.groupMembersService.reportChange(result.members, this.memberOptions ?? []);
             this.router.navigate(['/', 'management', 'groups']);
           },
           error: (error) => {
@@ -84,6 +102,25 @@ export class GroupAddComponent implements OnDestroy {
   public ngOnDestroy(): void {
     this.subscriber?.next();
     this.subscriber?.complete();
+  }
+
+  private loadUsers(): void {
+    this.loaderService.show();
+    this.groupMembersService.loadUsers()
+      .pipe(takeUntil(this.subscriber), finalize(() => this.loaderService.hide()))
+      .subscribe({
+        next: (users) => this.memberOptions = users.map(toMemberOption),
+        error: () => this.toastService.error('The users could not be loaded.')
+      });
+  }
+
+  /** A new group has no users to remove, so only the selection is added. */
+  private membersChange(): GroupMembersChange | undefined {
+    if (!this.memberOptions) {
+      return undefined;
+    }
+
+    return toMembersChange({ add: this.groupForm.membersControl.value });
   }
 
 }

@@ -39,8 +39,10 @@ export class ObjectLogComponent implements OnInit {
     public mode: CmdbMode.View;
     public renderForm: UntypedFormGroup;
     public compareForm: UntypedFormGroup;
-    public renderResult: RenderResult;
-    public compareResult: RenderResult;
+    public renderResult: RenderResult | null = null;
+    public compareResult: RenderResult | null = null;
+    public renderUnavailable = false;
+    public compareUnavailable = false;
 
     constructor(private logService: LogService, private activateRoute: ActivatedRoute, private render: Renderer2,
         private readonly changeDetectorRef: ChangeDetectorRef, private location: Location) {
@@ -55,7 +57,8 @@ export class ObjectLogComponent implements OnInit {
     public ngOnInit(): void {
         this.logService.getLog(this.logID).subscribe((log: CmdbLog) => {
             this.log = log;
-            this.renderResult = JSON.parse(this.log.render_state);
+            this.renderResult = parseRenderState(log.render_state);
+            this.renderUnavailable = !this.renderResult;
         },
             (error) => {
                 // console.error(error);
@@ -76,18 +79,22 @@ export class ObjectLogComponent implements OnInit {
     public loadCompareRender(logID: number) {
         const selectedCompareLog = this.completeLogList?.find(compareLog => compareLog.public_id == logID);
 
-        if (!selectedCompareLog || selectedCompareLog.render_state === undefined) {
+        if (!selectedCompareLog) {
             return;
         }
 
         this.compareForm = new UntypedFormGroup({});
-        this.compareResult = JSON.parse(selectedCompareLog.render_state);
+        this.compareResult = parseRenderState(selectedCompareLog.render_state);
+        this.compareUnavailable = !this.compareResult;
         this.markDifferences();
     }
 
 
     private markDifferences() {
-        const changedInField = this.renderResult.fields.filter(this.comparer(this.compareResult.fields));
+        // Without both versions nothing is compared, so earlier marks are only cleared.
+        const changedInField = this.renderResult && this.compareResult
+            ? this.renderResult.fields.filter(this.comparer(this.compareResult.fields))
+            : [];
 
         Object.keys(this.renderForm.controls).forEach(key => {
             // Only input-based fields can be marked; a link or person field shows no input.
@@ -120,4 +127,18 @@ export class ObjectLogComponent implements OnInit {
         this.location.back();
     }
 
+}
+
+
+/** The object picture of a log entry, or null when it is missing or unreadable. */
+function parseRenderState(renderState: string | null | undefined): RenderResult | null {
+    if (!renderState) {
+        return null;
+    }
+
+    try {
+        return JSON.parse(renderState);
+    } catch {
+        return null;
+    }
 }

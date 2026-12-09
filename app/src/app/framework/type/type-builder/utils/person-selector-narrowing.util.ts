@@ -78,15 +78,12 @@ export function describePersonSelectorConflicts(
 ): string[] {
     const problems: string[] = [];
     const objectIds = usage?.objects_with_several ?? [];
+    const hiddenCount = usage?.hidden_count ?? 0;
     const usedKinds = narrowing.droppedKinds.filter(kind => (usage?.kinds_used ?? []).includes(kind));
 
-    if (narrowing.becomesSingle && objectIds.length) {
-        const holders = objectIds.length === 1
-            ? `object ${objectIds[0]} holds`
-            : `objects ${objectIds.join(', ')}${objectIds.length >= OBJECT_ID_LIMIT ? ' and others' : ''} hold`;
-
-        problems.push(`"${narrowing.label}" would hold only one selection, but ${holders} several. `
-            + 'Leave one in each, or keep several allowed.');
+    if (narrowing.becomesSingle && (objectIds.length || hiddenCount > 0)) {
+        problems.push(`"${narrowing.label}" would hold only one selection, but ${describeHolders(objectIds, hiddenCount)} `
+            + 'several. Leave one in each, or keep several allowed.');
     }
 
     if (usedKinds.length) {
@@ -100,6 +97,27 @@ export function describePersonSelectorConflicts(
 }
 
 /* ------------------------------------------------ PRIVATE FUNCTIONS ----------------------------------------------- */
+
+/** Visible objects by number; the ones the user may not see only as a count. */
+function describeHolders(objectIds: number[], hiddenCount: number): string {
+    const truncated = objectIds.length >= OBJECT_ID_LIMIT;
+    const names: string[] = [];
+
+    if (objectIds.length === 1) {
+        names.push(`object ${objectIds[0]}`);
+    } else if (objectIds.length) {
+        names.push(`objects ${objectIds.join(', ')}${truncated ? ' and others' : ''}`);
+    }
+
+    if (hiddenCount > 0) {
+        names.push(`${hiddenCount} ${hiddenCount === 1 ? 'object' : 'objects'} you cannot see`);
+    }
+
+    const verb = objectIds.length + hiddenCount === 1 ? 'holds' : 'hold';
+
+    return `${names.join(truncated ? ', plus ' : ' and ')} ${verb}`;
+}
+
 
 function isMultiple(field: PersonSelectorDefinition): boolean {
     return field.multiple === true;

@@ -37,7 +37,7 @@
         <div>
           <!-- Source Manage Button -->
           @if (!isViewMode) {
-          <app-button variant="outline" tone="neutral" label="Manage Sources"
+          <app-button *permissionLink="manageOptionRights" variant="outline" tone="neutral" label="Manage Sources"
             (clicked)="openSourceManager()" type="button">
           </app-button>
           }
@@ -82,7 +82,7 @@
 
           <!-- Implementation State Manage Button -->
           @if (!isViewMode) {
-          <app-button variant="outline" tone="neutral" size="sm" label="Manage Implementation States"
+          <app-button *permissionLink="manageOptionRights" variant="outline" tone="neutral" size="sm" label="Manage Implementation States"
             (clicked)="openImplementationStateManager()" type="button">
           </app-button>
           }

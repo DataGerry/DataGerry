@@ -61,12 +61,9 @@
           <ul
             class="nav navbar-nav navbar-right-menu list-inline text-center d-flex flex-nowrap justify-content-end align-items-center mb-0">
             <!-- nav Framework -->
+            @if (canOpenFrameworkMenu) {
             <div class="nav-1" data-tour="framework">
-              <li *permissionLink="[
-                  'base.framework.object.view',
-                  'base.framework.type.view',
-                  'base.framework.category.view',
-                ]" class="nav-item dropdown">
+              <li class="nav-item dropdown">
                 <a class="nav-link" href="#" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
                   aria-expanded="false">
                   <i class="fas fa-map hover-trigger"></i>
@@ -107,6 +104,7 @@
               </li>
               <p class="hover-trigger">Framework</p>
             </div>
+            }
 
             <!-- toolbox -->
             <div class="nav-2" data-tour="toolbox">
@@ -174,6 +172,7 @@
                           <span>Automations</span>
                         </a>
                       </div>
+                      @if (canOpenIsms) {
                       <div class="col">
                         <a [routerLink]="['/isms']" class="dropdown-icon-item">
                           @if (isLocked(LicenseFeature.Isms)) {
@@ -183,6 +182,7 @@
                           <span>ISMS</span>
                         </a>
                       </div>
+                      }
                       @if (featurePreviewMode) {
                       <div class="col">
                         <a class="dropdown-icon-item" (click)="goToAiPromptPage()">
@@ -228,6 +228,7 @@
             </div>
 
 
+            @if (canOpenSettingsMenu) {
             <div class="nav-3" data-tour="settings">
               <li class="nav-item dropdown">
                 <a class="nav-link" href="#" role="button" data-bs-toggle="dropdown" aria-haspopup="true"
@@ -265,7 +266,7 @@
                   </a>
                   }
                   <a class="dropdown-item" *permissionLink="'base.user-management.group.view'"
-                    [routerLink]="['/management/rights']">
+                    [routerLink]="['/management/permissions']">
                     <i class="fas fa-low-vision"></i> Permissions
                   </a>
 
@@ -320,6 +321,7 @@
               </li>
               <p class="hover-trigger">Settings</p>
             </div>
+            }
 
             <!-- nav user -->
             <li class="nav-item dropdown ms-0">

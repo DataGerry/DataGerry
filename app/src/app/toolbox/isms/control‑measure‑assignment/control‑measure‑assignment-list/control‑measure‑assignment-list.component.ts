@@ -165,7 +165,7 @@ export class ControlMeasureAssignmentListComponent
     forkJoin({
       cms: this.srvCM.getControlMeasures(base),
       ras: this.srvRA.getRiskAssessments(base),
-      sts: this.srvStatus.getExtendableOptionsByType('IMPLEMENTATION_STATE'),
+      sts: this.srvStatus.getOptionLabelsByType('IMPLEMENTATION_STATE'),
       prs: this.srvPers.getPersons(base),
       pgs: this.srvPG.getPersonGroups(base)
     })
@@ -179,7 +179,7 @@ export class ControlMeasureAssignmentListComponent
           this.raMap.set(ra.public_id, `RA #${ra.public_id} – ${nm}`);
         });
 
-        res.sts.results.forEach((s: any) => this.stsMap.set(s.public_id, s.value));
+        res.sts.forEach((s: any) => this.stsMap.set(s.public_id, s.value));
         res.prs.results.forEach((p: any) => this.respMap.set(p.public_id, p.display_name));
         res.pgs.results.forEach((g: any) => this.respMap.set(g.public_id, g.name));
 
@@ -228,7 +228,7 @@ export class ControlMeasureAssignmentListComponent
             responsibleName : this.respMap.get(a.responsible_for_implementation_id)
                               ?? a.responsible_for_implementation_id,
             priorityLabel : ({ 1: 'Low', 2: 'Medium', 3: 'High', 4: 'Very High' } as any)[a.priority] ?? '',
-            statusLabel   : this.stsMap.get(a.implementation_status) ?? a.implementation_status
+            statusLabel   : this.stsMap.get(a.implementation_status) ?? ''
           }));
           this.totalAssignments = resp.total ?? this.assignments.length;
         },
@@ -255,7 +255,7 @@ export class ControlMeasureAssignmentListComponent
 
 onView(item: any): void {
   this.router.navigate(
-    ['/isms/control-measure-assignments/edit'],
+    ['/isms/control-measure-assignments/view'],
     {
       state: {
         assignment: item,

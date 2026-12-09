@@ -3,7 +3,8 @@
 </div>
 <hr />
 
-<cmdb-group-form [group]="group" [rights]="rights" (submit)="edit($event)" (validation)="valid = $event" />
+<cmdb-group-form [group]="group" [rights]="rights" [memberOptions]="memberOptions" [memberIds]="storedMemberIds"
+    (submit)="edit($event)" />
 
 @if (canViewAssignments) {
 

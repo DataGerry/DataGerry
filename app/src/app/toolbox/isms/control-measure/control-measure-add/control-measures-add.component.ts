@@ -33,6 +33,7 @@ import { ControlMeasureService } from '../../services/control-measure.service';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { ExtendableOptionManagerComponent } from 'src/app/core/components/extendable_option_manager/extendable-option-manager.component';
 
+import { MANAGE_OPTION_RIGHTS } from '../../utils/isms-rights.utils';
 export const CONTROL_MEASURE = 'CONTROL_MEASURE';
 export const IMPLEMENTATION_STATE = 'IMPLEMENTATION_STATE';
 
@@ -44,6 +45,7 @@ export const IMPLEMENTATION_STATE = 'IMPLEMENTATION_STATE';
     standalone: false
 })
 export class ControlMeasuresAddComponent implements OnInit {
+  public readonly manageOptionRights = [...MANAGE_OPTION_RIGHTS];
 
   public isEditMode = false;
   public isViewMode = false;
@@ -152,11 +154,11 @@ export class ControlMeasuresAddComponent implements OnInit {
    */
   private loadSourceOptions(): void {
     this.loaderService.show();
-    this.extendableOptionService.getExtendableOptionsByType(CONTROL_MEASURE)
+    this.extendableOptionService.getOptionLabelsByType(CONTROL_MEASURE)
       .pipe(finalize(() => this.loaderService.hide()))
       .subscribe({
         next: (res) => {
-          this.sourceOptions = res.results || [];
+          this.sourceOptions = res;
         },
         error: (err) => this.toast.error(err?.error?.message)
       });
@@ -168,11 +170,11 @@ export class ControlMeasuresAddComponent implements OnInit {
    */
   private loadImplementationStateOptions(): void {
     this.loaderService.show();
-    this.extendableOptionService.getExtendableOptionsByType(IMPLEMENTATION_STATE)
+    this.extendableOptionService.getOptionLabelsByType(IMPLEMENTATION_STATE)
       .pipe(finalize(() => this.loaderService.hide()))
       .subscribe({
         next: (res) => {
-          this.implementationStateOptions = res.results || [];
+          this.implementationStateOptions = res;
         },
         error: (err) => this.toast.error(err?.error?.message)
       });

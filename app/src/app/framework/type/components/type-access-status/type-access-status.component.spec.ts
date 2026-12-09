@@ -1,33 +1,46 @@
-import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 
 import { TypeAccessStatusComponent } from './type-access-status.component';
+import { TypeAccessExplainModalComponent } from '../type-access-explain-modal/type-access-explain-modal.component';
 import { AccessOperation } from 'src/app/core/models/access-operation.model';
+import { PermissionService } from 'src/app/modules/auth/services/permission.service';
+import { ACCESS_VIEW_RIGHT } from 'src/app/settings/access-data-rules/models/access-rights.model';
 
 describe('TypeAccessStatusComponent', () => {
     let fixture: ComponentFixture<TypeAccessStatusComponent>;
     let component: TypeAccessStatusComponent;
     let host: HTMLElement;
+    let modalService: jasmine.SpyObj<NgbModal>;
+    let modalInstance: Partial<TypeAccessExplainModalComponent>;
+    let grantedRights: string[];
 
-    function render(allowedOperations: AccessOperation[], canManageAssignments = false): void {
+    function render(allowedOperations: AccessOperation[]): void {
+        fixture = TestBed.createComponent(TypeAccessStatusComponent);
+        component = fixture.componentInstance;
+        host = fixture.nativeElement;
         fixture.componentRef.setInput('allowedOperations', allowedOperations);
-        fixture.componentRef.setInput('canManageAssignments', canManageAssignments);
+        fixture.componentRef.setInput('typeId', 7);
+        fixture.componentRef.setInput('typeLabel', 'Server');
+        fixture.componentRef.setInput('typeActive', true);
         fixture.detectChanges();
     }
 
     const chip = (): HTMLButtonElement => host.querySelector('app-button button');
-    const card = (): HTMLElement => host.querySelector('.type-access-card');
-    const rows = (): string[] => Array.from(host.querySelectorAll('li')).map(row => row.textContent.replace(/\s+/g, ' ').trim());
 
     beforeEach(async () => {
+        grantedRights = [];
+        modalInstance = {};
+        modalService = jasmine.createSpyObj<NgbModal>('NgbModal', ['open']);
+        modalService.open.and.returnValue({ componentInstance: modalInstance, result: Promise.resolve(), close: () => undefined } as never);
+
         await TestBed.configureTestingModule({
             imports: [TypeAccessStatusComponent],
-            providers: [provideRouter([])]
+            providers: [
+                { provide: NgbModal, useValue: modalService },
+                { provide: PermissionService, useValue: { canAccess: (rights: string[]) => rights.every(right => grantedRights.includes(right)) } }
+            ]
         }).compileComponents();
-
-        fixture = TestBed.createComponent(TypeAccessStatusComponent);
-        component = fixture.componentInstance;
-        host = fixture.nativeElement;
     });
 
     describe('chip', () => {
@@ -57,121 +70,43 @@ describe('TypeAccessStatusComponent', () => {
             expect(chip().textContent).toContain('No access');
             expect(component.summary().tone).toBe('neutral');
         });
+
+        it('announces that it opens a dialog', () => {
+            render(['view']);
+
+            expect(chip().getAttribute('aria-haspopup')).toBe('dialog');
+        });
     });
 
-    describe('card', () => {
-        it('starts closed and lists each action as allowed or not', () => {
+    describe('dialog', () => {
+        it('opens the access dialog with the Type and the allowed operations', () => {
             render(['view', 'edit']);
-
-            expect(card().hidden).toBeTrue();
-            expect(chip().getAttribute('aria-expanded')).toBe('false');
-            expect(rows()).toEqual([
-                'See them: allowed',
-                'Add new ones: not allowed',
-                'Change them: allowed',
-                'Delete them: not allowed'
-            ]);
-        });
-
-        it('opens on hover and stays open while the pointer crosses to it', fakeAsync(() => {
-            render(['view']);
-
-            host.dispatchEvent(new MouseEvent('mouseenter'));
-            fixture.detectChanges();
-            expect(card().hidden).toBeFalse();
-
-            host.dispatchEvent(new MouseEvent('mouseleave'));
-            tick(100);
-            host.dispatchEvent(new MouseEvent('mouseenter'));
-            tick(300);
-            fixture.detectChanges();
-            expect(card().hidden).toBeFalse();
-        }));
-
-        it('closes a short moment after the pointer leaves', fakeAsync(() => {
-            render(['view']);
-
-            host.dispatchEvent(new MouseEvent('mouseenter'));
-            host.dispatchEvent(new MouseEvent('mouseleave'));
-            tick(300);
-            fixture.detectChanges();
-
-            expect(card().hidden).toBeTrue();
-        }));
-
-        it('stays open after a click until Escape', fakeAsync(() => {
-            render(['view']);
-
             chip().click();
-            host.dispatchEvent(new MouseEvent('mouseleave'));
-            tick(300);
-            fixture.detectChanges();
-            expect(card().hidden).toBeFalse();
-            expect(chip().getAttribute('aria-expanded')).toBe('true');
 
-            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-            fixture.detectChanges();
-            expect(card().hidden).toBeTrue();
-        }));
+            expect(modalService.open).toHaveBeenCalledWith(TypeAccessExplainModalComponent, jasmine.anything());
+            expect(modalInstance.options).toEqual({
+                typeId: 7,
+                typeLabel: 'Server',
+                typeActive: true,
+                allowedOperations: ['view', 'edit'],
+                showGroups: false,
+                canManageAssignments: false
+            });
+        });
 
-        it('closes on a click outside', () => {
+        it('lists the user groups only with the access and group view rights', () => {
+            grantedRights = [ACCESS_VIEW_RIGHT];
             render(['view']);
-
             chip().click();
-            fixture.detectChanges();
-            document.body.click();
-            fixture.detectChanges();
 
-            expect(card().hidden).toBeTrue();
-        });
+            expect(modalInstance.options.showGroups).toBeFalse();
+            expect(modalInstance.options.canManageAssignments).toBeTrue();
 
-        it('offers the assignments link only to users who may view the access rules', () => {
+            grantedRights = [ACCESS_VIEW_RIGHT, 'base.user-management.group.view'];
             render(['view']);
-            expect(host.querySelector('a')).toBeNull();
+            chip().click();
 
-            render(['view'], true);
-            expect(host.querySelector('a')?.textContent).toContain('Manage assignments');
-            expect(host.querySelector('a')?.getAttribute('href')).toBe('/settings/access-data-rules/assignments');
-        });
-
-        it('closes on Escape from inside the card and returns focus to the chip', () => {
-            document.body.appendChild(host);
-            render(['view'], true);
-            fixture.autoDetectChanges();
-            chip().focus();
-            (host.querySelector('a') as HTMLElement).focus();
-
-            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-            fixture.detectChanges();
-
-            expect(document.activeElement).toBe(chip());
-            expect(card().hidden).toBeTrue();
-            host.remove();
-        });
-
-        it('hides who has access until the assignments are known', () => {
-            render(['view'], true);
-            expect(host.textContent).not.toContain('Who has access');
-        });
-
-        it('lists each assignment reaching the Type with its group and role', () => {
-            fixture.componentRef.setInput('typeAccess', [
-                { assignmentId: 1, groupLabel: 'Operations', roleName: 'Server editors', operations: 'view, edit' }
-            ]);
-            render(['view'], true);
-
-            const entry = host.querySelector('.type-access-card__entry') as HTMLElement;
-
-            expect(host.textContent).toContain('Who has access');
-            expect(entry.querySelector('.type-access-card__group')?.textContent?.trim()).toBe('Operations');
-            expect(entry.querySelector('.type-access-card__role')?.textContent?.trim()).toBe('Server editors: view, edit');
-        });
-
-        it('says only administrators reach the Type when no assignment names it', () => {
-            fixture.componentRef.setInput('typeAccess', []);
-            render(['view'], true);
-
-            expect(host.textContent).toContain('Only administrators reach these objects');
+            expect(modalInstance.options.showGroups).toBeTrue();
         });
     });
 });

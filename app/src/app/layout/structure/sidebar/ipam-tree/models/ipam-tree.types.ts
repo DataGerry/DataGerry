@@ -47,3 +47,5 @@ export interface IpamTreeResponse {
 export interface IpamSupernetChildrenResponse {
     children: IpamTreeNode[];
 }
+
+export const IPAM_VIEW_RIGHT = 'base.framework.ipam.view';

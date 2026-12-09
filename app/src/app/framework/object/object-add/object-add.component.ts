@@ -269,7 +269,7 @@ export class ObjectAddComponent implements OnInit, OnDestroy {
                         this.locationService.locationTreeName = "";
                         this.router.navigate(['/framework/object/view/' + newID]);
                         this.sidebarService.updateTypeCounter(this.typeInstance.public_id);
-                        this.toastService.success(`Object ${newID} was created succesfully!`);
+                        this.toastService.success(`Object ${newID} was created successfully!`);
                     }
                 });
         }

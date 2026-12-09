@@ -25,12 +25,7 @@ import { CmdbMode } from '../../modes.enum';
 import { TypeService } from '../../services/type.service';
 import { NO_ERRORS_SCHEMA } from '@angular/core';
 import { By } from '@angular/platform-browser';
-import { PermissionService } from 'src/app/modules/auth/services/permission.service';
-import { AccessReportService } from 'src/app/settings/access-data-rules/services/access-report.service';
-import { GroupService } from 'src/app/management/services/group.service';
 import { LoaderService } from 'src/app/core/services/loader.service';
-import { ToastService } from 'src/app/layout/toast/toast.service';
-import { TypeAccess } from 'src/app/settings/access-data-rules/models/type-access.model';
 
 describe('TypeEditComponent', () => {
     let component: TypeEditComponent;
@@ -62,37 +57,15 @@ describe('TypeEditComponent', () => {
         },
     };
 
-    const typeAccess: TypeAccess = {
-        type_id: 1,
-        assignments: [{
-            public_id: 4, group_id: 2, role_id: 3, scope: '*', description: '',
-            role: {
-                public_id: 3, name: 'Server editors', description: '', types: [1],
-                operations: ['view', 'edit'], write_regular_fields: true, field_classes: []
-            }
-        }]
-    };
-
-    let accessReportService: jasmine.SpyObj<AccessReportService>;
-    let groupService: jasmine.SpyObj<GroupService>;
-
     async function setUp(allowedOperations?: CmdbType['allowed_operations']): Promise<void> {
         mockActivatedRoute.snapshot.data.type = Object.assign({}, mockTypeInstance, { allowed_operations: allowedOperations });
-        accessReportService = jasmine.createSpyObj<AccessReportService>('AccessReportService', ['getTypeAssignments']);
-        accessReportService.getTypeAssignments.and.returnValue(of(typeAccess));
-        groupService = jasmine.createSpyObj<GroupService>('GroupService', ['getGroups']);
-        groupService.getGroups.and.returnValue(of({ results: [{ public_id: 2, label: 'Operations' }] } as never));
 
         await TestBed.configureTestingModule({
             declarations: [TypeEditComponent],
             providers: [
                 { provide: TypeService, useValue: {} },
                 { provide: ActivatedRoute, useValue: mockActivatedRoute },
-                { provide: PermissionService, useValue: { hasRight: () => true, hasExtendedRight: () => false } },
-                { provide: AccessReportService, useValue: accessReportService },
-                { provide: GroupService, useValue: groupService },
                 { provide: LoaderService, useValue: { isLoading$: of(false), show: () => undefined, hide: () => undefined } },
-                { provide: ToastService, useValue: jasmine.createSpyObj('ToastService', ['error']) },
             ],
             schemas: [NO_ERRORS_SCHEMA],
         }).compileComponents();
@@ -143,24 +116,5 @@ describe('TypeEditComponent', () => {
         fixture.detectChanges();
 
         expect(fixture.nativeElement.querySelector('cmdb-type-access-status')).not.toBeNull();
-    });
-
-    it('does not load who has access without allowed operations', () => {
-        expect(accessReportService.getTypeAssignments).not.toHaveBeenCalled();
-        expect(component.typeAccess()).toBeNull();
-    });
-
-    describe('with allowed operations', () => {
-        beforeEach(async () => {
-            TestBed.resetTestingModule();
-            await setUp(['view']);
-        });
-
-        it('loads the assignments reaching the Type with their group labels', () => {
-            expect(accessReportService.getTypeAssignments).toHaveBeenCalledWith(1);
-            expect(component.typeAccess()).toEqual([
-                { assignmentId: 4, groupLabel: 'Operations', roleName: 'Server editors', operations: 'view, edit' }
-            ]);
-        });
     });
 });

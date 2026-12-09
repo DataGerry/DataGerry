@@ -36,6 +36,7 @@ import { CollectionParameters } from 'src/app/services/models/api-parameter';
 import { SortDirection } from 'src/app/layout/table/table.types';
 import { ExtendableOptionService } from '../../services/extendable-option.service';
 import { OptionType } from '../../models/option-type.enum';
+import { MANAGE_OPTION_RIGHTS } from '../../utils/isms-rights.utils';
 import { ExtendableOption } from 'src/app/framework/models/object-group.model';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { ExtendableOptionManagerComponent } from 'src/app/core/components/extendable_option_manager/extendable-option-manager.component';
@@ -54,6 +55,7 @@ export class RiskAddComponent implements OnInit {
 
     // Category options for the main form
     public categoryOptions: ExtendableOption[] = [];
+    public readonly manageOptionRights = [...MANAGE_OPTION_RIGHTS];
 
     private readonly modalService = inject(NgbModal);
 
@@ -324,10 +326,10 @@ export class RiskAddComponent implements OnInit {
      * -------------------------------------------------------------- */
 
     private loadCategories(): void {
-        this.extendableOptionService.getExtendableOptionsByType(OptionType.RISK)
+        this.extendableOptionService.getOptionLabelsByType(OptionType.RISK)
             .subscribe({
-                next: (res) => {
-                    this.categoryOptions = res.results;
+                next: (options) => {
+                    this.categoryOptions = options;
 
                     // Check if current category_id exists in the updated list
                     const currentCategoryId = this.riskForm.get('category_id')?.value;

@@ -17,6 +17,8 @@
 */
 import { AccessOperation } from 'src/app/core/models/access-operation.model';
 import { ButtonTone } from 'src/app/core/components/base/button/app-button.types';
+import { ExplainDetail, ExplainGroupItem } from 'src/app/settings/access-data-rules/models/access-explain.model';
+import { TypeAssignment } from 'src/app/settings/access-data-rules/models/type-access.model';
 /* ------------------------------------------------------------------------------------------------------------------ */
 
 /** What the access chip in the Type header says. */
@@ -26,17 +28,40 @@ export interface TypeAccessSummary {
     icon: string;
 }
 
-export const TYPE_ACCESS_OPERATION_LABELS: Readonly<Record<AccessOperation, string>> = {
-    view: 'See them',
-    create: 'Add new ones',
-    edit: 'Change them',
-    delete: 'Delete them'
+/** The object right each operation needs besides an assignment. */
+export const TYPE_OBJECT_RIGHTS: Readonly<Record<AccessOperation, string>> = {
+    view: 'base.framework.object.view',
+    create: 'base.framework.object.add',
+    edit: 'base.framework.object.edit',
+    delete: 'base.framework.object.delete'
 };
 
-/** One assignment reaching the Type, as the access card lists it. */
-export interface TypeAccessEntry {
-    assignmentId: number;
-    groupLabel: string;
-    roleName: string;
-    operations: string;
+/** A user group with the assignments whose scope role covers the Type. */
+export interface TypeGroupAccess {
+    group_id: number;
+    name: string;
+    /** Right names, wildcards included. */
+    rights: string[];
+    assignments: TypeAssignment[];
+}
+
+/** A user group as the access dialog lists and details it. */
+export interface TypeGroupExplanation {
+    group: TypeGroupAccess;
+    item: ExplainGroupItem;
+    detail: ExplainDetail;
+}
+
+/** The current user, or a user group by its id. */
+export type TypeAccessSelection = 'you' | number;
+
+/** Set on the access dialog before it opens. */
+export interface TypeAccessExplainOptions {
+    typeId: number;
+    typeLabel: string;
+    typeActive: boolean;
+    allowedOperations: AccessOperation[];
+    /** Lists the user groups; needs the access and group view rights. */
+    showGroups: boolean;
+    canManageAssignments: boolean;
 }

@@ -38,11 +38,13 @@
           <fa-icon icon="map-marker-alt"></fa-icon>
           <span>Locations</span>
         </button>
+        @if (canViewIpam) {
         <button class="sb-subtab" [class.sb-subtab--active]="selectedMenu === 'ipam'" (click)="selectNavTab('ipam')"
           type="button">
           <fa-icon icon="network-wired"></fa-icon>
           <span>Networks</span>
         </button>
+        }
       </li>
       }
 
@@ -62,12 +64,14 @@
           <span class="sb-icon"><fa-icon icon="map-marker-alt"></fa-icon></span>
         </div>
       </li>
+      @if (canViewIpam) {
       <li class="sb-nav-item" data-tip="IPAM" (mouseenter)="onGroupMouseEnter('ipam', $event)"
         (mouseleave)="onGroupMouseLeave()">
         <div class="sb-item" [class.is-active]="selectedMenu === 'ipam'" [class.is-open]="flyout?.group === 'ipam'">
           <span class="sb-icon"><fa-icon icon="network-wired"></fa-icon></span>
         </div>
       </li>
+      }
 
       }
 
@@ -131,7 +135,7 @@
       </li>
       }
 
-      @if (selectedMenu === 'ipam' && !isSidebarCollapsed) {
+      @if (selectedMenu === 'ipam' && canViewIpam && !isSidebarCollapsed) {
       <li class="sb-nav-item sb-content-panel">
         @if (ipamAvailable) {
         <ipam-tree [isExpanded]="isExpanded" (expandClicked)="onExpandClicked()">
@@ -188,7 +192,7 @@
   </div>
   }
 
-  @if (flyout.group === 'ipam') {
+  @if (flyout.group === 'ipam' && canViewIpam) {
   <div class="sb-flyout" [style.top.px]="flyout.top" (mouseenter)="onFlyoutMouseEnter()"
     (mouseleave)="onFlyoutMouseLeave()">
     <span class="sb-flyout__arrow" [style.top.px]="flyout.arrowTop" aria-hidden="true"></span>

@@ -149,7 +149,7 @@ export const ONBOARDING_TOUR_STEPS: TourStep[] = [
         icon: 'fas fa-cog',
         title: 'Settings and administration',
         text: 'Configure the system, manage your license, users, groups and their access, and review the object logs.',
-        tip: 'Rights belong to groups. Add a user to a group to give them its access.',
+        tip: 'Permissions belong to groups. Add a user to a group to give them its access.',
         target: '[data-tour="settings"]',
         route: '/',
         placement: 'bottom'

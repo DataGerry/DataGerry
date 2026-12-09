@@ -19,7 +19,7 @@ export interface IsmsOverviewCard {
     title: string;
     icon: string;
     link: string;
-    /** Right guarding the target route. Cards without one are always reachable. */
-    right?: string;
+    /** Any one of these opens the target route. Cards without rights are always reachable. */
+    rights?: readonly string[];
     validationStatus?: boolean;
 }

@@ -31,6 +31,8 @@ export type LocationFieldDeletionScope = 'field' | 'section';
 export class LocationFieldInUseModalComponent {
     @Input() scope: LocationFieldDeletionScope = 'field';
     @Input() objectPublicIds: number[] = [];
+    /** Objects using the field that the user may not see; the list names only visible ones. */
+    @Input() hiddenCount = 0;
 
     public readonly activeModal = inject(NgbActiveModal);
     private readonly router = inject(Router);
@@ -47,6 +49,14 @@ export class LocationFieldInUseModalComponent {
               + 'Remove the location from the listed objects before deleting the section.'
             : 'The location field is still used by existing objects. '
               + 'Remove the location from the listed objects before deleting the field.';
+    }
+
+    public get hiddenNote(): string {
+        const objects = this.hiddenCount === 1 ? 'object' : 'objects';
+
+        return this.objectPublicIds.length
+            ? `${this.hiddenCount} more ${objects} you cannot see`
+            : `${this.hiddenCount} ${objects} you cannot see`;
     }
 
     public openObject(publicId: number): void {

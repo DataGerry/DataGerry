@@ -15,140 +15,73 @@
 * You should have received a copy of the GNU Affero General Public License
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import {
-    ChangeDetectionStrategy,
-    Component,
-    ElementRef,
-    OnDestroy,
-    computed,
-    inject,
-    input,
-    signal
-} from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { ChangeDetectionStrategy, Component, OnDestroy, computed, inject, input } from '@angular/core';
+import { NgbModal, NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 
 import { CoreModule } from 'src/app/core/core.module';
 import { ACCESS_OPERATIONS, AccessOperation } from 'src/app/core/models/access-operation.model';
-import { TYPE_ACCESS_OPERATION_LABELS, TypeAccessEntry, TypeAccessSummary } from '../../models/type-access-status.model';
+import { FullscreenModalService } from 'src/app/core/services/fullscreen-modal.service';
+import { PermissionService } from 'src/app/modules/auth/services/permission.service';
+import { ACCESS_VIEW_RIGHT, GROUP_VIEW_RIGHT } from 'src/app/settings/access-data-rules/models/access-rights.model';
+import { TypeAccessSummary } from '../../models/type-access-status.model';
+import { TypeAccessExplainModalComponent } from '../type-access-explain-modal/type-access-explain-modal.component';
 /* ------------------------------------------------------------------------------------------------------------------ */
-
-/** Lets the pointer cross the gap between the chip and the card. */
-const CLOSE_DELAY_MS = 200;
-
-let nextId = 0;
 
 @Component({
     selector: 'cmdb-type-access-status',
-    imports: [CoreModule, RouterLink],
+    imports: [CoreModule],
     templateUrl: './type-access-status.component.html',
-    styleUrls: ['./type-access-status.component.scss'],
-    changeDetection: ChangeDetectionStrategy.OnPush,
-    host: {
-        '(mouseenter)': 'onPointerEnter()',
-        '(mouseleave)': 'onPointerLeave()',
-        '(focusin)': 'onFocusIn()',
-        '(focusout)': 'onFocusOut($event)',
-        '(document:click)': 'onDocumentClick($event)',
-        '(document:keydown.escape)': 'onEscape()'
-    }
+    changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class TypeAccessStatusComponent implements OnDestroy {
-    private readonly elementRef = inject(ElementRef<HTMLElement>);
+    private readonly ngbModal = inject(NgbModal);
+    private readonly fullscreenModalService = inject(FullscreenModalService);
+    private readonly permissionService = inject(PermissionService);
 
     /** What the current user may do with the objects of the Type. */
     public readonly allowedOperations = input.required<AccessOperation[]>();
-    public readonly canManageAssignments = input(false);
-    /** The assignments reaching the Type; null hides the section. */
-    public readonly typeAccess = input<TypeAccessEntry[] | null>(null);
+    public readonly typeId = input.required<number>();
+    public readonly typeLabel = input('');
+    public readonly typeActive = input(true);
 
-    public readonly operations = ACCESS_OPERATIONS;
-    public readonly operationLabels = TYPE_ACCESS_OPERATION_LABELS;
-    public readonly assignmentsUrl = '/settings/access-data-rules/assignments';
-    public readonly cardId = `type-access-card-${nextId++}`;
+    public readonly summary = computed(() => this.summarize(new Set(this.allowedOperations())));
 
-    public readonly open = signal(false);
-    public readonly allowed = computed(() => new Set(this.allowedOperations()));
-    public readonly summary = computed(() => this.summarize(this.allowed()));
+    /** Frontend visibility only; the routes check the rights themselves. */
+    private readonly canViewAccess = this.permissionService.canAccess([ACCESS_VIEW_RIGHT]);
+    private readonly canExplainGroups = this.permissionService.canAccess([ACCESS_VIEW_RIGHT, GROUP_VIEW_RIGHT]);
 
-    /** Opened by a click; stays open until clicked again, Escape or a click outside. */
-    private pinned = false;
-    private closeTimer?: ReturnType<typeof setTimeout>;
+    private modalRef?: NgbModalRef;
 
 /* --------------------------------------------------- LIFE CYCLE --------------------------------------------------- */
 
     public ngOnDestroy(): void {
-        clearTimeout(this.closeTimer);
+        this.modalRef?.close();
     }
 
 /* ---------------------------------------------------- EVENTS ------------------------------------------------------ */
 
-    public onPointerEnter(): void {
-        clearTimeout(this.closeTimer);
-        this.open.set(true);
-    }
-
-
-    public onPointerLeave(): void {
-        if (this.pinned) {
-            return;
-        }
-
-        clearTimeout(this.closeTimer);
-        this.closeTimer = setTimeout(() => this.open.set(false), CLOSE_DELAY_MS);
-    }
-
-
-    public onFocusIn(): void {
-        this.open.set(true);
-    }
-
-
-    public onTriggerClick(): void {
-        this.pinned = !this.pinned;
-        this.open.set(this.pinned);
-    }
-
-
-    public onFocusOut(event: FocusEvent): void {
-        if (!this.contains(event.relatedTarget)) {
-            this.close();
-        }
-    }
-
-
-    public onDocumentClick(event: MouseEvent): void {
-        if (this.open() && !this.contains(event.target)) {
-            this.close();
-        }
-    }
-
-
-    public onEscape(): void {
-        if (!this.open()) {
-            return;
-        }
-
-        // Focusing the chip reopens the card, so it moves before the close.
-        if (this.contains(document.activeElement)) {
-            this.elementRef.nativeElement.querySelector('app-button button')?.focus();
-        }
-
-        this.close();
+    public onOpenExplanation(): void {
+        this.modalRef = this.ngbModal.open(
+            TypeAccessExplainModalComponent,
+            this.fullscreenModalService.withFullscreenContainer({
+                size: 'xl',
+                windowClass: 'dg-modal-window',
+                backdropClass: 'dg-modal-window-backdrop',
+                ariaLabelledBy: 'type-access-explain-title'
+            })
+        );
+        (this.modalRef.componentInstance as TypeAccessExplainModalComponent).options = {
+            typeId: this.typeId(),
+            typeLabel: this.typeLabel(),
+            typeActive: this.typeActive(),
+            allowedOperations: this.allowedOperations(),
+            showGroups: this.canExplainGroups,
+            canManageAssignments: this.canViewAccess
+        };
+        this.modalRef.result.catch(() => undefined);
     }
 
 /* ------------------------------------------------ PRIVATE FUNCTIONS ----------------------------------------------- */
-
-    private close(): void {
-        clearTimeout(this.closeTimer);
-        this.pinned = false;
-        this.open.set(false);
-    }
-
-
-    private contains(target: EventTarget | null): boolean {
-        return target instanceof Node && this.elementRef.nativeElement.contains(target);
-    }
-
 
     private summarize(allowed: Set<AccessOperation>): TypeAccessSummary {
         if (ACCESS_OPERATIONS.every(operation => allowed.has(operation))) {

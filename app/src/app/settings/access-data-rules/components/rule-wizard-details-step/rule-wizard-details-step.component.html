@@ -1,7 +1,7 @@
 <div class="details-step" [formGroup]="form">
   <section class="details-step__section" aria-labelledby="rule-wizard-role-heading">
     <h4 id="rule-wizard-role-heading" class="details-step__title">Scope role</h4>
-    <p class="details-step__hint">The set of rights this rule hands out. Other rules can reuse it.</p>
+    <p class="details-step__hint">The set of permissions this rule hands out. Other rules can reuse it.</p>
 
     <app-form-input label="Name" formControlName="role_name" [errorMessage]="nameError()"
       placeholder="Leave empty for a suggested name"

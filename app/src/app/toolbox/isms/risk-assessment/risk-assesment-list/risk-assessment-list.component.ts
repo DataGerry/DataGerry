@@ -16,45 +16,61 @@
 * along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 import {
-  Component,
-  inject,
-  OnInit,
-  OnChanges,
-  SimpleChanges,
-  Input,
-  TemplateRef,
-  ViewChild,
-  DestroyRef,
-  ChangeDetectionStrategy
+    ChangeDetectionStrategy,
+    Component,
+    DestroyRef,
+    Input,
+    OnChanges,
+    OnInit,
+    SimpleChanges,
+    TemplateRef,
+    ViewChild,
+    inject
 } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
-import { finalize, map } from 'rxjs/operators';
-import { forkJoin, Observable } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
+import { finalize } from 'rxjs/operators';
+import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+
 import { LoaderService } from 'src/app/core/services/loader.service';
+import { FilterBuilderService } from 'src/app/core/services/filter-builder.service';
+import { getTextColorBasedOnBackground } from 'src/app/core/utils/color-utils';
+import { CoreDeleteConfirmationModalComponent } from 'src/app/core/components/dialog/delete-dialog/core-delete-confirmation-modal.component';
 import { ToastService } from 'src/app/layout/toast/toast.service';
+import { Column, Sort, SortDirection } from 'src/app/layout/table/table.types';
+import { PermissionService } from 'src/app/modules/auth/services/permission.service';
 
 import { RiskAssessmentService } from '../../services/risk-assessment.service';
-import { PersonService } from '../../services/person.service';
-import { PersonGroupService } from '../../services/person-group.service';
-import { ExtendableOptionService } from 'src/app/toolbox/isms/services/extendable-option.service';
-import { RiskMatrixService } from '../../services/risk-matrix.service';
-import { RiskClassService } from '../../services/risk-class.service';
-
-import { RiskAssessment } from '../../models/risk-assessment.model';
-import { RiskClass } from '../../models/risk-class.model';
-
-import { Column, Sort, SortDirection } from 'src/app/layout/table/table.types';
-import { CollectionParameters } from 'src/app/services/models/api-parameter';
-import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { CoreDeleteConfirmationModalComponent } from 'src/app/core/components/dialog/delete-dialog/core-delete-confirmation-modal.component';
-import { getTextColorBasedOnBackground } from 'src/app/core/utils/color-utils';
-import { DuplicateRiskAssessmentModalComponent } from './duplicate-risk-assessment-modal/duplicate-risk-assessment.modal';
-import { FilterBuilderService } from 'src/app/core/services/filter-builder.service';
 import { IsmsValidationService } from '../../services/isms-validation.service';
+import { RiskAssessment } from '../../models/risk-assessment.model';
+import {
+    RiskAssessmentListContext,
+    RiskAssessmentListLookups,
+    RiskAssessmentListScope,
+    RiskAssessmentPageAction
+} from '../../models/risk-assessment-list.model';
+import {
+    ISMS_CONFIGURE_RIGHTS,
+    RISK_ASSESSMENT_DUPLICATE_RIGHTS,
+    RISK_ASSESSMENT_PAGE_RIGHTS,
+    RISK_ASSESSMENT_RIGHTS
+} from '../../utils/isms-rights.utils';
+import {
+    buildRiskAssessmentColumns,
+    combineFilters,
+    riskAssessmentAddNavigation,
+    riskAssessmentListContext,
+    riskAssessmentPageCommands,
+    riskAssessmentScopeFilter,
+    riskColour,
+    riskScore,
+    toSearchFilter
+} from '../../utils/risk-assessment-list.utils';
+import { RiskAssessmentListLookupService } from './risk-assessment-list-lookup.service';
+import { DuplicateRiskAssessmentModalComponent } from './duplicate-risk-assessment-modal/duplicate-risk-assessment.modal';
 
-const GREY = '#f5f5f5';
+const DIALOG_OPTIONS = { size: 'lg', windowClass: 'dg-modal-window', backdropClass: 'dg-modal-window-backdrop' };
 
 @Component({
     selector: 'app-risk-assessment-list',
@@ -68,19 +84,15 @@ export class RiskAssessmentListComponent implements OnInit, OnChanges {
     private readonly router = inject(Router);
     private readonly destroyRef = inject(DestroyRef);
     private readonly riskAssessmentService = inject(RiskAssessmentService);
-    private readonly personService = inject(PersonService);
-    private readonly personGroupService = inject(PersonGroupService);
-    private readonly optionService = inject(ExtendableOptionService);
-    private readonly riskMatrixService = inject(RiskMatrixService);
-    private readonly riskClassService = inject(RiskClassService);
+    private readonly lookupService = inject(RiskAssessmentListLookupService);
     private readonly filterBuilder = inject(FilterBuilderService);
     private readonly ismsValidationService = inject(IsmsValidationService);
+    private readonly permissionService = inject(PermissionService);
     private readonly loader = inject(LoaderService);
     private readonly toast = inject(ToastService);
     private readonly modal = inject(NgbModal);
     public readonly activeModal = inject(NgbActiveModal);
 
-    /* ────────── incoming filters (embedding) ────────── */
     @Input() riskId?: number;
     @Input() objectId?: number;
     @Input() groupId?: number;
@@ -89,242 +101,275 @@ export class RiskAssessmentListComponent implements OnInit, OnChanges {
     @Input() riskSummaryLine: string = '';
     @Input() objectGroupName: string = '';
 
-    /* ────────── column templates ────────── */
-    @ViewChild('actionTpl', { static: true }) actionTpl!: TemplateRef<any>;
-    @ViewChild('riskTpl', { static: true }) riskTpl!: TemplateRef<any>;
-    @ViewChild('beforeTpl', { static: true }) beforeTpl!: TemplateRef<any>;
-    @ViewChild('afterTpl', { static: true }) afterTpl!: TemplateRef<any>;
-    @ViewChild('implTpl', { static: true }) implTpl!: TemplateRef<any>;
-    @ViewChild('respTpl', { static: true }) respTpl!: TemplateRef<any>;
-    // Table Custom Template: Link add button
-    @ViewChild('addButtonTemplate', { static: true }) addButtonTemplate: TemplateRef<any>;
+    public readonly viewRights = [RISK_ASSESSMENT_RIGHTS.view, ...RISK_ASSESSMENT_PAGE_RIGHTS];
+    public readonly addRights = [RISK_ASSESSMENT_RIGHTS.add, ...RISK_ASSESSMENT_PAGE_RIGHTS];
+    public readonly editRights = [RISK_ASSESSMENT_RIGHTS.edit, ...RISK_ASSESSMENT_PAGE_RIGHTS];
+    public readonly duplicateRights = [...RISK_ASSESSMENT_DUPLICATE_RIGHTS];
+    public readonly deleteRights = [RISK_ASSESSMENT_RIGHTS.delete];
+    public readonly canConfigureIsms = this.permissionService.canAccessAny(ISMS_CONFIGURE_RIGHTS);
 
-    /* ────────── table state ────────── */
-    rows: RiskAssessment[] = [];
-    total = 0;
-    page = 1;
-    limit = 10;
-    sort: Sort = { name: 'public_id', order: SortDirection.ASCENDING };
-    loading = false;
-    isLoading$ = this.loader.isLoading$;
+    @ViewChild('actionTpl', { static: true }) actionTpl!: TemplateRef<unknown>;
+    @ViewChild('riskTpl', { static: true }) riskTpl!: TemplateRef<unknown>;
+    @ViewChild('beforeTpl', { static: true }) beforeTpl!: TemplateRef<unknown>;
+    @ViewChild('afterTpl', { static: true }) afterTpl!: TemplateRef<unknown>;
+    @ViewChild('implTpl', { static: true }) implTpl!: TemplateRef<unknown>;
+    @ViewChild('respTpl', { static: true }) respTpl!: TemplateRef<unknown>;
+    @ViewChild('addButtonTemplate', { static: true }) addButtonTemplate: TemplateRef<unknown>;
+
+    public rows: RiskAssessment[] = [];
+    public total = 0;
+    public page = 1;
+    public limit = 10;
+    public sort: Sort = { name: 'public_id', order: SortDirection.ASCENDING };
+    public loading = false;
+    public readonly isLoading$ = this.loader.isLoading$;
     public filter = '';
-    public configurationIsValid: boolean = false;
+    public configurationIsValid = false;
 
-    columns: Column[] = [];
-    initialVisibleColumns: string[] = [];
+    public columns: Column[] = [];
+    public initialVisibleColumns: string[] = [];
 
-    /* ────────── look-up maps ────────── */
-    private personNameMap = new Map<number, string>();
-    private groupNameMap = new Map<number, string>();
-    private implStateMap = new Map<number, string>();
-    private riskMatrixFlat: any[] = [];
-    private riskClassMap = new Map<number, RiskClass>();
+    private lookups: RiskAssessmentListLookups = {
+        implementationStates: new Map(),
+        riskMatrix: [],
+        riskClasses: new Map()
+    };
 
-    /* ══════════════════ life-cycle ══════════════════ */
-    ngOnInit(): void {
+/* --------------------------------------------------- LIFE CYCLE --------------------------------------------------- */
 
+    public ngOnInit(): void {
         this.ismsValidationService.checkConfigSilently().subscribe({
-            next: (isValid) => {
+            next: isValid => {
                 this.configurationIsValid = isValid;
-                if (!isValid) return;
-                this.readFiltersFromRoute();
-                this.columns = this.buildColumns();
-                this.initialVisibleColumns = this.columns.filter(c => !c.hidden)
-                    .map(c => c.name);
+                if (!isValid) {
+                    return;
+                }
 
-                this.loadReferenceData()
-                    .subscribe({ next: () => this.loadRows() });
+                this.readScopeFromRoute();
+                this.columns = buildRiskAssessmentColumns({
+                    risk: this.riskTpl,
+                    before: this.beforeTpl,
+                    after: this.afterTpl,
+                    implementation: this.implTpl,
+                    responsible: this.respTpl,
+                    actions: this.actionTpl
+                });
+                this.initialVisibleColumns = this.columns.filter(column => !column.hidden).map(column => column.name);
+                this.loadLookups();
             },
-            error: (err) => {
-                this.toast.error(err?.error?.message);
-            }
-        })
-
-
+            error: err => this.toast.error(err?.error?.message)
+        });
     }
 
-    ngOnChanges(ch: SimpleChanges): void {
-        if (ch['riskId'] || ch['objectId'] || ch['groupId']) {
+
+    public ngOnChanges(changes: SimpleChanges): void {
+        if (changes['riskId'] || changes['objectId'] || changes['groupId']) {
             this.page = 1;
             this.loadRows();
         }
     }
 
-    /* ══════════════════ private helpers ══════════════════ */
+/* ---------------------------------------------------- EVENTS ------------------------------------------------------ */
 
-    private readFiltersFromRoute(): void {
-        const p = this.route.snapshot.paramMap;
-        this.riskId ??= p.get('riskId') ? +p.get('riskId')! : undefined;
-        this.objectId ??= p.get('objectId') ? +p.get('objectId')! : undefined;
-        this.groupId ??= p.get('groupId') ? +p.get('groupId')! : undefined;
+    public onPageChange(page: number): void {
+        this.page = page;
+        this.loadRows();
     }
 
-    private buildColumns(): Column[] {
-        return [
-            { display: 'Risk', name: 'risk', data: 'risk_id', template: this.riskTpl, style: { 'text-align': 'center' } },
-            {
-                display: 'Risk before treatment',
-                name: 'risk_before', data: 'public_id',
-                template: this.beforeTpl,
-                style: { width: '170px', 'text-align': 'center' }
-            },
-            {
-                display: 'Risk after treatment',
-                name: 'risk_after', data: 'public_id',
-                template: this.afterTpl,
-                style: { width: '170px', 'text-align': 'center' }
-            },
-            {
-                display: 'Implementation state',
-                name: 'implementation_status',
-                data: 'implementation_status', template: this.implTpl,
-                style: { 'text-align': 'center' }
-            },
-            {
-                display: 'Responsible',
-                name: 'responsible',
-                data: 'responsible_persons_id',
-                template: this.respTpl,
-                style: { 'text-align': 'center' }
-            },
-            {
-                display: 'Actions',
-                name: 'actions', data: 'public_id', fixed: true,
-                template: this.actionTpl,
-                style: { width: '140px', 'text-align': 'center' }
+
+    public onPageSizeChange(limit: number): void {
+        this.limit = limit;
+        this.page = 1;
+        this.loadRows();
+    }
+
+
+    public onSortChange(sort: Sort): void {
+        this.sort = sort;
+        this.loadRows();
+    }
+
+
+    public onSearchChange(search: string): void {
+        this.filter = search.trim();
+        this.page = 1;
+        this.loadRows();
+    }
+
+
+    public onView(row: RiskAssessment): void {
+        this.openAssessmentPage('view', row);
+    }
+
+
+    public onEdit(row: RiskAssessment): void {
+        this.openAssessmentPage('edit', row);
+    }
+
+
+    public onDuplicate(row: RiskAssessment): void {
+        const ref = this.modal.open(DuplicateRiskAssessmentModalComponent, DIALOG_OPTIONS);
+        ref.componentInstance.ctx = this.context;
+        ref.componentInstance.item = row;
+        ref.componentInstance.objectSummaryLine = row.naming?.object_id_name ?? '';
+        ref.componentInstance.objectGroupName = this.objectGroupName ?? '';
+        ref.componentInstance.riskSummaryLine = this.riskSummaryLine ?? '';
+
+        ref.result.then(() => this.loadRows()).catch(() => undefined);
+    }
+
+
+    public onDelete(row: RiskAssessment): void {
+        const ref = this.modal.open(CoreDeleteConfirmationModalComponent, DIALOG_OPTIONS);
+        ref.componentInstance.title = 'Delete Risk-Assessment';
+        ref.componentInstance.item = row;
+        ref.componentInstance.itemType = 'Risk-Assessment';
+        ref.componentInstance.itemName = `#${row.public_id}`;
+
+        ref.result.then(result => {
+            if (result !== 'confirmed') {
+                return;
             }
-        ];
+
+            this.loader.show();
+            this.riskAssessmentService.deleteRiskAssessment(row.public_id)
+                .pipe(finalize(() => this.loader.hide()))
+                .subscribe({
+                    next: () => {
+                        this.toast.success('Deleted');
+                        this.loadRows();
+                    },
+                    error: err => this.toast.error(err?.error?.message)
+                });
+        }).catch(() => undefined);
     }
 
-    /* ───── build filter object for API ───── */
-    private buildFilter(): any {
-        if (this.riskId) { return { risk_id: this.riskId }; }
 
-        if (this.objectId) {
-            return {
-                $and: [
-                    { object_id_ref_type: 'OBJECT' },
-                    { object_id: this.objectId }
-                ]
-            };
-        }
-        if (this.groupId) {
-            return {
-                $and: [
-                    { object_id_ref_type: 'OBJECT_GROUP' },
-                    { object_id: this.groupId }
-                ]
-            };
-        }
-        if (this.assessmentIds) {
-            return { public_id: { $in: this.assessmentIds } };
-        }
-        return {};
+    public onAddAssessment(): void {
+        const { commands, state } = riskAssessmentAddNavigation(this.scope, this.riskSummaryLine, this.objectGroupName);
+        this.router.navigate(commands, { state });
     }
 
-    /* ───── dictionaries (names, matrix, classes) ───── */
-    private loadReferenceData(): Observable<void> {
+/* ---------------------------------------------------- FUNCTIONS --------------------------------------------------- */
 
-        this.loader.show(); this.loading = true;
+    public riskName(row: RiskAssessment): string {
+        return row.naming?.risk_id_name || '–';
+    }
 
-        const base: CollectionParameters = {
-            filter: '', limit: 0, page: 1,
-            sort: 'public_id', order: SortDirection.ASCENDING
+
+    public implState(id: number): string {
+        return this.lookups.implementationStates.get(id) ?? '';
+    }
+
+
+    public responsible(row: RiskAssessment): string {
+        return row.naming?.responsible_persons_id_names || '–';
+    }
+
+
+    public riskBeforeColour(row: RiskAssessment): string {
+        return riskColour(this.lookups, row.risk_calculation_before);
+    }
+
+
+    public riskAfterColour(row: RiskAssessment): string {
+        return riskColour(this.lookups, row.risk_calculation_after);
+    }
+
+
+    public riskBeforeValue(row: RiskAssessment): number {
+        return riskScore(row.risk_calculation_before);
+    }
+
+
+    public riskAfterValue(row: RiskAssessment): number {
+        return riskScore(row.risk_calculation_after);
+    }
+
+
+    /** A group's assessments are only changed from the group itself, not from its member objects. */
+    public isEditable(item: RiskAssessment): boolean {
+        if (this.groupId || this.riskId) {
+            return true;
+        }
+
+        return item?.object_id_ref_type !== 'OBJECT_GROUP' && this.objectId !== undefined;
+    }
+
+
+    public showInheritedBadge(item: RiskAssessment): boolean {
+        return item?.object_id_ref_type === 'OBJECT_GROUP' && !this.groupId && this.objectId !== undefined;
+    }
+
+
+    public getTextColor(color: string): string {
+        return getTextColorBasedOnBackground(color);
+    }
+
+/* ------------------------------------------------ PRIVATE FUNCTIONS ----------------------------------------------- */
+
+    private get scope(): RiskAssessmentListScope {
+        return {
+            riskId: this.riskId,
+            objectId: this.objectId,
+            groupId: this.groupId,
+            assessmentIds: this.assessmentIds
         };
-
-        return forkJoin({
-            persons: this.personService.getPersons(base),
-            groups: this.personGroupService.getPersonGroups(base),
-            implOpt: this.optionService.getExtendableOptionsByType('IMPLEMENTATION_STATE'),
-            matrix: this.riskMatrixService.getRiskMatrix(1).pipe(
-                map((r: any) => r.result?.risk_matrix ?? r.risk_matrix ?? []),
-                map((arr: any[]) => arr.map(c => ({
-                    ...c,
-                    impact_value: +c.impact_value,
-                    likelihood_value: +c.likelihood_value
-                })))
-            ),
-            classes: this.riskClassService.getRiskClasses(base)
-        }).pipe(
-            map(res => {
-                // res.risks.results.forEach((r: any) => this.riskNameMap.set(r.public_id, r.name));
-                res.persons.results.forEach((p: any) => this.personNameMap.set(p.public_id, p.display_name));
-                res.groups.results.forEach((g: any) => this.groupNameMap.set(g.public_id, g.name));
-                res.implOpt.results.forEach((o: any) => this.implStateMap.set(o.public_id, o.value));
-                res.classes.results.forEach((c: RiskClass) => this.riskClassMap.set(c.public_id, c));
-                this.riskMatrixFlat = res.matrix;
-            }),
-            finalize(() => { this.loader.hide(); this.loading = false; }),
-            takeUntilDestroyed(this.destroyRef)
-        );
     }
 
-    /* ───── rows ───── */
 
-    /* ───── rows ───── */
+    private get context(): RiskAssessmentListContext {
+        return riskAssessmentListContext(this.scope);
+    }
+
+
+    private readScopeFromRoute(): void {
+        const params = this.route.snapshot.paramMap;
+        this.riskId ??= params.get('riskId') ? Number(params.get('riskId')) : undefined;
+        this.objectId ??= params.get('objectId') ? Number(params.get('objectId')) : undefined;
+        this.groupId ??= params.get('groupId') ? Number(params.get('groupId')) : undefined;
+    }
+
+
+    private loadLookups(): void {
+        this.loader.show();
+        this.loading = true;
+
+        this.lookupService.loadLookups()
+            .pipe(
+                finalize(() => {
+                    this.loader.hide();
+                    this.loading = false;
+                }),
+                takeUntilDestroyed(this.destroyRef)
+            )
+            .subscribe(lookups => {
+                this.lookups = lookups;
+                this.loadRows();
+            });
+    }
+
+
     private loadRows(): void {
         this.loader.show();
         this.loading = true;
 
-        const ctxFilter: Record<string, any> = this.buildFilter();   // {} if none
+        const searchFilter = this.filter.length
+            ? toSearchFilter(this.filterBuilder.buildFilter(this.filter, [
+                { name: 'naming.risk_id_name' },
+                { name: 'naming.object_id_name' },
+                { name: 'naming.responsible_persons_id_names' },
+                { name: 'public_id' }
+            ]))
+            : {};
 
-        /*  Search filter from the global box */
-        let searchFilter: Record<string, any> = {};
-        if (this.filter.trim().length) {
-            const raw = this.filterBuilder.buildFilter(
-                this.filter,
-                [
-                    { name: 'naming.risk_id_name' },
-                    { name: 'naming.object_id_name' },
-                    { name: 'naming.responsible_persons_id_names' },
-                    { name: 'public_id' }
-                ]
-            );
-
-            // buildFilter() may return string | object | any[]
-            try {
-                if (typeof raw === 'string') {
-                    searchFilter = JSON.parse(raw);        // string -> object
-                } else if (Array.isArray(raw)) {
-                    searchFilter = { $or: raw };           // array -> wrap in $or
-                } else if (raw && typeof raw === 'object') {
-                    searchFilter = raw;                    // already an object
-                }
-            } catch (e) {
-                searchFilter = {};
-            }
-        }
-
-        /* 4 ▪ Merge filters (ignore empties, flatten nested $and) */
-        const parts: Record<string, any>[] = [];
-
-        const push = (part: Record<string, any>) => {
-            if (!part || !Object.keys(part).length) { return; }
-
-            if (part.$and && Array.isArray(part.$and)) {
-                part.$and.forEach(p => push(p));         // flatten
-            } else {
-                parts.push(part);
-            }
-        };
-
-        push(ctxFilter);
-        push(searchFilter);
-
-        const finalFilter =
-            parts.length > 1 ? { $and: parts } :
-                parts.length === 1 ? parts[0] : {};
-
-        /* 5 ▪ Call backend */
-        const params: CollectionParameters = {
-            filter: finalFilter,    
+        this.riskAssessmentService.getRiskAssessments({
+            filter: combineFilters(riskAssessmentScopeFilter(this.scope), searchFilter),
             page: this.page,
             limit: this.limit,
             sort: this.sort.name,
             order: this.sort.order
-        };
-
-        this.riskAssessmentService.getRiskAssessments(params)
+        })
             .pipe(finalize(() => {
                 this.loader.hide();
                 this.loading = false;
@@ -339,229 +384,13 @@ export class RiskAssessmentListComponent implements OnInit, OnChanges {
     }
 
 
+    private openAssessmentPage(action: RiskAssessmentPageAction, row: RiskAssessment): void {
+        const fromReport = this.context === 'REPORT';
 
-
-    /* ───── table events ───── */
-    onPageChange(p: number) { this.page = p; this.loadRows(); }
-    onPageSizeChange(l: number) { this.limit = l; this.page = 1; this.loadRows(); }
-    onSortChange(s: Sort) { this.sort = s; this.loadRows(); }
-    onSearchChange(search: string): void {
-        this.filter = search.trim();
-        this.page = 1;       // reset paging so the user sees results immediately
-        this.loadRows();
-    }
-
-    /* ───── look-ups ───── */
-    riskName(row: RiskAssessment): string {
-        return row.naming?.risk_id_name || '–';
-    }
-    implState(id: number) { return this.implStateMap.get(id) ?? id; }
-
-    responsible(row: RiskAssessment): string {
-        return row.naming?.responsible_persons_id_names || '–';
-    }
-
-    /* ───── colour helpers ───── */
-    private colour(maxImpact: number, lh: number): string {
-        if (!this.riskMatrixFlat.length || !maxImpact || !lh) { return GREY; }
-
-        const cell = this.riskMatrixFlat.find(
-            (c: any) => c.impact_value === maxImpact && c.likelihood_value === lh
-        );
-        const cls = cell ? this.riskClassMap.get(cell.risk_class_id) : undefined;
-        return cls?.color ?? GREY;
-    }
-
-    riskBeforeColour(row: RiskAssessment) {
-        return this.colour(
-            row.risk_calculation_before?.maximum_impact_value ?? 0,
-            row.risk_calculation_before?.likelihood_value ?? 0
-        );
-    }
-    riskAfterColour(row: RiskAssessment) {
-        return this.colour(
-            row.risk_calculation_after?.maximum_impact_value ?? 0,
-            row.risk_calculation_after?.likelihood_value ?? 0
-        );
-    }
-
-    riskBeforeValue(row: RiskAssessment) {
-        return (row.risk_calculation_before?.maximum_impact_value ?? 0) *
-            (row.risk_calculation_before?.likelihood_value ?? 0);
-    }
-    riskAfterValue(row: RiskAssessment) {
-        return (row.risk_calculation_after?.maximum_impact_value ?? 0) *
-            (row.risk_calculation_after?.likelihood_value ?? 0);
-    }
-
-    /* ───── actions ───── */
-    onEdit(row: RiskAssessment): void {
         this.activeModal.dismiss();
-        switch (this.ctx()) {
-            case 'RISK':
-                this.router.navigate(
-                    [`/isms/risks/${this.riskId}/risk-assessments/edit`, row.public_id],
-                    { state: { riskAssessment: row } });
-                return;
-
-            case 'OBJECT':
-                this.router.navigate(
-                    [`/isms/objects/${this.objectId}/risk-assessments/edit`, row.public_id],
-                    { state: { riskAssessment: row } });
-                return;
-
-            case 'GROUP':
-                this.router.navigate(
-                    [`/isms/object-groups/${this.groupId}/risk-assessments/edit`, row.public_id],
-                    { state: { riskAssessment: row } });
-                return;
-
-            case 'REPORT':
-                this.router.navigate(
-                    [`/isms/risk-assessments/edit`, row.public_id],
-                    { state: { riskAssessment: row, fromReport: true } }
-                );
-                return;
-
-            default:
-                this.router.navigate(
-                    ['/isms/risk-assessments/edit', row.public_id],
-                    { state: { riskAssessment: row } });
-        }
-    }
-
-
-    onDuplicate(row: RiskAssessment): void {
-        const ref = this.modal.open(DuplicateRiskAssessmentModalComponent, {
-            size: 'lg',
-            windowClass: 'dg-modal-window',
-            backdropClass: 'dg-modal-window-backdrop'
-        });
-        ref.componentInstance.ctx = this.ctx();    // OBJECT | GROUP | RISK
-        ref.componentInstance.item = row;
-        ref.componentInstance.objectSummaryLine = row.naming?.object_id_name ?? '';
-        ref.componentInstance.objectGroupName = this.objectGroupName ?? '';
-        ref.componentInstance.riskSummaryLine = this.riskSummaryLine ?? '';
-
-        ref.result.then(() => this.loadRows()).catch(() => {/* dismissed */ });
-    }
-
-
-    onView(row: RiskAssessment): void {
-        this.activeModal.dismiss();
-        switch (this.ctx()) {
-            case 'RISK':
-                this.router.navigate(
-                    [`/isms/risks/${this.riskId}/risk-assessments/view`, row.public_id],
-                    { state: { riskAssessment: row } });
-                return;
-
-            case 'OBJECT':
-                this.router.navigate(
-                    [`/isms/objects/${this.objectId}/risk-assessments/view`, row.public_id],
-                    { state: { riskAssessment: row } });
-                return;
-
-            case 'GROUP':
-                this.router.navigate(
-                    [`/isms/object-groups/${this.groupId}/risk-assessments/view`, row.public_id],
-                    { state: { riskAssessment: row } });
-                return;
-
-            case 'REPORT':
-                this.router.navigate(
-                    [`/isms/risk-assessments/view`, row.public_id],
-                    { state: { riskAssessment: row, fromReport: true } }
-                );
-                return;
-
-            default:
-                this.router.navigate(
-                    ['/isms/risk-assessments/view', row.public_id],
-                    { state: { riskAssessment: row } });
-        }
-    }
-
-
-    /* ───── DELETE helper ───── */
-    onDelete(row: RiskAssessment): void {
-
-        const ref = this.modal.open(CoreDeleteConfirmationModalComponent, {
-            size: 'lg',
-            windowClass: 'dg-modal-window',
-            backdropClass: 'dg-modal-window-backdrop'
-        });
-        ref.componentInstance.title = 'Delete Risk-Assessment';
-        ref.componentInstance.item = row;
-        ref.componentInstance.itemType = 'Risk-Assessment';
-        ref.componentInstance.itemName = `#${row.public_id}`;
-
-        ref.result.then(result => {
-            if (result !== 'confirmed') { return; }
-
-            this.loader.show();
-            this.riskAssessmentService
-                .deleteRiskAssessment(row.public_id!)
-                .pipe(finalize(() => this.loader.hide()))
-                .subscribe({
-                    next: () => { this.toast.success('Deleted'); this.loadRows(); },
-                    error: err => this.toast.error(err?.error?.message)
-                });
-        }).catch(() => { /* dismissed */ });
-    }
-
-    private ctx(): 'RISK' | 'OBJECT' | 'GROUP' | 'REPORT' | 'NONE' {
-        if (this.riskId) { return 'RISK'; }
-        if (this.objectId) { return 'OBJECT'; }
-        if (this.groupId) { return 'GROUP'; }
-        if (this.assessmentIds) return 'REPORT';
-        return 'NONE';
-    }
-
-
-    onAddAssessment(): void {
-        if (this.objectId) {
-            this.router.navigate(
-                ['/isms/objects', this.objectId, 'risk-assessments', 'add'],
-            );
-        } else if (this.riskId) {
-            this.router.navigate(
-                ['/isms/risks', this.riskId, 'risk-assessments', 'add'],
-                { state: { riskName: this.riskSummaryLine } }
-            );
-        } else if (this.groupId) {
-            this.router.navigate(
-                ['/isms/object-groups', this.groupId, 'risk-assessments', 'add'],
-                { state: { objectGroupName: this.objectGroupName } }
-            );
-        }
-
-
-        else {
-            this.router.navigate(['/isms/risk-assessments/add']);
-        }
-    }
-
-    isEditable(item: RiskAssessment): boolean {
-        // If viewing from Group then always editable
-        if (this.groupId) return true;
-
-        if (this.riskId) return true;
-
-        // If not OBJECT_GROUP then editable
-        return item?.object_id_ref_type !== 'OBJECT_GROUP' && this.objectId !== undefined;
-    }
-
-    showInheritedBadge(item: RiskAssessment): boolean {
-        // Show badge only if OBJECT_GROUP and NOT coming from Group context
-        return item?.object_id_ref_type === 'OBJECT_GROUP' && !this.groupId && this.objectId !== undefined;
-    }
-
-
-    /**
-     * Wrapper for getTextColorBasedOnBackground to make it accessible in the template.
-     */
-    public getTextColor(color: string): string {
-        return getTextColorBasedOnBackground(color);
+        this.router.navigate(
+            riskAssessmentPageCommands(this.context, this.scope, action, row.public_id),
+            { state: fromReport ? { riskAssessment: row, fromReport } : { riskAssessment: row } }
+        );
     }
 }

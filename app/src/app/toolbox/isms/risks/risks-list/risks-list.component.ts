@@ -38,6 +38,7 @@ import { CollectionParameters } from 'src/app/services/models/api-parameter';
 import { Column, Sort, SortDirection } from 'src/app/layout/table/table.types';
 import { ExtendableOptionService } from '../../services/extendable-option.service';
 import { OptionType } from '../../models/option-type.enum';
+import { RISK_PAGE_RIGHTS } from '../../utils/isms-rights.utils';
 import { ExtendableOption } from 'src/app/framework/models/object-group.model';
 
 @Component({
@@ -69,6 +70,10 @@ export class RisksListComponent implements OnInit {
   public selectedRisks: Risk[] = [];
 
   public categoryOptions: ExtendableOption[] = [];
+
+  public readonly viewRights = ['base.isms.risk.view', ...RISK_PAGE_RIGHTS];
+  public readonly addRights = ['base.isms.risk.add', ...RISK_PAGE_RIGHTS];
+  public readonly editRights = ['base.isms.risk.edit', ...RISK_PAGE_RIGHTS];
 
 
   // Table options
@@ -190,10 +195,10 @@ export class RisksListComponent implements OnInit {
  * Load category options from backend
  */
   private loadCategoryOptions(): void {
-    this.extendableOptionService.getExtendableOptionsByType(OptionType.RISK)
+    this.extendableOptionService.getOptionLabelsByType(OptionType.RISK)
       .subscribe({
-        next: (res) => {
-          this.categoryOptions = res.results || [];
+        next: (options) => {
+          this.categoryOptions = options;
         },
         error: (err) => {
           this.toast.error(err?.error?.message);

@@ -147,7 +147,7 @@ export class ObjectActionsComponent implements OnDestroy {
                 this.objectService.deleteObject(publicID).pipe(takeUntil(this.subscriber), finalize(() => this.loaderService.hide()))
                 .subscribe({
                     next: () => {
-                        this.toastService.success(`Object ${ this.renderResult.object_information.object_id } was deleted succesfully!`);
+                        this.toastService.success(`Object ${ this.renderResult.object_information.object_id } was deleted successfully!`);
                         this.router.navigate(['/framework/object/type/' + this.renderResult.type_information.type_id]);
                         this.sidebarService.updateTypeCounter(this.renderResult.type_information.type_id);
                     },

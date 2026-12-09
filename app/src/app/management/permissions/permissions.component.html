@@ -1,0 +1,19 @@
+<h1>{{title}} <small class="text-muted">{{description}}</small></h1>
+<hr/>
+<cmdb-table [id]="'user-right-table'" [columns]="columns" [items]="rights()" [totalItems]="totalRights()"
+            [page]="params().page" [pageSize]="params().limit"
+            [searchEnabled]="false" [emptyMessage]="'Permissions could not be loaded'" [stateEnabled]="false"
+            (pageChange)="onPageChange($event)" (pageSizeChange)="onPageSizeChange($event)"
+            (sortChange)="onSortChange($event)">
+</cmdb-table>
+
+<!-- Table templates -->
+<ng-template #groupsRightTemplate let-item="item">
+  <cmdb-permission-table-groups-cell [right]="item"></cmdb-permission-table-groups-cell>
+</ng-template>
+
+
+<app-loading-popup 
+  [isVisible]="isLoading$ | async"
+  message="We're Processing the Data..."
+></app-loading-popup>
