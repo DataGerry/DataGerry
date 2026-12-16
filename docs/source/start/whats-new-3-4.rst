@@ -14,8 +14,8 @@ check when you update.
 
    **Cloud:** 3.4 is released (December 2026); your subscription already runs it.
 
-   **Self-hosted:** the 3.4 release for Community and licensed installations has **not happened
-   yet** and will follow. Until then self-hosted installations run 3.3, and nothing on this page
+   **Self-hosted:** the 3.4 release for Community and licensed installations is **planned for
+   early 2027**. Until then self-hosted installations run 3.3, and nothing on this page
    applies to them. :doc:`editions` explains the release schedule.
 
 3.4 contains the two earlier cloud releases, 3.3.1 (start assistant) and 3.3.2 (ISMS control
@@ -49,6 +49,11 @@ The **Rights** of user groups still decide which menus, pages and functions a us
 Access & Data Rules decide which objects and fields they may work with. Objects of a type that no
 assignment names are visible to administrators only.
 
+.. figure:: ../img/access/access_overview.png
+   :width: 800
+
+   **Settings → Access & Data Rules** with its five tabs.
+
 The concept is explained in :doc:`../concepts/access-rules`; how to set up roles, assignments and
 field rules is in :doc:`../guides/access-and-data-rules`. What happens to your existing type ACLs
 on update is described in `Upgrading from 3.3`_.
@@ -62,6 +67,11 @@ On an empty workspace the start assistant lets you combine one or more **best pr
 models**, suggests models from what you want to achieve, imports a data model file instead, and
 can reset the workspace to start over. In the cloud it also shows your plan. The previous
 assistant, which created a data model from industries and data categories, is gone.
+
+.. figure:: ../img/dg_assistant/assistant_models.png
+   :width: 800
+
+   The start assistant: choose one or more best practice models.
 
 To create a data model file, use the new **Toolbox → Exporter → Export Data Model**: it exports
 types, categories, section templates and relation definitions — no objects.
@@ -78,6 +88,11 @@ Annex A, NIST SP 800-53, NIST CSF 2.0, the EU NIS2 requirements and several BSI 
 catalog in the OSCAL view, import it, and its controls become ISMS controls you can assess and
 report on. Importing the same catalog again adds new controls and updates existing ones. See
 :doc:`../guides/isms-control-catalogs`.
+
+.. figure:: ../img/isms/catalogs_oscal_overview.png
+   :width: 800
+
+   NIST SP 800-53 in the OSCAL view.
 
 Also in the ISMS: the risk matrix is no longer reset when DataGerry restarts, and risk assessment
 dates are stored as real dates.
@@ -112,6 +127,11 @@ New field types: Person, Link and Icon
 * **Link** stores a web address (``http://`` or ``https://``) and shows it as a clickable link.
 * **Icon** stores a small image (PNG, JPEG, GIF, WebP or ICO, up to 2 MB), which DataGerry scales
   down to at most 128 pixels.
+
+.. figure:: ../img/types/field_person_object.png
+   :width: 800
+
+   Person fields in the object view.
 
 See :doc:`../reference/field-types`.
 

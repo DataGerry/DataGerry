@@ -9,8 +9,8 @@ to track and their fields, and DataGerry keeps the records, their relationships 
 .. admonition:: Release status
    :class: edition
 
-   **DataGerry 3.4 is released in the cloud.** The **self-hosted 3.4 release has not happened yet**:
-   self-hosted installations run 3.3 until it is out. :doc:`start/whats-new-3-4` lists what is new;
+   **DataGerry 3.4 is released in the cloud.** The **self-hosted 3.4 release follows in early 2027**:
+   until then self-hosted installations run 3.3. :doc:`start/whats-new-3-4` lists what is new;
    pages about 3.4 features carry the badge |since-340|.
 
 This documentation is organised by what you are trying to do.

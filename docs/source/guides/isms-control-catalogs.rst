@@ -137,6 +137,11 @@ The list has search, paging and these columns:
 
 Below the table, a line credits the viewer and the copyright holders of the catalog content.
 
+.. figure:: ../img/isms/catalogs_list.png
+   :width: 800
+
+   The catalog list with two imported catalogs.
+
 Browse a catalog in the OSCAL view
 ==================================
 
@@ -144,6 +149,11 @@ Click a catalog title or the **View catalog** icon. The page shows the catalog t
 **Back**, **Download** and **New Tab** buttons. Below that is a line with the publisher, version,
 number of controls and license. The viewer fills the rest of the page. **New Tab** opens the same
 viewer full-screen in a separate browser tab.
+
+.. figure:: ../img/isms/catalogs_oscal_overview.png
+   :width: 800
+
+   A catalog in the OSCAL view: the overview.
 
 The viewer has a navigation pane on the left, with a **Search controls** box. It lists:
 
@@ -163,6 +173,16 @@ A control page shows the control's label and title, then one block for each part
 filled into the text as ``[Assignment: …]`` or ``[Selection: …]``. The page also lists the
 control's **Properties**, its links to related controls and resources, and its **Control
 Enhancements**. A withdrawn control is marked **Withdrawn** ("This control has been withdrawn.").
+
+.. figure:: ../img/isms/catalogs_oscal_family.png
+   :width: 800
+
+   A control family with its controls.
+
+.. figure:: ../img/isms/catalogs_oscal_control.png
+   :width: 800
+
+   A control with its statement and parameters.
 
 **Download** (or **Download OSCAL JSON** in the list) saves the catalog as an OSCAL JSON file.
 You can use that file in other OSCAL tools.

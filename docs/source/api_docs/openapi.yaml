@@ -37,8 +37,8 @@ info:
         reached with the cloud API key (in the cloud most of them are reserved to the DataGerry web interface).
 
         **New after 3.3.0**: operations marked so (and with `x-since`) were added after release 3.3.0. This
-        specification describes DataGerry 3.4, which is released in the cloud. The self-hosted 3.4 release has
-        not happened yet: self-hosted installations run 3.3 and do not offer these operations until it is out.
+        specification describes DataGerry 3.4, which is released in the cloud. The self-hosted 3.4 release is
+        planned for early 2027: until then self-hosted installations run 3.3 and do not offer these operations.
         <br><br><hr>
     version: "3.4.0"
     license:

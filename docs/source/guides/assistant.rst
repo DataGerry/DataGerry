@@ -81,6 +81,11 @@ trial**, marked **All Pro features in trial**) shows what was detected: **Deploy
 the days left. Tenant and plan come from the Service Portal; no license activation is
 needed in the cloud. Click **Get started**.
 
+.. figure:: ../img/dg_assistant/assistant_welcome.png
+   :width: 800
+
+   **Welcome** in the cloud.
+
 Your plan
 ---------
 
@@ -111,6 +116,11 @@ kept after the trial, and **Choose a plan in the Service Portal** opens the port
 plan cannot be loaded, the assistant says so and you can continue anyway. See
 :doc:`../cloud/subscriptions`.
 
+.. figure:: ../img/dg_assistant/assistant_plan.png
+   :width: 800
+
+   **Your plan** with the Pro features of the plan.
+
 Data model
 ----------
 
@@ -135,6 +145,11 @@ start with an empty data model.
    Once a data model is set up, you can't come back to this step to change it. To use
    different models later, open the assistant again and reset the workspace.
 
+.. figure:: ../img/dg_assistant/assistant_models.png
+   :width: 800
+
+   **Data model** with two best practice models ticked.
+
 Review
 ------
 
@@ -143,6 +158,11 @@ features**, **Data model** and the number of **New types**. **Change** next to a
 returns to the step that sets it. Click **Set up now**: a progress line shows the data
 model being created. If it fails, the error is shown and nothing is created; you can
 change your choice and try again.
+
+.. figure:: ../img/dg_assistant/assistant_review.png
+   :width: 800
+
+   **Review** (*Ready to set up*) before **Set up now**.
 
 .. _assistant-models-anchor:
 
@@ -158,6 +178,11 @@ category. Tick as many cards as you need.
 of the previous assistant it was built from, every category with its types (expand a type
 to see its sections and fields, and which types a reference field points to) and its
 relations. **Select this model** adds it to your selection.
+
+.. figure:: ../img/dg_assistant/assistant_model_details.png
+   :width: 600
+
+   The details of a model (top part).
 
 Models are combined by name: a type, category, section template or relation that several
 selected models contain — such as *Company*, *Person* or *Room* — is created only once.
@@ -296,6 +321,11 @@ categories they create and how many types they share (created once):
 The button **Select 3 models** (with the matching number) replaces your current selection with the recommended
 models. A model you cannot apply is marked **Subscription** and left out. The
 recommendation is a starting point — adjust the selection afterwards.
+
+.. figure:: ../img/dg_assistant/assistant_which_models.png
+   :width: 800
+
+   **Which models do I need?** with a use case chosen.
 
 .. _assistant-import-anchor:
 

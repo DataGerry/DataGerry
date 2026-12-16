@@ -167,6 +167,11 @@ Basic controls
        Not available in relations.
      - **Default icon** instead of a default value. No regex or placeholder.
 
+.. figure:: ../img/types/field_link_icon_object.png
+   :width: 800
+
+   Two Icon and two Link fields in the object view (test data).
+
 Special controls
 ----------------
 
@@ -197,6 +202,11 @@ Special controls
        :doc:`../guides/locations`.
      - **Label**, **Selectable as location** (whether objects of this type can be the parent of
        other objects). No required, description or default value.
+
+.. figure:: ../img/types/field_person_object.png
+   :width: 800
+
+   Person fields in the object view: one empty, one naming a person (test data).
 
 Locked fields
 =============

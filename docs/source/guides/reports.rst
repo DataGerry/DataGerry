@@ -68,6 +68,11 @@ Click **Add**. The form has four numbered parts:
 **What this report shows** describes the report in one sentence (**Copy** puts it on the
 clipboard), and **Summary** lists your choices. Click **Save**. The report appears in the list.
 
+.. figure:: ../img/reports/reports_create_34.png
+   :width: 800
+
+   The report form in 3.4.
+
 .. admonition:: Cloud and self-hosted
    :class: edition
 

@@ -88,6 +88,12 @@ object ACLs of the user's group (see :doc:`access-control`), if you hold
 ``base.framework.type.edit``. In 3.4 it lists the **Access & Data Rules assignments** of
 each of the user's groups instead, if you hold ``base.access.view``.
 
+.. figure:: ../img/users/user_edit_groups.png
+   :width: 800
+
+   A cloud user in 3.4: the multi-select **Groups** with a second group added (not yet saved),
+   and the assignments of the saved group. The email address is blurred.
+
 To change a password, use the key icon in the user list or **Change Password?** on
 the user's own page. Passwords of LDAP users are managed in the directory and cannot
 be changed in DataGerry.
@@ -151,7 +157,13 @@ Create a group
 .. figure:: ../img/user_groups/user_groups_create.png
    :width: 600
 
-   The form for a new user group.
+   The form for a new user group in 3.3.
+
+.. figure:: ../img/user_groups/user_groups_edit_assignments.png
+   :width: 800
+
+   A group in 3.4: its **Permissions**, its **Users** and its Access & Data Rules assignments
+   (test data).
 
 Delete a group
 --------------
@@ -227,6 +239,17 @@ right below it:
 
 **Settings → Rights** (3.4: **Settings → System → Permissions**) lists every right with
 its description, its level (3.3 only) and the groups that hold it. The full list is also in :doc:`../reference/rights`.
+
+.. figure:: ../img/user_groups/settings_menu.png
+   :width: 250
+
+   The Settings menu in 3.4 (cloud): **Access & Data Rules** and **Permissions** under
+   **System**.
+
+.. figure:: ../img/user_groups/permissions_list.png
+   :width: 800
+
+   **Permissions** in 3.4: each right with its description and the number of groups holding it.
 
 Minimum rights for the web interface
 ------------------------------------

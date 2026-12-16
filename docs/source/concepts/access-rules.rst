@@ -52,8 +52,15 @@ objects an assignment of one of their groups gives them for **Edit**.
 that an assignment of one of their groups names. A Type no assignment names is visible to the
 administrators only — its objects, and the Type itself, are hidden from everyone else.
 
+.. figure:: ../img/access/access_object_explain.png
+   :width: 700
+
+   Deny by default: the *user* group has no assignment for this server, so it has no access.
+
 **The Administrator group** holds every access without any assignment: every operation on every
-Type, every regular field and every field class. It cannot be given assignments. The only fields
+Type, every regular field and every field class. You cannot create assignments for it. An
+assignment that the upgrade to 3.4 translated from an old type ACL may still name it in the list;
+it has no effect and can be deleted. The only fields
 an administrator cannot write are fields of the built-in class ``system`` (see `Field classes`_).
 
 The running example
@@ -453,6 +460,12 @@ History, explanation and preview
 * **Preview** counts, before you save an assignment or a rule, the objects it would give the group,
   per Type, with examples, what the group gains and loses and warnings such as *The scope matches no
   object*. It counts only objects you may view yourself.
+
+.. figure:: ../img/access/access_explanation.png
+   :width: 800
+
+   An explanation: the user's group, the two assignments for the object's Type — one applies, one
+   does not — and the result per action (test data).
 
 Who may change the rules
 ========================

@@ -129,6 +129,11 @@ a person and use the **Person Groups** panel of its object page to add the perso
 remove it. While the person sync is switched on, the groups mirrored from user groups follow
 the user groups: their name and the memberships of mirrored persons are changed there, not here.
 
+.. figure:: ../img/persons/persons_object_view.png
+   :width: 800
+
+   A person in 3.4: an object with the person fields and the **Person Groups** panel.
+
 Access to persons
 -----------------
 

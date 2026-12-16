@@ -164,8 +164,8 @@ Self-hosted installations (Community and licensed) get them with the next major 
 .. admonition:: Current status
    :class: edition
 
-   **3.4 is released in the cloud** (December 2026). **The self-hosted 3.4 release has not happened
-   yet** — self-hosted installations run 3.3 until it is out. See :doc:`whats-new-3-4`.
+   **3.4 is released in the cloud** (December 2026). **The self-hosted 3.4 release is planned for
+   early 2027** — until then self-hosted installations run 3.3. See :doc:`whats-new-3-4`.
 
 .. list-table::
    :header-rows: 1
@@ -185,7 +185,7 @@ Self-hosted installations (Community and licensed) get them with the next major 
      - Cloud
      - ISMS control catalogs and the OSCAL view. See :doc:`../guides/isms-control-catalogs`.
    * - 3.4
-     - Cloud: released. Self-hosted: not yet released.
+     - Cloud: released December 2026. Self-hosted: planned for early 2027.
      - Everything from 3.3.1 onwards and the new rights system, *Access & Data Rules*. See
        :doc:`whats-new-3-4`.
 

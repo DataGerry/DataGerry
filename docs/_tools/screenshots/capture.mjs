@@ -1,6 +1,6 @@
 /**
- * Regenerates the DataGerry 3.3 documentation screenshots from a running
- * DataGerry instance with sample data (see README.md).
+ * Regenerates the DataGerry 3.3 and 3.4 documentation screenshots from a
+ * running DataGerry instance with sample data (see README.md).
  *
  * Usage
  *   npm i playwright-core
@@ -12,10 +12,11 @@
  * so `cp -r out/* ../../source/img/` puts every file in place.
  *
  * Safety
- *   The script is read-only. Every request other than GET/HEAD/OPTIONS and the
- *   login call is aborted by a route guard and printed as BLOCKED, so even an
- *   accidental click on Save cannot change the instance. Forms and dialogs are
- *   only opened (and sometimes filled in) for the shot; nothing is submitted.
+ *   The script is read-only. Every request other than GET/HEAD/OPTIONS, the
+ *   login call and the dry-run routes in PREVIEW_POSTS is aborted by a route
+ *   guard and printed as BLOCKED, so even an accidental click on Save cannot
+ *   change the instance. Forms and dialogs are only opened (and sometimes
+ *   filled in) for the shot; nothing is submitted.
  */
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
@@ -25,12 +26,27 @@ const BASE = (process.env.DG_BASE || 'http://127.0.0.1:4200').replace(/\/$/, '')
 const USER = process.env.DG_USER;
 const PASS = process.env.DG_PASS;
 const SUBSCRIPTION = process.env.DG_SUBSCRIPTION || '';
-const EXEC = process.env.CHROMIUM
-  || `${process.env.HOME}/.cache/ms-playwright/chromium-1234/chrome-linux64/chrome`;
+// Without CHROMIUM, playwright-core uses the browser `npx playwright-core install chromium` installed.
+const EXEC = process.env.CHROMIUM || undefined;
+const LOCALE = process.env.LOCALE || 'en-US';
 const OUT = process.env.OUT || 'out';
 const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null;
 const STATE = process.env.STATE || '';   // optional file to cache the login between runs
+// Optional regular expression: text and input values matching it are blurred in every shot
+// (e.g. names of real people in a shared test system). Keep the expression out of the repository.
+const MASK = process.env.DG_MASK || '';
 if (!USER || !PASS) { console.error('Set DG_USER and DG_PASS'); process.exit(1); }
+
+// POST routes that only judge or preview and write nothing (checked in the 3.4 code, see README):
+// the guard lets them through so check and preview results can be shown.
+const PREVIEW_POSTS = [
+  /\/access\/assignments\/check$/,          // assignment dialog: Check conditions
+  /\/access\/assignments\/simulate$/,       // assignment dialog / list: Preview
+  /\/access\/rules\/check$/,                // rule wizard: review step (dry run + simulation)
+  /\/access\/field_rules\/check$/,          // field rule dialog: Check rule
+  /\/access\/field_protection\/regex_test$/, // field protection dialog: Test the pattern
+  /\/start_assistant\/models\/preview$/,     // start assistant: what a model selection would create
+];
 
 // Public IDs of sample data used by the shots. Override with DG_IDS='{"server":12,...}'.
 const ID = {
@@ -55,7 +71,7 @@ const ID = {
 
 const log = [];
 const browser = await chromium.launch({ executablePath: EXEC, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
-const ctxOpts = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, locale: 'en-GB', timezoneId: 'Europe/Berlin' };
+const ctxOpts = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, locale: LOCALE, timezoneId: 'Europe/Berlin' };
 let ctx = await browser.newContext(STATE && fs.existsSync(STATE) ? { ...ctxOpts, storageState: STATE } : ctxOpts);
 // The closed notification drawer sits right of the viewport and casts a shadow
 // over the right edge of every page; toasts would cover the content.
@@ -72,11 +88,14 @@ function guard(p) {
   p.route('**/*', route => {
     const r = route.request();
     if (['GET', 'HEAD', 'OPTIONS'].includes(r.method()) || /\/auth\/login\/?$/.test(r.url())) return route.continue();
+    const url = r.url().split('?')[0];
+    if (r.method() === 'POST' && PREVIEW_POSTS.some(re => re.test(url))) return route.continue();
     console.log(`     BLOCKED ${r.method()} ${r.url()}`);
     return route.abort();
   });
 }
 const sleep = ms => page.waitForTimeout(ms);
+const reEscape = t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 async function settle(ms = 1500) {
   await page.waitForLoadState('networkidle').catch(() => {});
   await sleep(ms);
@@ -95,17 +114,29 @@ function file(name) {
   fs.mkdirSync(path.dirname(f), { recursive: true });
   return f;
 }
+/** Blurs text and input values matching DG_MASK. */
+async function maskText() {
+  if (!MASK) return;
+  await page.evaluate(src => {
+    const re = new RegExp(src);
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) if (re.test(n.textContent)) n.parentElement.style.filter = 'blur(6px)';
+    document.querySelectorAll('input, textarea').forEach(i => { if (re.test(i.value)) i.style.filter = 'blur(6px)'; });
+  }, MASK).catch(() => {});
+}
 /** Screenshot: target = locator (element), array of locators (union box), or nothing (viewport). */
 async function snap(name, target, { pad = 0, maxHeight = 0, hover = false } = {}) {
   if (!hover) await parkMouse();
   await clearToasts();
+  await maskText();
   await sleep(300);
   if (!target) return page.screenshot({ path: file(name) });
   const locs = Array.isArray(target) ? target : [target];
   // Grow the viewport to the whole document instead of scrolling, so the fixed
   // navigation bar never covers the top of a tall element.
+  const vp = page.viewportSize();
   const docH = await page.evaluate(() => Math.max(document.documentElement.scrollHeight, document.body.scrollHeight));
-  const grown = docH > 900;
+  const grown = docH > vp.height;
   if (grown) { await page.setViewportSize({ width: 1440, height: Math.min(docH + 20, 5000) }); await sleep(700); }
   await page.evaluate(() => window.scrollTo(0, 0));
   try {
@@ -119,7 +150,7 @@ async function snap(name, target, { pad = 0, maxHeight = 0, hover = false } = {}
     if (maxHeight) y1 = Math.min(y1, y0 + maxHeight);
     await page.screenshot({ path: file(name), clip: { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } });
   } finally {
-    if (grown) { await page.setViewportSize({ width: 1440, height: 900 }); await sleep(300); }
+    if (grown) { await page.setViewportSize(vp); await sleep(300); }
   }
 }
 const content = () => page.locator('#content');
@@ -139,6 +170,7 @@ async function step(name, fn) {
   catch (e) { const m = e.message.split('\n')[0].slice(0, 200); log.push(`FAIL ${name}: ${m}`); console.log(`FAIL ${name}: ${m} (at ${page.url().replace(BASE, '')})`);
     await page.screenshot({ path: file(`_fail/${name.replace(/\//g, '_')}.png`) }).catch(() => {}); }
   await page.keyboard.press('Escape').catch(() => {});
+  await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
 }
 
 async function login() {
@@ -153,7 +185,7 @@ async function login() {
   if (await page.locator('ng-select').count()) {
     await page.locator('ng-select').click();
     const opt = SUBSCRIPTION
-      ? page.locator('.ng-option', { hasText: new RegExp('^\\s*' + SUBSCRIPTION + '\\s*$', 'i') })
+      ? page.locator('.ng-option', { hasText: new RegExp('^\\s*' + reEscape(SUBSCRIPTION) + '\\s*$', 'i') })
       : page.locator('.ng-option');
     await opt.first().click();
     await page.getByRole('button', { name: /proceed/i }).click();
@@ -190,7 +222,7 @@ await step('cloud/sign_in', async () => {
     // The credentials are no longer on screen once the picker shows.
     if (await p.locator('input[formcontrolname="username"]').count()) throw new Error('login form still visible');
     await p.locator('ng-select').click(); await p.waitForTimeout(400);
-    await p.locator('.ng-option', { hasText: new RegExp('^\\s*' + (SUBSCRIPTION || '.') + '\\s*$', 'i') }).first().click();
+    await p.locator('.ng-option', { hasText: new RegExp('^\\s*' + (SUBSCRIPTION ? reEscape(SUBSCRIPTION) : '.') + '\\s*$', 'i') }).first().click();
     await p.waitForTimeout(500); await p.mouse.move(1435, 895);
     await shotForm('cloud/cloud_select_subscription.png');
   } finally { await c.close(); }
@@ -875,6 +907,262 @@ await step('types/first_cmdb', async () => {
   }
   await page.locator('#content h1, #content h2').first().click().catch(() => {});
   await snap('types/first_cmdb_content_step.png', content(), { maxHeight: 900 });
+});
+
+// ================================================================== 3.4 shots
+// Most 3.4 shots use the "Medium" sample data; the groups marked [ADR] need a
+// subscription with Access & Data Rules test data (user groups, scope roles,
+// assignments and field rules named "ADR ..."; on the becon test system that is
+// "small"). See README.md.
+const ID34 = {
+  location: 1076,               // a location object for the "Within a location" condition (Medium: Berlin)
+  server: 1144,                 // a server object for "Who may do what here?" (Medium)
+  person: 1259,                 // a person object (Medium)
+  adrGroup: 'ADR Teamleiter',   // [ADR] a user group with two assignments, one with a condition
+  adrGroupId: 7,
+  adrAssignment: 7,             // [ADR] an assignment with a field condition
+  adrFieldRule: 'adr-bearbeitung', // [ADR] a field rule that stamps the editor and the time
+  adrUser: 'ADR teamlead',      // [ADR] a member of adrGroup, for the explanation
+  adrServer: 12,                // [ADR] a server object the explanation is asked for
+  adrServerType: 20,            // [ADR] the server type, with a Person field
+  linkIcon: 52,                 // [ADR] an object of a type with Link and Icon fields
+  ...JSON.parse(process.env.DG_IDS34 || '{}'),
+};
+const ADR = '/settings/access-data-rules';
+/** Opens an ng-select, types into it and picks the first option containing the text. */
+async function choose(select, text) {
+  await select.click(); await sleep(300);
+  await select.locator('input').first().fill(text); await sleep(800);   // fill: a multi-select keeps the last search text
+  await page.locator('.ng-dropdown-panel .ng-option', { hasText: text }).first().click(); await sleep(500);
+}
+/** Taller viewport, so a dialog with a scrolling body shows all of it. */
+const tall = h => page.setViewportSize({ width: 1440, height: h }).then(() => sleep(600));
+const blurFocus = () => page.evaluate(() => document.activeElement?.blur());
+
+// ---- Access & Data Rules: overview, dialogs, check and preview
+await step('access/overview', async () => {   // [ADR]
+  await go(`${ADR}/assignments`);
+  await choose(content().locator('ng-select').first(), ID34.adrGroup); await settle(1200);
+  await snap('access/access_overview.png', content());
+});
+await step('access/field_protection', async () => {
+  await go(`${ADR}/field-protection`);
+  await content().locator('table').first().locator('xpath=preceding::input[1]').fill('Hostname'); await settle(1500);
+  await tall(1300);
+  await content().locator('table tbody tr', { hasText: 'dg-interface-host' }).first().locator('td').last().locator('button, a, svg').first().click(); await settle(1200);
+  for (const t of ['Audit relevant', 'Required']) await modal().locator('label.app-toggle', { hasText: t }).click();
+  await modal().locator('input[placeholder^="e.g. ^srv"]').fill('^[a-z0-9-]+$');
+  await modal().locator('textarea').first().fill('srv-ful-01\nSRV_01');
+  await modal().getByRole('button', { name: /^Test$/ }).click(); await settle(1500);   // POST regex_test (dry run)
+  await blurFocus();
+  await snap('access/access_field_protection.png', modal());
+  await closeModal();
+});
+await step('access/field_class', async () => {
+  await go(`${ADR}/field-classes`);
+  await content().getByRole('button', { name: /Add field class/ }).click(); await settle(1000);
+  await modal().locator('input').first().fill('compliance');
+  await modal().locator('textarea').first().fill('Fields of the ISO 27001 check; only the security team sets them.');
+  await blurFocus();
+  await snap('access/access_field_class.png', modal());
+  await closeModal();
+});
+await step('access/scope_role', async () => {
+  await go(`${ADR}/scope-roles`);
+  await tall(1250);
+  await content().getByRole('button', { name: /Add scope role/ }).click(); await settle(1000);
+  await modal().locator('input').first().fill('operator');
+  await modal().locator('textarea').first().fill('Views and creates servers and switches.');
+  const types = modal().locator('ng-select').first();
+  await choose(types, 'Server'); await choose(types, 'Switch'); await page.keyboard.press('Escape');
+  for (const op of ['View', 'Create']) await modal().locator('label', { hasText: new RegExp('^\\s*' + op + '\\b') }).first().click();
+  await modal().locator('label.app-toggle', { hasText: 'Write all regular fields' }).click();
+  await blurFocus();
+  await snap('access/access_scope_role.png', modal());
+  await closeModal();
+});
+await step('access/assignment', async () => {   // [ADR]
+  await go(`${ADR}/assignments`);
+  await tall(1300);
+  await content().locator(`[title="Edit assignment ${ID34.adrAssignment}"]`).click(); await settle(1500);
+  await modal().getByRole('button', { name: /Check conditions/ }).click(); await settle(1500);   // POST assignments/check (dry run)
+  await blurFocus();
+  await snap('access/access_assignment.png', modal());
+  await modal().getByRole('button', { name: /^Preview$/ }).click(); await settle(2500);           // POST assignments/simulate (dry run)
+  await snap('access/access_preview.png', modal());
+  await page.keyboard.press('Escape'); await sleep(600);
+  await closeModal();
+});
+await step('access/field_rule', async () => {   // [ADR]
+  await go(`${ADR}/field-rules`);
+  await tall(1500);
+  await content().locator(`[title="Edit ${ID34.adrFieldRule}"]`).click(); await settle(1500);
+  await modal().getByRole('button', { name: /Check rule/ }).click(); await settle(1500);           // POST field_rules/check (dry run)
+  await blurFocus();
+  await snap('access/access_field_rule.png', modal());
+  await closeModal();
+});
+await step('access/explanation', async () => {   // [ADR]
+  await go(`${ADR}/explanation`);
+  await choose(content().locator('ng-select').nth(0), ID34.adrUser);
+  await choose(content().locator('ng-select').nth(1), String(ID34.adrServer));
+  await page.keyboard.press('Escape');
+  await content().getByRole('button', { name: /^Explain$/ }).click(); await settle(2000);
+  await snap('access/access_explanation.png', content(), { maxHeight: 1000 });
+});
+await step('access/object_explain', async () => {
+  await go(`/framework/object/view/${ID34.server}`);
+  await page.locator('[title="Who may do what here?"]').first().click(); await settle(2000);
+  await snap('access/access_object_explain.png', modal());
+  await closeModal();
+});
+await step('access/history', async () => {   // [ADR]
+  await go(`${ADR}/history`);
+  await wide(true);
+  await snap('access/access_history.png', content(), { maxHeight: 820 });
+  await wide(false);
+});
+
+// ---- Rule wizard: every step of the example rule, cancelled on the review step
+await step('access/rule_wizard', async () => {
+  await go(`${ADR}/assignments`);
+  await content().getByRole('button', { name: /Rule wizard/ }).click(); await settle(1500);
+  const next = async () => { await modal().getByRole('button', { name: /^Next/ }).click(); await settle(1200); };
+  const shot = async n => { await blurFocus(); await snap(`access/rule_wizard_${n}.png`, modal()); };
+  await modal().locator('input').first().fill('operator');
+  await modal().locator('textarea').nth(0).fill('Views and creates servers and switches.');
+  await modal().locator('textarea').nth(1).fill('The team records new hardware at its own site.');
+  await shot('1_name');
+  await next();
+  await choose(modal().locator('ng-select').first(), 'User'); await page.keyboard.press('Escape');
+  await shot('2_group');
+  await next();
+  for (const op of ['View', 'Create']) await modal().locator('label', { hasText: new RegExp('^\\s*' + op + ':') }).first().click();
+  const types = modal().locator('ng-select').last();
+  await choose(types, 'Server'); await choose(types, 'Switch'); await page.keyboard.press('Escape');
+  await shot('3_access');
+  await next();
+  await modal().locator('label', { hasText: /Only matching objects/ }).first().click(); await sleep(400);
+  await modal().getByRole('button', { name: /Add condition/ }).click(); await sleep(600);
+  await choose(modal().locator('ng-select').first(), 'Within a location');
+  await modal().locator('input[placeholder="Location object ID"]').fill(String(ID34.location)); await sleep(800);
+  await shot('4_objects');
+  await next();
+  await modal().locator('label.app-toggle').first().click(); await sleep(400);
+  await shot('5_fields');
+  await next(); await settle(2500);   // POST access/rules/check (dry run)
+  // the review with the whole preview: the dialog maximised in a taller window
+  await tall(1150);
+  await modal().locator('dg-modal-maximize button').click(); await settle(1000);
+  await shot('6_review');
+  await closeModal();   // never "Create rule"
+});
+
+// ---- Users and groups
+await step('users/edit_groups', async () => {
+  await go('/management/users');
+  // the signed-in test user: the row whose user name is DG_USER_LABEL, or the last row
+  const rows = content().locator('table tbody tr');
+  const row = process.env.DG_USER_LABEL ? rows.filter({ hasText: process.env.DG_USER_LABEL }).first() : rows.last();
+  await row.locator('a[href*="/management/users/edit/"], [title*="dit" i]').first().click(); await settle(1500);
+  await choose(content().locator('ng-select').first(), 'User'); await page.keyboard.press('Escape');
+  // the e-mail address is the login of a cloud user: never show it
+  await page.locator('#user-form-email-control').evaluate(e => { e.style.filter = 'blur(6px)'; });
+  await blurFocus();
+  await snap('users/user_edit_groups.png', content(), { maxHeight: 900 });
+});
+await step('user_groups/edit_assignments', async () => {   // [ADR]
+  await go(`/management/groups/edit/${ID34.adrGroupId}`);
+  await snap('user_groups/user_groups_edit_assignments.png', content());
+});
+await step('user_groups/settings_menu', async () => {
+  await go('/');
+  await page.locator('.nav-3 a.nav-link').click(); await settle(800);
+  await snap('user_groups/settings_menu.png', page.locator('.nav-3 .dropdown-menu.show'));
+});
+await step('user_groups/permissions', async () => {
+  await go('/management/permissions');
+  await snap('user_groups/permissions_list.png', content(), { maxHeight: 900 });
+});
+
+// ---- Start assistant (3.3.1). It only opens on an empty workspace; to show it on a
+// workspace with data, the browser answers GET /start_assistant/offer itself
+// ("available"). Nothing is written: the guard blocks POST /start_assistant/decision
+// and /start_assistant/models, and "Set up now" is never clicked.
+await step('dg_assistant/new', async () => {
+  await page.route('**/start_assistant/offer', r => r.fulfill({ status: 200, contentType: 'application/json',
+    body: JSON.stringify({ show: false, available: true, reset_required: false, can_import: true }) }));
+  try {
+    const menu = await toolbox();
+    await menu.locator('a.dropdown-icon-item', { hasText: 'Assistant' }).click(); await settle(2500);
+    const shot = async n => { await blurFocus(); await snap(`dg_assistant/assistant_${n}.png`, modal()); };
+    await shot('welcome');
+    await modal().getByRole('button', { name: /Get started/ }).click(); await settle(2500);
+    await shot('plan');
+    await modal().getByRole('button', { name: /^Next/ }).click(); await settle(2000);
+    await modal().getByText('Best practice models', { exact: true }).first().click(); await settle(2500);
+    // pick two models by their cards
+    const card = t => modal().locator('.onboarding-model').filter({ has: page.locator('.onboarding-model__title', { hasText: t }) }).first();
+    for (const t of ['Data Center & Servers', 'Network Infrastructure']) {
+      await card(t).locator('label.onboarding-model__select').click(); await settle(1500);   // POST models/preview (dry run)
+    }
+    await shot('models');
+    await modal().getByRole('button', { name: /Not sure which to choose/ }).click(); await settle(1200);
+    await modal().getByText('IT CMDB with software assets').first().click(); await settle(1000);
+    await shot('which_models');
+    await modal().getByRole('button', { name: /^Cancel$/ }).first().click(); await settle(800);
+    await card('Data Center & Servers').getByRole('button', { name: /View details/ }).click(); await settle(2000);
+    await blurFocus(); await snap('dg_assistant/assistant_model_details.png', modal(), { maxHeight: 1000 });
+    await modal().getByRole('button', { name: /^Close$/ }).first().click(); await settle(800);
+    await modal().getByRole('button', { name: /^Next/ }).click(); await settle(2500);
+    await shot('review');   // never "Set up now"
+  } finally {
+    await page.unroute('**/start_assistant/offer');
+    await page.keyboard.press('Escape');
+  }
+});
+
+// ---- ISMS catalogs (3.3.2)
+await step('isms/catalogs', async () => {
+  await go('/isms/catalogs');
+  await wide(true);
+  await snap('isms/catalogs_list.png', content());
+  await wide(false);
+  await content().getByText('NIST SP 800-53 Rev. 5.2.0', { exact: false }).first().click(); await settle(5000);
+  await snap('isms/catalogs_oscal_overview.png', content(), { maxHeight: 900 });
+  const viewer = page.frameLocator('iframe');
+  await viewer.getByText('AC Access Control').first().click(); await settle(2000);
+  await snap('isms/catalogs_oscal_family.png', content(), { maxHeight: 900 });
+  await viewer.locator('input').first().fill('AC-2'); await settle(1500);
+  await viewer.getByText(/^AC-2\b/).first().click(); await settle(2000);
+  await snap('isms/catalogs_oscal_control.png', content(), { maxHeight: 1100 });
+});
+
+// ---- Persons as objects, Person/Link/Icon fields, report form (3.4)
+await step('persons/object_34', async () => {
+  await go(`/framework/object/view/${ID34.person}`);
+  await snap('persons/persons_object_view.png', content(), { maxHeight: 900 });
+});
+await step('types/person_field', async () => {   // [ADR]
+  await go(`/framework/object/view/${ID34.adrServer}`);
+  await snap('types/field_person_object.png', section('ADR'), { pad: 4 }).catch(async () => {
+    await snap('types/field_person_object.png', content(), { maxHeight: 900 });
+  });
+});
+await step('types/link_icon_fields', async () => {   // [ADR]
+  await go(`/framework/object/view/${ID34.linkIcon}`);
+  await snap('types/field_link_icon_object.png', content(), { maxHeight: 700 });
+});
+await step('reports/create_34', async () => {
+  await go('/reports/create');
+  await content().locator('input:visible').first().fill('Server inventory');
+  const selects = content().locator('ng-select');
+  await choose(selects.nth(0), 'General');
+  await choose(selects.nth(1), 'Server'); await settle(1000);
+  for (const f of ['Name', 'Manufacturer', 'Model name']) await choose(selects.nth(2), f);
+  await page.keyboard.press('Escape'); await settle(800);
+  await blurFocus();
+  await snap('reports/reports_create_34.png', content());
 });
 
 // ------------------------------------------------------------------ done

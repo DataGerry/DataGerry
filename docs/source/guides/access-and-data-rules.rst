@@ -58,6 +58,11 @@ The **All user groups** selector to the right of the tabs filters **Field Protec
 may** (*Write*, *Read only*, *Set by the system* or *No access*). It needs
 ``base.user-management.group.view``.
 
+.. figure:: ../img/access/access_overview.png
+   :width: 800
+
+   The Assignments tab, filtered to one user group (test data).
+
 Every dialog has an optional **Comment**, which is kept in the change history.
 
 .. warning::
@@ -88,6 +93,11 @@ Create a field class
    ``base.access.field.edit``) — here ``iso27001_checked`` of the template *ISO check*.
 #. Click **Create**.
 
+.. figure:: ../img/access/access_field_class.png
+   :width: 600
+
+   A new field class *compliance*, before any fields are put into it.
+
 Set field protection
 ====================
 
@@ -105,6 +115,12 @@ Set field protection
 #. Under **Test the pattern**, enter **Sample values** (one per line) and click **Test**; each value
    shows *Matches*, *Does not match* or *Took too long*.
 #. Click **Save**. A change on a template field applies to every Type using it.
+
+.. figure:: ../img/access/access_field_protection.png
+   :width: 600
+
+   Field protection for the template field *Hostname*: audit relevant, required, a pattern and
+   its test.
 
 For the example:
 
@@ -150,6 +166,11 @@ Create a scope role
    and/or choose **Field classes it may write**.
 #. Click **Create**.
 
+.. figure:: ../img/access/access_scope_role.png
+   :width: 800
+
+   The scope role *operator*: View and Create on *Server* and *Switch*, all regular fields.
+
 For the example, create:
 
 * ``operator`` — Selected Types *server*, *switch*; View, Create; **Write all regular fields**.
@@ -174,6 +195,12 @@ Create an assignment
 #. Click **Check conditions** to validate them, and **Preview** to see what the group would get
    (`Check before you save`_).
 #. Click **Create**. If the preview has warnings, confirm them with **Save**.
+
+.. figure:: ../img/access/access_assignment.png
+   :width: 800
+
+   An assignment with a field condition after **Check conditions** (test data; a location
+   condition works the same way).
 
 For the example:
 
@@ -218,6 +245,40 @@ Access View and Create on Selected Types *server*, *switch*; Objects **Within a 
 Fields **Change all regular fields**. If ``operator`` exists, the review offers to reuse it, and
 saving adds only the assignment. Without it, the wizard creates a new role and the assignment.
 
+The figures show the example on a test system without the Fulda data: the group is *User* and the
+location is another one (object ID 1076).
+
+.. figure:: ../img/access/rule_wizard_1_name.png
+   :width: 700
+
+   Step 1, **Name and notes**: the role name *operator* and two descriptions.
+
+.. figure:: ../img/access/rule_wizard_2_group.png
+   :width: 700
+
+   Step 2, **Group**: the chosen group with its members.
+
+.. figure:: ../img/access/rule_wizard_3_access.png
+   :width: 700
+
+   Step 3, **Access**: View and Create on *Server* and *Switch*.
+
+.. figure:: ../img/access/rule_wizard_4_objects.png
+   :width: 700
+
+   Step 4, **Objects**: only objects within a location, given by its object ID.
+
+.. figure:: ../img/access/rule_wizard_5_fields.png
+   :width: 700
+
+   Step 5, **Fields**: all regular fields, no field class.
+
+.. figure:: ../img/access/rule_wizard_6_review.png
+   :width: 800
+
+   Step 6, **Review** (*Check and save*): the rule in plain words and its preview. Nothing is saved
+   before **Create rule**.
+
 Saving needs ``base.access.assignment.edit`` (or ``.delegate`` within your own access), and
 ``base.access.scoperole.edit`` when a new role is needed.
 
@@ -235,6 +296,12 @@ Create field rules
 #. Under **Fill**, add a row per field with its **Value**: *A fixed value*, *Empty*, *The time of
    the change* or *The person of the user making the change*.
 #. Click **Check rule** to see how many objects it reaches, then **Create**.
+
+.. figure:: ../img/access/access_field_rule.png
+   :width: 700
+
+   A field rule that stamps who changed the status and when — the same pattern as
+   ``iso27001-stamp`` (test data).
 
 For the example:
 
@@ -277,6 +344,11 @@ For the inventory assignment, the preview shows the Fulda servers and switches o
 objects operator1 then finds in the object lists. Click the magnifier of a saved assignment in the
 **Assignments** tab to preview it again.
 
+.. figure:: ../img/access/access_preview.png
+   :width: 600
+
+   The preview of a changed assignment: objects reached, members, gained and lost.
+
 Explain why
 ===========
 
@@ -289,6 +361,18 @@ To find out why a user may or may not do something with an object:
 * In the object view, the icon **Who may do what here?** shows the same for every user group, with
   *Depends on the user* where a condition names the member. Needs ``base.access.view`` and
   ``base.user-management.group.view``.
+
+.. figure:: ../img/access/access_explanation.png
+   :width: 800
+
+   **Explanation** for a user and a server: one assignment applies, the other's condition is not
+   met (test data).
+
+.. figure:: ../img/access/access_object_explain.png
+   :width: 700
+
+   **Who may do what here?** in the object view: the Administrator group holds everything, a group
+   without an assignment has no access.
 
 Explaining operator1 on a server in Kassel shows that the ``operator`` assignment does not apply —
 its location condition is not met — so no action is allowed. For auditor1 on any server, **Field access** lists
@@ -362,3 +446,8 @@ Change history
 roles, assignments and field rules, filterable by **User group** and **Kind**. The eye icon shows the
 values before and after. With ``base.access.history.export`` you can **Export JSON**, **Export CSV**
 and set the **Retention** (keep every entry, or 1 to 24855 days).
+
+.. figure:: ../img/access/access_history.png
+   :width: 800
+
+   The change history (user names blurred).
