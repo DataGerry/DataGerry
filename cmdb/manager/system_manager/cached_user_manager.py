@@ -21,6 +21,7 @@ than in a tenant database. The manager owns the cache and nothing else - it neve
 the cache from the portal on a miss is orchestration across two managers, so it lives with its callers
 (``open_celium_routes.oc_subscription_helper.read_or_seed_cached_user``)
 """
+import hmac
 from logging import Logger, getLogger
 from typing import Any
 from datetime import datetime, timezone
@@ -466,7 +467,11 @@ class CachedUserManager(GenericManager):
         """
         cached_master_pw = self.get_master_pw_from_cached(cached_user, db_name)
 
-        return cached_master_pw == master_pw
+        if not isinstance(master_pw, str):
+            return False
+
+        # constant-time comparison so the check leaks nothing about the cached value through its timing
+        return hmac.compare_digest(cached_master_pw.encode('utf-8'), master_pw.encode('utf-8'))
 
 
     def get_oc_ids(

@@ -33,6 +33,7 @@ from cmdb.manager import DgServicePortalManager, CachedUserManager
 from cmdb.manager.open_celium_managers.oc_connector_manager import OcConnectorManager
 
 from cmdb.open_celium import CachedOcIdType
+from cmdb.models.cached_user_model import CachedSubscriptionKey
 
 from cmdb.models.user_model import CmdbUser
 from cmdb.interface.rest_api.routes.open_celium_routes.oc_subscription_helper import (
@@ -100,6 +101,9 @@ def validate_master_password(
     """
     Validates the OpenCelium master password against the cache (preferred) or the Service Portal
 
+    The cache is used only when the user's subscription carries a cached master password; otherwise the Service
+    Portal verifies the password against its stored hash. An empty password is never valid
+
     Pass an already-resolved `cached_user` to reuse it instead of re-reading the cache.
 
     Args:
@@ -112,15 +116,23 @@ def validate_master_password(
     Returns:
         bool: True if the master password is valid for the user's subscription, otherwise False
     """
+    if not provided_pw:
+        return False
+
     if cached_user is None:
         cached_user = read_or_seed_cached_user(cached_user_manager, dg_sp_manager, request_user.email)
 
+    # The cache only holds a master password where the portal sent one. The current Service Portal never sends
+    # it (it keeps only a hash), so a cached entry without one is checked by the portal instead of failing
     if cached_user:
-        return cached_user_manager.check_cached_master_password(
-            cached_user,
-            request_user.database,
-            provided_pw,
-        )
+        sub: dict[str, Any] | None = cached_user_manager.get_sub_by_db_name(cached_user, request_user.database)
+
+        if sub and sub.get(CachedSubscriptionKey.MASTER_PASSWORD):
+            return cached_user_manager.check_cached_master_password(
+                cached_user,
+                request_user.database,
+                provided_pw,
+            )
 
     return dg_sp_manager.check_master_pw(
         provided_pw,

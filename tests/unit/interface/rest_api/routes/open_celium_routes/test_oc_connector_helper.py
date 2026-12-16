@@ -123,6 +123,46 @@ class TestValidateMasterPassword:
         assert result is False
         dg_sp_manager.check_master_pw.assert_called_once_with('pw', REQUEST_USER.email, REQUEST_USER.database)
 
+    def test_cached_user_without_master_password_asks_the_portal(self) -> None:
+        """A cached subscription without a master password (the portal never sends one) is checked by the portal."""
+        cached_manager = MagicMock()
+        cached_manager.get_sub_by_db_name.return_value = {'database': REQUEST_USER.database}
+        dg_sp_manager = MagicMock()
+        dg_sp_manager.check_master_pw.return_value = True
+
+        result = validate_master_password(
+            REQUEST_USER, 'pw', cached_manager, dg_sp_manager, cached_user={'email': 'x'}
+        )
+
+        assert result is True
+        dg_sp_manager.check_master_pw.assert_called_once_with('pw', REQUEST_USER.email, REQUEST_USER.database)
+        cached_manager.check_cached_master_password.assert_not_called()
+        cached_manager.delete_cached_user.assert_not_called()
+
+    def test_cached_user_without_subscription_asks_the_portal(self) -> None:
+        """A cached user without the request's subscription is checked by the portal too."""
+        cached_manager = MagicMock()
+        cached_manager.get_sub_by_db_name.return_value = None
+        dg_sp_manager = MagicMock()
+        dg_sp_manager.check_master_pw.return_value = False
+
+        result = validate_master_password(
+            REQUEST_USER, 'pw', cached_manager, dg_sp_manager, cached_user={'email': 'x'}
+        )
+
+        assert result is False
+        dg_sp_manager.check_master_pw.assert_called_once()
+
+    def test_empty_password_is_rejected_without_a_lookup(self) -> None:
+        """An empty or missing master password is invalid and costs no cache or portal call."""
+        for empty in ('', None):
+            cached_manager = MagicMock()
+            dg_sp_manager = MagicMock()
+
+            assert validate_master_password(REQUEST_USER, empty, cached_manager, dg_sp_manager) is False
+            cached_manager.get_cached_user.assert_not_called()
+            dg_sp_manager.check_master_pw.assert_not_called()
+
 
 class TestGetAccessibleConnectorIds:
     """get_accessible_connector_ids resolves ids via the cache, else the Service Portal."""
