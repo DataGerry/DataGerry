@@ -197,6 +197,16 @@ def test_check_cached_master_password_compares_against_cached() -> None:
     assert CachedUserManager.check_cached_master_password(mock_self, _cached_user(), DB_NAME, 'wrong') is False
 
 
+def test_check_cached_master_password_handles_non_ascii_and_non_strings() -> None:
+    """Non-ASCII passwords compare correctly; a non-string never matches."""
+    mock_self = MagicMock()
+    mock_self.get_master_pw_from_cached.return_value = 'Grüße-123456'
+
+    assert CachedUserManager.check_cached_master_password(mock_self, _cached_user(), DB_NAME, 'Grüße-123456') is True
+    assert CachedUserManager.check_cached_master_password(mock_self, _cached_user(), DB_NAME, 'Grüsse-123456') is False
+    assert CachedUserManager.check_cached_master_password(mock_self, _cached_user(), DB_NAME, None) is False
+
+
 # -------------------------------------------------------------------------------------------------------------------- #
 #                                            get_validated_user_data                                                  #
 # -------------------------------------------------------------------------------------------------------------------- #
