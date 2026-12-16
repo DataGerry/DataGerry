@@ -13,7 +13,7 @@ post:
         automatically created INTERNAL connection. **That connection IS the pairing**; it is built from the
         two ports' public_ids and never from their names
 
-        **Errors:** 400 when the syntax, the numbering or a select value is unusable, when the preview found collisions, or when a concurrent write took one of the names and the batch was rolled back cleanly; 403 when the owner's ACL denies it; 404 when the object does not exist; 500 when a write failed for any other reason (rolled back or not) or the rollback could not remove everything it had created
+        **Errors:** 400 when the syntax, the numbering or a select value is unusable, when the preview found collisions, or when a concurrent write took one of the names and the batch was rolled back cleanly; 403 when access to the owner is denied; 404 when the object does not exist; 500 when a write failed for any other reason (rolled back or not) or the rollback could not remove everything it had created
     parameters:
         -   name: object_id
             in: path
@@ -73,7 +73,7 @@ patch:
         **Validated as a whole**: an id naming another device's port, or a field outside the allowed four,
         refuses the entire request and nothing is written. One `$set` then updates the whole selection
 
-        **Errors:** 400 when the selection or the values are unusable, or a select value is not an option of its own list; 403 when the object's ACL denies it; 404 when the object does not exist; 500 on an unexpected error
+        **Errors:** 400 when the selection or the values are unusable, or a select value is not an option of its own list; 403 when access to the object is denied; 404 when the object does not exist; 500 on an unexpected error
     parameters:
         -   name: object_id
             in: path
@@ -131,7 +131,7 @@ delete:
         failure part-way restores what was already deleted and answers the 400; an undo that cannot finish answers a
         500 naming what is left
 
-        **Errors:** 400 when the selection is unusable; 403 when the object's ACL denies it; 404 when the object does not exist; 500 on an unexpected error
+        **Errors:** 400 when the selection is unusable; 403 when access to the object is denied; 404 when the object does not exist; 500 on an unexpected error
     parameters:
         -   name: object_id
             in: path

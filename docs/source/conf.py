@@ -70,6 +70,7 @@ rst_epilog = """
 
 .. |since-331| replace:: :badge-release:`Cloud 3.3.1 · self-hosted 3.4`
 .. |since-332| replace:: :badge-release:`Cloud 3.3.2 · self-hosted 3.4`
+.. |since-340| replace:: :badge-release:`Cloud 3.4 · self-hosted 3.4 not yet released`
 """.format(year=datetime.now().year)
 
 # -- Options for HTML output -------------------------------------------------

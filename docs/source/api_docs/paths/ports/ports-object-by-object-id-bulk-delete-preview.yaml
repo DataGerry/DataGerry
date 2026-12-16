@@ -17,7 +17,7 @@ post:
         list does not belong in a URL. It validates its selection exactly as the delete does, so a preview
         that answers is a delete that will not be refused
 
-        **Errors:** 400 when the selection is unusable; 403 when the object's ACL denies it; 404 when the object does not exist; 500 on an unexpected error
+        **Errors:** 400 when the selection is unusable; 403 when access to the object is denied; 404 when the object does not exist; 500 on an unexpected error
     parameters:
         -   name: object_id
             in: path

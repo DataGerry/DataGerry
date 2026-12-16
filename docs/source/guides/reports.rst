@@ -42,33 +42,45 @@ Above the table:
 Create a report
 ===============
 
-Click **Add** and fill in:
+Click **Add**. The form has four numbered parts:
 
 .. list-table::
    :header-rows: 1
    :widths: 25 75
 
-   * - Field
+   * - Part / field
      - Meaning
-   * - **Report Name**
+   * - **Basics** → **Report Name**
      - A descriptive name, at least three characters.
-   * - **Category**
+   * - **Basics** → **Category**
      - The report category.
-   * - **Type**
+   * - **Data source** → **Type**
      - The :doc:`type <model-types>` the report is based on, for example *Server*.
+   * - **Data source** → **Fields with several values**
+     - How the values of multi data sections (such as IP addresses) are output: **One row per
+       value** or **One column per value**.
    * - **Fields**
-     - The fields of that type that appear as columns.
-   * - **MultiValue**
-     - How multi-value fields are output: **inside the rows** or **inside the columns**.
-   * - **Fields Filter**
-     - Optional conditions that limit the objects, combined with nested AND / OR groups.
+     - The fields of that type that appear as columns in the results and the CSV.
+   * - **Filters**
+     - Optional rules that limit the objects. Combine rules with AND / OR and nest them in rule
+       sets. Leave empty to include every object of the type.
 
-Click **Save**. The report appears in the list.
+**What this report shows** describes the report in one sentence (**Copy** puts it on the
+clipboard), and **Summary** lists your choices. Click **Save**. The report appears in the list.
+
+.. admonition:: Cloud and self-hosted
+   :class: edition
+
+   This is the report form of 3.4 |since-340|. Self-hosted installations still run 3.3 until the
+   self-hosted 3.4 release; there the form is one list of fields: **Report Name**, **Category**,
+   **Type**, **Fields**, **MultiValue** (**inside the rows** or **inside the columns**) and
+   **Fields Filter** (conditions combined with nested AND / OR groups). The figure below shows the
+   3.3 form.
 
 .. figure:: ../img/reports/reports_create.png
    :width: 600
 
-   Creating a report.
+   Creating a report in 3.3.
 
 Run and export a report
 =======================

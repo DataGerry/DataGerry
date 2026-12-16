@@ -17,21 +17,22 @@ get:
         same read repeatedly. The links are first read as their address only (`get_all_link_references`), and only the
         dangling ones are then read in full for the answer (`get_links_by_ids`), in the order the scan met them.
 
+        A dangling link is listed only when the caller may view its object - the port owner every other link read judges
+        (`drop_links_of_hidden_objects`); a link whose object is gone is listed, as nothing is left to judge it by.
+
         Declared before the `/<public_id>` route because 'dangling' is not an integer and would otherwise
         have to compete with it - Flask matches an int converter first, but stating the order makes the
         intent explicit
 
-        **Errors:** 400 when the links could not be read; 500 on an unexpected error
+        **Errors:** 500 when the links or the access rules could not be read, or on an unexpected error
     operationId: get_dangling_port_interface_links
     responses:
         '200':
-            description: The dangling CmdbPortInterfaceLinks as a list, empty when nothing is broken
+            description: The dangling CmdbPortInterfaceLinks the caller may see, as a list, empty when none
             content:
                 application/json:
                     schema:
                         description: The value itself (no response envelope)
-        '400':
-            $ref: ../../components/responses.yaml#/BadRequest
         '401':
             $ref: ../../components/responses.yaml#/Unauthorized
         '403':

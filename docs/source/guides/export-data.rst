@@ -123,3 +123,25 @@ way to prepare an object import.
 The page explains the column layout, including multi data sections spread over several
 rows, and links to the object import (**Go to object import**). The rules are summarized
 in :doc:`import-data`.
+
+.. _export-data-model:
+
+Export the data model
+=====================
+
+|since-331|
+
+**Toolbox → Exporter → Export Data Model** downloads the complete data model as one JSON file:
+the types with their sections and fields, the categories, the section templates and the relation
+definitions. Objects are not included, and the access settings of the types are not imported.
+You need ``base.system.export``.
+
+Enter a **Name** (required), optionally a **Description** and a **File name**, and click
+**Export**. You load the file into another, empty DataGerry with the start assistant — see
+:ref:`assistant-import-anchor`.
+
+.. admonition:: Cloud and self-hosted
+   :class: edition
+
+   In the cloud *(3.3.1)* you have this export now. Self-hosted 3.3 installations don't have it;
+   it arrives with the self-hosted 3.4 release.

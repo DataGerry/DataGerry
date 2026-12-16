@@ -24,7 +24,7 @@ get:
         A neighbour the requesting user may not read is a node carrying its id and `restricted: true` and
         nothing else: the cable that reaches it stays visible, what sits at the far end does not
 
-        **Errors:** 403 when the object's ACL denies it; 404 when the object does not exist; 400 when the ports could not be read; 500 on an unexpected error
+        **Errors:** 403 when access to the object is denied; 404 when the object does not exist; 500 when the ports could not be read or on an unexpected error
     parameters:
         -   name: object_id
             in: path

@@ -9,11 +9,13 @@ patch:
         Required User Right: **base.framework.location.edit**
         <br><hr><br>
         Powers a multi-select drag-and-drop. The body carries ``{object_ids: [...], parent}``. Every
-        listed object is authorized FIRST (it exists, the caller's ACL grants READ and UPDATE on its type, the
-        type is active), then validated (it has a location field, the parent exists, sits in a branch the caller can
+        listed object is authorized FIRST (it exists, the caller's access rules reach view and edit on its type,
+        the type is active), then validated (it has a location field, the parent exists, sits in a branch the caller can
         see, is selectable-as-parent, no cycle); if any target is denied (403) or invalid (400) the whole batch is
         rejected and nothing is written. Otherwise every placement is moved and mirrored. ``parent`` null /
-        non-positive removes the placement from each listed object
+        non-positive removes the placement from each listed object. The Field Rules of every move run before the first
+        one is written - one invalid value refuses the batch; a value they set is written with its object's move and
+        recorded like an edit
 
         Requires the ``base.framework.location.edit`` right
 
@@ -22,7 +24,7 @@ patch:
         per object (see ``validate_object_location_moves``). The per-object cycle check still runs
         individually, because it depends on where each object currently sits
 
-        **Errors:** 403 when the user lacks the right, may not read or change a listed CmdbObject or a Rack one of them joins or leaves, its Type is deactivated, or the parent is hidden from the user; 404 when a listed CmdbObject does not exist; 400 when ``object_ids`` is not a non-empty list of integers, a target is invalid, a Rack rule refuses a move or a write fails; 500 on an unexpected error
+        **Errors:** 403 when the user lacks the right, may not read or change a listed CmdbObject or a Rack one of them joins or leaves, its Type is deactivated, or the parent is hidden from the user; 404 when a listed CmdbObject does not exist; 400 when ``object_ids`` is not a non-empty list of integers, a target is invalid, a Rack rule refuses a move, a Field Rule's value would be invalid or a write fails; 500 on an unexpected error
     operationId: move_cmdb_locations
     requestBody:
         required: true

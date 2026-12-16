@@ -12,7 +12,7 @@ get:
         link answers without that key rather than with an error - the customer has to see that the link
         exists and that what it named is gone
 
-        **Errors:** 403 when the port owner's ACL denies it; 404 when the link or its port does not exist; 500 on an unexpected error
+        **Errors:** 403 when access to the port owner is denied; 404 when the link or its port does not exist; 500 on an unexpected error
     parameters:
         -   name: public_id
             in: path
@@ -57,7 +57,7 @@ put:
         identity, so a payload naming a different row is refused rather than ignored - re-linking is a
         delete plus a create
 
-        **Errors:** 400 when the payload changes an identity key or names an invalid relation type; 403 when the port owner's ACL denies it; 404 when the link or its port does not exist; 500 on an unexpected error
+        **Errors:** 400 when the payload changes an identity key or names an invalid relation type; 403 when access to the port owner is denied; 404 when the link or its port does not exist; 500 on an unexpected error
     parameters:
         -   name: public_id
             in: path
@@ -116,7 +116,7 @@ patch:
         identity, so a payload naming a different row is refused rather than ignored - re-linking is a
         delete plus a create
 
-        **Errors:** 400 when the payload changes an identity key or names an invalid relation type; 403 when the port owner's ACL denies it; 404 when the link or its port does not exist; 500 on an unexpected error
+        **Errors:** 400 when the payload changes an identity key or names an invalid relation type; 403 when access to the port owner is denied; 404 when the link or its port does not exist; 500 on an unexpected error
     parameters:
         -   name: public_id
             in: path
@@ -172,7 +172,7 @@ delete:
         Removes the association and nothing else: neither the port nor the interface row is touched. This
         is also the route a customer uses to clear a dangling link the report showed them
 
-        **Errors:** 403 when the port owner's ACL denies it; 404 when the link or its port does not exist; 500 on an unexpected error
+        **Errors:** 403 when access to the port owner is denied; 404 when the link or its port does not exist; 500 on an unexpected error
     parameters:
         -   name: public_id
             in: path

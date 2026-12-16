@@ -8,7 +8,7 @@ get:
     description: |
         Required User Right: **none** (any authenticated user)
         <br><hr><br>
-        **Authenticated, and carries no ACL right.** Its sibling routes demand `base.license.*` because
+        **Authenticated, and carries no right.** Its sibling routes demand `base.license.*` because
         they read or change the license itself; this one answers only what every user's own screens need
         in order to decide what to show, so gating it behind an admin right would leave a normal user's
         UI unable to tell a locked feature from a broken one

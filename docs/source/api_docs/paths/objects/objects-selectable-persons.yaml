@@ -11,12 +11,12 @@ get:
         **New after 3.3.0:** available in the cloud now, on self-hosted installations from 3.4.
 
         Requires the ``base.framework.object.view`` right and ApiLevel.ADMIN. The objects of every type carrying one of
-        ``?kinds=`` (PERSON and / or PERSON_GROUP, both by default) that the caller's group may READ. Browsing answers
+        ``?kinds=`` (PERSON and / or PERSON_GROUP, both by default) that the caller's groups may READ. Browsing answers
         active objects, narrowed by ``?search=`` on the label (a person's ``display_name``, a group's ``name``,
         case-insensitive, taken literally); ``?ids=`` instead resolves the given objects to their labels. Paged by
         ``?page=`` and ``?limit=`` (at most ``MAX_PICKER_LIMIT``), in public_id order
 
-        **Errors:** 400 for an unusable parameter or a failed read; 500 on an unexpected error
+        **Errors:** 400 for an unusable parameter; 500 for a failed read or on an unexpected error
     x-since: cloud 3.3.1+ / self-hosted 3.4
     parameters:
         -   name: limit

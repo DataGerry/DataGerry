@@ -14,7 +14,7 @@ get:
         not the rack view: resolving each mounted object and grouping the mounts per area is the job of the
         overview route
 
-        **Errors:** 403 when the caller may not read the Rack (the object ACL on its type), 400 on an unknown area filter, 404 when the Rack does not exist, 500 on an unexpected error
+        **Errors:** 403 when the caller may not read the Rack (the caller's access rules on it), 400 on an unknown area filter, 404 when the Rack does not exist, 500 on an unexpected error
     parameters:
         -   name: rack_id
             in: path
@@ -67,7 +67,11 @@ post:
         read, the overlap checked and the mount written while no other placement on this rack can run, so two requests
         can never both claim the same slots
 
-        **Errors:** 403 when the caller may not read and change the Rack or the object it moves (the object ACL), 400 when the object may not be mounted, the placement is invalid or the rack stays busy with another placement (``RACK_BUSY``), 404 when the Rack does not exist, 500 on an unexpected error
+        A membership that writes the member's location field (under a placed Rack's node, or out of the tree for a member
+        moved into an unplaced Rack) runs the member's Field Rules before anything is written: a value they set is written
+        after the mount and recorded like an edit, an invalid one refuses the mount
+
+        **Errors:** 403 when the caller may not read and change the Rack or the object it moves (the access rules), 400 when the object may not be mounted, the placement is invalid, a Field Rule's value would be invalid or the rack stays busy with another placement (``RACK_BUSY``), 404 when the Rack does not exist, 500 on an unexpected error
     parameters:
         -   name: rack_id
             in: path

@@ -14,14 +14,14 @@ post:
 
         The requested types are serialized into a formatted JSON attachment, ordered by ascending
         public_id. public_ids that do not exist are skipped rather than reported, so a selection of
-        unknown ids exports an empty list. A selection naming a type the caller's group may not READ is
+        unknown ids exports an empty list. A selection naming a type the caller's groups may not READ is
         refused as a whole (403, naming those ids) - like every route that addresses a type by its id
 
         Every id must be a plain positive number (`extract_public_ids`); an EMPTY selection never reaches
         this route at all - the URL then collapses onto the whole-catalogue export, see
         `export_cmdb_types`
 
-        **Errors:** 400 if an id is not a plain positive number or the types could not be retrieved, 403 if a selected Type may not be read by the caller's group, 500 if a Type could not be serialized or on an unexpected error
+        **Errors:** 400 if an id is not a plain positive number or the types could not be retrieved, 403 if a selected Type may not be read by the caller's groups, 500 if a Type could not be serialized or on an unexpected error
     parameters:
         -   name: public_ids
             in: path

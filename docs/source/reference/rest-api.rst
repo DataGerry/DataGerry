@@ -19,6 +19,15 @@ The full, generated description of every endpoint, in four viewers — pick the 
 * `Stoplight Elements <../spotlight.html>`_
 * `RapiDoc <../rapidoc.html>`_
 
+.. admonition:: Cloud and self-hosted
+   :class: edition
+
+   3.4 renames several import and export routes and removes a few others |since-340|. In the cloud
+   the 3.4 routes apply now; self-hosted installations keep the 3.3 routes until the self-hosted
+   3.4 release. The changes are listed in :ref:`rest-api-changes-3-4`. The generated endpoint
+   documentation does not cover the new 3.4 routes for the Access & Data Rules and the person sync
+   yet.
+
 Base URL
 ========
 

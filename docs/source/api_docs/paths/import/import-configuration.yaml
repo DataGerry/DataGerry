@@ -34,7 +34,8 @@ post:
                             format: binary
     responses:
         '200':
-            description: The number of documents imported per component
+            description: The number of documents imported per component, and how many of the file's Types carried an activated
+                ``acl`` - every imported Type stores the default block, access is set under the access rules
             content:
                 application/json:
                     schema:

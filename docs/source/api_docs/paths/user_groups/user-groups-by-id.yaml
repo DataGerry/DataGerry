@@ -231,13 +231,21 @@ patch:
         bootstrap groups are otherwise not protected against editing here (unlike the delete route,
         which refuses them outright via ``is_protected_group``).
 
+        An optional ``members: {add: [...], remove: [...]}`` changes the group's users in the same call: it asks what
+        ``PATCH /groups/<id>/members`` asks (the user edit right, ApiLevel.SUPER_ADMIN) and is judged as that route
+        judges it - against the group as this update saves it - before anything is written; the group and the members
+        are written on one ledger, a failed write or sync undoes both
+
         Status codes:
-            202 ACCEPTED: Update applied; body is the stored group, ``rights`` as full right dicts
+            202 ACCEPTED: Update applied; body is the stored group, ``rights`` as full right dicts, plus ``members``
+                (the members route's answer) when the body carried members
             400 BAD_REQUEST: The body fails the schema (a ``rights`` entry that is not a string included),
                 ``rights`` names a right that does not exist, the administrator group's master right was
                 dropped, the name is taken by
-                another group (by the pre-check or, under a concurrent write, by the unique index), or the
-                lookup failed at the manager layer
+                another group (by the pre-check or, under a concurrent write, by the unique index), the
+                lookup failed at the manager layer, or ``members`` is refused as the members route refuses it
+            403 FORBIDDEN: ``members`` without the user edit right or below ApiLevel.SUPER_ADMIN, or refused as the
+                members route refuses it (the administrator group or an administrator, a group beyond the caller)
             404 NOT_FOUND: No group with the given public_id exists
             500: The update failed for any other reason, or an unexpected error
     parameters:
@@ -264,6 +272,19 @@ patch:
                             items:
                                 type: string
                             default: []
+                        members:
+                            type: object
+                            properties:
+                                add:
+                                    type: array
+                                    items:
+                                        type: integer
+                                    maxItems: 5000
+                                remove:
+                                    type: array
+                                    items:
+                                        type: integer
+                                    maxItems: 5000
                     required:
                         - name
     responses:

@@ -215,8 +215,8 @@ patch:
         <br><hr><br>
         _`PATCH` and `PUT` on this path run the same code._
 
-        Requires the ``base.framework.type.edit`` right and ApiLevel.ADMIN, and READ on the STORED Type's ACL:
-        a group the ACL hides a Type from may not edit it - nor rewrite that ACL to let itself in. The write is
+        Requires the ``base.framework.type.edit`` right and ApiLevel.ADMIN, and view on the STORED Type under
+        the access rules: a caller the rules hide a Type from may not edit it. The write is
         always a full document (there is no partial update), except that ``active`` and ``selectable_as_parent`` keep the
         stored value when the body leaves them out: the editor and the edit time are stamped server-side, the
         identity is pinned to the URL public_id, and several changes are refused outright - changing the
@@ -236,7 +236,7 @@ patch:
         failed half-way is finished by saving the Type again, the same payload included. The response is a
         fresh read of the stored Type
 
-        **Errors:** 403 when the user lacks the right or the IPAM license, or the caller's group may not READ the stored Type; 404 when the Type does not exist, disappeared before the write, or cannot be read back afterwards; 400 when a guard refuses the change (a claimed global template's section holding a field the template does not own, or an ``acl`` naming a UserGroup that does not exist and the stored list does not already name, among them), the Type or the Objects a guard judges cannot be read, or the Type write fails; 500 when a step after the write fails (the Type IS saved and carries ``alignment_pending``; the message names the step) or on an unexpected error
+        **Errors:** 403 when the user lacks the right or the IPAM license, or the caller may not view the stored Type; 404 when the Type does not exist, disappeared before the write, or cannot be read back afterwards; 400 when a guard refuses the change (a claimed global template's section holding a field the template does not own, or a payload sending an ``acl``, among them), the Type or the Objects a guard judges cannot be read, or the Type write fails; 500 when a step after the write fails (the Type IS saved and carries ``alignment_pending``; the message names the step) or on an unexpected error
     parameters:
         -   name: public_id
             in: path
@@ -311,6 +311,11 @@ patch:
                                             required:
                                                 - name
                                                 - label
+                                    protection:
+                                        type: string
+                                        nullable: true
+                                    audit_relevant:
+                                        type: boolean
                                     default: {}
                                     selectable: {}
                                     multiple: {}
@@ -431,33 +436,13 @@ patch:
                                             type: array
                                             items:
                                                 type: string
-                        acl:
-                            type: object
-                            properties:
-                                activated:
-                                    type: boolean
-                                groups:
-                                    type: object
-                                    properties:
-                                        includes:
-                                            type: object
-                                            additionalProperties:
-                                                type: array
-                                                items:
-                                                    type: string
-                                                    enum:
-                                                        - CREATE
-                                                        - READ
-                                                        - UPDATE
-                                                        - DELETE
-                                            nullable: true
-                                    nullable: true
                         ci_explorer_label:
                             type: string
                             nullable: true
                         ci_explorer_color:
                             type: string
                             nullable: true
+                        acl: {}
                     required:
                         - name
     responses:

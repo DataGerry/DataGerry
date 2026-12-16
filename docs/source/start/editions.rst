@@ -132,9 +132,9 @@ Operations
      - None — create a subscription.
      - :doc:`../operations/install`
    * - Updates
-     - Applied by becon; you always run the current release, including the cloud-only 3.3.x
-       feature releases.
-     - You install new major releases such as 3.4; DataGerry migrates the database on start. See
+     - Applied by becon; you always run the current release — currently 3.4, before it is
+       released for self-hosted installations.
+     - You install new major releases; DataGerry migrates the database on start. See
        :doc:`../operations/updating`.
    * - Backups
      - Operated by becon.
@@ -158,16 +158,21 @@ Operations
 Release schedule
 ================
 
-New features are developed for the next major version — currently **3.4**, the next release for
-self-hosted installations (Community and licensed). The cloud does not wait for it: as soon as a
-feature is finished, it is released to the cloud as a **3.3.x** release.
+New features reach the cloud first: as soon as a feature is finished, it is released to the cloud.
+Self-hosted installations (Community and licensed) get them with the next major release.
+
+.. admonition:: Current status
+   :class: edition
+
+   **3.4 is released in the cloud** (December 2026). **The self-hosted 3.4 release has not happened
+   yet** — self-hosted installations run 3.3 until it is out. See :doc:`whats-new-3-4`.
 
 .. list-table::
    :header-rows: 1
-   :widths: 16 16 68
+   :widths: 16 22 62
 
    * - Release
-     - For
+     - Available
      - Brings
    * - 3.3.0
      - Cloud and self-hosted
@@ -180,14 +185,14 @@ feature is finished, it is released to the cloud as a **3.3.x** release.
      - Cloud
      - ISMS control catalogs and the OSCAL view. See :doc:`../guides/isms-control-catalogs`.
    * - 3.4
-     - Self-hosted (and cloud)
-     - Everything from 3.3.1 onwards, plus whatever is finished by then.
+     - Cloud: released. Self-hosted: not yet released.
+     - Everything from 3.3.1 onwards and the new rights system, *Access & Data Rules*. See
+       :doc:`whats-new-3-4`.
 
-So a cloud subscription is always a little ahead of a self-hosted installation of the same major
-version. Pages about a feature that only the cloud has so far carry a release badge under their
-title — for example |since-331| — and, where a self-hosted 3.3 installation still behaves
-differently, a short *Cloud and self-hosted* note. Everything without such a badge is the same in
-both. :doc:`whats-new-3-3` lists the 3.3.x changes release by release.
+So a cloud subscription is ahead of a self-hosted installation. Pages about a feature that only the
+cloud has so far carry a release badge under their title — |since-331|, |since-332| or
+|since-340| — and, where a self-hosted 3.3 installation still behaves differently, a short *Cloud
+and self-hosted* note. Everything without such a badge is the same in both.
 
 Which one should I choose?
 ==========================

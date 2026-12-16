@@ -50,16 +50,18 @@ patch:
         <br><hr><br>
         Powers a drag-and-drop of one node in the location tree. The body carries ``{parent}`` - the new
         parent CmdbLocation id (the root id to place at the top level, or null / a non-positive id to
-        remove the placement). The caller's ACL has to grant READ and UPDATE on the object's type, and the type
-        has to be active - checked first. The move is validated (parent exists, sits in a branch the caller can see,
+        remove the placement). The caller's access rules have to reach view and edit on the object's type, and the
+        type has to be active - checked first. The move is validated (parent exists, sits in a branch the caller can see,
         is selectable-as-parent, no cycle) and mirrored to both the object's location field and its CmdbLocation
         node; an invalid drop is rejected 400 so the frontend can revert it. A drop onto a Rack's node joins that
         Rack and a drag off it leaves it, so the caller also needs READ and UPDATE on the Rack
-        (``guard_rack_location_change``)
+        (``guard_rack_location_change``). The Field Rules run on the move before it is written: a value they set is
+        written after it with a version bump, an EDIT change-log entry and the UPDATE webhook; an invalid one refuses the
+        move (400 naming the rule)
 
         Requires the ``base.framework.location.edit`` right
 
-        **Errors:** 403 when the user lacks the right, may not read or change the CmdbObject or a Rack it joins or leaves, its Type is deactivated, or the new parent is hidden from the user; 404 when the CmdbObject does not exist; 400 when the drop target is invalid, a Rack rule refuses the move or the write fails; 500 on an unexpected error
+        **Errors:** 403 when the user lacks the right, may not read or change the CmdbObject or a Rack it joins or leaves, its Type is deactivated, or the new parent is hidden from the user; 404 when the CmdbObject does not exist; 400 when the drop target is invalid, a Rack rule refuses the move, a Field Rule's value would be invalid or the write fails; 500 on an unexpected error
     parameters:
         -   name: object_id
             in: path

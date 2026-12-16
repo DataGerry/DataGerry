@@ -3,17 +3,27 @@ Object groups, persons and groups
 ###################################
 
 |licensed| — on self-hosted installations these need a license that includes ISMS; in the cloud
-they are part of the subscription. See :doc:`../start/editions`.
+they are part of the subscription. Since 3.4, persons and person groups are available in every
+edition. See :doc:`../start/editions`.
 
 .. contents::
    :local:
 
-Object groups, persons and person groups describe *who* and *what* outside the type system. They
-are currently used by ISMS — risk assessments, responsibilities and reports refer to them (see
-:doc:`../concepts/isms`). Other parts of DataGerry do not use them yet.
+Object groups, persons and person groups describe *what* and *who*. ISMS uses all three — risk
+assessments, responsibilities and reports refer to them (see :doc:`../concepts/isms`). Since 3.4
+persons and person groups are ordinary objects that any type can refer to with a **Person** field.
 
-All three live in the **Framework** menu. Without the ISMS feature the menu entries carry a **Pro**
-badge.
+Object groups live in the **Framework** menu. Without the ISMS feature the menu entry carries a
+**Pro** badge.
+
+.. admonition:: Cloud and self-hosted
+   :class: edition
+
+   In the cloud *(3.4)* persons and person groups are objects, as described under
+   :ref:`persons-anchor`. Self-hosted installations still run 3.3 until the self-hosted 3.4 release:
+   there persons and person groups are separate lists under **Framework → Persons** and
+   **Framework → Person Groups** — see :ref:`persons-3-3-anchor`. The update to 3.4 converts them
+   into objects.
 
 .. _object-groups-anchor:
 
@@ -72,21 +82,78 @@ by all object groups. They are unrelated to the type categories of the sidebar.
 
 .. _persons-anchor:
 
-Persons
-=======
+Persons and person groups
+=========================
+
+|since-340|
 
 A person is a real individual relevant to your organisation — an employee, an external contact, a
-role holder — that ISMS records can name as responsible. A person is **not** a DataGerry user and
-cannot log in. For user accounts see :ref:`users-anchor`.
+role holder. A person is **not** a DataGerry user and cannot log in (for user accounts see
+:ref:`users-anchor`), but users can be mirrored into persons — see
+:doc:`access-and-data-rules`. A person group bundles persons — a department, a team, the holders of
+a role — so that a record can name a group instead of individuals.
 
-Open **Framework → Persons** to list, add, edit and delete persons.
+Persons and person groups are objects of types that carry the :doc:`special type
+<../concepts/data-model>` **Person** or **Person group**. You list, add, edit, search and export
+them like any other object, from the sidebar or the object lists. Several types may carry the same
+special type — for example *Employee* and *External contact* — and you can add your own fields to
+them.
 
-.. figure:: ../img/persons/persons_overview.png
-   :width: 700
+A person type always has these fields; you cannot remove them or change their kind:
 
-   The list of persons.
+.. list-table::
+   :header-rows: 1
+   :widths: 26 74
 
-Click **Add**, fill in the form and click **Create Person**:
+   * - Field
+     - Meaning
+   * - **Display name** (``display_name``)
+     - Required. How the person appears in pickers, summaries and ISMS records.
+   * - **First name**, **Last name** (``first_name``, ``last_name``)
+     - Optional.
+   * - **Phone number** (``phone_number``)
+     - Optional.
+   * - **Email** (``email``)
+     - Optional. Must be a valid address.
+
+.. _person-groups-anchor:
+
+Person groups
+-------------
+
+A person group type always has **Name** (``name``), **Email** (``email``) and **Members**
+(``members``) — a :doc:`Person field <../reference/field-types>` that holds the group's persons.
+
+Group membership is one relationship seen from two sides: edit the **Members** of a group, or open
+a person and use the **Person Groups** panel of its object page to add the person to a group or
+remove it. While the person sync is switched on, the groups mirrored from user groups follow
+the user groups: their name and the memberships of mirrored persons are changed there, not here.
+
+Access to persons
+-----------------
+
+Which persons a user may see and change is decided by the Access & Data Rules, as for every other
+object — see :doc:`access-and-data-rules`. Without a rule that lets users view the person types,
+names and person pickers stay empty for everyone but administrators.
+
+Refer to persons
+----------------
+
+* A **Person** field in any type selects one or several persons or person groups — see
+  :doc:`../reference/field-types`.
+* ISMS risk assessments and control assignments name persons and person groups as assessor, owner,
+  interviewees or responsible — see :doc:`isms-risk-assessments`.
+
+.. _persons-3-3-anchor:
+
+Self-hosted 3.3: the Persons and Person Groups pages
+----------------------------------------------------
+
+Until the self-hosted 3.4 release, a self-hosted installation keeps persons and person groups in
+two separate lists. They need a license that includes ISMS.
+
+Open **Framework → Persons** to list, add, edit and delete persons. Click **Add**, fill in the
+form and click **Create Person**:
 
 .. list-table::
    :header-rows: 1
@@ -107,27 +174,18 @@ Click **Add**, fill in the form and click **Create Person**:
    * - **Groups**
      - The person groups the person belongs to. The groups' member lists are updated to match.
 
+.. figure:: ../img/persons/persons_overview.png
+   :width: 700
+
+   The list of persons in 3.3.
+
 .. figure:: ../img/persons/persons_create.png
    :width: 700
 
-   Creating a person.
+   Creating a person in 3.3.
 
-.. _person-groups-anchor:
-
-Person groups
-=============
-
-A person group bundles persons — a department, a team, the holders of a role — so ISMS records can
-name a group instead of individuals.
-
-Open **Framework → Person Groups** to list, add, edit and delete groups.
-
-.. figure:: ../img/person_groups/person_groups_table.png
-   :width: 700
-
-   The list of person groups.
-
-Click **Add** and fill in the form:
+Open **Framework → Person Groups** to list, add, edit and delete groups. Click **Add** and fill in
+the form:
 
 .. list-table::
    :header-rows: 1
@@ -142,10 +200,15 @@ Click **Add** and fill in the form:
    * - **Group Members**
      - The persons in the group. Each person's **Groups** field is updated to match.
 
+.. figure:: ../img/person_groups/person_groups_table.png
+   :width: 700
+
+   The list of person groups in 3.3.
+
 .. figure:: ../img/person_groups/person_groups_create.png
    :width: 700
 
-   Creating a person group.
+   Creating a person group in 3.3.
 
 Membership is one relationship seen from two sides: whether you add a person to a group in the
 person form or in the group form, both stay in sync.

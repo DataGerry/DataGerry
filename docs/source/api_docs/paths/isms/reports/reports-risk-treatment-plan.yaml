@@ -28,7 +28,7 @@ get:
         value ``risk_title``. Both are frontend-visible contract, so the difference is recorded rather than
         resolved here.
 
-        **Errors:** 400 when the aggregation or the object summaries could not be read from the database, 500 on an unexpected error
+        **Errors:** 500 when the aggregation or the object summaries could not be read from the database, 500 on an unexpected error
     parameters:
         -   name: CollectionParameters
             in: query

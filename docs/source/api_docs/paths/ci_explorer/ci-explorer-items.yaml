@@ -17,8 +17,8 @@ get:
         actual payload construction to ``cmdb.framework.ci_explorer.graph.build_ci_explorer_graph``.
         See that function's docstring for the full response shape
 
-        The right is not the only check: the graph is filtered against the requesting user's **object
-        ACL** as well, so a neighbour of a CmdbType the user's group may not read is omitted from the
+        The right is not the only check: the graph is filtered against the requesting user's **access
+        rules** as well, so a neighbour object the user's groups may not read is omitted from the
         payload without any trace, and a focal object they may not read answers **404** - the same answer
         a target that does not exist gets, because a 403 would confirm that it does
 

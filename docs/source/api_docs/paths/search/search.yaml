@@ -20,8 +20,8 @@ get:
         `?resolve=true` renders referenced CmdbObjects instead of their ids.
 
         Requires ``SearchRight.VIEW``, the right every object read asks for. The criteria are then built
-        with the request user and READ permission, so the pipeline the searcher runs is ACL-filtered
-        before it reaches the database.
+        with the request user and READ permission, so the pipeline the searcher runs is filtered by the
+        caller's access rules before it reaches the database.
 
         Two failure modes this route has to avoid:
 
@@ -73,8 +73,8 @@ post:
         `?resolve=true` renders referenced CmdbObjects instead of their ids.
 
         Requires ``SearchRight.VIEW``, the right every object read asks for. The criteria are then built
-        with the request user and READ permission, so the pipeline the searcher runs is ACL-filtered
-        before it reaches the database.
+        with the request user and READ permission, so the pipeline the searcher runs is filtered by the
+        caller's access rules before it reaches the database.
 
         Two failure modes this route has to avoid:
 

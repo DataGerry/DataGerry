@@ -14,11 +14,11 @@ get:
 
         Every group id is resolved as a CmdbType, so ``type_id`` is the only field that can answer - any other name is
         refused (``GROUPABLE_OBJECT_FIELDS``) rather than grouped and then silently dropped. The objects of a type the
-        caller's group may not READ are left out in the count's own pipeline. Every group's type is read in one lookup;
+        caller's groups may not READ are left out in the count's own pipeline. Every group's type is read in one lookup;
         a group whose type no longer exists (objects of a deleted type) is skipped and costs no slot of the cap. Honours
         the active-only cookie
 
-        **Errors:** 400 when ``value`` is not a groupable field, the count fails or the types cannot be read; 503 when the count runs out of time; 500 on an unexpected error
+        **Errors:** 400 when ``value`` is not a groupable field; 500 when the count fails or the types cannot be read; 503 when the count runs out of time; 500 on an unexpected error
     parameters:
         -   name: value
             in: path

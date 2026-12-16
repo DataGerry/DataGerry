@@ -315,6 +315,7 @@ patch:
                                             - location
                                             - ref-section-field
                                             - person
+                                            - link
                                         minLength: 1
                                     required:
                                         type: boolean

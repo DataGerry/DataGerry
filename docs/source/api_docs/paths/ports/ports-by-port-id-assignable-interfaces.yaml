@@ -10,7 +10,7 @@ get:
         <br><hr><br>
         **The port's own object, always.** A port may only be linked to its own object's interfaces, so
         the picker has no scope argument and nothing to widen - the one candidate is the object the caller
-        already passed the ACL of to reach this route at all.
+        already passed the access check on to reach this route at all.
 
         Each row carries the create route's triple under its own key names plus the resolved interface
         values, so selecting one and posting it is a copy. Rows without a `multi_data_id` and rows this
@@ -24,7 +24,7 @@ get:
             search (str, optional): Case-insensitive substring over the addresses, the subnet name and the
                 owning object's summary line; `total` shrinks to the post-filter count
 
-        **Errors:** 400 when a read fails; 403 when the port owner's ACL denies it; 404 when the port does not exist; 500 on an unexpected error
+        **Errors:** 400 when a read fails; 403 when access to the port owner is denied; 404 when the port does not exist; 500 on an unexpected error
     parameters:
         -   name: port_id
             in: path

@@ -8,6 +8,13 @@ Field types
 The controls of the type builder and their options. How to use them is in
 :doc:`../guides/model-types`; the concepts are in :doc:`../concepts/data-model`.
 
+.. admonition:: Cloud and self-hosted
+   :class: edition
+
+   The **Link**, **Icon** and **Person** controls are new in 3.4 |since-340|. In the cloud you have
+   them now; self-hosted installations still run 3.3 without them until the self-hosted 3.4
+   release. See :doc:`../start/whats-new-3-4`.
+
 Where each control is available
 ===============================
 
@@ -39,7 +46,7 @@ Where each control is available
      - yes
      - yes
      - yes
-     - yes
+     - yes (except **Icon**)
    * - Reference (field)
      - yes
      - yes
@@ -49,6 +56,11 @@ Where each control is available
      - once per type
      - no
      - no
+     - no
+   * - Person *(3.4)*
+     - yes
+     - yes
+     - yes
      - no
 
 Structure controls
@@ -145,6 +157,15 @@ Basic controls
    * - **Date**
      - A date, chosen in a date picker.
      - Default values are typed as ``YYYY-MM-DD``. No placeholder.
+   * - **Link** *(3.4)*
+     - A web address, shown as a clickable link with a copy button. It must start with
+       ``http://`` or ``https://`` and may be at most 2048 characters long.
+     - **Regex**, **Placeholder** (default ``https://``).
+   * - **Icon** *(3.4)*
+     - A small image uploaded in the object form — PNG, JPEG, GIF, WebP or ICO, up to 2 MB. SVG is
+       not accepted. DataGerry scales it down to at most 128 × 128 pixels and stores it as PNG.
+       Not available in relations.
+     - **Default icon** instead of a default value. No regex or placeholder.
 
 Special controls
 ----------------
@@ -164,6 +185,12 @@ Special controls
        **Summaries** — per allowed type, a label, a summary line and the fields to show, overriding
        the type's summary fields; use ``{}`` in the line for each field value. **Default value** —
        a preselected object.
+   * - **Person** *(3.4)*
+     - One or several persons or person groups — objects of a type with the special type
+       **Person** or **Person group** (see :ref:`persons-anchor`). The picker offers only the
+       persons you may view.
+     - **Selectable** — **Persons**, **Person groups** or both; at least one. **Multiple
+       selection** — **Allow several** stores a list. No default value.
    * - **Location**
      - The object's parent in the location tree. Only once per type; not in multi data sections
        or section templates. Its identifier is always ``dg_location``. See
@@ -174,7 +201,8 @@ Special controls
 Locked fields
 =============
 
-Fields that come with a special type (Rack, Cable, Supernet, Subnet, VLAN) are **locked**: the type
+Fields that come with a special type (Rack, Cable, Supernet, Subnet, VLAN, and in 3.4 Person and
+Person group) are **locked**: the type
 builder shows their options read-only and they cannot be removed *(3.3)*. The fields of the
 virtual **Ports** template behave the same way; for its select fields (**Status**, **Port Type**,
 **Speed**) the builder offers a button to manage the list of options instead *(3.3)*. See

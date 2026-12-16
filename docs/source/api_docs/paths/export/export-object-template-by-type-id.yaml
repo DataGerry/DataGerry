@@ -18,7 +18,7 @@ get:
         order mirrors an object CSV export of the same type, so a filled-in template is the same document an
         export produces. No CmdbObject is read.
 
-        **Errors:** 404 when the CmdbType does not exist, 400 when it declares no field to fill in or could not be retrieved, 500 on an unexpected failure
+        **Errors:** 404 when the CmdbType does not exist, 403 when the caller may not read it, 400 when it declares no field to fill in or could not be retrieved, 500 on an unexpected failure
     x-since: cloud 3.3.1+ / self-hosted 3.4
     parameters:
         -   name: type_id

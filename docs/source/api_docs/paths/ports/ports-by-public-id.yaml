@@ -9,7 +9,7 @@ get:
         Required User Right: **base.framework.port.view**
         <br><hr><br>
         The owner object is resolved even though it is not returned: reading a port means reading part of
-        that object, so the object's ACL decides whether the caller may - and its interface rows are what
+        that object, so the caller's access to the object decides whether they may - and its interface rows are what
         the port's links resolve against, so it is handed to the link projection instead of being read
         twice.
 
@@ -18,7 +18,7 @@ get:
         where it still resolves. Both are attached by the same helpers the object-level read uses, so a
         port looks the same whichever read produced it
 
-        **Errors:** 403 when the owner's ACL denies it; 404 when the port or its owner does not exist; 500 on an unexpected error
+        **Errors:** 403 when access to the owner is denied; 404 when the port or its owner does not exist; 500 on an unexpected error
     parameters:
         -   name: public_id
             in: path
@@ -64,7 +64,7 @@ put:
         replaces the stored value, since the routes take the whole port. The body is validated against the
         port write schema first, as the create's is
 
-        **Errors:** 400 when the body fails the schema, the payload changes an immutable field, the name is taken - by the pre-check or, under a concurrent rename, by the unique index - or a value is invalid; 403 when the owner's ACL denies it; 404 when the port or its owner does not exist; 500 when the write fails for any other reason, or on an unexpected error
+        **Errors:** 400 when the body fails the schema, the payload changes an immutable field, the name is taken - by the pre-check or, under a concurrent rename, by the unique index - or a value is invalid; 403 when access to the owner is denied; 404 when the port or its owner does not exist; 500 when the write fails for any other reason, or on an unexpected error
     parameters:
         -   name: public_id
             in: path
@@ -139,7 +139,7 @@ patch:
         replaces the stored value, since the routes take the whole port. The body is validated against the
         port write schema first, as the create's is
 
-        **Errors:** 400 when the body fails the schema, the payload changes an immutable field, the name is taken - by the pre-check or, under a concurrent rename, by the unique index - or a value is invalid; 403 when the owner's ACL denies it; 404 when the port or its owner does not exist; 500 when the write fails for any other reason, or on an unexpected error
+        **Errors:** 400 when the body fails the schema, the payload changes an immutable field, the name is taken - by the pre-check or, under a concurrent rename, by the unique index - or a value is invalid; 403 when access to the owner is denied; 404 when the port or its owner does not exist; 500 when the write fails for any other reason, or on an unexpected error
     parameters:
         -   name: public_id
             in: path
@@ -217,7 +217,7 @@ delete:
         restores the connections and links already deleted, then answers the 400; an undo that cannot finish
         answers a 500 naming what is left
 
-        **Errors:** 403 when the owner's ACL denies it; 404 when the port or its owner does not exist; 500 on an unexpected error
+        **Errors:** 403 when access to the owner is denied; 404 when the port or its owner does not exist; 500 on an unexpected error
     parameters:
         -   name: public_id
             in: path

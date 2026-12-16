@@ -22,7 +22,7 @@ post:
         own overlap and membership checks). With no area the candidate is an assignment to the rack without a
         placement, which is what the write would do too
 
-        **Errors:** 403 when the caller may not read the Rack (the object ACL on its type), 400 when the object is not a Rack, 404 when the Rack does not exist, 500 on an unexpected error
+        **Errors:** 403 when the caller may not read the Rack (the caller's access rules on it), 400 when the object is not a Rack, 404 when the Rack does not exist, 500 on an unexpected error
     parameters:
         -   name: rack_id
             in: path

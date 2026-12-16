@@ -13,7 +13,7 @@ delete:
         Same rule as the bulk delete: a control still assigned to a risk assessment (control measure assignment)
         is kept and reported, so removing a catalog never strips a treatment plan
 
-        **Errors:** 400 when the controls or their usage cannot be read or the delete fails, 500 on an unexpected error
+        **Errors:** 500 when the controls or their usage cannot be read, 400 when the delete fails, 500 on an unexpected error
     x-since: cloud 3.3.1+ / self-hosted 3.4
     parameters:
         -   name: catalog_id

@@ -58,7 +58,7 @@ delete:
         batches (``delete_subtree``). A failure part-way leaves the levels above it stored and connected - the
         request can be repeated - and a folder stored inside its own subtree ends the walk instead of looping
 
-        **Errors:** 403 when the user lacks the right; 404 when no MediaFile carries the public_id; 400 when the subtree cannot be read or deleted; 500 on an unexpected error
+        **Errors:** 403 when the user lacks the right; 404 when no MediaFile carries the public_id; 500 when the subtree cannot be read, 400 when it cannot be deleted; 500 on an unexpected error
     parameters:
         -   name: filename
             in: path

@@ -21,6 +21,8 @@ Before you start:
   cannot be undone; the backup is your way back.
 * Read the :doc:`changelog <../reference/changelog>` and :doc:`../start/whats-new-3-3` for the
   versions you skip. Updating to 3.3, review your groups: more areas are now controlled by rights.
+* Updating to 3.4 (once the self-hosted release is out) replaces the type ACLs with the Access &
+  Data Rules and turns persons into objects. Read :ref:`upgrade-3-4-anchor` before you update.
 
 Docker Compose
 ==============

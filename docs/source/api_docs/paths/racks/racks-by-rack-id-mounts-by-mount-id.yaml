@@ -21,7 +21,7 @@ patch:
         Runs inside the rack's placement lock (``hold_rack_placement_lock``), like the POST, so the overlap check and the
         write cannot be interleaved with another placement on this rack
 
-        **Errors:** 403 when the caller may not read and change the Rack or the object it moves (the object ACL), 400 when the requested placement is invalid or the rack stays busy with another placement (``RACK_BUSY``), 404 when the Rack or the mount does not exist, 500 on an unexpected error
+        **Errors:** 403 when the caller may not read and change the Rack or the object it moves (the access rules), 400 when the requested placement is invalid or the rack stays busy with another placement (``RACK_BUSY``), 404 when the Rack or the mount does not exist, 500 on an unexpected error
     parameters:
         -   name: rack_id
             in: path
@@ -94,7 +94,10 @@ delete:
         Note this is guarded by the Rack's edit right, not delete: deleting a Rack means deleting the Rack
         CmdbObject, while un-mounting is a change to the Rack's layout
 
-        **Errors:** 403 when the caller may not read and change the Rack or the object it moves (the object ACL), 404 when the Rack or the mount does not exist, 400 when the delete fails, 500 on an unexpected error
+        Leaving the Rack clears the member's location field, so the member's Field Rules run before the delete: a value
+        they set is written after it and recorded like an edit, an invalid one refuses the removal
+
+        **Errors:** 403 when the caller may not read and change the Rack or the object it moves (the access rules), 404 when the Rack or the mount does not exist, 400 when the delete fails or a Field Rule's value would be invalid, 500 on an unexpected error
     parameters:
         -   name: rack_id
             in: path

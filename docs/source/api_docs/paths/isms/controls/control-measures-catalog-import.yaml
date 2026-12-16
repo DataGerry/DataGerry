@@ -17,7 +17,7 @@ post:
         write, and controls no longer in the catalog are reported as obsolete but kept. Running it again after a
         catalog update is the "update" action; it also finishes an import a failed write stopped
 
-        **Errors:** 400 for a body the schema refuses, or when the options or the controls could not be read or written (a write failure says to import again), 500 on an unexpected error
+        **Errors:** 400 for a body the schema refuses or when the controls could not be written (a write failure says to import again), 500 when the options or the controls could not be read or on an unexpected error
     x-since: cloud 3.3.1+ / self-hosted 3.4
     operationId: import_catalog_control_measures
     requestBody:

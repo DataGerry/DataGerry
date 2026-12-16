@@ -19,13 +19,13 @@ get:
         **Each connection appears once**, even the internal pairing of a patch panel, whose two endpoints
         are both ports of this object: they are one document, matched once by the `$in`.
 
-        **On the ACL**: this route is keyed by an object, so the object's own READ permission is checked
+        **On access**: this route is keyed by an object, so the caller's view of the object itself is checked
         exactly as `/ports/object/<id>` checks it - the caller is asking what is attached to *that device*.
         What the connection-rights rule governs is the PEER end: the returned connections may name ports of objects the
         caller cannot read, and their ids are not filtered out, because a connection is a fact about the
         cabling rather than about either device
 
-        **Errors:** 403 when the object's ACL denies it; 404 when the object does not exist; 400 when the ports or the connections could not be read; 500 on an unexpected error
+        **Errors:** 403 when the caller's access rules deny it; 404 when the object does not exist; 500 when the ports or the connections could not be read; 500 on an unexpected error
     parameters:
         -   name: object_id
             in: path

@@ -24,14 +24,14 @@ get:
           - `null` - the object holds no ports, so it is still free to become either kind
 
         The connected CI is **one cable hop**, never a chain: a device cabled into a patch panel reports
-        the panel. One whose ACL denies the requesting user is reported by id and marked `restricted`,
+        the panel. One the requesting user may not view is reported by id and marked `restricted`,
         without its summary line.
 
         **The whole answer costs a fixed handful of queries** whatever the port count - the ports, their
         connections, the interface links, the peer ports, the peer objects, their summary lines and the
         option labels are each read once for the entire object
 
-        **Errors:** 403 when the object's ACL denies it; 404 when the object does not exist; 400 when the ports could not be read; 500 on an unexpected error
+        **Errors:** 403 when access to the object is denied; 404 when the object does not exist; 500 when the ports could not be read or on an unexpected error
     parameters:
         -   name: object_id
             in: path

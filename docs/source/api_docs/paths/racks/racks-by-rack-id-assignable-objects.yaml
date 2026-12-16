@@ -20,11 +20,11 @@ get:
         that rack: mounting it moves it. `?only_unmounted=true` narrows the list to the objects in no rack
 
         Guarded by the Rack's view right: this is a question, not a change. The candidates are read through the
-        caller's READ ACL - a picker offers only what the caller may open, like the IPAM picker and
+        caller's view - a picker offers only what the caller may open, like the IPAM picker and
         `GET /objects/` - and the page total follows. A holding rack the caller may not read keeps its id in the
         hint, so the frontend still warns that the mount moves the object, and loses its name
 
-        **Errors:** 403 when the caller may not read the Rack (the object ACL on its type), 400 when the object is not a Rack or one of the picker's reads fails (the Rack, the candidates, their details, the mounts, the types - each names its own), 404 when the Rack does not exist, 503 when the candidate read runs past its time budget, 500 on an unexpected error
+        **Errors:** 403 when the caller may not read the Rack (the caller's access rules on it), 400 when the object is not a Rack or one of the picker's reads fails (the Rack, the candidates, their details, the mounts, the types - each names its own), 404 when the Rack does not exist, 503 when the candidate read runs past its time budget, 500 on an unexpected error
     parameters:
         -   name: rack_id
             in: path

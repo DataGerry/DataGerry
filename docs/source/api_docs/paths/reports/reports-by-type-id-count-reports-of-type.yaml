@@ -17,7 +17,7 @@ get:
         only caller is the type-delete dialog: a group allowed to delete CmdbTypes but holding no report
         right gets a 403 here and must be granted VIEW for that pre-check to work
 
-        **Errors:** 400 on a failed count, 500 on an unexpected failure. A database outage is answered by the app's handlers (503 / 423)
+        **Errors:** 404 when no CmdbType carries the id, 403 when the caller may read no object of it, 500 when the Type, the access rules or the count could not be read (400 for a query MongoDB refused) or on an unexpected failure. A database outage is answered by the app's handlers (503 / 423)
     parameters:
         -   name: type_id
             in: path

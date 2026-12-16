@@ -209,18 +209,18 @@ delete:
 patch:
     tags:
         - Persons
-    summary: Update a single Person [Cloud] [OnPremise]
+    summary: Update a person - the keys the body carries; its memberships when it carries groups [Cloud] [OnPremise]
     description: |
-        Required User Right: **base.user-management.person.edit**
+        Required User Right: **base.framework.object.edit**
         <br><hr><br>
         _`PATCH` and `PUT` on this path run the same code._
 
-        **Errors:** 404 if no CmdbPerson carries the public_id, 400 if a referenced CmdbPersonGroup does not exist or the write fails, 500 if a failed write could not be fully undone or on any unexpected error
+        **Errors:** 404 / 403 as the read; what the object update answers; 400 / 403 for a group of ``groups`` that is none or the writer may not read or update
     parameters:
         -   name: public_id
             in: path
             required: true
-            description: public_id of the CmdbPerson which should be updated
+            description: The person's object id
             schema:
                 type: integer
     operationId: update_cmdb_person_patch
@@ -236,10 +236,10 @@ patch:
                             minLength: 1
                         first_name:
                             type: string
-                            minLength: 1
+                            nullable: true
                         last_name:
                             type: string
-                            minLength: 1
+                            nullable: true
                         phone_number:
                             type: string
                             nullable: true
@@ -255,11 +255,9 @@ patch:
                             nullable: true
                     required:
                         - display_name
-                        - first_name
-                        - last_name
     responses:
         '202':
-            description: The new data of the CmdbPerson
+            description: The stored person record
             content:
                 application/json:
                     schema:

@@ -20,9 +20,9 @@ get:
 
         Note this read is NOT license-gated, unlike the rest of the feature. Turning the flag off is the
         cleanup direction and is always allowed, so gating the pre-check would blind exactly the users who
-        need it after a license lapsed. A Type the caller's group may not READ is refused
+        need it after a license lapsed. A Type the caller's groups may not READ is refused
 
-        **Errors:** 404 when no Type with that public_id exists; 403 when the caller's group may not READ it; 400 when the Type, its Objects or their Ports could not be read; 500 on an unexpected error
+        **Errors:** 404 when no Type with that public_id exists; 403 when the caller's groups may not READ it; 500 when the Type, its Objects or their Ports could not be read or on an unexpected error
     parameters:
         -   name: public_id
             in: path

@@ -15,10 +15,11 @@ get:
         Requires the ``base.framework.type.view`` right and ApiLevel.ADMIN. A person selector may only be narrowed - to
         one object, or by a kind it no longer selects - while no Object holds what it would no longer allow; the same
         check is enforced server-side on update by ``guard_person_selector_narrowing``. ``objects_with_several`` empty
-        means it may hold only one object (else the first Objects holding several); a kind missing from ``kinds_used``
-        may leave ``selectable``. A Type the caller's group may not READ is refused
+        and ``hidden_count`` 0 mean it may hold only one object (else the first Objects holding several the caller may
+        see, and how many they may not); a kind missing from ``kinds_used`` may leave ``selectable``. A Type the caller may
+        view no object of is refused
 
-        **Errors:** 404 when no Type with that public_id exists or it declares no person selector of that name; 403 when the caller's group may not READ it; 400 when the Type or its Objects could not be read; 500 on an unexpected error
+        **Errors:** 404 when no Type with that public_id exists or it declares no person selector of that name; 403 when the caller's groups may not READ it; 500 when the Type or its Objects could not be read or on an unexpected error
     x-since: cloud 3.3.1+ / self-hosted 3.4
     parameters:
         -   name: public_id
@@ -36,7 +37,7 @@ get:
     operationId: get_person_field_usage_of_cmdb_type
     responses:
         '200':
-            description: '{ objects_with_several: [int], kinds_used: [str] }'
+            description: '{ objects_with_several: [int], hidden_count: int, kinds_used: [str] }'
             content:
                 application/json:
                     schema:

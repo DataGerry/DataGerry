@@ -7,8 +7,8 @@ Users in the cloud
 
 |cloud| In the cloud, user accounts live in the **Service Portal**: that is where people are
 created, invited, assigned to subscriptions and removed, and where their passwords are checked.
-What a user may *do* inside DataGerry is still decided in DataGerry, by groups, rights and ACLs —
-see :doc:`../concepts/permissions`.
+What a user may *do* inside DataGerry is still decided in DataGerry, by groups, rights and — since
+3.4 — Access & Data Rules; see :doc:`../concepts/permissions` and :doc:`../concepts/access-rules`.
 
 On a self-hosted installation users are managed in DataGerry instead; see
 :doc:`../guides/users-and-groups`.
@@ -61,16 +61,35 @@ instance. From then on:
 
 * The user signs in with their **e-mail address** and portal password.
 * Their name, e-mail address and password are maintained in the portal. In DataGerry's user list
-  the record is read-only: there is no **Add** button and no password change.
-* **Groups, rights and ACLs are managed in DataGerry**, under **Settings → Groups**, **Rights** and
-  **ACL**, as on a self-hosted installation.
+  there is no **Add** button and no password change; user name and email are marked *Managed in the
+  DataGerry Service Portal*.
+* **Groups, rights and access rules are managed in DataGerry**: groups under **Settings → Groups**,
+  rights under **Settings → Permissions**, and which objects and fields a group reaches under
+  **Settings → Access & Data Rules** (:doc:`../guides/access-and-data-rules`).
 
-.. warning::
-   In 3.3, every cloud user is placed in DataGerry's **Administrator** group on their first
-   sign-in, and the user form — including the group — is read-only in the cloud. Every cloud user
-   therefore has full rights in the subscriptions they can access. Use **Subscription access** in
-   the portal to control *which* instances someone can open, and give the *Cloud* role only to
-   people who may administer those instances.
+Groups of cloud users
+---------------------
+
+|since-340| Since DataGerry 3.4:
+
+* On their first sign-in, a user joins the **Administrator** group if the Service Portal marks
+  them as an administrator of the subscription, otherwise the **User** group. Afterwards the
+  portal no longer changes their groups.
+* An administrator can change a cloud user's **Groups** in DataGerry — **Settings → Users**, edit
+  the user — and put them into several groups, as on a self-hosted installation.
+* Members of **User** or your own groups only reach objects that Access & Data Rules assignments
+  give their groups. Until you create assignments, they see no objects.
+* The **Administrator** and **User** groups cannot be deleted in the cloud.
+
+.. admonition:: Before 3.4
+   :class: edition
+
+   In 3.3, every cloud user was placed in the **Administrator** group on their first sign-in, and
+   the user form — including the group — was read-only, so every cloud user had full rights in the
+   subscriptions they could access. Users who signed in before the upgrade keep the groups they
+   had, so they are still administrators until you change their groups.
+
+Use **Subscription access** in the portal to control *which* instances someone can open.
 
 Sign-in methods such as LDAP are not available in the cloud; the portal is the only identity
 source. Two-factor authentication for the Service Portal is set up in each user's portal profile.

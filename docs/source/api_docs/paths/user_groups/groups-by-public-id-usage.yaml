@@ -8,16 +8,16 @@ get:
     description: |
         Required User Right: **base.user-management.group.view**
         <br><hr><br>
-        The same census the delete runs (``read_group_usage``): the members, whether the LDAP provider's default group
-        or a mapping row names the group, the types whose activated ACL grants no other existing group, and every type
-        whose ACL names it. ``blocks_delete`` is True exactly when the delete would be refused for a holder other than
-        the members, which the delete's ``action`` handles
+        The same census the delete judges: the members, whether the LDAP provider's default group or a mapping row
+        names the group (``read_group_usage``) and the access assignments granting to it (``assignment_ids`` - deleted
+        with the group). ``blocks_delete`` is True exactly when the delete would be refused
+        whatever is confirmed, for a holder other than the members, which the delete's ``action`` handles
 
         Status codes:
             200 OK: ``GetSingleResponse`` carrying the census (``GroupUsageKey``)
             404 NOT_FOUND: No group with the given public_id exists
-            400 BAD_REQUEST: The group could not be read at the manager layer
-            500: Unexpected error
+            500 INTERNAL_SERVER_ERROR: The group could not be read at the manager layer
+            500: The access rules could not be read, or an unexpected error
     parameters:
         -   name: public_id
             in: path

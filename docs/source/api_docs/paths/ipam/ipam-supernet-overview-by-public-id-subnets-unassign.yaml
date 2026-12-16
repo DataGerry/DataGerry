@@ -21,15 +21,15 @@ post:
         EDIT change-log entry plus an UPDATE webhook afterwards - both best-effort, so a lost one is logged
         under ``OBJECT_LOG_LOST`` and does not fail the request. A skipped SUBNET gets neither.
 
-        The ACL is asked once, before the write: ``verify_subnet_write_access`` checks whether the
-        caller's group may update SUBNET objects. One question answers it for the whole batch because an
-        ACL lives on the CmdbType and every target here is a SUBNET.
+        The access rules are asked before the write: ``verify_subnet_write_access`` checks whether the
+        caller may edit any SUBNET object at all, then every target SUBNET is judged itself (a conditional
+        assignment grants only the SUBNETs its conditions match), so a refusal changes nothing.
 
         Body:
             subnet_ids (list[int]): public_ids of SUBNETs to detach; must be a non-empty list,
                 duplicates are silently collapsed while preserving input order
 
-        **Errors:** 400 when the body is not a JSON object, when 'subnet_ids' is missing / empty / malformed, when an id is not a SUBNET assigned to this supernet, when the public_id is not a SUPERNET or no SUPERNET / SUBNET CmdbType is defined, or when more than IpamUnassignLimits.MAX_SUBNET_IDS ids are named; 403 when the SUBNET CmdbType's ACL denies the caller the UPDATE permission; 404 when the supernet does not exist
+        **Errors:** 400 when the body is not a JSON object, when 'subnet_ids' is missing / empty / malformed, when an id is not a SUBNET assigned to this supernet, when the public_id is not a SUPERNET or no SUPERNET / SUBNET CmdbType is defined, or when more than IpamUnassignLimits.MAX_SUBNET_IDS ids are named; 403 when the access rules deny the caller the UPDATE permission on a SUBNET; 404 when the supernet does not exist
     parameters:
         -   name: public_id
             in: path

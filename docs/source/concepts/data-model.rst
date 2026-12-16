@@ -113,14 +113,26 @@ carry a **special type**, chosen once when the type is created and fixed afterwa
    * - **Cable** *(3.3)*
      - Port connectivity: a cable object joins two ports — see
        :doc:`../guides/ports-and-cabling`.
+   * - **Person**, **Person group** *(3.4)*
+     - Persons and person groups, which Person fields and the ISMS refer to — see
+       :ref:`persons-anchor`.
 
 A special type adds the sections and fields the feature relies on. Those fields are **locked**:
 the type builder shows their configuration read-only, and you cannot remove them. You can add your
 own sections and fields next to them. The type list shows the special type as a badge in the type's
 colour.
 
-Special types belong to IPAM, so they are only offered when IPAM is available — in the cloud and on
-self-hosted installations with a license that includes it (see :doc:`../start/editions`).
+Supernet, Subnet, VLAN, Rack and Cable belong to IPAM, so they are only offered when IPAM is
+available — in the cloud and on self-hosted installations with a license that includes it (see
+:doc:`../start/editions`). Each of them can be held by only one type. Person and Person group are
+offered in every edition, and several types may carry them.
+
+.. admonition:: Cloud and self-hosted
+   :class: edition
+
+   Person and Person group are special types since 3.4 |since-340|. Self-hosted installations still
+   run 3.3 until the self-hosted 3.4 release; there persons are kept in separate lists instead — see
+   :ref:`persons-3-3-anchor`.
 
 Two more capabilities are not special types but sections you add to an ordinary type:
 

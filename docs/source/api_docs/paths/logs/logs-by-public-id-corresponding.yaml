@@ -12,7 +12,7 @@ get:
 
         Looks up the source log, then returns every other EDIT log for that object (excluding the
         source log itself via the ``$nor`` clause). The source log is read and judged like a single read (404 for no
-        object log with the id, 403), and the siblings are read through the caller's READ ACL like every list.
+        object log with the id, 403), and the siblings are read through the caller's access rules like every list.
 
         **Errors:** 404 if the source log does not exist, 403 if the caller may not read the logged object's type, 400 on a database read/iteration error, 500 on any unexpected failure
     parameters:

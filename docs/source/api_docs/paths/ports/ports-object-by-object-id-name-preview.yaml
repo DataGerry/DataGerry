@@ -13,7 +13,7 @@ post:
         A preview with collisions is still a 200: the names ARE what that syntax produces, and the customer
         needs to see them to fix it. Only the creation in step 12 refuses
 
-        **Errors:** 400 when the device kind, the syntax or the numbering is unusable; 403 when the owner's ACL denies it; 404 when the object does not exist; 500 on an unexpected error
+        **Errors:** 400 when the device kind, the syntax or the numbering is unusable; 403 when the access to the owner is denied; 404 when the object does not exist; 500 on an unexpected error
     parameters:
         -   name: object_id
             in: path

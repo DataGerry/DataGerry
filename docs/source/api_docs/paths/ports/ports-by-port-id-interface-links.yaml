@@ -11,7 +11,7 @@ get:
         A port legitimately has several - a bond member, a stack of VLAN sub-interfaces - which is what
         makes the relationship N:M. A port linked to nothing answers with an empty list, not a 404
 
-        **Errors:** 403 when the port owner's ACL denies it; 404 when the port does not exist; 500 on an unexpected error
+        **Errors:** 403 when access to the port owner is denied; 404 when the port does not exist; 500 on an unexpected error
     parameters:
         -   name: port_id
             in: path
@@ -52,7 +52,7 @@ post:
         Several ports of the same object may link the same interface row; only the same port twice is
         refused, by the unique index on (port + interface triple)
 
-        **Errors:** 400 when the row id, the relation type or the row itself is unusable, when the interface belongs to another CmdbObject, or when the link already exists (by the pre-check or, under a concurrent create, by the unique index); 403 when the port owner's ACL denies it; 404 when the port or the interface object does not exist; 500 when the write fails for any other reason, when the created link cannot be read back, or on an unexpected error
+        **Errors:** 400 when the row id, the relation type or the row itself is unusable, when the interface belongs to another CmdbObject, or when the link already exists (by the pre-check or, under a concurrent create, by the unique index); 403 when access to the port owner is denied; 404 when the port or the interface object does not exist; 500 when the write fails for any other reason, when the created link cannot be read back, or on an unexpected error
     parameters:
         -   name: port_id
             in: path

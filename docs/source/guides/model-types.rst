@@ -130,9 +130,10 @@ valid you can save. The step indicator shows which steps still have errors *(3.3
      - The type's colour in the CI Explorer and on its special-type badge. The button next to it
        picks a random colour.
    * - **Special type**
-     - Optional, only when creating the type: makes it a Supernet, Subnet, VLAN, Rack or Cable type.
-       It cannot be changed afterwards; when you edit the type it is shown as a disabled field.
-       Requires IPAM — see :doc:`../concepts/data-model`.
+     - Optional, only when creating the type: makes it a Supernet, Subnet, VLAN, Rack or Cable type
+       (these require IPAM), or *(3.4)* a Person or Person group type. It cannot be changed
+       afterwards; when you edit the type it is shown as a disabled field. See
+       :doc:`../concepts/data-model`.
    * - **Description**
      - A short description, shown as a tooltip on the object list.
 
@@ -192,7 +193,7 @@ are locked: you can open their configuration but not change or remove it *(3.3)*
 
    Step 3 — Meta.
 
-**Step 4 — ACL** (optional)
+**Step 4 — ACL** (optional, self-hosted 3.3 only)
 
 Restricts which user groups may create, read, update and delete objects of this type. ACLs are off
 by default (**ACL activated** cleared). See :ref:`acl-type-anchor`.
@@ -201,6 +202,15 @@ by default (**ACL activated** cleared). See :ref:`acl-type-anchor`.
    :width: 600
 
    Step 4 — ACL.
+
+.. admonition:: Cloud and self-hosted
+   :class: edition
+
+   In DataGerry 3.4 (in the cloud now, self-hosted with the 3.4 release) the type builder has no
+   **ACL** step; it ends with **Meta**. Who may reach the objects of a type is set under
+   **Settings → Access & Data Rules**, and a new type is visible only to administrators until an
+   assignment names it. See :doc:`access-and-data-rules`. Fields that carry a field class show it
+   read-only in the type builder, with a link to **Field Protection**.
 
 Click **Save** to create the type. It appears in the sidebar under its category, or under
 **Uncategorized**.

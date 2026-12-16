@@ -27,7 +27,7 @@ get:
         object - answers **200 with nothing in it** rather than a refusal: the port exists and the question
         was fair
 
-        **Errors:** 403 when the port's owner ACL denies it; 404 when the port or its owner does not exist; 400 when the cabling could not be read; 500 on an unexpected error
+        **Errors:** 403 when access to the port's owner is denied; 404 when the port or its owner does not exist; 500 when the cabling could not be read or on an unexpected error
     parameters:
         -   name: public_id
             in: path

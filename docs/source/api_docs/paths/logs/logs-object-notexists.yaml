@@ -10,7 +10,7 @@ get:
         <br><hr><br>
         _Not available with the cloud API key (frontend only in the cloud); on self-hosted installations it is reachable with Basic auth._
 
-        Read through the caller's READ ACL: a log of a type the caller may not read is neither listed nor counted.
+        Read through the caller's access rules: a log of a type the caller may not view is neither listed nor counted.
         Existence is decided once per object, then the page is a plain filter (``build_object_log_existence_query``)
 
         **Errors:** 400 on a database iteration error, 503 when a read runs past its time budget, 500 on any unexpected failure

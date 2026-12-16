@@ -30,7 +30,7 @@ get:
         into ``read_report_page`` without first changing the ordering contract that the
         certifier-facing document depends on.
 
-        **Errors:** 400 when the ControlMeasures or their option labels could not be read from the database, 500 on an unexpected error
+        **Errors:** 500 when the ControlMeasures or their option labels could not be read from the database, 500 on an unexpected error
     parameters:
         -   name: CollectionParameters
             in: query

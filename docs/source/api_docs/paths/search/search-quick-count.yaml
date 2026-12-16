@@ -13,7 +13,7 @@ get:
         Aggregates and returns quick search result counts (active, inactive, total) for the given user
 
         Backs the search bar's live counter, so it runs on every keystroke: one aggregation, and the
-        pipeline carries the ACL filter for the requesting user. Requires ``SearchRight.VIEW``, like every
+        pipeline carries the access rules' view filter for the requesting user. Requires ``SearchRight.VIEW``, like every
         object read - a count of objects the caller may not open is a read of them too. The term is matched
         like a TEXT term of the search (``QuickSearchPipelineBuilder``), so the total equals the search's total for
         the same term and caller - a term that is not a usable pattern (``*``) is counted as literal text, not refused

@@ -16,10 +16,10 @@ get:
         linked to it, each link with its live row where it still resolves and without one where the row is
         gone (a dangling link is shown, never hidden). Both are resolved for the WHOLE page in one batched
         query each rather than one per port, and the links' rows cost no read at all: an interface lives on
-        the port's own object, which was already read for the ACL check. A 48-port switch therefore costs
+        the port's own object, which was already read for the access check. A 48-port switch therefore costs
         four reads in total, whatever it is linked to
 
-        **Errors:** 403 when the object's ACL denies it; 404 when the object does not exist; 500 on an unexpected error
+        **Errors:** 403 when access to the object is denied; 404 when the object does not exist; 500 on an unexpected error
     parameters:
         -   name: object_id
             in: path

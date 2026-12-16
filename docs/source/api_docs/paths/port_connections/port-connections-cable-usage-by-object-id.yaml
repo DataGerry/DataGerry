@@ -15,11 +15,11 @@ get:
         `/types/uses_ports_usage/<id>` has with the uses_ports guard.
 
         ``in_use: false`` means the object may be deleted as far as its cable role is concerned - the other
-        delete guards (IPAM, locations, ACL) are independent of this answer. An object that is not a Cable
+        delete guards (IPAM, locations, access rules) are independent of this answer. An object that is not a Cable
         CI at all answers ``in_use: false`` too: it uses the same lookup, and "no connection names this
         object as its cable" is the true answer for it
 
-        **Errors:** 403 when the object's ACL denies it; 404 when the object does not exist; 400 when the connections could not be read; 500 on an unexpected error
+        **Errors:** 403 when the caller's access rules deny it; 404 when the object does not exist; 500 when the connections could not be read or on an unexpected error
     parameters:
         -   name: object_id
             in: path

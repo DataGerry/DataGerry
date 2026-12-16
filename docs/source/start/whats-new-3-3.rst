@@ -5,6 +5,8 @@ What's new in 3.3
 .. contents::
    :local:
 
+Looking for the current release? See :doc:`whats-new-3-4`.
+
 3.3 adds the physical layer to the CMDB — racks, ports, cables — and makes rights apply
 consistently across the interface. This page summarises what changes for you; the complete list,
 including every bug fix, is in the :doc:`changelog <../reference/changelog>`.

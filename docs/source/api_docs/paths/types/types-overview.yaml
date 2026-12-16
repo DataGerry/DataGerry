@@ -11,7 +11,7 @@ get:
         Returns the filtered CmdbTypes each bundled with its resolved author/editor display block, so
         the overview renders author/editor names without a per-type user lookup (they are resolved in a
         single bulk query). Requires the ``base.framework.type.view`` right and ApiLevel.ADMIN, and is
-        restricted to the CmdbTypes the requesting user's group may READ under the type ACL - the same
+        restricted to the CmdbTypes the requesting user may view under the access rules - the same
         rule the plain listing applies, so the two never disagree about what exists.
 
         Unlike ``GET /types/`` this route does **not** take ``?acl=``: it is the type administration
@@ -19,7 +19,7 @@ get:
         quietly served a READ listing, because a parameter that is accepted and ignored is worse than
         one that does not exist
 
-        **Errors:** 400 when ``?acl=`` asks for anything but READ or when the iteration fails; 500 on an unexpected error
+        **Errors:** 400 when ``?operations=`` asks for anything but view (or the old ``?acl=`` is sent) or when the iteration fails; 500 on an unexpected error
     parameters:
         -   name: CollectionParameters
             in: query
@@ -49,11 +49,11 @@ get:
             schema:
                 type: boolean
                 default: false
-        -   name: acl
+        -   name: operations
             in: query
             required: false
-            description: Every permission the requesting user's group must hold on a CmdbType for it to be listed. Defaults
-                to None, meaning READ
+            description: Every operation the requesting user must hold on some objects of a CmdbType for it to be listed.
+                Defaults to None, meaning view
             schema:
                 type: string
     operationId: get_cmdb_types_overview

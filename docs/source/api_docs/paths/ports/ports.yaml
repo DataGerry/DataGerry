@@ -15,7 +15,7 @@ post:
         The body is validated against the port write schema first: a field of the wrong type, or a name or
         description longer than the text cap, is a 400 naming the field
 
-        **Errors:** 400 when the body fails the schema, the owner's Type does not use ports, the name is taken - by the pre-check or, under a concurrent create, by the unique index - or a value is invalid; 403 when the owner's ACL denies it; 404 when the owner does not exist; 500 when the write fails for any other reason (an outage is never reported as a taken name), when the created Port cannot be read back, or on an unexpected error
+        **Errors:** 400 when the body fails the schema, the owner's Type does not use ports, the name is taken - by the pre-check or, under a concurrent create, by the unique index - or a value is invalid; 403 when access to the owner is denied; 404 when the owner does not exist; 500 when the write fails for any other reason (an outage is never reported as a taken name), when the created Port cannot be read back, or on an unexpected error
     operationId: insert_cmdb_port
     requestBody:
         required: true

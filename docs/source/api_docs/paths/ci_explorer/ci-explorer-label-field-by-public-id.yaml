@@ -17,7 +17,7 @@ put:
         gives "db-01", "web-02", … rather than one string repeated on every node. Sending ``null``
         clears it, and the nodes fall back to "no label selected".
 
-        Requires the ``base.framework.ciExplorer.edit`` right, and READ on the Type's ACL - like every route on
+        Requires the ``base.framework.ciExplorer.edit`` right, and view access to the Type - like every route on
         one Type, since the answer names the Type's fields. The body is ``{'ci_explorer_label':
         <field name | null>}``. A name the Type does not offer is refused with 400 rather than stored -
         an unresolvable nomination is invisible in the UI except as unlabelled nodes. Multi-data-section
@@ -27,7 +27,7 @@ put:
         sections can not be overwritten. It records no history entry, because DataGerry keeps a history
         for CmdbObjects only and this writes a CmdbType
 
-        **Errors:** 403 when the user lacks the right or the caller's group may not READ the Type; 400 when the body is invalid, the nominated field is not one the Type offers, or the TypesManager fails; 404 when the Type does not exist; 500 on an unexpected failure
+        **Errors:** 403 when the user lacks the right or the caller's groups may not READ the Type; 400 when the body is invalid, the nominated field is not one the Type offers, or the TypesManager fails; 404 when the Type does not exist; 500 on an unexpected failure
     parameters:
         -   name: public_id
             in: path
@@ -82,7 +82,7 @@ patch:
         gives "db-01", "web-02", … rather than one string repeated on every node. Sending ``null``
         clears it, and the nodes fall back to "no label selected".
 
-        Requires the ``base.framework.ciExplorer.edit`` right, and READ on the Type's ACL - like every route on
+        Requires the ``base.framework.ciExplorer.edit`` right, and view access to the Type - like every route on
         one Type, since the answer names the Type's fields. The body is ``{'ci_explorer_label':
         <field name | null>}``. A name the Type does not offer is refused with 400 rather than stored -
         an unresolvable nomination is invisible in the UI except as unlabelled nodes. Multi-data-section
@@ -92,7 +92,7 @@ patch:
         sections can not be overwritten. It records no history entry, because DataGerry keeps a history
         for CmdbObjects only and this writes a CmdbType
 
-        **Errors:** 403 when the user lacks the right or the caller's group may not READ the Type; 400 when the body is invalid, the nominated field is not one the Type offers, or the TypesManager fails; 404 when the Type does not exist; 500 on an unexpected failure
+        **Errors:** 403 when the user lacks the right or the caller's groups may not READ the Type; 400 when the body is invalid, the nominated field is not one the Type offers, or the TypesManager fails; 404 when the Type does not exist; 500 on an unexpected failure
     parameters:
         -   name: public_id
             in: path

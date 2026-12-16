@@ -21,7 +21,7 @@ get:
         - **a row is the event's summary** - ``public_id``, ``webhook_id``, ``operation``, ``event_time``, ``status``,
           ``response_code`` (``WEBHOOK_EVENT_SUMMARY_KEYS``), never the object snapshots or the diff; the database
           projects them away in the pipeline's LAST stage (``webhook_event_summary``), so the caller's ``?filter=``
-          still sees every field. ``GET /webhook_events/<id>`` answers the whole event. The object-ACL mask still runs
+          still sees every field. ``GET /webhook_events/<id>`` answers the whole event. The object view mask still runs
           FIRST, so a filter cannot match a value the caller may not read
 
         The collection is indexed on ``webhook_id`` and ``event_time`` (see ``CmdbWebhookEvent``), the two

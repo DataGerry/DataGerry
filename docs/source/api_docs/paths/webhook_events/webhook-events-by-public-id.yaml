@@ -14,7 +14,7 @@ get:
         reading the webhook that produced it. The object values (``object_before``, ``object_after``, ``changes``)
         are ``null`` when the caller may not READ the object's type
 
-        **Errors:** 403 when the user lacks the right; 404 when no CmdbWebhookEvent carries the public_id; 400 when the retrieval or the read of the caller's denied types fails; 500 on an unexpected error
+        **Errors:** 403 when the user lacks the right; 404 when no CmdbWebhookEvent carries the public_id; 500 when the retrieval or the read of the caller's denied types fails, or on an unexpected error
     parameters:
         -   name: public_id
             in: path

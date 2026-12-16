@@ -1,10 +1,17 @@
 #############
-DataGerry 3.3
+DataGerry 3.4
 #############
 
 DataGerry is a configuration management database (CMDB): you define the kinds of things you want
 to track and their fields, and DataGerry keeps the records, their relationships and their history
 — from servers and licenses to racks, cables and ISMS risks.
+
+.. admonition:: Release status
+   :class: edition
+
+   **DataGerry 3.4 is released in the cloud.** The **self-hosted 3.4 release has not happened yet**:
+   self-hosted installations run 3.3 until it is out. :doc:`start/whats-new-3-4` lists what is new;
+   pages about 3.4 features carry the badge |since-340|.
 
 This documentation is organised by what you are trying to do.
 
@@ -19,10 +26,9 @@ new features arrive — and pages throughout mark those differences with |cloud|
 **Coming from 3.2?** :doc:`start/whats-new-3-3` covers racks, ports and cabling, the new import and
 export options — and the rights that now guard more of the interface.
 
-**Cloud customer?** The cloud gets new features early, as 3.3.x releases: the new start assistant
-with best practice data models (3.3.1) and ISMS control catalogs with the OSCAL view (3.3.2).
-Self-hosted installations get them with 3.4. Pages about these features carry a badge such as
-|since-332|.
+**Coming from 3.3?** :doc:`start/whats-new-3-4` covers the new rights system *Access & Data Rules*,
+the start assistant with best practice data models and the ISMS control catalogs. In the cloud all
+of this is available now; self-hosted installations get it with the self-hosted 3.4 release.
 
 **Looking for how to do one specific thing?** The guides in the sidebar are grouped by area;
 :doc:`guides/model-types` is the usual starting point.
@@ -42,6 +48,7 @@ formats.
    start/cloud-quickstart
    start/self-hosted-quickstart
    start/first-cmdb
+   start/whats-new-3-4
    start/whats-new-3-3
 
 .. toctree::
@@ -51,6 +58,7 @@ formats.
    concepts/data-model
    concepts/relationships
    concepts/permissions
+   concepts/access-rules
    concepts/isms
 
 .. toctree::
@@ -102,6 +110,7 @@ formats.
    :maxdepth: 2
 
    guides/users-and-groups
+   guides/access-and-data-rules
    guides/access-control
    guides/authentication
    guides/license-management

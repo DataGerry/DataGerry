@@ -36,10 +36,11 @@ info:
         an operation available on self-hosted installations. An operation marked only `[OnPremise]` cannot be
         reached with the cloud API key (in the cloud most of them are reserved to the DataGerry web interface).
 
-        **New after 3.3.0**: operations marked so (and with `x-since`) were added after release 3.3.0. They are
-        available in the cloud now (3.3.1 and later) and on self-hosted installations from version 3.4.
+        **New after 3.3.0**: operations marked so (and with `x-since`) were added after release 3.3.0. This
+        specification describes DataGerry 3.4, which is released in the cloud. The self-hosted 3.4 release has
+        not happened yet: self-hosted installations run 3.3 and do not offer these operations until it is out.
         <br><br><hr>
-    version: "3.3.2"
+    version: "3.4.0"
     license:
         name: GNU Affero General Public License
         url: https://www.gnu.org/licenses/agpl-3.0
@@ -150,6 +151,10 @@ tags:
       description: "API Routes related to the **special Types** (e.g. persons, locations)"
     - name: "License"
       description: "API Routes related to the **license** of a self-hosted installation"
+    - name: "Access"
+      description: "API Routes related to **access**"
+    - name: "Person Sync"
+      description: "API Routes related to **person_sync**"
     # END GENERATED TAGS
 
 paths:
@@ -282,6 +287,60 @@ paths:
     /isms/control_measure_assignments/{public_id}:
         $ref: "./paths/isms/control_assignments/control-assignments-by-id.yaml"
     # BEGIN GENERATED PATHS
+    /access/assignments:
+        $ref: "./paths/access/access-assignments.yaml"
+    /access/assignments/check:
+        $ref: "./paths/access/access-assignments-check.yaml"
+    /access/assignments/simulate:
+        $ref: "./paths/access/access-assignments-simulate.yaml"
+    /access/assignments/{public_id}:
+        $ref: "./paths/access/access-assignments-by-public-id.yaml"
+    /access/explain:
+        $ref: "./paths/access/access-explain.yaml"
+    /access/field_classes:
+        $ref: "./paths/access/access-field-classes.yaml"
+    /access/field_classes/{public_id}:
+        $ref: "./paths/access/access-field-classes-by-public-id.yaml"
+    /access/field_classes/{public_id}/usage:
+        $ref: "./paths/access/access-field-classes-by-public-id-usage.yaml"
+    /access/field_protection:
+        $ref: "./paths/access/access-field-protection.yaml"
+    /access/field_protection/regex_test:
+        $ref: "./paths/access/access-field-protection-regex-test.yaml"
+    /access/field_rules:
+        $ref: "./paths/access/access-field-rules.yaml"
+    /access/field_rules/check:
+        $ref: "./paths/access/access-field-rules-check.yaml"
+    /access/field_rules/{public_id}:
+        $ref: "./paths/access/access-field-rules-by-public-id.yaml"
+    /access/history:
+        $ref: "./paths/access/access-history.yaml"
+    /access/history/export:
+        $ref: "./paths/access/access-history-export.yaml"
+    /access/history/settings:
+        $ref: "./paths/access/access-history-settings.yaml"
+    /access/history/{public_id}:
+        $ref: "./paths/access/access-history-by-public-id.yaml"
+    /access/objects/{public_id}/explain:
+        $ref: "./paths/access/access-objects-by-public-id-explain.yaml"
+    /access/rules:
+        $ref: "./paths/access/access-rules.yaml"
+    /access/rules/check:
+        $ref: "./paths/access/access-rules-check.yaml"
+    /access/scope_catalogue:
+        $ref: "./paths/access/access-scope-catalogue.yaml"
+    /access/scope_filters:
+        $ref: "./paths/access/access-scope-filters.yaml"
+    /access/scope_filters/{public_id}:
+        $ref: "./paths/access/access-scope-filters-by-public-id.yaml"
+    /access/scope_roles:
+        $ref: "./paths/access/access-scope-roles.yaml"
+    /access/scope_roles/{public_id}:
+        $ref: "./paths/access/access-scope-roles-by-public-id.yaml"
+    /access/scope_roles/{public_id}/usage:
+        $ref: "./paths/access/access-scope-roles-by-public-id-usage.yaml"
+    /access/types/{public_id}/assignments:
+        $ref: "./paths/access/access-types-by-public-id-assignments.yaml"
     /auth/providers:
         $ref: "./paths/settings/auth-providers.yaml"
     /auth/providers/{provider_class}:
@@ -320,6 +379,8 @@ paths:
         $ref: "./paths/export/export-type.yaml"
     /export/type/{public_ids}:
         $ref: "./paths/export/export-type-by-public-ids.yaml"
+    /groups/{public_id}/members:
+        $ref: "./paths/user_groups/groups-by-public-id-members.yaml"
     /groups/{public_id}/usage:
         $ref: "./paths/user_groups/groups-by-public-id-usage.yaml"
     /import/configuration:
@@ -464,6 +525,18 @@ paths:
         $ref: "./paths/objects/objects-selectable-persons.yaml"
     /objects/{public_id}/mds_reference:
         $ref: "./paths/objects/objects-by-public-id-mds-reference.yaml"
+    /objects/{public_id}/person_groups:
+        $ref: "./paths/objects/objects-by-public-id-person-groups.yaml"
+    /person_sync/groups:
+        $ref: "./paths/person_sync/person-sync-groups.yaml"
+    /person_sync/groups/{user_group_id}:
+        $ref: "./paths/person_sync/person-sync-groups-by-user-group-id.yaml"
+    /person_sync/resync:
+        $ref: "./paths/person_sync/person-sync-resync.yaml"
+    /person_sync/users:
+        $ref: "./paths/person_sync/person-sync-users.yaml"
+    /person_sync/users/check:
+        $ref: "./paths/person_sync/person-sync-users-check.yaml"
     /port_connections/:
         $ref: "./paths/port_connections/port-connections.yaml"
     /port_connections/cable_usage/{object_id}:
@@ -522,8 +595,6 @@ paths:
         $ref: "./paths/reports/reports-by-type-id-count-reports-of-type.yaml"
     /rights/:
         $ref: "./paths/rights/rights.yaml"
-    /rights/levels:
-        $ref: "./paths/rights/rights-levels.yaml"
     /rights/overview:
         $ref: "./paths/rights/rights-overview.yaml"
     /rights/{name}:
@@ -562,6 +633,10 @@ paths:
         $ref: "./paths/types/types-uses-ports-usage-by-public-id.yaml"
     /users/{public_id}/password:
         $ref: "./paths/users/users-by-public-id-password.yaml"
+    /users/{user_id}/person:
+        $ref: "./paths/users/users-by-user-id-person.yaml"
+    /users/{public_id}/rights:
+        $ref: "./paths/users/users-by-public-id-rights.yaml"
     /webhook_events/:
         $ref: "./paths/webhook_events/webhook-events.yaml"
     /webhook_events/{public_id}:

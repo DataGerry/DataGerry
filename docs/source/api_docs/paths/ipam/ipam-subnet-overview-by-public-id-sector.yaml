@@ -22,7 +22,7 @@ get:
             page (int, default=1): 1-based page number; clamped into the valid range server-side
             page_size (int, default=50): page size; clamped into [1, 500] server-side
 
-        **Errors:** 400 when 'sector_start' is missing, when the object is not a SUBNET or the subnet is too small to expose a distribution grid; 404 when no object with this public_id exists
+        **Errors:** 400 when 'sector_start' is missing, when the object is not a SUBNET or the subnet is too small to expose a distribution grid; 404 when no object with this public_id exists or the caller may not see it
     parameters:
         -   name: public_id
             in: path

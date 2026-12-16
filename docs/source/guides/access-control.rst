@@ -12,6 +12,38 @@ This page shows how to set one up. How ACLs and system rights work together is
 explained in :doc:`../concepts/permissions`; types are configured as described in
 :doc:`model-types`.
 
+.. admonition:: Cloud and self-hosted
+   :class: edition
+
+   Type ACLs are the 3.3 model: they apply to self-hosted installations until the
+   self-hosted 3.4 release. DataGerry 3.4 (in the cloud now) has no type ACLs. They are
+   replaced by **Access & Data Rules**, which restrict objects not only per type but per
+   location, network, field value or person, and protect individual fields
+   (:doc:`access-and-data-rules`, :doc:`../concepts/access-rules`). The upgrade to 3.4
+   turns every activated ACL into scope roles and assignments that grant the same access,
+   then removes the ACLs. In 3.4 a type no assignment names is visible to administrators
+   only — unlike a 3.3 type without an ACL, which every group could reach.
+
+.. list-table:: From 3.3 to 3.4
+   :header-rows: 1
+   :widths: 40 60
+
+   * - 3.3
+     - 3.4
+   * - ACL step in the type builder
+     - **Settings → Access & Data Rules → Scope Roles** and **Assignments**
+   * - ACL permissions Create, Read, Update, Delete
+     - Scope role operations **Create**, **View**, **Edit**, **Delete**
+   * - Group listed in a type's ACL
+     - Assignment of a scope role to the group, for every object or only matching objects
+   * - ACL off: every group has access
+     - No assignment: only the Administrator group has access
+   * - ACL applies to Administrator too
+     - The Administrator group always has full access
+   * - **Settings → ACL** for one group
+     - The group's page lists its assignments; **Explanation** shows why a user may
+       (not) do something
+
 ACL vs. system rights
 =====================
 
@@ -108,6 +140,10 @@ If you deactivate the ACL later, its entries are kept but no longer applied.
 
 Check the ACLs of a group
 =========================
+
+In 3.4 this page is replaced: editing a group shows **Access & Data Rules assignments of**
+the group, and editing a user shows them for each of the user's groups.
+
 
 **Settings → ACL** (Object ACL Management) shows, for one group, every type with
 whether its ACL is active and which permissions the group has. Select the group at

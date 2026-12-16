@@ -14,9 +14,10 @@ get:
         **both** location guards on update, because both ask whether any object of the Type is placed in
         the location tree: removing the location field (guard_location_field_removal - the frontend's
         ``type.service.ts`` calls this route for it) and turning 'selectable_as_parent' off
-        (guard_selectable_as_parent_change). A Type the caller's group may not READ is refused
+        (guard_selectable_as_parent_change). A Type the caller may view no object of is refused. ``in_use`` and
+        ``count`` are over every placed object; ``object_public_ids`` names only the ones the caller may see
 
-        **Errors:** 404 when no Type with that public_id exists; 403 when the caller's group may not READ it; 400 when the Type or its CmdbObjects could not be read; 500 on an unexpected error
+        **Errors:** 404 when no Type with that public_id exists; 403 when the caller's groups may not READ it; 500 when the Type or its CmdbObjects could not be read or on an unexpected error
     parameters:
         -   name: public_id
             in: path
